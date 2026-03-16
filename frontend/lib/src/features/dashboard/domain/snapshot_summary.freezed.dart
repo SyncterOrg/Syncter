@@ -1,0 +1,567 @@
+// GENERATED CODE - DO NOT MODIFY BY HAND
+// coverage:ignore-file
+// ignore_for_file: type=lint
+// ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
+
+part of 'snapshot_summary.dart';
+
+// **************************************************************************
+// FreezedGenerator
+// **************************************************************************
+
+// dart format off
+T _$identity<T>(T value) => value;
+
+/// @nodoc
+mixin _$SnapshotSummary {
+
+ String get id; DateTime get time; List<String> get paths; String get hostname; String get username; List<String> get tags;
+/// Create a copy of SnapshotSummary
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$SnapshotSummaryCopyWith<SnapshotSummary> get copyWith => _$SnapshotSummaryCopyWithImpl<SnapshotSummary>(this as SnapshotSummary, _$identity);
+
+  /// Serializes this SnapshotSummary to a JSON map.
+  Map<String, dynamic> toJson();
+
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is SnapshotSummary&&(identical(other.id, id) || other.id == id)&&(identical(other.time, time) || other.time == time)&&const DeepCollectionEquality().equals(other.paths, paths)&&(identical(other.hostname, hostname) || other.hostname == hostname)&&(identical(other.username, username) || other.username == username)&&const DeepCollectionEquality().equals(other.tags, tags));
+}
+
+@JsonKey(includeFromJson: false, includeToJson: false)
+@override
+int get hashCode => Object.hash(runtimeType,id,time,const DeepCollectionEquality().hash(paths),hostname,username,const DeepCollectionEquality().hash(tags));
+
+@override
+String toString() {
+  return 'SnapshotSummary(id: $id, time: $time, paths: $paths, hostname: $hostname, username: $username, tags: $tags)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $SnapshotSummaryCopyWith<$Res>  {
+  factory $SnapshotSummaryCopyWith(SnapshotSummary value, $Res Function(SnapshotSummary) _then) = _$SnapshotSummaryCopyWithImpl;
+@useResult
+$Res call({
+ String id, DateTime time, List<String> paths, String hostname, String username, List<String> tags
+});
+
+
+
+
+}
+/// @nodoc
+class _$SnapshotSummaryCopyWithImpl<$Res>
+    implements $SnapshotSummaryCopyWith<$Res> {
+  _$SnapshotSummaryCopyWithImpl(this._self, this._then);
+
+  final SnapshotSummary _self;
+  final $Res Function(SnapshotSummary) _then;
+
+/// Create a copy of SnapshotSummary
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? time = null,Object? paths = null,Object? hostname = null,Object? username = null,Object? tags = null,}) {
+  return _then(_self.copyWith(
+id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
+as String,time: null == time ? _self.time : time // ignore: cast_nullable_to_non_nullable
+as DateTime,paths: null == paths ? _self.paths : paths // ignore: cast_nullable_to_non_nullable
+as List<String>,hostname: null == hostname ? _self.hostname : hostname // ignore: cast_nullable_to_non_nullable
+as String,username: null == username ? _self.username : username // ignore: cast_nullable_to_non_nullable
+as String,tags: null == tags ? _self.tags : tags // ignore: cast_nullable_to_non_nullable
+as List<String>,
+  ));
+}
+
+}
+
+
+/// Adds pattern-matching-related methods to [SnapshotSummary].
+extension SnapshotSummaryPatterns on SnapshotSummary {
+/// A variant of `map` that fallback to returning `orElse`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>(TResult Function( _SnapshotSummary value)?  $default,{required TResult orElse(),}){
+final _that = this;
+switch (_that) {
+case _SnapshotSummary() when $default != null:
+return $default(_that);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// Callbacks receives the raw object, upcasted.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case final Subclass2 value:
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult map<TResult extends Object?>(TResult Function( _SnapshotSummary value)  $default,){
+final _that = this;
+switch (_that) {
+case _SnapshotSummary():
+return $default(_that);case _:
+  throw StateError('Unexpected subclass');
+
+}
+}
+/// A variant of `map` that fallback to returning `null`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>(TResult? Function( _SnapshotSummary value)?  $default,){
+final _that = this;
+switch (_that) {
+case _SnapshotSummary() when $default != null:
+return $default(_that);case _:
+  return null;
+
+}
+}
+/// A variant of `when` that fallback to an `orElse` callback.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  DateTime time,  List<String> paths,  String hostname,  String username,  List<String> tags)?  $default,{required TResult orElse(),}) {final _that = this;
+switch (_that) {
+case _SnapshotSummary() when $default != null:
+return $default(_that.id,_that.time,_that.paths,_that.hostname,_that.username,_that.tags);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// As opposed to `map`, this offers destructuring.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case Subclass2(:final field2):
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  DateTime time,  List<String> paths,  String hostname,  String username,  List<String> tags)  $default,) {final _that = this;
+switch (_that) {
+case _SnapshotSummary():
+return $default(_that.id,_that.time,_that.paths,_that.hostname,_that.username,_that.tags);case _:
+  throw StateError('Unexpected subclass');
+
+}
+}
+/// A variant of `when` that fallback to returning `null`
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  DateTime time,  List<String> paths,  String hostname,  String username,  List<String> tags)?  $default,) {final _that = this;
+switch (_that) {
+case _SnapshotSummary() when $default != null:
+return $default(_that.id,_that.time,_that.paths,_that.hostname,_that.username,_that.tags);case _:
+  return null;
+
+}
+}
+
+}
+
+/// @nodoc
+@JsonSerializable()
+
+class _SnapshotSummary implements SnapshotSummary {
+  const _SnapshotSummary({required this.id, required this.time, final  List<String> paths = const [], this.hostname = '', this.username = '', final  List<String> tags = const []}): _paths = paths,_tags = tags;
+  factory _SnapshotSummary.fromJson(Map<String, dynamic> json) => _$SnapshotSummaryFromJson(json);
+
+@override final  String id;
+@override final  DateTime time;
+ final  List<String> _paths;
+@override@JsonKey() List<String> get paths {
+  if (_paths is EqualUnmodifiableListView) return _paths;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableListView(_paths);
+}
+
+@override@JsonKey() final  String hostname;
+@override@JsonKey() final  String username;
+ final  List<String> _tags;
+@override@JsonKey() List<String> get tags {
+  if (_tags is EqualUnmodifiableListView) return _tags;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableListView(_tags);
+}
+
+
+/// Create a copy of SnapshotSummary
+/// with the given fields replaced by the non-null parameter values.
+@override @JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+_$SnapshotSummaryCopyWith<_SnapshotSummary> get copyWith => __$SnapshotSummaryCopyWithImpl<_SnapshotSummary>(this, _$identity);
+
+@override
+Map<String, dynamic> toJson() {
+  return _$SnapshotSummaryToJson(this, );
+}
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _SnapshotSummary&&(identical(other.id, id) || other.id == id)&&(identical(other.time, time) || other.time == time)&&const DeepCollectionEquality().equals(other._paths, _paths)&&(identical(other.hostname, hostname) || other.hostname == hostname)&&(identical(other.username, username) || other.username == username)&&const DeepCollectionEquality().equals(other._tags, _tags));
+}
+
+@JsonKey(includeFromJson: false, includeToJson: false)
+@override
+int get hashCode => Object.hash(runtimeType,id,time,const DeepCollectionEquality().hash(_paths),hostname,username,const DeepCollectionEquality().hash(_tags));
+
+@override
+String toString() {
+  return 'SnapshotSummary(id: $id, time: $time, paths: $paths, hostname: $hostname, username: $username, tags: $tags)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class _$SnapshotSummaryCopyWith<$Res> implements $SnapshotSummaryCopyWith<$Res> {
+  factory _$SnapshotSummaryCopyWith(_SnapshotSummary value, $Res Function(_SnapshotSummary) _then) = __$SnapshotSummaryCopyWithImpl;
+@override @useResult
+$Res call({
+ String id, DateTime time, List<String> paths, String hostname, String username, List<String> tags
+});
+
+
+
+
+}
+/// @nodoc
+class __$SnapshotSummaryCopyWithImpl<$Res>
+    implements _$SnapshotSummaryCopyWith<$Res> {
+  __$SnapshotSummaryCopyWithImpl(this._self, this._then);
+
+  final _SnapshotSummary _self;
+  final $Res Function(_SnapshotSummary) _then;
+
+/// Create a copy of SnapshotSummary
+/// with the given fields replaced by the non-null parameter values.
+@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? time = null,Object? paths = null,Object? hostname = null,Object? username = null,Object? tags = null,}) {
+  return _then(_SnapshotSummary(
+id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
+as String,time: null == time ? _self.time : time // ignore: cast_nullable_to_non_nullable
+as DateTime,paths: null == paths ? _self._paths : paths // ignore: cast_nullable_to_non_nullable
+as List<String>,hostname: null == hostname ? _self.hostname : hostname // ignore: cast_nullable_to_non_nullable
+as String,username: null == username ? _self.username : username // ignore: cast_nullable_to_non_nullable
+as String,tags: null == tags ? _self._tags : tags // ignore: cast_nullable_to_non_nullable
+as List<String>,
+  ));
+}
+
+
+}
+
+/// @nodoc
+mixin _$DashboardStats {
+
+ int get totalSnapshots; double get totalSizeGB; int get daysSinceLastBackup;
+/// Create a copy of DashboardStats
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$DashboardStatsCopyWith<DashboardStats> get copyWith => _$DashboardStatsCopyWithImpl<DashboardStats>(this as DashboardStats, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is DashboardStats&&(identical(other.totalSnapshots, totalSnapshots) || other.totalSnapshots == totalSnapshots)&&(identical(other.totalSizeGB, totalSizeGB) || other.totalSizeGB == totalSizeGB)&&(identical(other.daysSinceLastBackup, daysSinceLastBackup) || other.daysSinceLastBackup == daysSinceLastBackup));
+}
+
+
+@override
+int get hashCode => Object.hash(runtimeType,totalSnapshots,totalSizeGB,daysSinceLastBackup);
+
+@override
+String toString() {
+  return 'DashboardStats(totalSnapshots: $totalSnapshots, totalSizeGB: $totalSizeGB, daysSinceLastBackup: $daysSinceLastBackup)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $DashboardStatsCopyWith<$Res>  {
+  factory $DashboardStatsCopyWith(DashboardStats value, $Res Function(DashboardStats) _then) = _$DashboardStatsCopyWithImpl;
+@useResult
+$Res call({
+ int totalSnapshots, double totalSizeGB, int daysSinceLastBackup
+});
+
+
+
+
+}
+/// @nodoc
+class _$DashboardStatsCopyWithImpl<$Res>
+    implements $DashboardStatsCopyWith<$Res> {
+  _$DashboardStatsCopyWithImpl(this._self, this._then);
+
+  final DashboardStats _self;
+  final $Res Function(DashboardStats) _then;
+
+/// Create a copy of DashboardStats
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') @override $Res call({Object? totalSnapshots = null,Object? totalSizeGB = null,Object? daysSinceLastBackup = null,}) {
+  return _then(_self.copyWith(
+totalSnapshots: null == totalSnapshots ? _self.totalSnapshots : totalSnapshots // ignore: cast_nullable_to_non_nullable
+as int,totalSizeGB: null == totalSizeGB ? _self.totalSizeGB : totalSizeGB // ignore: cast_nullable_to_non_nullable
+as double,daysSinceLastBackup: null == daysSinceLastBackup ? _self.daysSinceLastBackup : daysSinceLastBackup // ignore: cast_nullable_to_non_nullable
+as int,
+  ));
+}
+
+}
+
+
+/// Adds pattern-matching-related methods to [DashboardStats].
+extension DashboardStatsPatterns on DashboardStats {
+/// A variant of `map` that fallback to returning `orElse`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>(TResult Function( _DashboardStats value)?  $default,{required TResult orElse(),}){
+final _that = this;
+switch (_that) {
+case _DashboardStats() when $default != null:
+return $default(_that);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// Callbacks receives the raw object, upcasted.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case final Subclass2 value:
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult map<TResult extends Object?>(TResult Function( _DashboardStats value)  $default,){
+final _that = this;
+switch (_that) {
+case _DashboardStats():
+return $default(_that);case _:
+  throw StateError('Unexpected subclass');
+
+}
+}
+/// A variant of `map` that fallback to returning `null`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>(TResult? Function( _DashboardStats value)?  $default,){
+final _that = this;
+switch (_that) {
+case _DashboardStats() when $default != null:
+return $default(_that);case _:
+  return null;
+
+}
+}
+/// A variant of `when` that fallback to an `orElse` callback.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( int totalSnapshots,  double totalSizeGB,  int daysSinceLastBackup)?  $default,{required TResult orElse(),}) {final _that = this;
+switch (_that) {
+case _DashboardStats() when $default != null:
+return $default(_that.totalSnapshots,_that.totalSizeGB,_that.daysSinceLastBackup);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// As opposed to `map`, this offers destructuring.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case Subclass2(:final field2):
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( int totalSnapshots,  double totalSizeGB,  int daysSinceLastBackup)  $default,) {final _that = this;
+switch (_that) {
+case _DashboardStats():
+return $default(_that.totalSnapshots,_that.totalSizeGB,_that.daysSinceLastBackup);case _:
+  throw StateError('Unexpected subclass');
+
+}
+}
+/// A variant of `when` that fallback to returning `null`
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( int totalSnapshots,  double totalSizeGB,  int daysSinceLastBackup)?  $default,) {final _that = this;
+switch (_that) {
+case _DashboardStats() when $default != null:
+return $default(_that.totalSnapshots,_that.totalSizeGB,_that.daysSinceLastBackup);case _:
+  return null;
+
+}
+}
+
+}
+
+/// @nodoc
+
+
+class _DashboardStats implements DashboardStats {
+  const _DashboardStats({required this.totalSnapshots, required this.totalSizeGB, required this.daysSinceLastBackup});
+  
+
+@override final  int totalSnapshots;
+@override final  double totalSizeGB;
+@override final  int daysSinceLastBackup;
+
+/// Create a copy of DashboardStats
+/// with the given fields replaced by the non-null parameter values.
+@override @JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+_$DashboardStatsCopyWith<_DashboardStats> get copyWith => __$DashboardStatsCopyWithImpl<_DashboardStats>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _DashboardStats&&(identical(other.totalSnapshots, totalSnapshots) || other.totalSnapshots == totalSnapshots)&&(identical(other.totalSizeGB, totalSizeGB) || other.totalSizeGB == totalSizeGB)&&(identical(other.daysSinceLastBackup, daysSinceLastBackup) || other.daysSinceLastBackup == daysSinceLastBackup));
+}
+
+
+@override
+int get hashCode => Object.hash(runtimeType,totalSnapshots,totalSizeGB,daysSinceLastBackup);
+
+@override
+String toString() {
+  return 'DashboardStats(totalSnapshots: $totalSnapshots, totalSizeGB: $totalSizeGB, daysSinceLastBackup: $daysSinceLastBackup)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class _$DashboardStatsCopyWith<$Res> implements $DashboardStatsCopyWith<$Res> {
+  factory _$DashboardStatsCopyWith(_DashboardStats value, $Res Function(_DashboardStats) _then) = __$DashboardStatsCopyWithImpl;
+@override @useResult
+$Res call({
+ int totalSnapshots, double totalSizeGB, int daysSinceLastBackup
+});
+
+
+
+
+}
+/// @nodoc
+class __$DashboardStatsCopyWithImpl<$Res>
+    implements _$DashboardStatsCopyWith<$Res> {
+  __$DashboardStatsCopyWithImpl(this._self, this._then);
+
+  final _DashboardStats _self;
+  final $Res Function(_DashboardStats) _then;
+
+/// Create a copy of DashboardStats
+/// with the given fields replaced by the non-null parameter values.
+@override @pragma('vm:prefer-inline') $Res call({Object? totalSnapshots = null,Object? totalSizeGB = null,Object? daysSinceLastBackup = null,}) {
+  return _then(_DashboardStats(
+totalSnapshots: null == totalSnapshots ? _self.totalSnapshots : totalSnapshots // ignore: cast_nullable_to_non_nullable
+as int,totalSizeGB: null == totalSizeGB ? _self.totalSizeGB : totalSizeGB // ignore: cast_nullable_to_non_nullable
+as double,daysSinceLastBackup: null == daysSinceLastBackup ? _self.daysSinceLastBackup : daysSinceLastBackup // ignore: cast_nullable_to_non_nullable
+as int,
+  ));
+}
+
+
+}
+
+// dart format on

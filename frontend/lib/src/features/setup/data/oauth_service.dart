@@ -1,0 +1,392 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:crypto/crypto.dart';
+import 'package:http/http.dart' as http;
+import 'package:riverpod_annotation/riverpod_annotation.dart';
+
+import '../../../core/oauth/oauth_constants.dart';
+
+part 'oauth_service.g.dart';
+
+// ============================================================================
+// PKCE
+// ============================================================================
+
+class PkceChallenge {
+  final String verifier;
+  final String challenge;
+
+  const PkceChallenge({required this.verifier, required this.challenge});
+
+  /// Generates a fresh PKCE pair using S256.
+  ///
+  /// - verifier  : BASE64URL(32 random bytes), padding stripped
+  /// - challenge : BASE64URL(SHA-256(ASCII(verifier))), padding stripped
+  factory PkceChallenge.generate() {
+    final bytes = List<int>.generate(32, (_) => Random.secure().nextInt(256));
+    final verifier = base64Url.encode(bytes).replaceAll('=', '');
+    final digest = sha256.convert(utf8.encode(verifier));
+    final challenge = base64Url.encode(digest.bytes).replaceAll('=', '');
+    return PkceChallenge(verifier: verifier, challenge: challenge);
+  }
+}
+
+// ============================================================================
+// TOKEN RESPONSE
+// ============================================================================
+
+class OAuthTokens {
+  final String accessToken;
+  final String? refreshToken;
+  final DateTime? expiresAt;
+
+  const OAuthTokens({
+    required this.accessToken,
+    this.refreshToken,
+    this.expiresAt,
+  });
+}
+
+// ============================================================================
+// SERVICE
+// ============================================================================
+
+class OAuthService {
+  // No sync-server dependency — all network calls go to provider endpoints.
+
+  // --------------------------------------------------------------------------
+  // Step 1: Build the browser URL
+  // --------------------------------------------------------------------------
+
+  /// Returns the URL to open in the system browser plus the PKCE verifier and
+  /// random state token that must be held in memory until Step 2.
+  ({String url, String state, String pkceVerifier}) buildAuthUrl(
+      String provider) {
+    final pkce = PkceChallenge.generate();
+    final stateBytes =
+        List<int>.generate(16, (_) => Random.secure().nextInt(256));
+    final state = base64Url.encode(stateBytes).replaceAll('=', '');
+
+    late String authEndpoint;
+    late String clientId;
+    late String scopes;
+    final extraParams = <String, String>{};
+
+    switch (provider) {
+      case 'google':
+        authEndpoint = OAuthConstants.googleAuthEndpoint;
+        clientId = OAuthConstants.googleClientId;
+        scopes = OAuthConstants.googleScopes;
+        // Force refresh_token in first response and consent prompt.
+        extraParams['access_type'] = 'offline';
+        extraParams['prompt'] = 'consent';
+      case 'onedrive':
+        authEndpoint = OAuthConstants.oneDriveAuthEndpoint;
+        clientId = OAuthConstants.oneDriveClientId;
+        scopes = OAuthConstants.oneDriveScopes;
+      default:
+        throw ArgumentError(
+            'Unknown OAuth provider (Cloudflare R2 uses the API-token flow): $provider');
+    }
+
+    final params = <String, String>{
+      'client_id': clientId,
+      'response_type': 'code',
+      'redirect_uri': OAuthConstants.redirectUri,
+      'scope': scopes,
+      'state': state,
+      'code_challenge': pkce.challenge,
+      'code_challenge_method': 'S256',
+      ...extraParams,
+    };
+
+    final url =
+        Uri.parse(authEndpoint).replace(queryParameters: params).toString();
+    return (url: url, state: state, pkceVerifier: pkce.verifier);
+  }
+
+  // --------------------------------------------------------------------------
+  // Step 2: Exchange authorization code → tokens
+  // --------------------------------------------------------------------------
+
+  /// Direct HTTPS POST to the provider's token endpoint.
+  /// No sync server is involved.
+  Future<OAuthTokens> exchangeCode({
+    required String provider,
+    required String code,
+    required String pkceVerifier,
+  }) async {
+    late String tokenEndpoint;
+    late String clientId;
+
+    switch (provider) {
+      case 'google':
+        tokenEndpoint = OAuthConstants.googleTokenEndpoint;
+        clientId = OAuthConstants.googleClientId;
+      case 'onedrive':
+        tokenEndpoint = OAuthConstants.oneDriveTokenEndpoint;
+        clientId = OAuthConstants.oneDriveClientId;
+      default:
+        throw ArgumentError(
+            'Unknown OAuth provider (Cloudflare R2 uses the API-token flow): $provider');
+    }
+
+    final response = await http
+        .post(
+          Uri.parse(tokenEndpoint),
+          headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+          body: {
+            'client_id': clientId,
+            'grant_type': 'authorization_code',
+            'code': code,
+            'redirect_uri': OAuthConstants.redirectUri,
+            'code_verifier': pkceVerifier,
+          },
+        )
+        .timeout(
+          const Duration(seconds: 30),
+          onTimeout: () => throw TimeoutException(
+              'Token exchange timed out after 30 seconds'),
+        );
+
+    if (response.statusCode != 200) {
+      throw Exception('Token exchange failed (${response.statusCode}): '
+          '${response.body}');
+    }
+
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+
+    DateTime? expiresAt;
+    if (data['expires_in'] is int) {
+      expiresAt =
+          DateTime.now().add(Duration(seconds: data['expires_in'] as int));
+    }
+
+    return OAuthTokens(
+      accessToken: data['access_token'] as String,
+      refreshToken: data['refresh_token'] as String?,
+      expiresAt: expiresAt,
+    );
+  }
+
+  // --------------------------------------------------------------------------
+  // Step 3a (OneDrive): Fetch drive_id + drive_type from MS Graph
+  // --------------------------------------------------------------------------
+
+  Future<({String driveId, String driveType})> fetchOneDriveInfo(
+      String accessToken) async {
+    final response = await http
+        .get(
+          Uri.parse('https://graph.microsoft.com/v1.0/me/drive'),
+          headers: {'Authorization': 'Bearer $accessToken'},
+        )
+        .timeout(
+          const Duration(seconds: 30),
+          onTimeout: () => throw TimeoutException(
+              'OneDrive info fetch timed out after 30 seconds'),
+        );
+
+    if (response.statusCode != 200) {
+      throw Exception(
+          'Failed to fetch OneDrive info (${response.statusCode}): '
+          '${response.body}');
+    }
+
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    return (
+      driveId: data['id'] as String,
+      driveType: (data['driveType'] as String?) ?? 'personal',
+    );
+  }
+
+  // --------------------------------------------------------------------------
+  // Step 3b (Cloudflare R2 guided): List R2 buckets via API token
+  // --------------------------------------------------------------------------
+
+  /// Returns a flat list of (accountId, bucketName) tuples across all accounts
+  /// the API token can access.
+  Future<List<({String accountId, String bucketName})>> listR2Buckets(
+      String apiToken) async {
+    final accountsResp = await http
+        .get(
+          Uri.parse('https://api.cloudflare.com/client/v4/accounts'),
+          headers: {'Authorization': 'Bearer $apiToken'},
+        )
+        .timeout(
+          const Duration(seconds: 30),
+          onTimeout: () => throw TimeoutException(
+              'Cloudflare accounts list timed out after 30 seconds'),
+        );
+
+    if (accountsResp.statusCode != 200) {
+      throw Exception(
+          'Failed to list CF accounts (${accountsResp.statusCode}): '
+          '${accountsResp.body}');
+    }
+
+    final accountsData =
+        jsonDecode(accountsResp.body) as Map<String, dynamic>;
+    final accounts =
+        (accountsData['result'] as List<dynamic>?) ?? const [];
+
+    if (accounts.isEmpty) {
+      throw Exception('No Cloudflare accounts accessible with this token');
+    }
+
+    final results = <({String accountId, String bucketName})>[];
+
+    for (final account in accounts) {
+      final accountId = account['id'] as String;
+      final bucketsResp = await http
+          .get(
+            Uri.parse(
+                'https://api.cloudflare.com/client/v4/accounts/$accountId/r2/buckets'),
+            headers: {'Authorization': 'Bearer $apiToken'},
+          )
+          .timeout(
+            const Duration(seconds: 30),
+            onTimeout: () => throw TimeoutException(
+                'R2 buckets list timed out after 30 seconds'),
+          );
+
+      if (bucketsResp.statusCode == 200) {
+        final bucketsData =
+            jsonDecode(bucketsResp.body) as Map<String, dynamic>;
+        final buckets =
+            (bucketsData['result']?['buckets'] as List<dynamic>?) ??
+                const [];
+        for (final bucket in buckets) {
+          results.add((
+            accountId: accountId,
+            bucketName: bucket['name'] as String,
+          ));
+        }
+      }
+    }
+
+    return results;
+  }
+
+  // --------------------------------------------------------------------------
+  // Step 3c (Cloudflare R2): Create temporary S3 credentials for a bucket
+  //
+  // Uses POST /accounts/:account_id/storage/r2/temporary_credentials which
+  // returns { access_key_id, secret_access_key, session_token, expiration }.
+  // These credentials are valid for [durationSeconds] seconds (default 1 day).
+  // --------------------------------------------------------------------------
+
+  Future<
+      ({
+        String accessKeyId,
+        String secretAccessKey,
+        String? sessionToken,
+      })> createR2Credentials({
+    required String apiToken,
+    required String accountId,
+    required String bucketName,
+    int durationSeconds = 86400,
+  }) async {
+    final response = await http
+        .post(
+          Uri.parse(
+              '${OAuthConstants.cloudflareApiBase}/accounts/$accountId/storage/r2/temporary_credentials'),
+          headers: {
+            'Authorization': 'Bearer $apiToken',
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode({
+            'name': 'restic-client-$bucketName',
+            'duration': durationSeconds,
+            'permissions': ['READ', 'WRITE'],
+            'buckets': [bucketName],
+          }),
+        )
+        .timeout(
+          const Duration(seconds: 30),
+          onTimeout: () => throw TimeoutException(
+              'R2 credential creation timed out after 30 seconds'),
+        );
+
+    if (response.statusCode != 200) {
+      throw Exception(
+          'Failed to create R2 credentials (${response.statusCode}): '
+          '${response.body}');
+    }
+
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    // The API returns the fields at the top level (not nested under 'result')
+    // when using the temporary_credentials endpoint.
+    final result = (data['result'] as Map<String, dynamic>?) ?? data;
+    return (
+      accessKeyId: result['access_key_id'] as String,
+      secretAccessKey: result['secret_access_key'] as String,
+      sessionToken: result['session_token'] as String?,
+    );
+  }
+
+  // --------------------------------------------------------------------------
+  // Build the rclone config map to pass to FFI RcloneRegisterRemote
+  // --------------------------------------------------------------------------
+
+  /// Returns a key→value map that maps directly to an rclone remote config.
+  Map<String, String> buildRcloneConfig({
+    required String provider,
+    required OAuthTokens tokens,
+    String? driveId,        // OneDrive
+    String? driveType,      // OneDrive
+    String? r2AccessKey,    // R2
+    String? r2SecretKey,    // R2
+    String? r2AccountId,    // R2
+    String? r2SessionToken, // R2 (temporary credentials only)
+  }) {
+    switch (provider) {
+      case 'google':
+        final tokenJson = jsonEncode({
+          'access_token': tokens.accessToken,
+          'token_type': 'Bearer',
+          'refresh_token': tokens.refreshToken ?? '',
+          'expiry': tokens.expiresAt?.toUtc().toIso8601String() ?? '',
+        });
+        return {
+          'type': 'drive',
+          'client_id': OAuthConstants.googleClientId,
+          'scope': 'drive.file',
+          'token': tokenJson,
+        };
+
+      case 'onedrive':
+        final tokenJson = jsonEncode({
+          'access_token': tokens.accessToken,
+          'token_type': 'Bearer',
+          'refresh_token': tokens.refreshToken ?? '',
+          'expiry': tokens.expiresAt?.toUtc().toIso8601String() ?? '',
+        });
+        return {
+          'type': 'onedrive',
+          'client_id': OAuthConstants.oneDriveClientId,
+          'token': tokenJson,
+          if (driveId != null) 'drive_id': driveId,
+          if (driveType != null) 'drive_type': driveType,
+        };
+
+      case 'cloudflare':
+        return {
+          'type': 's3',
+          'provider': 'Cloudflare',
+          'access_key_id': r2AccessKey ?? '',
+          'secret_access_key': r2SecretKey ?? '',
+          'endpoint': 'https://$r2AccountId.r2.cloudflarestorage.com',
+          if (r2SessionToken != null && r2SessionToken.isNotEmpty)
+            'session_token': r2SessionToken,
+        };
+
+      default:
+        throw ArgumentError('Unknown OAuth provider: $provider');
+    }
+  }
+}
+
+@riverpod
+OAuthService oAuthService(Ref ref) => OAuthService();

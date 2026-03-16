@@ -1,0 +1,175 @@
+#!/usr/bin/env bash
+# build_ffi.sh — Build the Go FFI shared library and copy it to every
+# platform's native directory so Flutter can bundle it at build time.
+#
+# Usage:
+#   ./build_ffi.sh              # build all platforms (auto-detected host)
+#   ./build_ffi.sh linux        # build Linux .so only
+#   ./build_ffi.sh android      # build Android arm64-v8a + x86_64 .so
+#   ./build_ffi.sh macos        # build macOS .dylib only
+#   ./build_ffi.sh windows      # build Windows .dll only
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+GO_DIR="$SCRIPT_DIR/go"
+FRONTEND_DIR="$SCRIPT_DIR/frontend"
+FFI_PKG="./cmd/ffi/"
+
+# ── Colour helpers ─────────────────────────────────────────────────────────────
+GREEN='\033[0;32m'; YELLOW='\033[1;33m'; RED='\033[0;31m'; NC='\033[0m'
+info()    { echo -e "${GREEN}[FFI]${NC} $*"; }
+warn()    { echo -e "${YELLOW}[FFI]${NC} $*"; }
+error()   { echo -e "${RED}[FFI]${NC} $*" >&2; }
+
+copy_to() {
+  local src="$1" dst_dir="$2" dst_name="$3"
+  mkdir -p "$dst_dir"
+  cp "$src" "$dst_dir/$dst_name"
+  info "  Copied → $dst_dir/$dst_name"
+}
+
+# ── Linux ──────────────────────────────────────────────────────────────────────
+build_linux() {
+  info "Building Linux x86_64 .so …"
+  (cd "$GO_DIR" && \
+    GOOS=linux GOARCH=amd64 CGO_ENABLED=1 \
+    go build -buildmode=c-shared \
+      -o librestic_ffi.so $FFI_PKG)
+  info "  Built: $GO_DIR/librestic_ffi.so"
+
+  # Linux bundle lib/ (picked up by CMakeLists.txt install step)
+  # Also copy into the current debug bundle if it already exists.
+  local debug_lib="$FRONTEND_DIR/build/linux/x64/debug/bundle/lib"
+  if [ -d "$debug_lib" ]; then
+    copy_to "$GO_DIR/librestic_ffi.so" "$debug_lib" "librestic_ffi.so"
+  fi
+  local release_lib="$FRONTEND_DIR/build/linux/x64/release/bundle/lib"
+  if [ -d "$release_lib" ]; then
+    copy_to "$GO_DIR/librestic_ffi.so" "$release_lib" "librestic_ffi.so"
+  fi
+}
+
+# ── macOS ──────────────────────────────────────────────────────────────────────
+build_macos() {
+  info "Building macOS universal .dylib …"
+  local arm64="$GO_DIR/librestic_ffi_arm64.dylib"
+  local amd64="$GO_DIR/librestic_ffi_amd64.dylib"
+  local out="$GO_DIR/librestic_ffi.dylib"
+
+  (cd "$GO_DIR" && \
+    GOOS=darwin GOARCH=arm64 CGO_ENABLED=1 \
+    go build -buildmode=c-shared -o "$arm64" $FFI_PKG)
+  (cd "$GO_DIR" && \
+    GOOS=darwin GOARCH=amd64 CGO_ENABLED=1 \
+    go build -buildmode=c-shared -o "$amd64" $FFI_PKG)
+
+  lipo -create -output "$out" "$arm64" "$amd64"
+  rm -f "$arm64" "$amd64"
+  info "  Built universal: $out"
+
+  # macOS: copy into Frameworks directory inside the Runner app
+  local frameworks_dir="$FRONTEND_DIR/macos/Runner/Frameworks"
+  copy_to "$out" "$frameworks_dir" "librestic_ffi.dylib"
+
+  # Also copy next to the macOS debug bundle executable if it exists
+  local macos_debug="$FRONTEND_DIR/build/macos/Build/Products/Debug/frontend.app/Contents/MacOS"
+  if [ -d "$macos_debug" ]; then
+    copy_to "$out" "$macos_debug" "librestic_ffi.dylib"
+  fi
+}
+
+# ── Android ────────────────────────────────────────────────────────────────────
+build_android() {
+  info "Building Android JNI shared libraries …"
+
+  # Requires Android NDK; set ANDROID_NDK_HOME or NDK_PATH.
+  local ndk="${ANDROID_NDK_HOME:-${NDK_PATH:-}}"
+  if [ -z "$ndk" ]; then
+    error "Set ANDROID_NDK_HOME to your Android NDK path."
+    return 1
+  fi
+
+  local api="${ANDROID_API_LEVEL:-21}"
+  local jni_dir="$FRONTEND_DIR/android/app/src/main/jniLibs"
+
+  build_android_abi() {
+    local abi="$1" goarch="$2" cc_bin="$3"
+    info "  ABI: $abi (GOARCH=$goarch)"
+    local out="$GO_DIR/librestic_ffi_${abi}.so"
+    (cd "$GO_DIR" && \
+      GOOS=android GOARCH="$goarch" CGO_ENABLED=1 \
+      CC="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/${cc_bin}${api}-clang" \
+      go build -buildmode=c-shared -o "$out" $FFI_PKG)
+    copy_to "$out" "$jni_dir/$abi" "librestic_ffi.so"
+    rm -f "$out"
+  }
+
+  build_android_abi "arm64-v8a"  "arm64"   "aarch64-linux-android"
+  build_android_abi "armeabi-v7a" "arm"    "armv7a-linux-androideabi"
+  build_android_abi "x86_64"      "amd64"  "x86_64-linux-android"
+  build_android_abi "x86"         "386"    "i686-linux-android"
+}
+
+# ── Windows ────────────────────────────────────────────────────────────────────
+build_windows() {
+  info "Building Windows x86_64 .dll …"
+  (cd "$GO_DIR" && \
+    GOOS=windows GOARCH=amd64 CGO_ENABLED=1 \
+    CC=x86_64-w64-mingw32-gcc \
+    go build -buildmode=c-shared \
+      -o restic_ffi.dll $FFI_PKG)
+  info "  Built: $GO_DIR/restic_ffi.dll"
+
+  # Copy next to the Windows runner executable (if already built)
+  local win_debug="$FRONTEND_DIR/build/windows/x64/runner/Debug"
+  if [ -d "$win_debug" ]; then
+    copy_to "$GO_DIR/restic_ffi.dll" "$win_debug" "restic_ffi.dll"
+  fi
+  local win_release="$FRONTEND_DIR/build/windows/x64/runner/Release"
+  if [ -d "$win_release" ]; then
+    copy_to "$GO_DIR/restic_ffi.dll" "$win_release" "restic_ffi.dll"
+  fi
+}
+
+# ── Regenerate C header ────────────────────────────────────────────────────────
+update_header() {
+  # The .h is regenerated alongside the first platform's .so/.dylib.
+  # Copy the canonical header to both header files in go/.
+  local h="$GO_DIR/librestic_ffi.h"
+  if [ -f "$h" ]; then
+    cp "$h" "$GO_DIR/library.h"
+    info "  Header synced: $GO_DIR/library.h"
+  fi
+}
+
+# ── Entry point ────────────────────────────────────────────────────────────────
+TARGET="${1:-auto}"
+
+case "$TARGET" in
+  linux)    build_linux;   update_header ;;
+  macos)    build_macos;   update_header ;;
+  android)  build_android; update_header ;;
+  windows)  build_windows; update_header ;;
+  all)
+    build_linux
+    command -v lipo &>/dev/null && build_macos || warn "Skipping macOS (lipo not available)"
+    build_windows || warn "Skipping Windows (mingw not available)"
+    build_android || warn "Skipping Android (NDK not configured)"
+    update_header
+    ;;
+  auto)
+    case "$(uname -s)" in
+      Linux*)  build_linux;   update_header ;;
+      Darwin*) build_macos;   update_header ;;
+      MINGW*|MSYS*|CYGWIN*) build_windows; update_header ;;
+      *) error "Unknown OS. Use: ./build_ffi.sh [linux|macos|android|windows|all]"; exit 1 ;;
+    esac
+    ;;
+  *)
+    error "Unknown target '$TARGET'. Use: linux | macos | android | windows | all | auto"
+    exit 1
+    ;;
+esac
+
+info "Done."

@@ -1,0 +1,69 @@
+# ─── Go compiled artifacts ────────────────────────────────────────────────────
+go/ffi
+go/main
+go/server
+go/*.so
+go/*.dylib
+go/*.a
+go/*.h
+# Keep go.mod, go.sum, and source; ignore generated C headers produced by build
+go/librestic_ffi.h
+go/library.h
+
+# ─── Flutter / Dart ───────────────────────────────────────────────────────────
+frontend/.dart_tool/
+frontend/build/
+frontend/.flutter-plugins
+frontend/.flutter-plugins-dependencies
+frontend/.packages
+frontend/.pub-cache/
+frontend/.pub/
+frontend/pubspec.lock
+# Keep pubspec.yaml, lib/, test/, android/, ios/, linux/ source
+
+# Android build artifacts
+frontend/android/.gradle/
+frontend/android/local.properties
+frontend/android/app/debug/
+frontend/android/app/release/
+frontend/android/app/profile/
+
+# iOS build artifacts
+frontend/ios/Pods/
+frontend/ios/.symlinks/
+frontend/ios/Flutter/App.framework
+frontend/ios/Flutter/Flutter.framework
+frontend/ios/Flutter/Flutter.podspec
+frontend/ios/Flutter/Generated.xcconfig
+frontend/ios/Runner/GeneratedPluginRegistrant.h
+frontend/ios/Runner/GeneratedPluginRegistrant.m
+
+# macOS build artifacts
+frontend/macos/Pods/
+frontend/macos/Flutter/GeneratedPluginRegistrant.swift
+frontend/macos/Flutter/Flutter-Debug.xcconfig
+frontend/macos/Flutter/Flutter-Release.xcconfig
+frontend/macos/Flutter/ephemeral/
+
+# ─── IDE & OS artifacts ───────────────────────────────────────────────────────
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+
+# ─── Temporary / scratch files ────────────────────────────────────────────────
+generated_image.png
+'generated_image 2.png'
+
+# ─── restic-fork is its own git repo — track as submodule reference only ──────
+# (do not track its contents here; it lives in Kallz02/restic on GitHub)
+restic-fork/
+
+# ─── Secrets / local config ───────────────────────────────────────────────────
+*.env
+.env.*
+secrets/

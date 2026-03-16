@@ -1,0 +1,479 @@
+import 'dart:convert';
+import 'dart:ffi';
+import 'dart:io';
+import 'package:ffi/ffi.dart';
+import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:path/path.dart' as p;
+
+// ── Debug logger ─────────────────────────────────────────────────────────────
+void _ffiLog(String message) {
+  if (kDebugMode) {
+    // ignore: avoid_print
+    print('[FFI] $message');
+  }
+}
+
+void _ffiLogCall(String fn, [Map<String, dynamic>? args]) {
+  if (!kDebugMode) return;
+  final argStr = args == null
+      ? ''
+      : args.entries.map((e) => '${e.key}=${e.value}').join(', ');
+  _ffiLog('→ $fn($argStr)');
+}
+
+void _ffiLogResult(String fn, Map<String, dynamic> result) {
+  if (!kDebugMode) return;
+  final success = result['success'];
+  if (success == true) {
+    _ffiLog('← $fn OK');
+  } else {
+    _ffiLog('← $fn FAILED: ${result["error"] ?? result}');
+  }
+}
+
+void _ffiLogError(String fn, Object e, StackTrace st) {
+  if (!kDebugMode) return;
+  _ffiLog('← $fn EXCEPTION: $e\n$st');
+}
+
+// Helper to load the library
+DynamicLibrary loadLibrary() {
+  _ffiLog('Loading library on ${Platform.operatingSystem}…');
+  try {
+    if (Platform.isIOS) {
+      _ffiLog('iOS: using DynamicLibrary.process()');
+      return DynamicLibrary.process();
+    }
+    if (Platform.isAndroid) {
+      _ffiLog('Android: opening librestic_ffi.so');
+      return DynamicLibrary.open('librestic_ffi.so');
+    }
+    if (Platform.isMacOS) {
+      final exeDir = p.dirname(Platform.resolvedExecutable);
+      final candidates = [
+        p.join(exeDir, 'librestic_ffi.dylib'),
+        p.join(exeDir, '..', 'Frameworks', 'librestic_ffi.dylib'),
+        p.join(exeDir, '..', '..', 'go', 'librestic_ffi.dylib'),
+      ];
+      for (final path in candidates) {
+        _ffiLog('macOS: trying $path …');
+        if (File(path).existsSync()) {
+          _ffiLog('macOS: found at $path');
+          return DynamicLibrary.open(path);
+        }
+      }
+      _ffiLog('macOS: falling back to system lookup for librestic_ffi.dylib');
+      return DynamicLibrary.open('librestic_ffi.dylib');
+    }
+    if (Platform.isWindows) {
+      _ffiLog('Windows: opening restic_ffi.dll');
+      return DynamicLibrary.open('restic_ffi.dll');
+    }
+    if (Platform.isLinux) {
+      final exeDir = p.dirname(Platform.resolvedExecutable);
+      final candidates = [
+        p.join(exeDir, 'lib', 'librestic_ffi.so'),
+        p.join(exeDir, 'librestic_ffi.so'),
+        p.join(exeDir, '..', '..', '..', '..', 'go', 'librestic_ffi.so'),
+      ];
+      for (final path in candidates) {
+        _ffiLog('Linux: trying $path …');
+        if (File(path).existsSync()) {
+          _ffiLog('Linux: found at $path');
+          return DynamicLibrary.open(path);
+        }
+      }
+      _ffiLog('Linux: falling back to system/RPATH lookup for librestic_ffi.so');
+      return DynamicLibrary.open('librestic_ffi.so');
+    }
+    throw UnsupportedError('Unknown platform: ${Platform.operatingSystem}');
+  } catch (e, st) {
+    _ffiLog('FATAL: failed to load librestic_ffi — $e\n$st');
+    rethrow;
+  }
+}
+
+// C function signatures
+typedef RcloneConnectFunc =
+    Pointer<Utf8> Function(Pointer<Utf8> remote, Pointer<Utf8> path);
+typedef RcloneConnect =
+    Pointer<Utf8> Function(Pointer<Utf8> remote, Pointer<Utf8> path);
+
+typedef RcloneListSnapshotsFunc = Pointer<Utf8> Function();
+typedef RcloneListSnapshots = Pointer<Utf8> Function();
+
+typedef RcloneGetSnapshotFunc =
+    Pointer<Utf8> Function(Pointer<Utf8> snapshotID, Pointer<Utf8> password);
+typedef RcloneGetSnapshot =
+    Pointer<Utf8> Function(Pointer<Utf8> snapshotID, Pointer<Utf8> password);
+
+typedef RcloneBackupFunc =
+    Pointer<Utf8> Function(Pointer<Utf8> source, Pointer<Utf8> password);
+typedef RcloneBackup =
+    Pointer<Utf8> Function(Pointer<Utf8> source, Pointer<Utf8> password);
+
+typedef RcloneRestoreFunc =
+    Pointer<Utf8> Function(
+      Pointer<Utf8> snapshotID,
+      Pointer<Utf8> dest,
+      Pointer<Utf8> password,
+    );
+typedef RcloneRestore =
+    Pointer<Utf8> Function(
+      Pointer<Utf8> snapshotID,
+      Pointer<Utf8> dest,
+      Pointer<Utf8> password,
+    );
+
+typedef RcloneInitFunc =
+    Pointer<Utf8> Function(
+      Pointer<Utf8> remote,
+      Pointer<Utf8> path,
+      Pointer<Utf8> password,
+    );
+typedef RcloneInit =
+    Pointer<Utf8> Function(
+      Pointer<Utf8> remote,
+      Pointer<Utf8> path,
+      Pointer<Utf8> password,
+    );
+
+typedef ResticCheckFunc = Pointer<Utf8> Function(Pointer<Utf8> password);
+typedef ResticCheck = Pointer<Utf8> Function(Pointer<Utf8> password);
+
+typedef ResticPruneFunc =
+    Pointer<Utf8> Function(Pointer<Utf8> password, Pointer<Utf8> unusedPercent);
+typedef ResticPrune =
+    Pointer<Utf8> Function(Pointer<Utf8> password, Pointer<Utf8> unusedPercent);
+
+typedef RcloneDisconnectFunc = Pointer<Utf8> Function();
+typedef RcloneDisconnect = Pointer<Utf8> Function();
+
+typedef RcloneRegisterRemoteFunc =
+    Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
+typedef RcloneRegisterRemote =
+    Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
+
+typedef RcloneListDirFunc = Pointer<Utf8> Function(
+    Pointer<Utf8> snapshotID, Pointer<Utf8> browseDir, Pointer<Utf8> password);
+typedef RcloneListDir = Pointer<Utf8> Function(
+    Pointer<Utf8> snapshotID, Pointer<Utf8> browseDir, Pointer<Utf8> password);
+
+typedef RcloneExtractFileFunc = Pointer<Utf8> Function(
+    Pointer<Utf8> snapshotID, Pointer<Utf8> filePath, Pointer<Utf8> password);
+typedef RcloneExtractFile = Pointer<Utf8> Function(
+    Pointer<Utf8> snapshotID, Pointer<Utf8> filePath, Pointer<Utf8> password);
+
+class FFIBridge {
+  static final DynamicLibrary _lib = loadLibrary();
+
+  // Lookup functions
+  static final RcloneConnect _rcloneConnect = _lib
+      .lookup<NativeFunction<RcloneConnectFunc>>('RcloneConnect')
+      .asFunction<RcloneConnect>();
+
+  static final RcloneListSnapshots _rcloneListSnapshots = _lib
+      .lookup<NativeFunction<RcloneListSnapshotsFunc>>('RcloneListSnapshots')
+      .asFunction<RcloneListSnapshots>();
+
+  static final RcloneGetSnapshot _rcloneGetSnapshot = _lib
+      .lookup<NativeFunction<RcloneGetSnapshotFunc>>('RcloneGetSnapshot')
+      .asFunction<RcloneGetSnapshot>();
+
+  static final RcloneBackup _rcloneBackup = _lib
+      .lookup<NativeFunction<RcloneBackupFunc>>('RcloneBackup')
+      .asFunction<RcloneBackup>();
+
+  static final RcloneRestore _rcloneRestore = _lib
+      .lookup<NativeFunction<RcloneRestoreFunc>>('RcloneRestore')
+      .asFunction<RcloneRestore>();
+
+  static final RcloneInit _rcloneInit = _lib
+      .lookup<NativeFunction<RcloneInitFunc>>('RcloneInit')
+      .asFunction<RcloneInit>();
+
+  static final ResticCheck _resticCheck = _lib
+      .lookup<NativeFunction<ResticCheckFunc>>('ResticCheck')
+      .asFunction<ResticCheck>();
+
+  static final ResticPrune _resticPrune = _lib
+      .lookup<NativeFunction<ResticPruneFunc>>('ResticPrune')
+      .asFunction<ResticPrune>();
+
+  static final RcloneDisconnect _rcloneDisconnect = _lib
+      .lookup<NativeFunction<RcloneDisconnectFunc>>('RcloneDisconnect')
+      .asFunction<RcloneDisconnect>();
+
+  static final RcloneRegisterRemote _rcloneRegisterRemote = _lib
+      .lookup<NativeFunction<RcloneRegisterRemoteFunc>>('RcloneRegisterRemote')
+      .asFunction<RcloneRegisterRemote>();
+
+  static final RcloneListDir _rcloneListDir = _lib
+      .lookup<NativeFunction<RcloneListDirFunc>>('RcloneListDir')
+      .asFunction<RcloneListDir>();
+
+  static final RcloneExtractFile _rcloneExtractFile = _lib
+      .lookup<NativeFunction<RcloneExtractFileFunc>>('RcloneExtractFile')
+      .asFunction<RcloneExtractFile>();
+
+  static Future<Map<String, dynamic>> connect(
+    String remote,
+    String path,
+  ) async {
+    _ffiLogCall('RcloneConnect', {'remote': remote, 'path': path});
+    final remotePtr = remote.toNativeUtf8();
+    final pathPtr = path.toNativeUtf8();
+    try {
+      final resultPtr = _rcloneConnect(remotePtr, pathPtr);
+      final jsonStr = resultPtr.toDartString();
+      final result = jsonDecode(jsonStr) as Map<String, dynamic>;
+      _ffiLogResult('RcloneConnect', result);
+      return result;
+    } catch (e, st) {
+      _ffiLogError('RcloneConnect', e, st);
+      rethrow;
+    } finally {
+      malloc.free(remotePtr);
+      malloc.free(pathPtr);
+    }
+  }
+
+  static Future<List<String>> listSnapshots() async {
+    _ffiLogCall('RcloneListSnapshots');
+    try {
+      final resultPtr = _rcloneListSnapshots();
+      final jsonStr = resultPtr.toDartString();
+      final result = jsonDecode(jsonStr) as Map<String, dynamic>;
+      _ffiLogResult('RcloneListSnapshots', result);
+      if (result['success'] == true) {
+        return List<String>.from(result['data'] ?? []);
+      }
+      throw Exception(result['error']);
+    } catch (e, st) {
+      _ffiLogError('RcloneListSnapshots', e, st);
+      rethrow;
+    }
+  }
+
+  static Future<Map<String, dynamic>> getSnapshot(
+    String snapshotID,
+    String password,
+  ) async {
+    _ffiLogCall('RcloneGetSnapshot', {'snapshotID': snapshotID});
+    final idPtr = snapshotID.toNativeUtf8();
+    final pwdPtr = password.toNativeUtf8();
+    try {
+      final resultPtr = _rcloneGetSnapshot(idPtr, pwdPtr);
+      final jsonStr = resultPtr.toDartString();
+      final result = jsonDecode(jsonStr) as Map<String, dynamic>;
+      _ffiLogResult('RcloneGetSnapshot', result);
+      return result;
+    } catch (e, st) {
+      _ffiLogError('RcloneGetSnapshot', e, st);
+      rethrow;
+    } finally {
+      malloc.free(idPtr);
+      malloc.free(pwdPtr);
+    }
+  }
+
+  static Future<Map<String, dynamic>> backup(
+    String source,
+    String password,
+  ) async {
+    _ffiLogCall('RcloneBackup', {'source': source, 'pwd_len': password.length, 'pwd_empty': password.isEmpty});
+    if (password.isEmpty) {
+      _ffiLog('RcloneBackup WARNING: password is empty!');
+    }
+    final srcPtr = source.toNativeUtf8();
+    final pwdPtr = password.toNativeUtf8();
+    try {
+      final resultPtr = _rcloneBackup(srcPtr, pwdPtr);
+      final jsonStr = resultPtr.toDartString();
+      final result = jsonDecode(jsonStr) as Map<String, dynamic>;
+      _ffiLogResult('RcloneBackup', result);
+      return result;
+    } catch (e, st) {
+      _ffiLogError('RcloneBackup', e, st);
+      rethrow;
+    } finally {
+      malloc.free(srcPtr);
+      malloc.free(pwdPtr);
+    }
+  }
+
+  static Future<Map<String, dynamic>> restore(
+    String snapshotID,
+    String dest,
+    String password,
+  ) async {
+    _ffiLogCall('RcloneRestore', {'snapshotID': snapshotID, 'dest': dest});
+    final idPtr = snapshotID.toNativeUtf8();
+    final dstPtr = dest.toNativeUtf8();
+    final pwdPtr = password.toNativeUtf8();
+    try {
+      final resultPtr = _rcloneRestore(idPtr, dstPtr, pwdPtr);
+      final jsonStr = resultPtr.toDartString();
+      final result = jsonDecode(jsonStr) as Map<String, dynamic>;
+      _ffiLogResult('RcloneRestore', result);
+      return result;
+    } catch (e, st) {
+      _ffiLogError('RcloneRestore', e, st);
+      rethrow;
+    } finally {
+      malloc.free(idPtr);
+      malloc.free(dstPtr);
+      malloc.free(pwdPtr);
+    }
+  }
+
+  static Future<Map<String, dynamic>> initRepository(
+    String remote,
+    String path,
+    String password,
+  ) async {
+    _ffiLogCall('RcloneInit', {'remote': remote, 'path': path, 'pwd_len': password.length, 'pwd_empty': password.isEmpty});
+    if (password.isEmpty) {
+      _ffiLog('RcloneInit WARNING: password is empty!');
+    }
+    final remotePtr = remote.toNativeUtf8();
+    final pathPtr = path.toNativeUtf8();
+    final pwdPtr = password.toNativeUtf8();
+    try {
+      final resultPtr = _rcloneInit(remotePtr, pathPtr, pwdPtr);
+      final jsonStr = resultPtr.toDartString();
+      final result = jsonDecode(jsonStr) as Map<String, dynamic>;
+      _ffiLogResult('RcloneInit', result);
+      return result;
+    } catch (e, st) {
+      _ffiLogError('RcloneInit', e, st);
+      rethrow;
+    } finally {
+      malloc.free(remotePtr);
+      malloc.free(pathPtr);
+      malloc.free(pwdPtr);
+    }
+  }
+
+  static Future<Map<String, dynamic>> check(String password) async {
+    _ffiLogCall('ResticCheck', {'pwd_len': password.length, 'pwd_empty': password.isEmpty});
+    if (password.isEmpty) {
+      _ffiLog('ResticCheck WARNING: password is empty!');
+    }
+    final pwdPtr = password.toNativeUtf8();
+    try {
+      final resultPtr = _resticCheck(pwdPtr);
+      final jsonStr = resultPtr.toDartString();
+      final result = jsonDecode(jsonStr) as Map<String, dynamic>;
+      _ffiLogResult('ResticCheck', result);
+      return result;
+    } catch (e, st) {
+      _ffiLogError('ResticCheck', e, st);
+      rethrow;
+    } finally {
+      malloc.free(pwdPtr);
+    }
+  }
+
+  static Future<Map<String, dynamic>> prune(
+    String password,
+    String unusedPercent,
+  ) async {
+    _ffiLogCall('ResticPrune', {'unusedPercent': unusedPercent});
+    final pwdPtr = password.toNativeUtf8();
+    final unusedPtr = unusedPercent.toNativeUtf8();
+    try {
+      final resultPtr = _resticPrune(pwdPtr, unusedPtr);
+      final jsonStr = resultPtr.toDartString();
+      final result = jsonDecode(jsonStr) as Map<String, dynamic>;
+      _ffiLogResult('ResticPrune', result);
+      return result;
+    } catch (e, st) {
+      _ffiLogError('ResticPrune', e, st);
+      rethrow;
+    } finally {
+      malloc.free(pwdPtr);
+      malloc.free(unusedPtr);
+    }
+  }
+
+  static Future<void> disconnect() async {
+    _ffiLogCall('RcloneDisconnect');
+    _rcloneDisconnect();
+    _ffiLog('← RcloneDisconnect OK');
+  }
+
+  /// Writes an rclone remote configuration entry to the on-disk rclone config
+  /// file by calling the Go FFI export `RcloneRegisterRemote`.
+  static Future<void> registerRemote(
+    String remoteName,
+    Map<String, String> config,
+  ) async {
+    _ffiLogCall('RcloneRegisterRemote', {'remoteName': remoteName, 'keys': config.keys.toList().toString()});
+    final inputJson = jsonEncode({'remoteName': remoteName, 'config': config});
+    final inputPtr = inputJson.toNativeUtf8();
+    try {
+      final resultPtr = _rcloneRegisterRemote(inputPtr);
+      final jsonStr = resultPtr.toDartString();
+      final result = jsonDecode(jsonStr) as Map<String, dynamic>;
+      _ffiLogResult('RcloneRegisterRemote', result);
+      if (result['success'] != true) {
+        throw Exception(
+            result['error'] ?? 'RcloneRegisterRemote returned failure');
+      }
+    } catch (e, st) {
+      _ffiLogError('RcloneRegisterRemote', e, st);
+      rethrow;
+    } finally {
+      malloc.free(inputPtr);
+    }
+  }
+
+  static Future<Map<String, dynamic>> listDir(
+    String snapshotID,
+    String browseDir,
+    String password,
+  ) async {
+    _ffiLogCall('RcloneListDir', {'id': snapshotID, 'dir': browseDir});
+    final idPtr = snapshotID.toNativeUtf8();
+    final dirPtr = browseDir.toNativeUtf8();
+    final pwdPtr = password.toNativeUtf8();
+    try {
+      final resultPtr = _rcloneListDir(idPtr, dirPtr, pwdPtr);
+      final result = jsonDecode(resultPtr.toDartString()) as Map<String, dynamic>;
+      _ffiLogResult('RcloneListDir', result);
+      return result;
+    } catch (e, st) {
+      _ffiLogError('RcloneListDir', e, st);
+      rethrow;
+    } finally {
+      malloc.free(idPtr);
+      malloc.free(dirPtr);
+      malloc.free(pwdPtr);
+    }
+  }
+
+  static Future<Map<String, dynamic>> extractFile(
+    String snapshotID,
+    String filePath,
+    String password,
+  ) async {
+    _ffiLogCall('RcloneExtractFile', {'id': snapshotID, 'file': filePath});
+    final idPtr = snapshotID.toNativeUtf8();
+    final filePtr = filePath.toNativeUtf8();
+    final pwdPtr = password.toNativeUtf8();
+    try {
+      final resultPtr = _rcloneExtractFile(idPtr, filePtr, pwdPtr);
+      final result = jsonDecode(resultPtr.toDartString()) as Map<String, dynamic>;
+      _ffiLogResult('RcloneExtractFile', result);
+      return result;
+    } catch (e, st) {
+      _ffiLogError('RcloneExtractFile', e, st);
+      rethrow;
+    } finally {
+      malloc.free(idPtr);
+      malloc.free(filePtr);
+      malloc.free(pwdPtr);
+    }
+  }
+}
