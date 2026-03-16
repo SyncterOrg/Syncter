@@ -1,0 +1,185 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../application/backup_queue_controller.dart';
+
+class BackupQueuePanel extends ConsumerWidget {
+  final bool compact;
+
+  const BackupQueuePanel({super.key, this.compact = false});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final queueState = ref.watch(backupQueueControllerProvider);
+    if (queueState.jobs.isEmpty) return const SizedBox.shrink();
+
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: cs.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.queue_rounded, color: cs.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Backup Queue',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              if (queueState.jobs.any((job) => job.isTerminal))
+                TextButton(
+                  onPressed: () => ref
+                      .read(backupQueueControllerProvider.notifier)
+                      .clearFinished(),
+                  child: const Text('Clear finished'),
+                ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '${queueState.jobs.length} total • ${queueState.queuedCount} waiting',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: cs.onSurface.withValues(alpha: 0.65),
+            ),
+          ),
+          const SizedBox(height: 12),
+          ...queueState.jobs.map(
+            (job) => Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: _BackupQueueJobTile(job: job, compact: compact),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BackupQueueJobTile extends StatelessWidget {
+  final BackupQueueJob job;
+  final bool compact;
+
+  const _BackupQueueJobTile({required this.job, required this.compact});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final statusColor = _statusColor(cs);
+    final percent = (job.progress.percentDone * 100).round().clamp(0, 100);
+    final hasProgress =
+        job.progress.totalBytes > 0 || job.progress.totalFiles > 0;
+
+    return Container(
+      padding: EdgeInsets.all(compact ? 12 : 14),
+      decoration: BoxDecoration(
+        color: cs.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: statusColor.withValues(alpha: 0.25)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      job.title,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      job.request.sources.join(' • '),
+                      maxLines: compact ? 1 : 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: cs.onSurface.withValues(alpha: 0.65),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: statusColor.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  job.status.label,
+                  style: TextStyle(
+                    color: statusColor,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 12,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (job.isActive) ...[
+            const SizedBox(height: 10),
+            LinearProgressIndicator(
+              value: hasProgress ? job.progress.percentDone : null,
+              minHeight: 8,
+              borderRadius: BorderRadius.circular(999),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              hasProgress
+                  ? '${job.progress.phase.isNotEmpty ? '${job.progress.phase} • ' : ''}$percent%'
+                  : (job.progress.phase.isNotEmpty
+                        ? job.progress.phase
+                        : 'Preparing backup…'),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: cs.onSurface.withValues(alpha: 0.7),
+              ),
+            ),
+          ] else ...[
+            const SizedBox(height: 8),
+            Text(
+              job.statusMessage,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: cs.onSurface.withValues(alpha: 0.75),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Color _statusColor(ColorScheme cs) {
+    switch (job.status) {
+      case BackupQueueJobStatus.queued:
+        return cs.tertiary;
+      case BackupQueueJobStatus.connecting:
+      case BackupQueueJobStatus.archiving:
+        return cs.primary;
+      case BackupQueueJobStatus.succeeded:
+        return Colors.green.shade700;
+      case BackupQueueJobStatus.failed:
+        return cs.error;
+    }
+  }
+}

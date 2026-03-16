@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'core/notifications/local_notification_service.dart';
+import 'features/backup/application/backup_queue_controller.dart';
 import 'features/dashboard/presentation/dashboard_screen.dart';
 import 'features/setup/presentation/setup_screen.dart';
 import 'features/dashboard/data/repository_config_service.dart';
@@ -47,7 +51,13 @@ class _AppRootState extends ConsumerState<AppRoot> {
   @override
   void initState() {
     super.initState();
+    unawaited(_initializeServices());
     _checkRepos();
+  }
+
+  Future<void> _initializeServices() async {
+    ref.read(backupQueueControllerProvider.notifier);
+    await ref.read(localNotificationServiceProvider).ensureInitialized();
   }
 
   Future<void> _checkRepos() async {

@@ -40,9 +40,66 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
     if (dir != null && mounted) setState(() => _destController.text = dir);
   }
 
+  Widget _destinationPickerField(bool isLoading) {
+    final cs = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        InkWell(
+          onTap: isLoading ? null : _pickDest,
+          borderRadius: BorderRadius.circular(12),
+          child: InputDecorator(
+            decoration: InputDecoration(
+              labelText: 'Destination Folder',
+              hintText: 'Tap to choose destination…',
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+              prefixIcon: const Icon(Icons.folder_open_rounded),
+              suffixIcon: const Icon(Icons.drive_folder_upload_rounded),
+            ),
+            child: Text(
+              _destController.text.trim().isEmpty
+                  ? 'Tap to choose destination…'
+                  : _destController.text.trim(),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: _destController.text.trim().isEmpty
+                    ? cs.onSurface.withValues(alpha: 0.55)
+                    : cs.onSurface,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        TextFormField(
+          controller: _destController,
+          enabled: !isLoading,
+          decoration: InputDecoration(
+            labelText: 'Destination Folder (manual path)',
+            hintText: '/path/to/restore/location',
+            helperText:
+                'Use the picker above for folders, or type a destination path here.',
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+            prefixIcon: const Icon(Icons.edit_location_alt_rounded),
+          ),
+          validator: (value) {
+            if (value == null || value.isEmpty) {
+              return 'Please choose a destination';
+            }
+            return null;
+          },
+        ),
+      ],
+    );
+  }
+
   Future<void> _submit() async {
     if (_formKey.currentState!.validate() && _selectedSnapshotId != null) {
-      await ref.read(restoreControllerProvider.notifier).performRestore(
+      await ref
+          .read(restoreControllerProvider.notifier)
+          .performRestore(
             _selectedSnapshotId!,
             _destController.text,
             _passwordController.text,
@@ -63,9 +120,9 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
         Navigator.of(context).pop();
       }
     } else if (_selectedSnapshotId == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please select a snapshot')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Please select a snapshot')));
     }
   }
 
@@ -118,21 +175,29 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.restore_rounded,
-                        size: 36, color: colorScheme.tertiary),
+                    Icon(
+                      Icons.restore_rounded,
+                      size: 36,
+                      color: colorScheme.tertiary,
+                    ),
                     const SizedBox(width: 16),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('Restore Files',
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                  fontWeight: FontWeight.w600)),
+                          Text(
+                            'Restore Files',
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                           const SizedBox(height: 4),
                           Text(
                             'Select a snapshot and choose where to restore.',
                             style: TextStyle(
-                              color: colorScheme.onSurface.withValues(alpha: 0.6),
+                              color: colorScheme.onSurface.withValues(
+                                alpha: 0.6,
+                              ),
                               fontSize: 13,
                             ),
                           ),
@@ -188,30 +253,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
               const SizedBox(height: 16),
 
               // Destination Path
-              TextFormField(
-                controller: _destController,
-                readOnly: true,
-                onTap: isLoading ? null : _pickDest,
-                decoration: InputDecoration(
-                  labelText: 'Destination Folder',
-                  hintText: 'Tap to choose destination…',
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  prefixIcon: const Icon(Icons.folder_open_rounded),
-                  suffixIcon: IconButton(
-                    icon: const Icon(Icons.drive_folder_upload_rounded),
-                    tooltip: 'Browse',
-                    onPressed: isLoading ? null : _pickDest,
-                  ),
-                ),
-                validator: (value) {
-                  if (value == null || value.isEmpty) {
-                    return 'Please choose a destination';
-                  }
-                  return null;
-                },
-              ),
+              _destinationPickerField(isLoading),
               const SizedBox(height: 16),
 
               // Password
@@ -225,9 +267,11 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
                   ),
                   prefixIcon: const Icon(Icons.lock_outline),
                   suffixIcon: IconButton(
-                    icon: Icon(_obscurePassword
-                        ? Icons.visibility_off_outlined
-                        : Icons.visibility_outlined),
+                    icon: Icon(
+                      _obscurePassword
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
+                    ),
                     onPressed: () {
                       setState(() {
                         _obscurePassword = !_obscurePassword;
@@ -252,7 +296,9 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
                         height: 18,
                         width: 18,
                         child: CircularProgressIndicator(
-                            strokeWidth: 2, color: Colors.white),
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
                       )
                     : const Icon(Icons.download_rounded),
                 label: Text(isLoading ? 'Restoring...' : 'Start Restore'),

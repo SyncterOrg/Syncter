@@ -802,19 +802,63 @@ class _ManualFormState extends State<_ManualForm> {
     VoidCallback? onPickFolder,
   }) {
     final cs = Theme.of(context).colorScheme;
+    if (onPickFolder != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            onTap: onPickFolder,
+            borderRadius: BorderRadius.circular(12),
+            child: InputDecorator(
+              decoration: InputDecoration(
+                labelText: label,
+                hintText: hint,
+                prefixIcon: Icon(icon),
+                suffixIcon: const Icon(Icons.drive_folder_upload_rounded),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                filled: true,
+                fillColor: cs.surface,
+              ),
+              child: Text(
+                ctrl.text.trim().isEmpty ? hint : ctrl.text.trim(),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: ctrl.text.trim().isEmpty
+                      ? cs.onSurface.withValues(alpha: 0.55)
+                      : cs.onSurface,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: ctrl,
+            decoration: InputDecoration(
+              labelText: '$label (manual path)',
+              hintText: hint,
+              helperText:
+                  'Tap the picker above to choose a folder, or type a path here.',
+              prefixIcon: const Icon(Icons.edit_location_alt_rounded),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+              filled: true,
+              fillColor: cs.surface,
+            ),
+          ),
+        ],
+      );
+    }
+
     return TextField(
       controller: ctrl,
       decoration: InputDecoration(
         labelText: label,
         hintText: hint,
         prefixIcon: Icon(icon),
-        suffixIcon: onPickFolder == null
-            ? null
-            : IconButton(
-                icon: const Icon(Icons.drive_folder_upload_rounded),
-                tooltip: 'Browse',
-                onPressed: onPickFolder,
-              ),
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
         filled: true,
         fillColor: cs.surface,

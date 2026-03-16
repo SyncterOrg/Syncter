@@ -1,34 +1,10 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/ffi/repository.dart';
-import '../../dashboard/application/dashboard_controller.dart';
 import '../../dashboard/data/repository_config_service.dart';
-import '../application/backup_controller.dart';
-
-String _formatDurationShort(int seconds) {
-  if (seconds <= 0) return '0s';
-  final duration = Duration(seconds: seconds);
-  final hours = duration.inHours;
-  final minutes = duration.inMinutes.remainder(60);
-  final secs = duration.inSeconds.remainder(60);
-  if (hours > 0) return '${hours}h ${minutes}m';
-  if (minutes > 0) return '${minutes}m ${secs}s';
-  return '${secs}s';
-}
-
-String _formatBytes(int bytes) {
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  var value = bytes.toDouble();
-  var unitIndex = 0;
-  while (value >= 1024 && unitIndex < units.length - 1) {
-    value /= 1024;
-    unitIndex++;
-  }
-  final decimals = value >= 100 || unitIndex == 0 ? 0 : 1;
-  return '${value.toStringAsFixed(decimals)} ${units[unitIndex]}';
-}
+import '../application/backup_queue_controller.dart';
+import 'backup_queue_panel.dart';
 
 class BackupScreen extends ConsumerStatefulWidget {
   const BackupScreen({super.key});
@@ -62,6 +38,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   bool _oneFileSystem = false;
   bool _caseInsensitiveMatch = false;
   bool _loadingTags = false;
+  bool _submitting = false;
   bool _showSourceRequirement = false;
 
   static final RegExp _sizeValuePattern = RegExp(
@@ -315,6 +292,8 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   }
 
   Future<void> _submit() async {
+    if (_submitting) return;
+
     final isValid = _formKey.currentState!.validate();
     final sourceError = _validateSourceSelection();
     setState(() => _showSourceRequirement = sourceError != null);
@@ -338,154 +317,38 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       excludeLargerThan: _excludeLargerThanController.text,
     );
 
-    await ref.read(backupControllerProvider.notifier).performBackup(request);
+    setState(() => _submitting = true);
+    try {
+      final jobId = await ref
+          .read(backupQueueControllerProvider.notifier)
+          .enqueue(request);
 
-    if (!mounted) return;
-    final current = ref.read(backupControllerProvider);
-    if (current.hasError) {
-      if (_isNotInitializedError(current.error)) {
-        // Repo was never initialized — don't ask for password, show setup hint.
-        // The error card already shows the message; nothing extra needed.
-        return;
-      }
-      if (_isPasswordError(current.error)) {
-        // Reset so the error card never flashes, then show retry dialog.
-        ref.read(backupControllerProvider.notifier).reset();
-        await _showPasswordRetryDialog();
-      }
-    }
-  }
-
-  bool _isNotInitializedError(Object? error) {
-    return error is FfiException && error.isRepositoryMissing;
-  }
-
-  bool _isPasswordError(Object? error) {
-    return error is FfiException && error.isWrongPassword;
-  }
-
-  Future<void> _showPasswordRetryDialog() async {
-    final ctrl = TextEditingController();
-    bool obscure = true;
-
-    final newPwd = await showDialog<String>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dCtx) => StatefulBuilder(
-        builder: (dCtx, setSt) {
-          final cs = Theme.of(dCtx).colorScheme;
-          return AlertDialog(
-            icon: Icon(Icons.lock_reset_rounded, size: 32, color: cs.error),
-            title: const Text('Wrong Password'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'The password you entered is incorrect. '
-                  'Please enter the correct repository password and try again.',
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: ctrl,
-                  obscureText: obscure,
-                  autofocus: true,
-                  textInputAction: TextInputAction.done,
-                  onSubmitted: (v) {
-                    if (v.trim().isNotEmpty) Navigator.pop(dCtx, v.trim());
-                  },
-                  decoration: InputDecoration(
-                    labelText: 'Repository Password',
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    prefixIcon: const Icon(Icons.lock_outline),
-                    suffixIcon: IconButton(
-                      icon: Icon(
-                        obscure
-                            ? Icons.visibility_off_outlined
-                            : Icons.visibility_outlined,
-                      ),
-                      onPressed: () => setSt(() => obscure = !obscure),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dCtx),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () {
-                  final v = ctrl.text.trim();
-                  if (v.isNotEmpty) Navigator.pop(dCtx, v);
-                },
-                child: const Text('Retry'),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-
-    ctrl.dispose();
-
-    if (newPwd != null && mounted) {
-      _passwordController.text = newPwd;
-      await _submit(); // re-run with the new password; will re-show dialog if still wrong
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Backup queued. Job ${jobId.substring(0, jobId.length >= 8 ? 8 : jobId.length)} will run in the background.',
+          ),
+        ),
+      );
+      Navigator.of(context).pop();
+    } on FfiException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error.message)));
+    } finally {
+      if (mounted) setState(() => _submitting = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final state = ref.watch(backupControllerProvider);
+    final queueState = ref.watch(backupQueueControllerProvider);
     final cs = Theme.of(context).colorScheme;
     final theme = Theme.of(context);
-
-    // Navigate away on success
-    ref.listen<AsyncValue<BackupState>>(backupControllerProvider, (_, next) {
-      if (next.value?.step == BackupStep.done) {
-        // Invalidate dashboard so snapshot list refreshes when we pop back.
-        ref.invalidate(dashboardControllerProvider);
-        final result = next.value?.resultData ?? const <String, dynamic>{};
-        final id = next.value?.snapshotId ?? '';
-        final skipped = result['snapshot_skipped'] == true;
-        final dryRun = result['dry_run'] == true;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            backgroundColor: Colors.green.shade700,
-            content: Row(
-              children: [
-                const Icon(Icons.check_circle, color: Colors.white, size: 18),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    dryRun
-                        ? 'Dry run finished successfully. No snapshot was written.'
-                        : skipped
-                        ? 'Backup finished. No changes were detected, so no new snapshot was created.'
-                        : id.isNotEmpty
-                        ? 'Backup complete — snapshot ${id.substring(0, 8)}…'
-                        : 'Backup completed successfully',
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-        Navigator.of(context).pop();
-      }
-    });
-
-    final isLoading =
-        state.isLoading ||
-        (state.value?.step == BackupStep.connecting ||
-            state.value?.step == BackupStep.archiving);
-    final backupStep = state.value?.step ?? BackupStep.idle;
-    final backupProgress = state.value?.progress ?? const BackupProgress();
-    final error = state.error;
+    final activeJob = queueState.activeJob;
+    final isLoading = _submitting;
 
     return Scaffold(
       appBar: AppBar(title: const Text('New Backup')),
@@ -539,15 +402,8 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
               ),
               const SizedBox(height: 24),
 
-              // ── Progress indicator ────────────────────────────────────────
-              if (isLoading) ...[
-                _BackupProgressCard(step: backupStep, progress: backupProgress),
-                const SizedBox(height: 20),
-              ],
-
-              // ── Error card ────────────────────────────────────────────────
-              if (error != null) ...[
-                _ErrorCard(error: error),
+              if (activeJob != null || queueState.queuedCount > 0) ...[
+                const BackupQueuePanel(compact: true),
                 const SizedBox(height: 20),
               ],
 
@@ -979,10 +835,8 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                           color: Colors.white,
                         ),
                       )
-                    : const Icon(Icons.cloud_upload_rounded),
-                label: Text(
-                  _buttonLabel(backupStep, isLoading, backupProgress),
-                ),
+                    : const Icon(Icons.queue_rounded),
+                label: Text(isLoading ? 'Adding to queue…' : 'Add To Queue'),
                 style: FilledButton.styleFrom(
                   padding: const EdgeInsets.symmetric(vertical: 16),
                   shape: RoundedRectangleBorder(
@@ -995,19 +849,6 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
         ),
       ),
     );
-  }
-
-  String _buttonLabel(BackupStep step, bool loading, BackupProgress progress) {
-    if (!loading) return 'Start Backup';
-    switch (step) {
-      case BackupStep.connecting:
-        return 'Opening repository…';
-      case BackupStep.archiving:
-        final percent = (progress.percentDone * 100).round();
-        return percent > 0 ? 'Backing up… $percent%' : 'Backing up…';
-      default:
-        return 'Working…';
-    }
   }
 }
 
@@ -1364,301 +1205,6 @@ class _InlineInfoNote extends StatelessWidget {
                   ),
                 ),
               ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ── Backup progress widget ───────────────────────────────────────────────────
-
-class _BackupProgressCard extends StatelessWidget {
-  final BackupStep step;
-  final BackupProgress progress;
-
-  const _BackupProgressCard({required this.step, required this.progress});
-
-  @override
-  Widget build(BuildContext context) {
-    const steps = [
-      BackupStep.connecting,
-      BackupStep.archiving,
-      BackupStep.done,
-    ];
-    const labels = ['Open repository', 'Archive files', 'Done'];
-    final cs = Theme.of(context).colorScheme;
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: cs.primaryContainer.withValues(alpha: 0.4),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: cs.outlineVariant),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            step == BackupStep.connecting
-                ? 'Preparing backup'
-                : 'Backup in progress',
-            style: TextStyle(
-              color: cs.onSurface,
-              fontSize: 14,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: List.generate(steps.length * 2 - 1, (i) {
-              if (i.isOdd) {
-                return Expanded(
-                  child: Container(
-                    height: 2,
-                    color: step.index > (i ~/ 2) + 1
-                        ? cs.primary
-                        : cs.outlineVariant,
-                  ),
-                );
-              }
-              final idx = i ~/ 2;
-              final active = step == steps[idx];
-              final done = step.index > steps[idx].index;
-              return Container(
-                width: 28,
-                height: 28,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: done
-                      ? cs.primary
-                      : active
-                      ? cs.primaryContainer
-                      : cs.surfaceContainerHighest,
-                  border: Border.all(
-                    color: done || active ? cs.primary : cs.outlineVariant,
-                    width: 2,
-                  ),
-                ),
-                child: done
-                    ? Icon(Icons.check, size: 14, color: cs.onPrimary)
-                    : active
-                    ? const Padding(
-                        padding: EdgeInsets.all(5),
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : null,
-              );
-            }),
-          ),
-          const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: List.generate(labels.length, (i) {
-              final active = step == steps[i];
-              return Text(
-                labels[i],
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: active ? FontWeight.bold : FontWeight.normal,
-                  color: active
-                      ? cs.primary
-                      : cs.onSurface.withValues(alpha: 0.5),
-                ),
-              );
-            }),
-          ),
-          if (step == BackupStep.archiving) ...[
-            const SizedBox(height: 16),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(999),
-              child: LinearProgressIndicator(
-                minHeight: 10,
-                value: progress.totalBytes > 0 || progress.totalFiles > 0
-                    ? progress.percentDone
-                    : null,
-                backgroundColor: cs.surfaceContainerHighest,
-              ),
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Text(
-                  '${(progress.percentDone * 100).toStringAsFixed(1)}%',
-                  style: TextStyle(
-                    color: cs.primary,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const Spacer(),
-                if (progress.phase.isNotEmpty)
-                  Text(
-                    progress.phase,
-                    style: TextStyle(
-                      color: cs.onSurface.withValues(alpha: 0.65),
-                      fontSize: 12,
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              children: [
-                _ProgressMetric(
-                  label: 'Elapsed',
-                  value: _formatDurationShort(progress.secondsElapsed),
-                ),
-                _ProgressMetric(
-                  label: 'Remaining',
-                  value: progress.secondsRemaining > 0
-                      ? _formatDurationShort(progress.secondsRemaining)
-                      : 'Estimating…',
-                ),
-                _ProgressMetric(
-                  label: 'Transferred',
-                  value:
-                      '${_formatBytes(progress.bytesDone)} / ${_formatBytes(progress.totalBytes)}',
-                ),
-                _ProgressMetric(
-                  label: 'Files',
-                  value: '${progress.filesDone} / ${progress.totalFiles}',
-                ),
-              ],
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _ProgressMetric extends StatelessWidget {
-  final String label;
-  final String value;
-
-  const _ProgressMetric({required this.label, required this.value});
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Container(
-      constraints: const BoxConstraints(minWidth: 132),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: cs.surface.withValues(alpha: 0.75),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: cs.outlineVariant),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: TextStyle(
-              color: cs.onSurface.withValues(alpha: 0.6),
-              fontSize: 11,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            value,
-            style: TextStyle(color: cs.onSurface, fontWeight: FontWeight.w700),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ── Error card widget ─────────────────────────────────────────────────────────
-
-class _ErrorCard extends StatelessWidget {
-  final Object error;
-  const _ErrorCard({required this.error});
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final isFfi = error is FfiException;
-    final ffiError = isFfi ? error as FfiException : null;
-    final code = ffiError?.code;
-    final message = error.toString();
-
-    // For NOT_INITIALIZED show a special actionable card.
-    if (ffiError?.isRepositoryMissing == true) {
-      return Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: cs.tertiaryContainer,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: cs.tertiary.withValues(alpha: 0.4)),
-        ),
-        child: Row(
-          children: [
-            Icon(
-              Icons.info_outline_rounded,
-              color: cs.onTertiaryContainer,
-              size: 20,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                'Repository not initialized. Go to Setup → Create to '
-                'create a new repository at this path first.',
-                style: TextStyle(color: cs.onTertiaryContainer, fontSize: 13),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: cs.errorContainer,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: cs.error.withValues(alpha: 0.4)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.error_outline_rounded, color: cs.error, size: 18),
-              const SizedBox(width: 8),
-              Text(
-                code != null
-                    ? 'Error · $code'
-                    : ffiError?.exitCode != null
-                    ? 'Error · exit ${ffiError!.exitCode}'
-                    : 'Error',
-                style: TextStyle(
-                  color: cs.onErrorContainer,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 13,
-                ),
-              ),
-              const Spacer(),
-              IconButton(
-                visualDensity: VisualDensity.compact,
-                icon: const Icon(Icons.copy_rounded, size: 15),
-                tooltip: 'Copy error',
-                onPressed: () =>
-                    Clipboard.setData(ClipboardData(text: message)),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            message,
-            style: TextStyle(
-              color: cs.onErrorContainer,
-              fontSize: 12,
-              fontFamily: 'monospace',
             ),
           ),
         ],

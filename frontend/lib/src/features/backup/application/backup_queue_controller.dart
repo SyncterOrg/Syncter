@@ -1,0 +1,399 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
+
+import '../../../core/ffi/repository.dart';
+import '../../../core/notifications/local_notification_service.dart';
+import '../../dashboard/application/dashboard_controller.dart';
+import '../../dashboard/data/repository_config_service.dart';
+
+enum BackupQueueJobStatus { queued, connecting, archiving, succeeded, failed }
+
+extension BackupQueueJobStatusX on BackupQueueJobStatus {
+  String get label {
+    switch (this) {
+      case BackupQueueJobStatus.queued:
+        return 'Queued';
+      case BackupQueueJobStatus.connecting:
+        return 'Preparing';
+      case BackupQueueJobStatus.archiving:
+        return 'Running';
+      case BackupQueueJobStatus.succeeded:
+        return 'Completed';
+      case BackupQueueJobStatus.failed:
+        return 'Failed';
+    }
+  }
+}
+
+class BackupQueueJob {
+  final String id;
+  final BackupRequest request;
+  final BackupQueueJobStatus status;
+  final BackupProgress progress;
+  final DateTime createdAt;
+  final String? snapshotId;
+  final Map<String, dynamic>? resultData;
+  final String? errorMessage;
+  final DateTime? finishedAt;
+
+  const BackupQueueJob({
+    required this.id,
+    required this.request,
+    required this.status,
+    this.progress = const BackupProgress(),
+    required this.createdAt,
+    this.snapshotId,
+    this.resultData,
+    this.errorMessage,
+    this.finishedAt,
+  });
+
+  BackupQueueJob copyWith({
+    BackupQueueJobStatus? status,
+    BackupProgress? progress,
+    String? snapshotId,
+    Map<String, dynamic>? resultData,
+    String? errorMessage,
+    DateTime? finishedAt,
+  }) => BackupQueueJob(
+    id: id,
+    request: request,
+    status: status ?? this.status,
+    progress: progress ?? this.progress,
+    createdAt: createdAt,
+    snapshotId: snapshotId ?? this.snapshotId,
+    resultData: resultData ?? this.resultData,
+    errorMessage: errorMessage ?? this.errorMessage,
+    finishedAt: finishedAt ?? this.finishedAt,
+  );
+
+  bool get isActive =>
+      status == BackupQueueJobStatus.connecting ||
+      status == BackupQueueJobStatus.archiving;
+
+  bool get isTerminal =>
+      status == BackupQueueJobStatus.succeeded ||
+      status == BackupQueueJobStatus.failed;
+
+  bool get isQueued => status == BackupQueueJobStatus.queued;
+
+  bool get snapshotSkipped => resultData?['snapshot_skipped'] == true;
+
+  bool get dryRun => resultData?['dry_run'] == true;
+
+  String get title {
+    if (request.sources.isEmpty) return 'Backup job';
+    final first = request.sources.first;
+    final base = p.basename(first);
+    if (request.sources.length == 1) {
+      return base.isEmpty ? first : base;
+    }
+    return '${base.isEmpty ? first : base} +${request.sources.length - 1}';
+  }
+
+  String get statusMessage {
+    if (errorMessage?.trim().isNotEmpty == true) {
+      return errorMessage!.trim();
+    }
+    if (dryRun && isTerminal && status == BackupQueueJobStatus.succeeded) {
+      return 'Dry run finished. No snapshot was created.';
+    }
+    if (snapshotSkipped && isTerminal) {
+      return 'No changes detected. Snapshot creation was skipped.';
+    }
+    if (snapshotId?.isNotEmpty == true) {
+      return 'Snapshot ${snapshotId!.substring(0, snapshotId!.length >= 8 ? 8 : snapshotId!.length)}';
+    }
+    return status.label;
+  }
+}
+
+class BackupQueueState {
+  final List<BackupQueueJob> jobs;
+  final String? activeJobId;
+
+  const BackupQueueState({this.jobs = const [], this.activeJobId});
+
+  BackupQueueState copyWith({
+    List<BackupQueueJob>? jobs,
+    String? activeJobId,
+  }) => BackupQueueState(jobs: jobs ?? this.jobs, activeJobId: activeJobId);
+
+  BackupQueueJob? get activeJob {
+    if (activeJobId == null) return null;
+    for (final job in jobs) {
+      if (job.id == activeJobId) return job;
+    }
+    return null;
+  }
+
+  int get queuedCount => jobs.where((job) => job.isQueued).length;
+}
+
+final backupQueueControllerProvider =
+    NotifierProvider<BackupQueueController, BackupQueueState>(
+      BackupQueueController.new,
+    );
+
+class BackupQueueController extends Notifier<BackupQueueState> {
+  Timer? _progressTimer;
+  bool _processing = false;
+  DateTime? _lastNotificationUpdateAt;
+
+  @override
+  BackupQueueState build() {
+    ref.onDispose(() {
+      _progressTimer?.cancel();
+    });
+    return const BackupQueueState();
+  }
+
+  Future<String> enqueue(BackupRequest request) async {
+    if (request.sources
+        .map((path) => path.trim())
+        .where((path) => path.isNotEmpty)
+        .isEmpty) {
+      throw const FfiException(
+        'Select at least one source path',
+        code: 'INVALID_INPUT',
+      );
+    }
+
+    if (request.password.trim().isEmpty) {
+      throw const FfiException(
+        'Password must not be empty',
+        code: 'INVALID_INPUT',
+      );
+    }
+
+    final job = BackupQueueJob(
+      id: DateTime.now().microsecondsSinceEpoch.toString(),
+      request: request,
+      status: BackupQueueJobStatus.queued,
+      createdAt: DateTime.now(),
+    );
+
+    state = state.copyWith(jobs: [...state.jobs, job]);
+
+    await ref
+        .read(localNotificationServiceProvider)
+        .showQueued(
+          notificationId: _notificationIdFor(job.id),
+          title: 'Backup queued',
+          body: '${job.title} is waiting to run.',
+        );
+
+    _ensureProcessing();
+    return job.id;
+  }
+
+  void clearFinished() {
+    state = state.copyWith(
+      jobs: state.jobs.where((job) => !job.isTerminal).toList(),
+    );
+  }
+
+  void _ensureProcessing() {
+    if (_processing) return;
+    _processing = true;
+    unawaited(_processQueue());
+  }
+
+  Future<void> _processQueue() async {
+    while (true) {
+      BackupQueueJob? nextJob;
+      for (final job in state.jobs) {
+        if (job.status == BackupQueueJobStatus.queued) {
+          nextJob = job;
+          break;
+        }
+      }
+
+      if (nextJob == null) break;
+      await _runJob(nextJob.id);
+    }
+
+    _processing = false;
+  }
+
+  Future<void> _runJob(String jobId) async {
+    final repo = ref.read(ffiRepositoryProvider);
+    final configService = ref.read(repositoryConfigServiceProvider);
+    final notificationService = ref.read(localNotificationServiceProvider);
+
+    _setActiveJob(jobId);
+    _updateJob(jobId, status: BackupQueueJobStatus.connecting);
+
+    try {
+      final repos = await configService.getRepositories();
+      if (repos.isEmpty) {
+        throw const FfiException(
+          'No repository configured. Please set up a repository first.',
+          code: 'NO_REPO',
+        );
+      }
+
+      final repoConfig = repos.first;
+      final effectiveRemote = repoConfig.remoteName.isNotEmpty
+          ? repoConfig.remoteName
+          : (repoConfig.type == 'local' ? '' : repoConfig.type);
+
+      await repo.connect(effectiveRemote, repoConfig.path);
+
+      _updateJob(jobId, status: BackupQueueJobStatus.archiving);
+      await _refreshProgress(jobId, repo, forceNotification: true);
+      _startProgressPolling(jobId, repo);
+
+      final job = _jobById(jobId)!;
+      final data = await repo.backup(job.request);
+      await _refreshProgress(jobId, repo, forceNotification: true);
+
+      final progress = _jobById(jobId)?.progress ?? const BackupProgress();
+      final finishedJob = _updateJob(
+        jobId,
+        status: BackupQueueJobStatus.succeeded,
+        snapshotId: data['snapshot_id'] as String?,
+        resultData: data,
+        progress: progress.copyWith(
+          running: false,
+          phase: 'done',
+          percentDone: 1,
+        ),
+        finishedAt: DateTime.now(),
+      );
+
+      await notificationService.showResult(
+        notificationId: _notificationIdFor(jobId),
+        title: finishedJob.snapshotSkipped
+            ? 'Backup skipped'
+            : 'Backup completed',
+        body: finishedJob.statusMessage,
+        success: true,
+      );
+
+      ref.invalidate(dashboardControllerProvider);
+    } on FfiException catch (error) {
+      final failedJob = _updateJob(
+        jobId,
+        status: BackupQueueJobStatus.failed,
+        errorMessage: error.toString(),
+        finishedAt: DateTime.now(),
+      );
+      await notificationService.showResult(
+        notificationId: _notificationIdFor(jobId),
+        title: 'Backup failed',
+        body: failedJob.statusMessage,
+        success: false,
+      );
+    } catch (error) {
+      final failedJob = _updateJob(
+        jobId,
+        status: BackupQueueJobStatus.failed,
+        errorMessage: error.toString(),
+        finishedAt: DateTime.now(),
+      );
+      await notificationService.showResult(
+        notificationId: _notificationIdFor(jobId),
+        title: 'Backup failed',
+        body: failedJob.statusMessage,
+        success: false,
+      );
+    } finally {
+      _stopProgressPolling();
+      _setActiveJob(null);
+      await repo.disconnect();
+    }
+  }
+
+  void _startProgressPolling(String jobId, FFIRepository repo) {
+    _progressTimer?.cancel();
+    _progressTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
+      unawaited(_refreshProgress(jobId, repo));
+    });
+  }
+
+  void _stopProgressPolling() {
+    _progressTimer?.cancel();
+    _progressTimer = null;
+  }
+
+  Future<void> _refreshProgress(
+    String jobId,
+    FFIRepository repo, {
+    bool forceNotification = false,
+  }) async {
+    try {
+      final progress = await repo.getBackupProgress();
+      final job = _updateJob(jobId, progress: progress);
+      if (!job.isActive) return;
+
+      final now = DateTime.now();
+      final shouldNotify =
+          forceNotification ||
+          _lastNotificationUpdateAt == null ||
+          now.difference(_lastNotificationUpdateAt!) >=
+              const Duration(seconds: 1);
+      if (!shouldNotify) return;
+      _lastNotificationUpdateAt = now;
+
+      final progressPercent = (job.progress.percentDone * 100).round();
+      await ref
+          .read(localNotificationServiceProvider)
+          .showProgress(
+            notificationId: _notificationIdFor(jobId),
+            title: 'Backing up ${job.title}',
+            body: job.progress.phase.isNotEmpty
+                ? '${job.progress.phase} • ${progressPercent.clamp(0, 100)}%'
+                : '${progressPercent.clamp(0, 100)}%',
+            indeterminate:
+                job.progress.totalBytes == 0 && job.progress.totalFiles == 0,
+            progress: progressPercent,
+          );
+    } catch (_) {
+      // Ignore transient polling errors while the background backup is active.
+    }
+  }
+
+  void _setActiveJob(String? jobId) {
+    state = state.copyWith(activeJobId: jobId);
+  }
+
+  BackupQueueJob? _jobById(String id) {
+    for (final job in state.jobs) {
+      if (job.id == id) return job;
+    }
+    return null;
+  }
+
+  BackupQueueJob _updateJob(
+    String jobId, {
+    BackupQueueJobStatus? status,
+    BackupProgress? progress,
+    String? snapshotId,
+    Map<String, dynamic>? resultData,
+    String? errorMessage,
+    DateTime? finishedAt,
+  }) {
+    late BackupQueueJob updatedJob;
+
+    final jobs = state.jobs.map((job) {
+      if (job.id != jobId) return job;
+      updatedJob = job.copyWith(
+        status: status,
+        progress: progress,
+        snapshotId: snapshotId,
+        resultData: resultData,
+        errorMessage: errorMessage,
+        finishedAt: finishedAt,
+      );
+      return updatedJob;
+    }).toList();
+
+    state = state.copyWith(jobs: jobs);
+    return updatedJob;
+  }
+
+  int _notificationIdFor(String jobId) => jobId.hashCode & 0x7fffffff;
+}
