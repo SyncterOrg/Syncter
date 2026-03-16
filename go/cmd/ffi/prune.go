@@ -18,7 +18,7 @@ func ResticPrune(password *C.char, unusedPercent *C.char) *C.char {
 	// It relies on currentRcloneBackend being set via RcloneConnect.
 	repo, err := initRepo(context.Background(), pass)
 	if err != nil {
-		return encodeResponse(false, nil, fmt.Sprintf("Failed to open repository: %v", err), "REPO_OPEN_ERROR")
+		return encodeResticError(err, fmt.Sprintf("Failed to open repository: %v", err), "REPO_OPEN_ERROR")
 	}
 	// Note: initRepo returns *Repository, which we can cast to restic.Repository interface if needed,
 	// or use directly if adapter exposes compatible types.
@@ -107,12 +107,12 @@ func ResticPrune(password *C.char, unusedPercent *C.char) *C.char {
 	}, printer)
 
 	if err != nil {
-		return encodeResponse(false, nil, fmt.Sprintf("Prune plan failed: %v", err), "PRUNE_PLAN_ERROR")
+		return encodeResticError(err, fmt.Sprintf("Prune plan failed: %v", err), "PRUNE_PLAN_ERROR")
 	}
 
 	// Execute Plan
 	if err := plan.Execute(ctx, printer); err != nil {
-		return encodeResponse(false, nil, fmt.Sprintf("Prune execute failed: %v", err), "PRUNE_EXEC_ERROR")
+		return encodeResticError(err, fmt.Sprintf("Prune execute failed: %v", err), "PRUNE_EXEC_ERROR")
 	}
 
 	return encodeResponse(true, nil, "Prune completed successfully", "")

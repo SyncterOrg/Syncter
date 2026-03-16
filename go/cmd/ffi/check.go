@@ -22,35 +22,12 @@ func ResticCheck(password *C.char) *C.char {
 	ctx := context.Background()
 
 	// 1. Open Repository
-	repo, err := client_adapter.NewRepository(currentRcloneBackend, client_adapter.Options{})
+	repo, err := initRepo(ctx, pwd)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "[DEBUG ResticCheck] NewRepository ERROR: %v\n", err)
-		return encodeResponse(false, nil, fmt.Sprintf("failed to create repo: %v", err), "REPO_ERROR")
+		fmt.Fprintf(os.Stderr, "[DEBUG ResticCheck] initRepo ERROR: %v\n", err)
+		return encodeResticError(err, fmt.Sprintf("failed to open repo: %v", err), "REPO_ERROR")
 	}
-	fmt.Fprintf(os.Stderr, "[DEBUG ResticCheck] NewRepository: OK\n")
-
-	// Pre-check key count — distinguish "not initialized" from "wrong password"
-	keyCount := 0
-	_ = currentRcloneBackend.List(ctx, client_adapter.KeyFile, func(_ client_adapter.FileInfo) error {
-		keyCount++
-		return nil
-	})
-	fmt.Fprintf(os.Stderr, "[DEBUG ResticCheck] key file count=%d\n", keyCount)
-	if keyCount == 0 {
-		return encodeResponse(false, nil, "repository not initialized: no key files found — run Setup → Create first", "NOT_INITIALIZED")
-	}
-
-	if err := repo.SearchKey(ctx, pwd, 10, ""); err != nil {
-		fmt.Fprintf(os.Stderr, "[DEBUG ResticCheck] SearchKey ERROR: %v\n", err)
-		return encodeResponse(false, nil, fmt.Sprintf("invalid password: %v", err), "AUTH_ERROR")
-	}
-	fmt.Fprintf(os.Stderr, "[DEBUG ResticCheck] SearchKey: OK\n")
-
-	if err := repo.LoadIndex(ctx, nil); err != nil {
-		fmt.Fprintf(os.Stderr, "[DEBUG ResticCheck] LoadIndex ERROR: %v\n", err)
-		return encodeResponse(false, nil, fmt.Sprintf("failed to load index: %v", err), "INDEX_ERROR")
-	}
-	fmt.Fprintf(os.Stderr, "[DEBUG ResticCheck] LoadIndex: OK\n")
+	fmt.Fprintf(os.Stderr, "[DEBUG ResticCheck] initRepo: OK\n")
 
 	// 2. Run Check
 	chkr := client_adapter.NewChecker(repo, true)

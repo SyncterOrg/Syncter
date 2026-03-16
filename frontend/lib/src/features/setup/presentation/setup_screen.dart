@@ -69,17 +69,20 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
               Container(
                 padding: const EdgeInsets.all(5),
                 decoration: BoxDecoration(
-                  gradient:
-                      LinearGradient(colors: [cs.primary, cs.tertiary]),
+                  gradient: LinearGradient(colors: [cs.primary, cs.tertiary]),
                   borderRadius: BorderRadius.circular(7),
                 ),
-                child: const Icon(Icons.backup_rounded,
-                    color: Colors.white, size: 16),
+                child: const Icon(
+                  Icons.backup_rounded,
+                  color: Colors.white,
+                  size: 16,
+                ),
               ),
               const SizedBox(width: 8),
-              const Text('Restic Client',
-                  style: TextStyle(
-                      fontWeight: FontWeight.bold, fontSize: 15)),
+              const Text(
+                'Restic Client',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+              ),
             ],
           ),
         ),
@@ -102,40 +105,28 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
               _ProviderCard(
                 icon: Icons.drive_file_rename_outline_rounded,
                 iconColor: const Color(0xFF4285F4),
-                gradientColors: const [
-                  Color(0xFF4285F4),
-                  Color(0xFF34A853)
-                ],
+                gradientColors: const [Color(0xFF4285F4), Color(0xFF34A853)],
                 title: 'Google Drive',
                 subtitle: 'Sign in with your Google account',
-                onConnect: () =>
-                    _showProviderSheet(context, ref, 'google'),
+                onConnect: () => _showProviderSheet(context, ref, 'google'),
               ),
               const SizedBox(height: 10),
               _ProviderCard(
                 icon: Icons.cloud_queue_rounded,
                 iconColor: const Color(0xFF0078D4),
-                gradientColors: const [
-                  Color(0xFF0078D4),
-                  Color(0xFF00BCF2)
-                ],
+                gradientColors: const [Color(0xFF0078D4), Color(0xFF00BCF2)],
                 title: 'Microsoft OneDrive',
                 subtitle: 'Sign in with your Microsoft account',
-                onConnect: () =>
-                    _showProviderSheet(context, ref, 'onedrive'),
+                onConnect: () => _showProviderSheet(context, ref, 'onedrive'),
               ),
               const SizedBox(height: 10),
               _ProviderCard(
                 icon: Icons.storage_rounded,
                 iconColor: const Color(0xFFF6821F),
-                gradientColors: const [
-                  Color(0xFFF6821F),
-                  Color(0xFFFF6B35)
-                ],
+                gradientColors: const [Color(0xFFF6821F), Color(0xFFFF6B35)],
                 title: 'Cloudflare R2',
                 subtitle: 'S3-compatible object storage',
-                onConnect: () =>
-                    _showProviderSheet(context, ref, 'cloudflare'),
+                onConnect: () => _showProviderSheet(context, ref, 'cloudflare'),
               ),
             ]),
           ),
@@ -167,8 +158,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
                     subtitle: 'Initialise a fresh repository',
                     isSelected: _activeMode == 'create',
                     onTap: () => setState(() {
-                      _activeMode =
-                          _activeMode == 'create' ? null : 'create';
+                      _activeMode = _activeMode == 'create' ? null : 'create';
                     }),
                   ),
                 ),
@@ -181,8 +171,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
                     subtitle: 'Link existing repository',
                     isSelected: _activeMode == 'connect',
                     onTap: () => setState(() {
-                      _activeMode =
-                          _activeMode == 'connect' ? null : 'connect';
+                      _activeMode = _activeMode == 'connect' ? null : 'connect';
                     }),
                   ),
                 ),
@@ -204,8 +193,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
                       key: ValueKey(_activeMode),
                       isCreate: _activeMode == 'create',
                       ref: ref,
-                      onDone: () =>
-                          setState(() => _activeMode = null),
+                      onDone: () => setState(() => _activeMode = null),
                     ),
                   ),
           ),
@@ -256,8 +244,11 @@ class _HeroHeader extends StatelessWidget {
                     ),
                   ],
                 ),
-                child: const Icon(Icons.backup_rounded,
-                    color: Colors.white, size: 30),
+                child: const Icon(
+                  Icons.backup_rounded,
+                  color: Colors.white,
+                  size: 30,
+                ),
               ),
               const SizedBox(width: 16),
               Column(
@@ -319,13 +310,17 @@ class _SectionLabel extends StatelessWidget {
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(label,
-                style: const TextStyle(
-                    fontWeight: FontWeight.bold, fontSize: 14)),
-            Text(description,
-                style: TextStyle(
-                    color: cs.onSurface.withValues(alpha: 0.5),
-                    fontSize: 12)),
+            Text(
+              label,
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+            ),
+            Text(
+              description,
+              style: TextStyle(
+                color: cs.onSurface.withValues(alpha: 0.5),
+                fontSize: 12,
+              ),
+            ),
           ],
         ),
       ],
@@ -366,8 +361,7 @@ class _ProviderCard extends StatelessWidget {
             borderRadius: BorderRadius.circular(16),
             border: Border.all(color: cs.outlineVariant),
           ),
-          padding:
-              const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           child: Row(
             children: [
               Container(
@@ -390,21 +384,28 @@ class _ProviderCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(title,
-                        style: const TextStyle(
-                            fontWeight: FontWeight.w600,
-                            fontSize: 15)),
-                    Text(subtitle,
-                        style: TextStyle(
-                            color:
-                                cs.onSurface.withValues(alpha: 0.55),
-                            fontSize: 13)),
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 15,
+                      ),
+                    ),
+                    Text(
+                      subtitle,
+                      style: TextStyle(
+                        color: cs.onSurface.withValues(alpha: 0.55),
+                        fontSize: 13,
+                      ),
+                    ),
                   ],
                 ),
               ),
-              Icon(Icons.arrow_forward_ios_rounded,
-                  size: 14,
-                  color: cs.onSurface.withValues(alpha: 0.35)),
+              Icon(
+                Icons.arrow_forward_ios_rounded,
+                size: 14,
+                color: cs.onSurface.withValues(alpha: 0.35),
+              ),
             ],
           ),
         ),
@@ -443,8 +444,7 @@ class _ModeCard extends StatelessWidget {
           color: isSelected ? iconColor : cs.outlineVariant,
           width: isSelected ? 2 : 1,
         ),
-        color:
-            isSelected ? iconColor.withValues(alpha: 0.06) : cs.surface,
+        color: isSelected ? iconColor.withValues(alpha: 0.06) : cs.surface,
       ),
       child: Material(
         color: Colors.transparent,
@@ -466,14 +466,21 @@ class _ModeCard extends StatelessWidget {
                   child: Icon(icon, color: iconColor, size: 22),
                 ),
                 const SizedBox(height: 10),
-                Text(title,
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w600, fontSize: 14)),
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 14,
+                  ),
+                ),
                 const SizedBox(height: 2),
-                Text(subtitle,
-                    style: TextStyle(
-                        color: cs.onSurface.withValues(alpha: 0.5),
-                        fontSize: 12)),
+                Text(
+                  subtitle,
+                  style: TextStyle(
+                    color: cs.onSurface.withValues(alpha: 0.5),
+                    fontSize: 12,
+                  ),
+                ),
               ],
             ),
           ),
@@ -525,14 +532,15 @@ class _ManualFormState extends State<_ManualForm> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final accentColor =
-        widget.isCreate ? const Color(0xFF22C55E) : cs.primary;
+    final accentColor = widget.isCreate ? const Color(0xFF22C55E) : cs.primary;
 
     return Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
-            color: accentColor.withValues(alpha: 0.35), width: 1.5),
+          color: accentColor.withValues(alpha: 0.35),
+          width: 1.5,
+        ),
         color: cs.surfaceContainerLow,
       ),
       padding: const EdgeInsets.all(20),
@@ -543,9 +551,7 @@ class _ManualFormState extends State<_ManualForm> {
           Row(
             children: [
               Icon(
-                widget.isCreate
-                    ? Icons.add_circle_rounded
-                    : Icons.link_rounded,
+                widget.isCreate ? Icons.add_circle_rounded : Icons.link_rounded,
                 color: accentColor,
                 size: 20,
               ),
@@ -555,7 +561,9 @@ class _ManualFormState extends State<_ManualForm> {
                     ? 'Create New Repository'
                     : 'Connect Repository',
                 style: const TextStyle(
-                    fontWeight: FontWeight.bold, fontSize: 15),
+                  fontWeight: FontWeight.bold,
+                  fontSize: 15,
+                ),
               ),
               const Spacer(),
               IconButton(
@@ -570,27 +578,28 @@ class _ManualFormState extends State<_ManualForm> {
           // Storage type
           SegmentedButton<String>(
             style: SegmentedButton.styleFrom(
-              selectedBackgroundColor:
-                  accentColor.withValues(alpha: 0.12),
+              selectedBackgroundColor: accentColor.withValues(alpha: 0.12),
               selectedForegroundColor: accentColor,
             ),
             segments: const [
               ButtonSegment(
-                  value: 'local',
-                  label: Text('Local'),
-                  icon: Icon(Icons.folder_outlined, size: 16)),
+                value: 'local',
+                label: Text('Local'),
+                icon: Icon(Icons.folder_outlined, size: 16),
+              ),
               ButtonSegment(
-                  value: 's3',
-                  label: Text('S3'),
-                  icon: Icon(Icons.cloud_outlined, size: 16)),
+                value: 's3',
+                label: Text('S3'),
+                icon: Icon(Icons.cloud_outlined, size: 16),
+              ),
               ButtonSegment(
-                  value: 'b2',
-                  label: Text('B2'),
-                  icon: Icon(Icons.cloud_circle_outlined, size: 16)),
+                value: 'b2',
+                label: Text('B2'),
+                icon: Icon(Icons.cloud_circle_outlined, size: 16),
+              ),
             ],
             selected: {_repoType},
-            onSelectionChanged: (s) =>
-                setState(() => _repoType = s.first),
+            onSelectionChanged: (s) => setState(() => _repoType = s.first),
           ),
           const SizedBox(height: 14),
 
@@ -630,22 +639,24 @@ class _ManualFormState extends State<_ManualForm> {
                   : 'Enter password',
               prefixIcon: const Icon(Icons.lock_outline_rounded),
               suffixIcon: IconButton(
-                icon: Icon(_obscurePwd
-                    ? Icons.visibility_outlined
-                    : Icons.visibility_off_outlined),
-                onPressed: () =>
-                    setState(() => _obscurePwd = !_obscurePwd),
+                icon: Icon(
+                  _obscurePwd
+                      ? Icons.visibility_outlined
+                      : Icons.visibility_off_outlined,
+                ),
+                onPressed: () => setState(() => _obscurePwd = !_obscurePwd),
               ),
               helperText: widget.isCreate
                   ? 'Store this safely — data is unrecoverable without it'
                   : null,
               border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12)),
+                borderRadius: BorderRadius.circular(12),
+              ),
               filled: true,
               fillColor: cs.surface,
             ),
           ),
-          if (widget.isCreate) ...[            
+          if (widget.isCreate) ...[
             const SizedBox(height: 10),
             TextField(
               controller: _confirmPasswordCtrl,
@@ -655,14 +666,17 @@ class _ManualFormState extends State<_ManualForm> {
                 hintText: 'Re-enter password',
                 prefixIcon: const Icon(Icons.lock_reset_rounded),
                 suffixIcon: IconButton(
-                  icon: Icon(_obscureConfirmPwd
-                      ? Icons.visibility_outlined
-                      : Icons.visibility_off_outlined),
+                  icon: Icon(
+                    _obscureConfirmPwd
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                  ),
                   onPressed: () =>
                       setState(() => _obscureConfirmPwd = !_obscureConfirmPwd),
                 ),
                 border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12)),
+                  borderRadius: BorderRadius.circular(12),
+                ),
                 filled: true,
                 fillColor: cs.surface,
               ),
@@ -675,12 +689,16 @@ class _ManualFormState extends State<_ManualForm> {
                 color: const Color(0xFF22C55E).withValues(alpha: 0.08),
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(
-                    color: const Color(0xFF22C55E).withValues(alpha: 0.3)),
+                  color: const Color(0xFF22C55E).withValues(alpha: 0.3),
+                ),
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.save_rounded,
-                      size: 16, color: Color(0xFF22C55E)),
+                  const Icon(
+                    Icons.save_rounded,
+                    size: 16,
+                    color: Color(0xFF22C55E),
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -702,17 +720,15 @@ class _ManualFormState extends State<_ManualForm> {
                   setState(() => _rememberPassword = !_rememberPassword),
               borderRadius: BorderRadius.circular(10),
               child: Padding(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 4, vertical: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
                 child: Row(
                   children: [
                     Checkbox(
                       value: _rememberPassword,
                       activeColor: cs.primary,
-                      materialTapTargetSize:
-                          MaterialTapTargetSize.shrinkWrap,
-                      onChanged: (v) => setState(
-                          () => _rememberPassword = v ?? true),
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      onChanged: (v) =>
+                          setState(() => _rememberPassword = v ?? true),
                     ),
                     const SizedBox(width: 4),
                     Expanded(
@@ -722,8 +738,9 @@ class _ManualFormState extends State<_ManualForm> {
                           const Text(
                             'Remember password',
                             style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w500),
+                              fontSize: 13,
+                              fontWeight: FontWeight.w500,
+                            ),
                           ),
                           Text(
                             _rememberPassword
@@ -751,20 +768,26 @@ class _ManualFormState extends State<_ManualForm> {
               backgroundColor: accentColor,
               padding: const EdgeInsets.symmetric(vertical: 14),
               shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12)),
+                borderRadius: BorderRadius.circular(12),
+              ),
             ),
             icon: _isLoading
                 ? const SizedBox(
                     width: 18,
                     height: 18,
                     child: CircularProgressIndicator(
-                        strokeWidth: 2, color: Colors.white))
-                : Icon(widget.isCreate
-                    ? Icons.rocket_launch_rounded
-                    : Icons.link_rounded),
-            label: Text(widget.isCreate
-                ? 'Initialize Repository'
-                : 'Connect Repository'),
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : Icon(
+                    widget.isCreate
+                        ? Icons.rocket_launch_rounded
+                        : Icons.link_rounded,
+                  ),
+            label: Text(
+              widget.isCreate ? 'Initialize Repository' : 'Connect Repository',
+            ),
           ),
         ],
       ),
@@ -815,8 +838,7 @@ class _ManualFormState extends State<_ManualForm> {
 
     if (path.isEmpty || password.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-            content: Text('Path and password are required')),
+        const SnackBar(content: Text('Path and password are required')),
       );
       return;
     }
@@ -841,7 +863,8 @@ class _ManualFormState extends State<_ManualForm> {
     if (_repoType != 'local' && remoteName.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-            content: Text('Remote name is required for cloud repos')),
+          content: Text('Remote name is required for cloud repos'),
+        ),
       );
       return;
     }
@@ -849,8 +872,7 @@ class _ManualFormState extends State<_ManualForm> {
     setState(() => _isLoading = true);
 
     try {
-      final effectiveRemote =
-          _repoType == 'local' ? 'local' : remoteName;
+      final effectiveRemote = _repoType == 'local' ? 'local' : remoteName;
 
       if (widget.isCreate) {
         await widget.ref
@@ -861,11 +883,8 @@ class _ManualFormState extends State<_ManualForm> {
         await widget.ref
             .read(ffiRepositoryProvider)
             .connect(effectiveRemote, path);
-        // check() calls SearchKey under the hood — it will throw
-        // FfiException with REPO_ERROR if the password is wrong.
-        await widget.ref
-            .read(ffiRepositoryProvider)
-            .check(password);
+        // check() surfaces the structured restic exit code from SearchKey.
+        await widget.ref.read(ffiRepositoryProvider).check(password);
       }
 
       final repo = RepositoryConfig(
@@ -884,22 +903,20 @@ class _ManualFormState extends State<_ManualForm> {
 
       if (mounted) {
         Navigator.of(context).pushReplacement(
-          MaterialPageRoute(
-              builder: (_) => const DashboardScreen()),
+          MaterialPageRoute(builder: (_) => const DashboardScreen()),
         );
       }
     } catch (e) {
       setState(() => _isLoading = false);
       if (mounted) {
-        final msg = e.toString();
-        final isPasswordError = msg.contains('invalid password') ||
-            msg.contains('wrong password') ||
-            msg.contains('no key found');
+        final isPasswordError = e is FfiException && e.isWrongPassword;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(isPasswordError
-                ? 'Wrong password — please check and try again'
-                : '${widget.isCreate ? "Creation" : "Connection"} failed: $e'),
+            content: Text(
+              isPasswordError
+                  ? 'Wrong password — please check and try again'
+                  : '${widget.isCreate ? "Creation" : "Connection"} failed: $e',
+            ),
             backgroundColor: Theme.of(context).colorScheme.error,
           ),
         );
@@ -910,8 +927,7 @@ class _ManualFormState extends State<_ManualForm> {
 
 // ── Provider bottom sheet ─────────────────────────────────────────────────────
 
-void _showProviderSheet(
-    BuildContext context, WidgetRef ref, String provider) {
+void _showProviderSheet(BuildContext context, WidgetRef ref, String provider) {
   // Cloudflare always uses the API-token guided flow — no browser OAuth.
   final isCloudflareGuided = provider == 'cloudflare';
 
@@ -919,7 +935,8 @@ void _showProviderSheet(
     context: context,
     isScrollControlled: true,
     shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+    ),
     builder: (ctx) => _ProviderSheet(
       provider: provider,
       isCloudflareGuided: isCloudflareGuided,
@@ -966,8 +983,11 @@ class _ProviderSheetState extends State<_ProviderSheet> {
 
     return Padding(
       padding: EdgeInsets.only(
-          bottom: MediaQuery.of(context).viewInsets.bottom,
-          left: 24, right: 24, top: 24),
+        bottom: MediaQuery.of(context).viewInsets.bottom,
+        left: 24,
+        right: 24,
+        top: 24,
+      ),
       child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -975,7 +995,8 @@ class _ProviderSheetState extends State<_ProviderSheet> {
           children: [
             Center(
               child: Container(
-                width: 40, height: 4,
+                width: 40,
+                height: 4,
                 decoration: BoxDecoration(
                   color: cs.outlineVariant,
                   borderRadius: BorderRadius.circular(2),
@@ -985,47 +1006,62 @@ class _ProviderSheetState extends State<_ProviderSheet> {
             const SizedBox(height: 20),
             Text(
               _sheetTitle(),
-              style: theme.textTheme.titleMedium
-                  ?.copyWith(fontWeight: FontWeight.bold),
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
             ),
             const SizedBox(height: 20),
 
             if (widget.isCloudflareGuided) ...[
-              _field(_cfApiTokenCtrl, 'Cloudflare API Token',
-                  hint: 'Paste your API token',
-                  helper:
-                      'Create at dash.cloudflare.com → My Profile → API Tokens'),
+              _field(
+                _cfApiTokenCtrl,
+                'Cloudflare API Token',
+                hint: 'Paste your API token',
+                helper:
+                    'Create at dash.cloudflare.com → My Profile → API Tokens',
+              ),
               const SizedBox(height: 12),
             ],
 
-            _field(_pathCtrl,
-                widget.provider == 'cloudflare'
-                    ? 'Bucket Name'
-                    : 'Folder path',
-                hint: widget.provider == 'cloudflare'
-                    ? 'my-r2-bucket'
-                    : 'restic-backups'),
+            _field(
+              _pathCtrl,
+              widget.provider == 'cloudflare' ? 'Bucket Name' : 'Folder path',
+              hint: widget.provider == 'cloudflare'
+                  ? 'my-r2-bucket'
+                  : 'restic-backups',
+            ),
             const SizedBox(height: 12),
-            _field(_passwordCtrl, 'Encryption password',
-                obscure: true,
-                helper:
-                    'Choose a strong password — required to access your backup'),
+            _field(
+              _passwordCtrl,
+              'Encryption password',
+              obscure: true,
+              helper:
+                  'Choose a strong password — required to access your backup',
+            ),
             const SizedBox(height: 24),
 
             FilledButton(
               onPressed: _isLoading ? null : _onConnect,
               style: FilledButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12))),
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
               child: _isLoading
                   ? const SizedBox(
-                      width: 20, height: 20,
+                      width: 20,
+                      height: 20,
                       child: CircularProgressIndicator(
-                          strokeWidth: 2, color: Colors.white))
-                  : Text(widget.isCloudflareGuided
-                      ? 'Fetch Buckets'
-                      : 'Continue to authorization'),
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : Text(
+                      widget.isCloudflareGuided
+                          ? 'Fetch Buckets'
+                          : 'Continue to authorization',
+                    ),
             ),
             const SizedBox(height: 24),
           ],
@@ -1135,8 +1171,7 @@ class _OAuthOverlay extends ConsumerWidget {
                   _BucketPicker()
                 else if (step == OAuthStep.done)
                   _doneContent(cs)
-                else if (step == OAuthStep.error ||
-                    error != null)
+                else if (step == OAuthStep.error || error != null)
                   _errorContent(context, ref, cs)
                 else
                   _progressContent(cs),
@@ -1157,9 +1192,10 @@ class _OAuthOverlay extends ConsumerWidget {
           _statusText(),
           textAlign: TextAlign.center,
           style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w500,
-              color: cs.onSurface),
+            fontSize: 16,
+            fontWeight: FontWeight.w500,
+            color: cs.onSurface,
+          ),
         ),
       ],
     );
@@ -1168,20 +1204,21 @@ class _OAuthOverlay extends ConsumerWidget {
   Widget _doneContent(ColorScheme cs) {
     return Column(
       children: [
-        Icon(Icons.check_circle_rounded,
-            color: Colors.green, size: 64),
+        Icon(Icons.check_circle_rounded, color: Colors.green, size: 64),
         const SizedBox(height: 16),
-        Text('Connected!',
-            style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
-                color: cs.onSurface)),
+        Text(
+          'Connected!',
+          style: TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.bold,
+            color: cs.onSurface,
+          ),
+        ),
       ],
     );
   }
 
-  Widget _errorContent(
-      BuildContext context, WidgetRef ref, ColorScheme cs) {
+  Widget _errorContent(BuildContext context, WidgetRef ref, ColorScheme cs) {
     return Column(
       children: [
         Icon(Icons.error_outline_rounded, color: cs.error, size: 64),
@@ -1193,8 +1230,7 @@ class _OAuthOverlay extends ConsumerWidget {
         ),
         const SizedBox(height: 24),
         FilledButton.icon(
-          onPressed: () =>
-              ref.read(oAuthControllerProvider.notifier).cancel(),
+          onPressed: () => ref.read(oAuthControllerProvider.notifier).cancel(),
           icon: const Icon(Icons.refresh_rounded),
           label: const Text('Try Again'),
         ),
@@ -1230,14 +1266,16 @@ class _BucketPicker extends ConsumerWidget {
       children: [
         const Icon(Icons.storage_rounded, size: 48),
         const SizedBox(height: 16),
-        Text('Select R2 Bucket',
-            style: const TextStyle(
-                fontSize: 18, fontWeight: FontWeight.bold)),
+        Text(
+          'Select R2 Bucket',
+          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+        ),
         const SizedBox(height: 8),
-        Text('Choose the bucket to use as the backup destination.',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-                color: cs.onSurface.withValues(alpha: 0.6))),
+        Text(
+          'Choose the bucket to use as the backup destination.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: cs.onSurface.withValues(alpha: 0.6)),
+        ),
         const SizedBox(height: 20),
         ...buckets.map(
           (b) => Card(
@@ -1245,16 +1283,14 @@ class _BucketPicker extends ConsumerWidget {
             child: ListTile(
               leading: const Icon(Icons.folder_rounded),
               title: Text(b.bucketName),
-              subtitle: Text(b.accountId,
-                  style: const TextStyle(fontSize: 11)),
+              subtitle: Text(b.accountId, style: const TextStyle(fontSize: 11)),
               onTap: () => controller.selectBucket(b.bucketName),
             ),
           ),
         ),
         const SizedBox(height: 12),
         TextButton(
-          onPressed: () =>
-              ref.read(oAuthControllerProvider.notifier).cancel(),
+          onPressed: () => ref.read(oAuthControllerProvider.notifier).cancel(),
           child: const Text('Cancel'),
         ),
       ],

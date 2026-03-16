@@ -3,25 +3,269 @@ import 'bridge.dart';
 
 part 'repository.g.dart';
 
+int _parseInt(dynamic raw) {
+  if (raw is int) return raw;
+  if (raw is num) return raw.toInt();
+  if (raw is String) return int.tryParse(raw.trim()) ?? 0;
+  return 0;
+}
+
+double _parseDouble(dynamic raw) {
+  if (raw is double) return raw;
+  if (raw is num) return raw.toDouble();
+  if (raw is String) return double.tryParse(raw.trim()) ?? 0;
+  return 0;
+}
+
+bool _parseBool(dynamic raw) {
+  if (raw is bool) return raw;
+  if (raw is num) return raw != 0;
+  if (raw is String) return raw.toLowerCase() == 'true';
+  return false;
+}
+
+List<String> _normalizeStringList(Iterable<String> values) {
+  final seen = <String>{};
+  final result = <String>[];
+  for (final raw in values) {
+    final value = raw.trim();
+    if (value.isEmpty || !seen.add(value)) continue;
+    result.add(value);
+  }
+  return result;
+}
+
+class BackupRequest {
+  final List<String> sources;
+  final String password;
+  final List<String> tags;
+  final List<String> includePatterns;
+  final List<String> excludePatterns;
+  final List<String> excludePaths;
+  final List<String> excludeIfPresent;
+  final bool skipIfUnchanged;
+  final bool dryRun;
+  final bool oneFileSystem;
+  final bool caseInsensitiveMatch;
+  final String excludeLargerThan;
+
+  const BackupRequest({
+    required this.sources,
+    required this.password,
+    this.tags = const [],
+    this.includePatterns = const [],
+    this.excludePatterns = const [],
+    this.excludePaths = const [],
+    this.excludeIfPresent = const [],
+    this.skipIfUnchanged = false,
+    this.dryRun = false,
+    this.oneFileSystem = false,
+    this.caseInsensitiveMatch = false,
+    this.excludeLargerThan = '',
+  });
+
+  BackupRequest copyWith({
+    List<String>? sources,
+    String? password,
+    List<String>? tags,
+    List<String>? includePatterns,
+    List<String>? excludePatterns,
+    List<String>? excludePaths,
+    List<String>? excludeIfPresent,
+    bool? skipIfUnchanged,
+    bool? dryRun,
+    bool? oneFileSystem,
+    bool? caseInsensitiveMatch,
+    String? excludeLargerThan,
+  }) => BackupRequest(
+    sources: sources ?? this.sources,
+    password: password ?? this.password,
+    tags: tags ?? this.tags,
+    includePatterns: includePatterns ?? this.includePatterns,
+    excludePatterns: excludePatterns ?? this.excludePatterns,
+    excludePaths: excludePaths ?? this.excludePaths,
+    excludeIfPresent: excludeIfPresent ?? this.excludeIfPresent,
+    skipIfUnchanged: skipIfUnchanged ?? this.skipIfUnchanged,
+    dryRun: dryRun ?? this.dryRun,
+    oneFileSystem: oneFileSystem ?? this.oneFileSystem,
+    caseInsensitiveMatch: caseInsensitiveMatch ?? this.caseInsensitiveMatch,
+    excludeLargerThan: excludeLargerThan ?? this.excludeLargerThan,
+  );
+
+  Map<String, dynamic> toMap() => {
+    'sources': _normalizeStringList(sources),
+    'password': password.trim(),
+    'tags': _normalizeStringList(tags),
+    'include_patterns': _normalizeStringList(includePatterns),
+    'exclude_patterns': _normalizeStringList(excludePatterns),
+    'exclude_paths': _normalizeStringList(excludePaths),
+    'exclude_if_present': _normalizeStringList(excludeIfPresent),
+    'skip_if_unchanged': skipIfUnchanged,
+    'dry_run': dryRun,
+    'one_file_system': oneFileSystem,
+    'case_insensitive_match': caseInsensitiveMatch,
+    'exclude_larger_than': excludeLargerThan.trim(),
+  };
+}
+
+class BackupProgress {
+  final String messageType;
+  final bool running;
+  final String phase;
+  final int secondsElapsed;
+  final int secondsRemaining;
+  final double percentDone;
+  final int totalFiles;
+  final int filesDone;
+  final int totalBytes;
+  final int bytesDone;
+
+  const BackupProgress({
+    this.messageType = 'status',
+    this.running = false,
+    this.phase = '',
+    this.secondsElapsed = 0,
+    this.secondsRemaining = 0,
+    this.percentDone = 0,
+    this.totalFiles = 0,
+    this.filesDone = 0,
+    this.totalBytes = 0,
+    this.bytesDone = 0,
+  });
+
+  factory BackupProgress.fromMap(Map<String, dynamic> map) {
+    final percent = _parseDouble(map['percent_done']).clamp(0, 1).toDouble();
+    return BackupProgress(
+      messageType: (map['message_type'] as String?)?.trim().isNotEmpty == true
+          ? map['message_type'] as String
+          : 'status',
+      running: _parseBool(map['running']),
+      phase: (map['phase'] as String?)?.trim() ?? '',
+      secondsElapsed: _parseInt(map['seconds_elapsed']),
+      secondsRemaining: _parseInt(map['seconds_remaining']),
+      percentDone: percent,
+      totalFiles: _parseInt(map['total_files']),
+      filesDone: _parseInt(map['files_done']),
+      totalBytes: _parseInt(map['total_bytes']),
+      bytesDone: _parseInt(map['bytes_done']),
+    );
+  }
+
+  BackupProgress copyWith({
+    String? messageType,
+    bool? running,
+    String? phase,
+    int? secondsElapsed,
+    int? secondsRemaining,
+    double? percentDone,
+    int? totalFiles,
+    int? filesDone,
+    int? totalBytes,
+    int? bytesDone,
+  }) => BackupProgress(
+    messageType: messageType ?? this.messageType,
+    running: running ?? this.running,
+    phase: phase ?? this.phase,
+    secondsElapsed: secondsElapsed ?? this.secondsElapsed,
+    secondsRemaining: secondsRemaining ?? this.secondsRemaining,
+    percentDone: percentDone ?? this.percentDone,
+    totalFiles: totalFiles ?? this.totalFiles,
+    filesDone: filesDone ?? this.filesDone,
+    totalBytes: totalBytes ?? this.totalBytes,
+    bytesDone: bytesDone ?? this.bytesDone,
+  );
+}
+
+abstract final class ResticExitCode {
+  static const int success = 0;
+  static const int failure = 1;
+  static const int goRuntimeError = 2;
+  static const int incompleteSourceData = 3;
+  static const int repositoryDoesNotExist = 10;
+  static const int repositoryLocked = 11;
+  static const int wrongPassword = 12;
+  static const int interrupted = 130;
+
+  static const Set<int> knownValues = {
+    success,
+    failure,
+    goRuntimeError,
+    incompleteSourceData,
+    repositoryDoesNotExist,
+    repositoryLocked,
+    wrongPassword,
+    interrupted,
+  };
+
+  static bool isKnown(int code) => knownValues.contains(code);
+}
+
 // ── Typed FFI exception ───────────────────────────────────────────────────────
 class FfiException implements Exception {
   final String message;
   final String? code;
+  final int? exitCode;
 
-  const FfiException(this.message, {this.code});
+  const FfiException(this.message, {this.code, this.exitCode});
+
+  bool get isWrongPassword =>
+      code == 'WRONG_PASSWORD' ||
+      code == 'AUTH_ERROR' ||
+      exitCode == ResticExitCode.wrongPassword;
+
+  bool get isRepositoryMissing =>
+      code == 'NOT_INITIALIZED' ||
+      code == 'REPOSITORY_DOES_NOT_EXIST' ||
+      exitCode == ResticExitCode.repositoryDoesNotExist;
+
+  bool get isRepositoryLocked =>
+      code == 'REPOSITORY_LOCKED' ||
+      exitCode == ResticExitCode.repositoryLocked;
+
+  bool get isInterrupted => exitCode == ResticExitCode.interrupted;
+
+  bool get isIncompleteSourceData =>
+      code == 'INCOMPLETE_SOURCE_DATA' ||
+      exitCode == ResticExitCode.incompleteSourceData;
 
   @override
-  String toString() => code != null ? '[$code] $message' : message;
+  String toString() {
+    final labels = <String>[];
+    if (code != null) labels.add(code!);
+    if (exitCode != null) labels.add('exit $exitCode');
+    return labels.isEmpty ? message : '[${labels.join(', ')}] $message';
+  }
+}
+
+int? _parseExitCode(dynamic raw) {
+  if (raw is int) return raw;
+  if (raw is num) return raw.toInt();
+  if (raw is String) return int.tryParse(raw.trim());
+  return null;
 }
 
 void _require(Map<String, dynamic> result, String context) {
-  if (result['success'] != true) {
-    final msg = (result['error'] as String?)?.trim();
+  final hasExitCode = result.containsKey('exit_code');
+  final exitCode = _parseExitCode(result['exit_code']);
+  final hasMalformedExitCode = hasExitCode && exitCode == null;
+  final hasKnownExitCode = exitCode != null && ResticExitCode.isKnown(exitCode);
+  final exitCodeIndicatesFailure =
+      hasExitCode &&
+      (hasMalformedExitCode ||
+          !hasKnownExitCode ||
+          exitCode != ResticExitCode.success);
+
+  if (result['success'] != true || exitCodeIndicatesFailure) {
+    final rawMessage = (result['error'] as String?)?.trim();
     final code = result['code'] as String?;
-    throw FfiException(
-      msg?.isNotEmpty == true ? msg! : '$context failed (unknown error)',
-      code: code,
-    );
+    final message = rawMessage?.isNotEmpty == true
+        ? rawMessage!
+        : hasMalformedExitCode
+        ? '$context failed (unexpected restic exit code: ${result['exit_code']})'
+        : exitCode != null
+        ? '$context failed with restic exit code $exitCode'
+        : '$context failed (unknown error)';
+    throw FfiException(message, code: code, exitCode: exitCode);
   }
 }
 
@@ -56,10 +300,17 @@ class FFIRepository {
   /// Returns snapshot data: `{snapshot_id, size, files}`.
   /// Throws [FfiException] on any backend error so callers don't have to
   /// inspect the returned map — every failure path is surfaced.
-  Future<Map<String, dynamic>> backup(String source, String password) async {
-    final result = await FFIBridge.backup(source, password);
+  Future<Map<String, dynamic>> backup(BackupRequest request) async {
+    final result = await FFIBridge.backup(request.toMap());
     _require(result, 'backup');
     return result['data'] as Map<String, dynamic>? ?? result;
+  }
+
+  Future<BackupProgress> getBackupProgress() async {
+    final result = await FFIBridge.getBackupProgress();
+    _require(result, 'getBackupProgress');
+    final data = result['data'] as Map<String, dynamic>? ?? result;
+    return BackupProgress.fromMap(data);
   }
 
   Future<Map<String, dynamic>> restore(
@@ -115,8 +366,7 @@ class FFIRepository {
     String filePath,
     String password,
   ) async {
-    final result =
-        await FFIBridge.extractFile(snapshotID, filePath, password);
+    final result = await FFIBridge.extractFile(snapshotID, filePath, password);
     _require(result, 'extractFile');
     return (result['data'] as Map<String, dynamic>)['local_path'] as String;
   }
