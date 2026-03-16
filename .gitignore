@@ -13,6 +13,9 @@ go/library.h
 # ─── Flutter / Dart ───────────────────────────────────────────────────────────
 frontend/.dart_tool/
 frontend/build/
+frontend/librestic_ffi.dylib
+frontend/*.dylib
+frontend/*.so
 frontend/.flutter-plugins
 frontend/.flutter-plugins-dependencies
 frontend/.packages
