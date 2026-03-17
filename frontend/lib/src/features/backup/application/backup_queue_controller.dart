@@ -5,8 +5,8 @@ import 'package:path/path.dart' as p;
 
 import '../../../core/ffi/repository.dart';
 import '../../../core/notifications/local_notification_service.dart';
-import '../../dashboard/application/dashboard_controller.dart';
-import '../../dashboard/data/repository_config_service.dart';
+import '../../dashboard/application/repository_browser_controller.dart';
+import '../../dashboard/domain/repository_config.dart';
 
 enum BackupQueueJobStatus { queued, connecting, archiving, succeeded, failed }
 
@@ -29,6 +29,7 @@ extension BackupQueueJobStatusX on BackupQueueJobStatus {
 
 class BackupQueueJob {
   final String id;
+  final RepositoryConfig repository;
   final BackupRequest request;
   final BackupQueueJobStatus status;
   final BackupProgress progress;
@@ -40,6 +41,7 @@ class BackupQueueJob {
 
   const BackupQueueJob({
     required this.id,
+    required this.repository,
     required this.request,
     required this.status,
     this.progress = const BackupProgress(),
@@ -59,6 +61,7 @@ class BackupQueueJob {
     DateTime? finishedAt,
   }) => BackupQueueJob(
     id: id,
+    repository: repository,
     request: request,
     status: status ?? this.status,
     progress: progress ?? this.progress,
@@ -150,7 +153,10 @@ class BackupQueueController extends Notifier<BackupQueueState> {
     return const BackupQueueState();
   }
 
-  Future<String> enqueue(BackupRequest request) async {
+  Future<String> enqueue(
+    BackupRequest request, {
+    required RepositoryConfig repository,
+  }) async {
     if (request.sources
         .map((path) => path.trim())
         .where((path) => path.isNotEmpty)
@@ -170,6 +176,7 @@ class BackupQueueController extends Notifier<BackupQueueState> {
 
     final job = BackupQueueJob(
       id: DateTime.now().microsecondsSinceEpoch.toString(),
+      repository: repository,
       request: request,
       status: BackupQueueJobStatus.queued,
       createdAt: DateTime.now(),
@@ -220,22 +227,14 @@ class BackupQueueController extends Notifier<BackupQueueState> {
 
   Future<void> _runJob(String jobId) async {
     final repo = ref.read(ffiRepositoryProvider);
-    final configService = ref.read(repositoryConfigServiceProvider);
     final notificationService = ref.read(localNotificationServiceProvider);
 
     _setActiveJob(jobId);
     _updateJob(jobId, status: BackupQueueJobStatus.connecting);
 
     try {
-      final repos = await configService.getRepositories();
-      if (repos.isEmpty) {
-        throw const FfiException(
-          'No repository configured. Please set up a repository first.',
-          code: 'NO_REPO',
-        );
-      }
-
-      final repoConfig = repos.first;
+      final job = _jobById(jobId)!;
+      final repoConfig = job.repository;
       final effectiveRemote = repoConfig.remoteName.isNotEmpty
           ? repoConfig.remoteName
           : (repoConfig.type == 'local' ? '' : repoConfig.type);
@@ -246,7 +245,6 @@ class BackupQueueController extends Notifier<BackupQueueState> {
       await _refreshProgress(jobId, repo, forceNotification: true);
       _startProgressPolling(jobId, repo);
 
-      final job = _jobById(jobId)!;
       final data = await repo.backup(job.request);
       await _refreshProgress(jobId, repo, forceNotification: true);
 
@@ -273,7 +271,9 @@ class BackupQueueController extends Notifier<BackupQueueState> {
         success: true,
       );
 
-      ref.invalidate(dashboardControllerProvider);
+      ref.invalidate(repositoriesProvider);
+      ref.invalidate(repositorySnapshotsProvider);
+      ref.invalidate(repositoryStatsProvider);
     } on FfiException catch (error) {
       final failedJob = _updateJob(
         jobId,

@@ -76,14 +76,13 @@ class BackupController extends _$BackupController {
       // ── Step 1: load config and (re)connect the backend ───────────────────
       state = AsyncData(const BackupState(step: BackupStep.connecting));
 
-      final repos = await configService.getRepositories();
-      if (repos.isEmpty) {
+      final repoConfig = await configService.getSelectedRepository();
+      if (repoConfig == null) {
         throw const FfiException(
           'No repository configured. Please set up a repository first.',
           code: 'NO_REPO',
         );
       }
-      final repoConfig = repos.first;
       final effectiveRemote = repoConfig.remoteName.isNotEmpty
           ? repoConfig.remoteName
           : (repoConfig.type == 'local' ? '' : repoConfig.type);

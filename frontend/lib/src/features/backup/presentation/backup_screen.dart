@@ -3,11 +3,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/ffi/repository.dart';
 import '../../dashboard/data/repository_config_service.dart';
+import '../../dashboard/domain/repository_config.dart';
 import '../application/backup_queue_controller.dart';
 import 'backup_queue_panel.dart';
 
 class BackupScreen extends ConsumerStatefulWidget {
-  const BackupScreen({super.key});
+  final RepositoryConfig? repository;
+
+  const BackupScreen({super.key, this.repository});
 
   @override
   ConsumerState<BackupScreen> createState() => _BackupScreenState();
@@ -40,6 +43,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   bool _loadingTags = false;
   bool _submitting = false;
   bool _showSourceRequirement = false;
+  RepositoryConfig? _resolvedRepository;
 
   static final RegExp _sizeValuePattern = RegExp(
     r'^\d+(?:\.\d+)?\s*(?:[kKmMgGtTpP]i?[bB]?|[bB])?$',
@@ -52,13 +56,30 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   }
 
   Future<void> _prefillPassword() async {
-    final repos = await ref
-        .read(repositoryConfigServiceProvider)
-        .getRepositories();
-    if (mounted && repos.isNotEmpty && _passwordController.text.isEmpty) {
-      setState(() => _passwordController.text = repos.first.password);
-      await _loadTagSuggestions(repos.first.password);
+    final repository =
+        widget.repository ??
+        await ref.read(repositoryConfigServiceProvider).getSelectedRepository();
+    if (!mounted || repository == null) return;
+
+    setState(() {
+      _resolvedRepository = repository;
+      if (_passwordController.text.isEmpty) {
+        _passwordController.text = repository.password;
+      }
+    });
+
+    await _loadTagSuggestions(repository.password);
+  }
+
+  Future<RepositoryConfig?> _getActiveRepository() async {
+    if (_resolvedRepository != null) return _resolvedRepository;
+    final repository =
+        widget.repository ??
+        await ref.read(repositoryConfigServiceProvider).getSelectedRepository();
+    if (mounted && repository != null) {
+      setState(() => _resolvedRepository = repository);
     }
+    return repository;
   }
 
   @override
@@ -109,12 +130,8 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
 
     setState(() => _loadingTags = true);
     try {
-      final repos = await ref
-          .read(repositoryConfigServiceProvider)
-          .getRepositories();
-      if (repos.isEmpty) return;
-
-      final repoConfig = repos.first;
+      final repoConfig = await _getActiveRepository();
+      if (repoConfig == null) return;
       final effectiveRemote = repoConfig.remoteName.isNotEmpty
           ? repoConfig.remoteName
           : (repoConfig.type == 'local' ? '' : repoConfig.type);
@@ -125,9 +142,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       final foundTags = <String>{};
       for (final snapshotId in snapshotIds) {
         try {
-          final snapshot = await repo.getSnapshot(
-            snapshotId,
-            effectivePassword,
+          final result = await repo.getSnapshot(snapshotId, effectivePassword);
+          final snapshot = Map<String, dynamic>.from(
+            result['data'] as Map? ?? result,
           );
           for (final tag in List<String>.from(
             snapshot['tags'] as List? ?? const [],
@@ -272,6 +289,65 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     return null;
   }
 
+  List<String> _buildInclusionSummary() {
+    final items = <String>[
+      '${_sources.length} source ${_sources.length == 1 ? 'root' : 'roots'} selected',
+    ];
+
+    if (_includePatterns.isEmpty) {
+      items.add('All paths under selected sources');
+    } else {
+      for (final pattern in _includePatterns) {
+        items.add('Include: $pattern');
+      }
+    }
+
+    return items;
+  }
+
+  List<String> _buildEffectiveExclusionSummary() {
+    final items = <String>[];
+
+    if (_excludePatterns.isNotEmpty) {
+      for (final pattern in _excludePatterns) {
+        items.add('Exclude: $pattern');
+      }
+    }
+    if (_excludePaths.isNotEmpty) {
+      for (final path in _excludePaths) {
+        items.add('Path: $path');
+      }
+    }
+    if (_excludeIfPresent.isNotEmpty) {
+      for (final marker in _excludeIfPresent) {
+        items.add('Marker: $marker');
+      }
+    }
+    if (_oneFileSystem) {
+      items.add('One filesystem');
+    }
+
+    final maxSize = _excludeLargerThanController.text.trim();
+    if (maxSize.isNotEmpty) {
+      items.add('Max size: $maxSize');
+    }
+
+    if (_caseInsensitiveMatch &&
+        (_includePatterns.isNotEmpty || _excludePatterns.isNotEmpty)) {
+      items.add('Case-insensitive patterns');
+    }
+
+    return items;
+  }
+
+  List<String> _buildSnapshotBehaviorSummary() {
+    return [
+      _skipIfUnchanged ? 'Skip unchanged snapshots' : 'Always create snapshot',
+      _dryRun ? 'Dry run' : 'Write snapshot',
+      ..._selectedTags.map((tag) => 'Tag: $tag'),
+    ];
+  }
+
   void _tryAddControllerValue(
     List<String> items,
     TextEditingController controller,
@@ -319,9 +395,17 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
 
     setState(() => _submitting = true);
     try {
+      final repository = await _getActiveRepository();
+      if (repository == null) {
+        throw const FfiException(
+          'No repository configured. Please select or create a repository first.',
+          code: 'NO_REPO',
+        );
+      }
+
       final jobId = await ref
           .read(backupQueueControllerProvider.notifier)
-          .enqueue(request);
+          .enqueue(request, repository: repository);
 
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -349,6 +433,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     final theme = Theme.of(context);
     final activeJob = queueState.activeJob;
     final isLoading = _submitting;
+    final inclusionSummary = _buildInclusionSummary();
+    final effectiveExclusions = _buildEffectiveExclusionSummary();
+    final snapshotBehavior = _buildSnapshotBehaviorSummary();
 
     return Scaffold(
       appBar: AppBar(title: const Text('New Backup')),
@@ -388,7 +475,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            'Build a backup set with multiple sources, filters, and tags.',
+                            _resolvedRepository == null
+                                ? 'Build a backup set with multiple sources, filters, and tags.'
+                                : 'Target repository: ${_resolvedRepository!.name}',
                             style: TextStyle(
                               color: cs.onSurface.withValues(alpha: 0.6),
                               fontSize: 13,
@@ -792,6 +881,48 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
               ),
               const SizedBox(height: 16),
 
+              _SectionCard(
+                title: 'Effective Filter Summary',
+                subtitle:
+                    'Review the exact scope and exclusions that will apply when this job runs.',
+                titleAction: _InfoIconButton(
+                  isOpen: _isInfoPanelOpen('filterSummary'),
+                  onPressed: () => _toggleInfoPanel('filterSummary'),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (_isInfoPanelOpen('filterSummary')) ...[
+                      const _InlineInfoNote(
+                        icon: Icons.preview_rounded,
+                        title: 'Pre-queue verification',
+                        message:
+                            'This summary combines your source roots, include rules, exclusion rules, and snapshot flags so you can confirm the effective backup shape before adding the job to the queue.',
+                        compact: true,
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    _SummaryGroup(
+                      title: 'Included scope',
+                      entries: inclusionSummary,
+                    ),
+                    const SizedBox(height: 14),
+                    _SummaryGroup(
+                      title: 'Effective exclusions',
+                      entries: effectiveExclusions,
+                      emptyLabel:
+                          'No exclusions configured. All files under the selected scope remain eligible.',
+                    ),
+                    const SizedBox(height: 14),
+                    _SummaryGroup(
+                      title: 'Snapshot behavior',
+                      entries: snapshotBehavior,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+
               // ── Password field ────────────────────────────────────────────
               TextFormField(
                 controller: _passwordController,
@@ -1046,6 +1177,73 @@ class _PatternEditor extends StatelessWidget {
           emptyLabel: 'No values added.',
           onDeleted: enabled ? onDelete : null,
         ),
+      ],
+    );
+  }
+}
+
+class _SummaryGroup extends StatelessWidget {
+  final String title;
+  final List<String> entries;
+  final String? emptyLabel;
+
+  const _SummaryGroup({
+    required this.title,
+    required this.entries,
+    this.emptyLabel,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final hasEntries = entries.isNotEmpty;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: theme.textTheme.titleSmall?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 8),
+        if (hasEntries)
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: entries
+                .map(
+                  (entry) => Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: cs.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: cs.outlineVariant.withValues(alpha: 0.8),
+                      ),
+                    ),
+                    child: Text(
+                      entry,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                )
+                .toList(),
+          )
+        else
+          Text(
+            emptyLabel ?? 'Nothing configured.',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: cs.onSurface.withValues(alpha: 0.62),
+            ),
+          ),
       ],
     );
   }

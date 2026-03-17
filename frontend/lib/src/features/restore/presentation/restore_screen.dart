@@ -2,10 +2,13 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../dashboard/data/repository_config_service.dart';
+import '../../dashboard/domain/repository_config.dart';
 import '../application/restore_controller.dart';
 
 class RestoreScreen extends ConsumerStatefulWidget {
-  const RestoreScreen({super.key});
+  final RepositoryConfig? repository;
+
+  const RestoreScreen({super.key, this.repository});
 
   @override
   ConsumerState<RestoreScreen> createState() => _RestoreScreenState();
@@ -17,6 +20,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
   final _destController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _obscurePassword = true;
+  RepositoryConfig? _resolvedRepository;
 
   @override
   void initState() {
@@ -25,12 +29,32 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
   }
 
   Future<void> _prefillPassword() async {
-    final repos = await ref
+    final repository =
+        widget.repository ??
+        await ref.read(repositoryConfigServiceProvider).getSelectedRepository();
+    if (!mounted || repository == null) return;
+
+    setState(() {
+      _resolvedRepository = repository;
+      if (_passwordController.text.isEmpty) {
+        _passwordController.text = repository.password;
+      }
+    });
+    await ref
         .read(repositoryConfigServiceProvider)
-        .getRepositories();
-    if (mounted && repos.isNotEmpty && _passwordController.text.isEmpty) {
-      setState(() => _passwordController.text = repos.first.password);
+        .setSelectedRepositoryId(repository.id);
+    ref.invalidate(availableSnapshotsProvider);
+  }
+
+  Future<RepositoryConfig?> _getActiveRepository() async {
+    if (_resolvedRepository != null) return _resolvedRepository;
+    final repository =
+        widget.repository ??
+        await ref.read(repositoryConfigServiceProvider).getSelectedRepository();
+    if (mounted && repository != null) {
+      setState(() => _resolvedRepository = repository);
     }
+    return repository;
   }
 
   Future<void> _pickDest() async {
@@ -97,6 +121,20 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
 
   Future<void> _submit() async {
     if (_formKey.currentState!.validate() && _selectedSnapshotId != null) {
+      final repository = await _getActiveRepository();
+      if (repository == null) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No repository configured')),
+        );
+        return;
+      }
+
+      await ref
+          .read(repositoryConfigServiceProvider)
+          .setSelectedRepositoryId(repository.id);
+      ref.invalidate(availableSnapshotsProvider);
+
       await ref
           .read(restoreControllerProvider.notifier)
           .performRestore(
@@ -193,7 +231,9 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            'Select a snapshot and choose where to restore.',
+                            _resolvedRepository == null
+                                ? 'Select a snapshot and choose where to restore.'
+                                : 'Repository: ${_resolvedRepository!.name}',
                             style: TextStyle(
                               color: colorScheme.onSurface.withValues(
                                 alpha: 0.6,

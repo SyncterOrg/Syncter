@@ -3,9 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../auth/data/sync_client_service.dart';
 import '../../auth/presentation/login_screen.dart';
+import '../../dashboard/application/repository_browser_controller.dart';
 import '../../dashboard/data/repository_config_service.dart';
-import '../../setup/presentation/setup_screen.dart';
-import '../../../core/ffi/repository.dart';
+import '../../dashboard/domain/repository_config.dart';
+import 'repository_settings_screen.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -15,12 +16,6 @@ class SettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
-  bool _isCheckingHealth = false;
-  String? _healthResult;
-
-  bool _isPruning = false;
-  String? _pruneResult;
-
   @override
   Widget build(BuildContext context) {
     final userAsync = ref.watch(authControllerProvider);
@@ -29,9 +24,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final colorScheme = theme.colorScheme;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Settings'),
-      ),
+      appBar: AppBar(title: const Text('Global Settings')),
       body: ListView(
         padding: const EdgeInsets.symmetric(vertical: 8),
         children: [
@@ -52,7 +45,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 onTap: () {
                   Navigator.of(context).push(
                     MaterialPageRoute(
-                        builder: (context) => const LoginScreen()),
+                      builder: (context) => const LoginScreen(),
+                    ),
                   );
                 },
               ),
@@ -68,15 +62,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       child: Text(
                         user.email[0].toUpperCase(),
                         style: TextStyle(
-                            color: colorScheme.primary,
-                            fontWeight: FontWeight.bold),
+                          color: colorScheme.primary,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ),
                     title: Text(user.email),
                     subtitle: const Text('Logged in'),
                     trailing: Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 4),
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
                       decoration: BoxDecoration(
                         color: Colors.green.withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(12),
@@ -84,12 +81,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       child: const Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.check_circle,
-                              color: Colors.green, size: 14),
+                          Icon(
+                            Icons.check_circle,
+                            color: Colors.green,
+                            size: 14,
+                          ),
                           SizedBox(width: 4),
-                          Text('Connected',
-                              style: TextStyle(
-                                  color: Colors.green, fontSize: 12)),
+                          Text(
+                            'Connected',
+                            style: TextStyle(color: Colors.green, fontSize: 12),
+                          ),
                         ],
                       ),
                     ),
@@ -111,64 +112,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
           const SizedBox(height: 16),
 
-          // ─── Repository Management ───
-          _buildSectionHeader(
-              context, 'Repository Management', Icons.folder_outlined),
+          // ─── Repositories ───
+          _buildSectionHeader(context, 'Repositories', Icons.folder_outlined),
 
           Card(
             margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            child: Column(
-              children: [
-                // Health Check
-                ListTile(
-                  leading: Icon(Icons.health_and_safety_outlined,
-                      color: _healthResult == null
-                          ? null
-                          : (_healthResult == 'healthy'
-                              ? Colors.green
-                              : Colors.orange)),
-                  title: const Text('Repository Health Check'),
-                  subtitle: Text(_healthResult != null
-                      ? 'Status: $_healthResult'
-                      : 'Verify repository integrity'),
-                  trailing: _isCheckingHealth
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child:
-                              CircularProgressIndicator(strokeWidth: 2))
-                      : IconButton(
-                          icon: const Icon(Icons.play_arrow_rounded),
-                          onPressed: _runHealthCheck,
-                        ),
-                ),
-                const Divider(height: 1),
-                // Prune
-                ListTile(
-                  leading: Icon(Icons.cleaning_services_outlined,
-                      color: _pruneResult != null ? Colors.green : null),
-                  title: const Text('Prune Unused Data'),
-                  subtitle: Text(_pruneResult != null
-                      ? _pruneResult!
-                      : 'Reclaim storage space'),
-                  trailing: _isPruning
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child:
-                              CircularProgressIndicator(strokeWidth: 2))
-                      : IconButton(
-                          icon: const Icon(Icons.play_arrow_rounded),
-                          onPressed: () => _showPruneDialog(context),
-                        ),
-                ),
-              ],
+            child: ListTile(
+              leading: Icon(Icons.tune_rounded, color: colorScheme.primary),
+              title: const Text('Global repository preferences'),
+              subtitle: const Text(
+                'Choose an active repository and open per-repository settings.',
+              ),
             ),
           ),
 
           const SizedBox(height: 8),
 
-          // Repository List
           _buildRepositoryList(context, ref),
 
           const SizedBox(height: 16),
@@ -182,14 +141,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 onPressed: () async {
                   await ref.read(authControllerProvider.notifier).logout();
                   if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Logged out')),
-                    );
+                    ScaffoldMessenger.of(
+                      context,
+                    ).showSnackBar(const SnackBar(content: Text('Logged out')));
                   }
                 },
                 icon: const Icon(Icons.logout, color: Colors.red),
-                label: const Text('Logout',
-                    style: TextStyle(color: Colors.red)),
+                label: const Text(
+                  'Logout',
+                  style: TextStyle(color: Colors.red),
+                ),
                 style: OutlinedButton.styleFrom(
                   side: const BorderSide(color: Colors.red),
                 ),
@@ -202,21 +163,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Widget _buildSectionHeader(
-      BuildContext context, String title, IconData icon) {
+    BuildContext context,
+    String title,
+    IconData icon,
+  ) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
       child: Row(
         children: [
-          Icon(icon,
-              size: 18,
-              color: Theme.of(context).colorScheme.primary),
+          Icon(icon, size: 18, color: Theme.of(context).colorScheme.primary),
           const SizedBox(width: 8),
           Text(
             title,
             style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w600,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
+              fontWeight: FontWeight.w600,
+              color: Theme.of(context).colorScheme.primary,
+            ),
           ),
         ],
       ),
@@ -236,6 +198,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
           child: Column(
             children: repos.map((repo) {
+              final isSelected =
+                  ref.watch(selectedRepositoryIdProvider) == repo.id;
               return ListTile(
                 leading: Icon(
                   repo.type == 'local'
@@ -244,14 +208,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ),
                 title: Text(repo.name),
                 subtitle: Text(
-                  repo.path,
+                  isSelected ? 'Active • ${repo.path}' : repo.path,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
+                onTap: () => _openRepositorySettings(context, ref, repo),
                 trailing: IconButton(
-                  icon: const Icon(Icons.delete_outline,
-                      color: Colors.red, size: 20),
-                  onPressed: () => _confirmDeleteRepo(context, ref, repo.id),
+                  icon: const Icon(Icons.chevron_right_rounded),
+                  onPressed: () => _openRepositorySettings(context, ref, repo),
                 ),
               );
             }).toList(),
@@ -289,8 +253,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 if (context.mounted) {
                   Navigator.pop(context);
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                        content: Text('Server URL updated')),
+                    const SnackBar(content: Text('Server URL updated')),
                   );
                 }
               },
@@ -302,144 +265,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
   }
 
-  Future<void> _runHealthCheck() async {
-    setState(() {
-      _isCheckingHealth = true;
-      _healthResult = null;
-    });
+  Future<void> _openRepositorySettings(
+    BuildContext context,
+    WidgetRef ref,
+    RepositoryConfig repository,
+  ) async {
+    ref.read(selectedRepositoryIdProvider.notifier).set(repository.id);
+    await ref
+        .read(repositoryConfigServiceProvider)
+        .setSelectedRepositoryId(repository.id);
+    ref.invalidate(repositoriesProvider);
 
-    try {
-      // Get password from the first configured repo
-      final repos = await ref
-          .read(repositoryConfigServiceProvider)
-          .getRepositories();
-      if (repos.isEmpty) {
-        setState(() {
-          _isCheckingHealth = false;
-          _healthResult = 'No repository configured';
-        });
-        return;
-      }
-
-      final result =
-          await ref.read(ffiRepositoryProvider).check(repos.first.password);
-      final healthy = result['healthy'] ?? result['data']?['healthy'] ?? false;
-      setState(() {
-        _isCheckingHealth = false;
-        _healthResult = healthy ? 'healthy' : 'issues found';
-      });
-    } catch (e) {
-      setState(() {
-        _isCheckingHealth = false;
-        _healthResult = 'error: $e';
-      });
-    }
-  }
-
-  void _showPruneDialog(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: const Text('Prune Repository'),
-          content: const Text(
-            'This will remove unused data from the repository to reclaim storage space. '
-            'This operation is safe and will not affect your snapshots.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                Navigator.pop(context);
-                _runPrune();
-              },
-              child: const Text('Prune'),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  Future<void> _runPrune() async {
-    setState(() {
-      _isPruning = true;
-      _pruneResult = null;
-    });
-
-    try {
-      final repos = await ref
-          .read(repositoryConfigServiceProvider)
-          .getRepositories();
-      if (repos.isEmpty) {
-        setState(() {
-          _isPruning = false;
-          _pruneResult = 'No repository configured';
-        });
-        return;
-      }
-
-      await ref
-          .read(ffiRepositoryProvider)
-          .prune(repos.first.password, '5');
-      setState(() {
-        _isPruning = false;
-        _pruneResult = 'Prune completed successfully';
-      });
-    } catch (e) {
-      setState(() {
-        _isPruning = false;
-        _pruneResult = 'Error: $e';
-      });
-    }
-  }
-
-  void _confirmDeleteRepo(
-      BuildContext context, WidgetRef ref, String repoId) {
-    final outerContext = context;
-    showDialog(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: const Text('Remove Repository'),
-          content: const Text(
-            'This will permanently delete the repository directory and all '
-            'backup data stored inside it. This cannot be undone.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: Colors.red,
-              ),
-              onPressed: () async {
-                await ref
-                    .read(repositoryConfigServiceProvider)
-                    .removeRepository(repoId);
-                if (dialogContext.mounted) Navigator.pop(dialogContext);
-                final hasRepos = await ref
-                    .read(repositoryConfigServiceProvider)
-                    .hasRepositories();
-                if (!hasRepos && outerContext.mounted) {
-                  Navigator.of(outerContext).pushAndRemoveUntil(
-                    MaterialPageRoute(builder: (_) => const SetupScreen()),
-                    (route) => false,
-                  );
-                } else if (outerContext.mounted) {
-                  setState(() {});
-                }
-              },
-              child: const Text('Remove'),
-            ),
-          ],
-        );
-      },
+    if (!context.mounted) return;
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => RepositorySettingsScreen(repository: repository),
+      ),
     );
   }
 }

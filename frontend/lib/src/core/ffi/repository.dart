@@ -270,9 +270,24 @@ void _require(Map<String, dynamic> result, String context) {
 }
 
 class FFIRepository {
+  String? _connectedRemote;
+  String? _connectedPath;
+
+  bool isConnectedTo(String remote, String path) {
+    return _connectedRemote == remote.trim() && _connectedPath == path.trim();
+  }
+
   Future<void> connect(String remote, String path) async {
+    final normalizedRemote = remote.trim();
+    final normalizedPath = path.trim();
+    if (isConnectedTo(normalizedRemote, normalizedPath)) {
+      return;
+    }
+
     final result = await FFIBridge.connect(remote, path);
     _require(result, 'connect');
+    _connectedRemote = normalizedRemote;
+    _connectedPath = normalizedPath;
   }
 
   Future<void> initRepository(
@@ -335,7 +350,9 @@ class FFIRepository {
   }
 
   Future<void> disconnect() async {
-    return FFIBridge.disconnect();
+    await FFIBridge.disconnect();
+    _connectedRemote = null;
+    _connectedPath = null;
   }
 
   /// Registers a new rclone remote by writing [config] key-value pairs to the
