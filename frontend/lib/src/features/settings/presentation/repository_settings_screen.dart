@@ -5,6 +5,7 @@ import '../../../core/ffi/repository.dart';
 import '../../dashboard/application/repository_browser_controller.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/domain/repository_config.dart';
+import '../data/backup_defaults_service.dart';
 import '../../setup/presentation/setup_screen.dart';
 
 class RepositorySettingsScreen extends ConsumerStatefulWidget {
@@ -19,6 +20,7 @@ class RepositorySettingsScreen extends ConsumerStatefulWidget {
 
 class _RepositorySettingsScreenState
     extends ConsumerState<RepositorySettingsScreen> {
+  late RepositoryConfig _repository;
   bool _isCheckingHealth = false;
   String? _healthResult;
 
@@ -26,10 +28,16 @@ class _RepositorySettingsScreenState
   String? _pruneResult;
 
   @override
+  void initState() {
+    super.initState();
+    _repository = widget.repository;
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final repository = widget.repository;
+    final repository = _repository;
     final isLocal = repository.type == 'local';
 
     return Scaffold(
@@ -114,6 +122,35 @@ class _RepositorySettingsScreenState
                 ],
               ),
             ),
+          ),
+          FutureBuilder<String>(
+            future: ref
+                .read(backupDefaultsServiceProvider)
+                .getGlobalCompression(),
+            builder: (context, snapshot) {
+              final globalCompression = normalizeBackupCompression(
+                snapshot.data,
+              );
+              final repoCompression = repository.defaultCompression.trim();
+              final effectiveCompression = repoCompression.isEmpty
+                  ? globalCompression
+                  : normalizeBackupCompression(repoCompression);
+
+              return Card(
+                margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                child: ListTile(
+                  leading: const Icon(Icons.compress_rounded),
+                  title: const Text('Default backup compression'),
+                  subtitle: Text(
+                    repoCompression.isEmpty
+                        ? 'Inheriting global default: ${backupCompressionLabel(effectiveCompression)}'
+                        : 'Repository default: ${backupCompressionLabel(effectiveCompression)}',
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => _showCompressionDialog(globalCompression),
+                ),
+              );
+            },
           ),
           _buildSectionHeader(
             context,
@@ -224,7 +261,7 @@ class _RepositorySettingsScreenState
     });
 
     try {
-      final repository = widget.repository;
+      final repository = _repository;
       final effectiveRemote = repository.remoteName.isNotEmpty
           ? repository.remoteName
           : (repository.type == 'local' ? '' : repository.type);
@@ -283,7 +320,7 @@ class _RepositorySettingsScreenState
     });
 
     try {
-      final repository = widget.repository;
+      final repository = _repository;
       final effectiveRemote = repository.remoteName.isNotEmpty
           ? repository.remoteName
           : (repository.type == 'local' ? '' : repository.type);
@@ -324,7 +361,7 @@ class _RepositorySettingsScreenState
               onPressed: () async {
                 await ref
                     .read(repositoryConfigServiceProvider)
-                    .removeRepository(widget.repository.id);
+                    .removeRepository(_repository.id);
                 ref.invalidate(repositoriesProvider);
                 if (dialogContext.mounted) Navigator.pop(dialogContext);
                 final hasRepos = await ref
@@ -343,6 +380,72 @@ class _RepositorySettingsScreenState
               child: const Text('Remove'),
             ),
           ],
+        );
+      },
+    );
+  }
+
+  Future<void> _showCompressionDialog(String globalCompression) async {
+    var selected = _repository.defaultCompression.trim();
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: const Text('Repository Compression Default'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  RadioListTile<String>(
+                    value: '',
+                    groupValue: selected,
+                    title: const Text('Use global default'),
+                    subtitle: Text(backupCompressionLabel(globalCompression)),
+                    onChanged: (value) {
+                      setDialogState(() => selected = value ?? '');
+                    },
+                  ),
+                  ...backupCompressionModes.map(
+                    (mode) => RadioListTile<String>(
+                      value: mode,
+                      groupValue: selected,
+                      title: Text(backupCompressionLabel(mode)),
+                      subtitle: Text(mode),
+                      onChanged: (value) {
+                        if (value == null) return;
+                        setDialogState(() => selected = value);
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: () async {
+                    final updated = _repository.copyWith(
+                      defaultCompression: selected,
+                    );
+                    await ref
+                        .read(repositoryConfigServiceProvider)
+                        .addRepository(updated);
+                    ref.invalidate(repositoriesProvider);
+                    if (!mounted) return;
+                    setState(() => _repository = updated);
+                    if (dialogContext.mounted) {
+                      Navigator.pop(dialogContext);
+                    }
+                  },
+                  child: const Text('Save'),
+                ),
+              ],
+            );
+          },
         );
       },
     );

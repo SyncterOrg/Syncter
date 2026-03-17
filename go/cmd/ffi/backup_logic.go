@@ -239,7 +239,7 @@ func runBackup(req backupRequest) *C.char {
 		fmt.Fprintf(os.Stderr, "[DEBUG RcloneBackup] source stat OK: path=%q isDir=%v size=%d\n", target, fi.IsDir(), fi.Size())
 	}
 
-	repo, err := initRepo(ctx, req.Password)
+	repo, err := initRepoWithCompression(ctx, req.Password, req.Compression)
 	if err != nil {
 		finishBackupProgress("failed", nil)
 		return encodeResticError(err, err.Error(), "REPO_ERROR")
@@ -348,6 +348,7 @@ func runBackup(req backupRequest) *C.char {
 		"tags":               trimUniqueStrings(req.Tags),
 		"sources":            targets,
 		"effective_excludes": snapshotExcludes,
+		"compression":        strings.TrimSpace(req.Compression),
 	}
 
 	if sn == nil {

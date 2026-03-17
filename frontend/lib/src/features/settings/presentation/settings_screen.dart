@@ -6,6 +6,7 @@ import '../../auth/presentation/login_screen.dart';
 import '../../dashboard/application/repository_browser_controller.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/domain/repository_config.dart';
+import '../data/backup_defaults_service.dart';
 import 'repository_settings_screen.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -117,12 +118,35 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
           Card(
             margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            child: ListTile(
-              leading: Icon(Icons.tune_rounded, color: colorScheme.primary),
-              title: const Text('Global repository preferences'),
-              subtitle: const Text(
-                'Choose an active repository and open per-repository settings.',
-              ),
+            child: Column(
+              children: [
+                ListTile(
+                  leading: Icon(Icons.tune_rounded, color: colorScheme.primary),
+                  title: const Text('Global repository preferences'),
+                  subtitle: const Text(
+                    'Choose an active repository and open per-repository settings.',
+                  ),
+                ),
+                FutureBuilder<String>(
+                  future: ref
+                      .read(backupDefaultsServiceProvider)
+                      .getGlobalCompression(),
+                  builder: (context, snapshot) {
+                    final compression = normalizeBackupCompression(
+                      snapshot.data,
+                    );
+                    return ListTile(
+                      leading: const Icon(Icons.compress_rounded),
+                      title: const Text('Default backup compression'),
+                      subtitle: Text(
+                        '${backupCompressionLabel(compression)} for new backup runs unless a repository override is set.',
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => _showGlobalCompressionDialog(context, ref),
+                    );
+                  },
+                ),
+              ],
             ),
           ),
 
@@ -281,6 +305,67 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       MaterialPageRoute(
         builder: (_) => RepositorySettingsScreen(repository: repository),
       ),
+    );
+  }
+
+  Future<void> _showGlobalCompressionDialog(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    final current = await ref
+        .read(backupDefaultsServiceProvider)
+        .getGlobalCompression();
+    if (!context.mounted) return;
+
+    var selected = normalizeBackupCompression(current);
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: const Text('Default Backup Compression'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: backupCompressionModes
+                    .map(
+                      (mode) => RadioListTile<String>(
+                        value: mode,
+                        groupValue: selected,
+                        title: Text(backupCompressionLabel(mode)),
+                        subtitle: Text(mode),
+                        onChanged: (value) {
+                          if (value == null) return;
+                          setDialogState(() => selected = value);
+                        },
+                      ),
+                    )
+                    .toList(),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: () async {
+                    await ref
+                        .read(backupDefaultsServiceProvider)
+                        .setGlobalCompression(selected);
+                    if (dialogContext.mounted) {
+                      Navigator.pop(dialogContext);
+                    }
+                    if (mounted) {
+                      setState(() {});
+                    }
+                  },
+                  child: const Text('Save'),
+                ),
+              ],
+            );
+          },
+        );
+      },
     );
   }
 }

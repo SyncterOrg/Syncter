@@ -10,9 +10,10 @@ import (
 )
 
 var (
-	currentRcloneBackend *backend.RcloneBackend
-	cachedRepo           *client_adapter.Repository
-	cachedRepoPwd        string
+	currentRcloneBackend  *backend.RcloneBackend
+	cachedRepo            *client_adapter.Repository
+	cachedRepoPwd         string
+	cachedRepoCompression string
 
 	errRepositoryNotInitialized = errors.New("repository not initialized")
 
@@ -47,6 +48,7 @@ type backupRequest struct {
 	OneFileSystem        bool     `json:"one_file_system"`
 	CaseInsensitiveMatch bool     `json:"case_insensitive_match"`
 	ExcludeLargerThan    string   `json:"exclude_larger_than"`
+	Compression          string   `json:"compression"`
 }
 
 func newIdleBackupProgress() backupProgressState {

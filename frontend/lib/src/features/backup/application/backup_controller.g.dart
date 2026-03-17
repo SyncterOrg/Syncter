@@ -33,7 +33,7 @@ final class BackupControllerProvider
   BackupController create() => BackupController();
 }
 
-String _$backupControllerHash() => r'2a71c9d775f274715278c18940b0247015202c0c';
+String _$backupControllerHash() => r'899acf5c982378c9ce9a8325c9f2c8a9718c2695';
 
 abstract class _$BackupController extends $AsyncNotifier<BackupState> {
   FutureOr<BackupState> build();

@@ -48,6 +48,7 @@ class BackupRequest {
   final bool oneFileSystem;
   final bool caseInsensitiveMatch;
   final String excludeLargerThan;
+  final String compression;
 
   const BackupRequest({
     required this.sources,
@@ -62,6 +63,7 @@ class BackupRequest {
     this.oneFileSystem = false,
     this.caseInsensitiveMatch = false,
     this.excludeLargerThan = '',
+    this.compression = 'auto',
   });
 
   BackupRequest copyWith({
@@ -77,6 +79,7 @@ class BackupRequest {
     bool? oneFileSystem,
     bool? caseInsensitiveMatch,
     String? excludeLargerThan,
+    String? compression,
   }) => BackupRequest(
     sources: sources ?? this.sources,
     password: password ?? this.password,
@@ -90,6 +93,7 @@ class BackupRequest {
     oneFileSystem: oneFileSystem ?? this.oneFileSystem,
     caseInsensitiveMatch: caseInsensitiveMatch ?? this.caseInsensitiveMatch,
     excludeLargerThan: excludeLargerThan ?? this.excludeLargerThan,
+    compression: compression ?? this.compression,
   );
 
   Map<String, dynamic> toMap() => {
@@ -105,6 +109,7 @@ class BackupRequest {
     'one_file_system': oneFileSystem,
     'case_insensitive_match': caseInsensitiveMatch,
     'exclude_larger_than': excludeLargerThan.trim(),
+    'compression': compression.trim().isEmpty ? 'auto' : compression.trim(),
   };
 }
 

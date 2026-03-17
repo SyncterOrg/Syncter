@@ -1,9 +1,11 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../core/ffi/repository.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/domain/repository_config.dart';
+import '../../settings/data/backup_defaults_service.dart';
 import '../application/backup_queue_controller.dart';
 import 'backup_queue_panel.dart';
 
@@ -40,6 +42,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   bool _dryRun = false;
   bool _oneFileSystem = false;
   bool _caseInsensitiveMatch = false;
+  String _compression = kBackupCompressionAuto;
   bool _loadingTags = false;
   bool _submitting = false;
   bool _showSourceRequirement = false;
@@ -67,6 +70,13 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
         _passwordController.text = repository.password;
       }
     });
+
+    final resolvedCompression = await ref
+        .read(backupDefaultsServiceProvider)
+        .resolveCompressionForRepository(repository);
+    if (mounted) {
+      setState(() => _compression = resolvedCompression);
+    }
 
     await _loadTagSuggestions(repository.password);
   }
@@ -344,6 +354,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     return [
       _skipIfUnchanged ? 'Skip unchanged snapshots' : 'Always create snapshot',
       _dryRun ? 'Dry run' : 'Write snapshot',
+      'Compression: ${backupCompressionLabel(_compression)}',
       ..._selectedTags.map((tag) => 'Tag: $tag'),
     ];
   }
@@ -391,6 +402,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       oneFileSystem: _oneFileSystem,
       caseInsensitiveMatch: _caseInsensitiveMatch,
       excludeLargerThan: _excludeLargerThanController.text,
+      compression: _compression,
     );
 
     setState(() => _submitting = true);
@@ -823,6 +835,44 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                       onChanged: (value) =>
                           setState(() => _caseInsensitiveMatch = value),
                     ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      value: _compression,
+                      decoration: InputDecoration(
+                        labelText: 'Compression',
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        suffixIcon: _InfoIconButton(
+                          isOpen: _isInfoPanelOpen('compression'),
+                          onPressed: () => _toggleInfoPanel('compression'),
+                        ),
+                      ),
+                      items: backupCompressionModes
+                          .map(
+                            (mode) => DropdownMenuItem<String>(
+                              value: mode,
+                              child: Text(backupCompressionLabel(mode)),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: isLoading
+                          ? null
+                          : (value) {
+                              if (value == null) return;
+                              setState(() => _compression = value);
+                            },
+                    ),
+                    if (_isInfoPanelOpen('compression')) ...[
+                      const SizedBox(height: 10),
+                      const _InlineInfoNote(
+                        icon: Icons.compress_rounded,
+                        title: 'Compression mode',
+                        message:
+                            'Applies to this backup run only. Auto is the default. Higher compression uses more CPU but can save storage space and upload bandwidth.',
+                        compact: true,
+                      ),
+                    ],
                     const SizedBox(height: 12),
                     TextFormField(
                       controller: _excludeLargerThanController,

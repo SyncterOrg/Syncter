@@ -15,6 +15,7 @@ _RepositoryConfig _$RepositoryConfigFromJson(Map<String, dynamic> json) =>
       rcloneConfig: json['rcloneConfig'] as String?,
       type: json['type'] as String? ?? 'local',
       remoteName: json['remoteName'] as String? ?? '',
+      defaultCompression: json['defaultCompression'] as String? ?? '',
     );
 
 Map<String, dynamic> _$RepositoryConfigToJson(_RepositoryConfig instance) =>
@@ -26,4 +27,5 @@ Map<String, dynamic> _$RepositoryConfigToJson(_RepositoryConfig instance) =>
       'rcloneConfig': instance.rcloneConfig,
       'type': instance.type,
       'remoteName': instance.remoteName,
+      'defaultCompression': instance.defaultCompression,
     };

@@ -13,13 +13,27 @@ import (
 )
 
 func initRepo(ctx context.Context, pwd string) (*client_adapter.Repository, error) {
+	return initRepoWithOptions(ctx, pwd, client_adapter.Options{})
+}
+
+func initRepoWithCompression(ctx context.Context, pwd, compression string) (*client_adapter.Repository, error) {
+	mode, err := client_adapter.ParseCompressionMode(compression)
+	if err != nil {
+		return nil, err
+	}
+
+	return initRepoWithOptions(ctx, pwd, client_adapter.Options{Compression: mode})
+}
+
+func initRepoWithOptions(ctx context.Context, pwd string, opts client_adapter.Options) (*client_adapter.Repository, error) {
 	fmt.Fprintf(os.Stderr, "[DEBUG initRepo] called: pwd_len=%d, has_backend=%v, cached=%v\n", len(pwd), currentRcloneBackend != nil, cachedRepo != nil)
 	if currentRcloneBackend == nil {
 		fmt.Fprintf(os.Stderr, "[DEBUG initRepo] ERROR: no backend connected\n")
 		return nil, fmt.Errorf("no backend connected")
 	}
 
-	if cachedRepo != nil && cachedRepoPwd == pwd {
+	compressionKey := opts.Compression.String()
+	if cachedRepo != nil && cachedRepoPwd == pwd && cachedRepoCompression == compressionKey {
 		fmt.Fprintf(os.Stderr, "[DEBUG initRepo] returning cached repo\n")
 		return cachedRepo, nil
 	}
@@ -27,7 +41,7 @@ func initRepo(ctx context.Context, pwd string) (*client_adapter.Repository, erro
 	fmt.Fprintf(os.Stderr, "[DEBUG initRepo] backend remote=%q basePath=%q\n",
 		currentRcloneBackend.Remote(), currentRcloneBackend.BasePath())
 
-	repo, err := client_adapter.NewRepository(currentRcloneBackend, client_adapter.Options{})
+	repo, err := client_adapter.NewRepository(currentRcloneBackend, opts)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "[DEBUG initRepo] NewRepository ERROR: %v\n", err)
 		return nil, fmt.Errorf("failed to create repo: %w", err)
@@ -61,6 +75,7 @@ func initRepo(ctx context.Context, pwd string) (*client_adapter.Repository, erro
 
 	cachedRepo = repo
 	cachedRepoPwd = pwd
+	cachedRepoCompression = compressionKey
 	return repo, nil
 }
 
