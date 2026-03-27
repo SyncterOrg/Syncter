@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -56,18 +57,63 @@ class OAuthTokens {
 class OAuthService {
   // No sync-server dependency — all network calls go to provider endpoints.
 
+  void _log(String message) {
+    debugPrint('[OAuthService] $message');
+  }
+
+  String _mask(String value, {int visible = 8}) {
+    if (value.isEmpty) return '<empty>';
+    if (value.length <= visible) return value;
+    return '${value.substring(0, visible)}...';
+  }
+
+  String redirectUriForProvider(
+    String provider, {
+    int? loopbackPort,
+  }) {
+    switch (provider) {
+      case 'google':
+        if (loopbackPort == null) {
+          throw ArgumentError(
+              'Google OAuth requires a loopback port for the redirect URI');
+        }
+        final redirectUri = Uri(
+          scheme: 'http',
+          host: OAuthConstants.localhostCallbackHost,
+          port: loopbackPort,
+          path: OAuthConstants.localhostCallbackPath,
+        ).toString();
+        _log('Resolved redirect URI for google: $redirectUri');
+        return redirectUri;
+      case 'onedrive':
+        _log('Resolved redirect URI for onedrive: '
+            '${OAuthConstants.nativeRedirectUri}');
+        return OAuthConstants.nativeRedirectUri;
+      default:
+        throw ArgumentError('Unknown OAuth provider: $provider');
+    }
+  }
+
   // --------------------------------------------------------------------------
   // Step 1: Build the browser URL
   // --------------------------------------------------------------------------
 
   /// Returns the URL to open in the system browser plus the PKCE verifier and
   /// random state token that must be held in memory until Step 2.
-  ({String url, String state, String pkceVerifier}) buildAuthUrl(
-      String provider) {
+  ({String url, String state, String pkceVerifier, String redirectUri})
+      buildAuthUrl(
+    String provider, {
+    int? loopbackPort,
+  }) {
     final pkce = PkceChallenge.generate();
     final stateBytes =
         List<int>.generate(16, (_) => Random.secure().nextInt(256));
     final state = base64Url.encode(stateBytes).replaceAll('=', '');
+    final redirectUri =
+        redirectUriForProvider(provider, loopbackPort: loopbackPort);
+
+    _log('Building auth URL for provider=$provider '
+      'redirectUri=$redirectUri state=${_mask(state)}');
 
     late String authEndpoint;
     late String clientId;
@@ -94,7 +140,7 @@ class OAuthService {
     final params = <String, String>{
       'client_id': clientId,
       'response_type': 'code',
-      'redirect_uri': OAuthConstants.redirectUri,
+      'redirect_uri': redirectUri,
       'scope': scopes,
       'state': state,
       'code_challenge': pkce.challenge,
@@ -104,7 +150,13 @@ class OAuthService {
 
     final url =
         Uri.parse(authEndpoint).replace(queryParameters: params).toString();
-    return (url: url, state: state, pkceVerifier: pkce.verifier);
+  _log('Built auth URL for provider=$provider endpoint=$authEndpoint');
+    return (
+      url: url,
+      state: state,
+      pkceVerifier: pkce.verifier,
+      redirectUri: redirectUri,
+    );
   }
 
   // --------------------------------------------------------------------------
@@ -117,14 +169,17 @@ class OAuthService {
     required String provider,
     required String code,
     required String pkceVerifier,
+    required String redirectUri,
   }) async {
     late String tokenEndpoint;
     late String clientId;
+    String? clientSecret;
 
     switch (provider) {
       case 'google':
         tokenEndpoint = OAuthConstants.googleTokenEndpoint;
         clientId = OAuthConstants.googleClientId;
+        clientSecret = OAuthConstants.googleClientSecret;
       case 'onedrive':
         tokenEndpoint = OAuthConstants.oneDriveTokenEndpoint;
         clientId = OAuthConstants.oneDriveClientId;
@@ -133,15 +188,22 @@ class OAuthService {
             'Unknown OAuth provider (Cloudflare R2 uses the API-token flow): $provider');
     }
 
+      _log('Exchanging code for provider=$provider '
+        'redirectUri=$redirectUri code=${_mask(code)} '
+        'verifier=${_mask(pkceVerifier)} clientId=${_mask(clientId)} '
+        'hasClientSecret=${clientSecret?.isNotEmpty == true}');
+
     final response = await http
         .post(
           Uri.parse(tokenEndpoint),
           headers: {'Content-Type': 'application/x-www-form-urlencoded'},
           body: {
             'client_id': clientId,
+            if (clientSecret != null && clientSecret.isNotEmpty)
+              'client_secret': clientSecret,
             'grant_type': 'authorization_code',
             'code': code,
-            'redirect_uri': OAuthConstants.redirectUri,
+            'redirect_uri': redirectUri,
             'code_verifier': pkceVerifier,
           },
         )
@@ -150,6 +212,9 @@ class OAuthService {
           onTimeout: () => throw TimeoutException(
               'Token exchange timed out after 30 seconds'),
         );
+
+    _log('Token endpoint response for provider=$provider '
+        'status=${response.statusCode} body=${response.body}');
 
     if (response.statusCode != 200) {
       throw Exception('Token exchange failed (${response.statusCode}): '
@@ -163,6 +228,10 @@ class OAuthService {
       expiresAt =
           DateTime.now().add(Duration(seconds: data['expires_in'] as int));
     }
+
+    _log('Token exchange succeeded for provider=$provider '
+      'hasRefresh=${(data['refresh_token'] as String?)?.isNotEmpty == true} '
+      'expiresAt=$expiresAt');
 
     return OAuthTokens(
       accessToken: data['access_token'] as String,
@@ -352,6 +421,7 @@ class OAuthService {
         return {
           'type': 'drive',
           'client_id': OAuthConstants.googleClientId,
+          'client_secret': OAuthConstants.googleClientSecret,
           'scope': 'drive.file',
           'token': tokenJson,
         };

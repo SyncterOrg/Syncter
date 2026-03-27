@@ -7,7 +7,6 @@ import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../../settings/data/backup_defaults_service.dart';
 import '../application/backup_queue_controller.dart';
-import 'backup_queue_panel.dart';
 
 class BackupScreen extends ConsumerStatefulWidget {
   final RepositoryConfig? repository;
@@ -146,7 +145,11 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
           ? repoConfig.remoteName
           : (repoConfig.type == 'local' ? '' : repoConfig.type);
       final repo = ref.read(ffiRepositoryProvider);
-      await repo.connect(effectiveRemote, repoConfig.path);
+      await repo.connectWithStoredConfig(
+        effectiveRemote,
+        repoConfig.path,
+        serializedRemoteConfig: repoConfig.rcloneConfig,
+      );
 
       final snapshotIds = await repo.listSnapshots();
       final foundTags = <String>{};
@@ -440,10 +443,8 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final queueState = ref.watch(backupQueueControllerProvider);
     final cs = Theme.of(context).colorScheme;
     final theme = Theme.of(context);
-    final activeJob = queueState.activeJob;
     final isLoading = _submitting;
     final inclusionSummary = _buildInclusionSummary();
     final effectiveExclusions = _buildEffectiveExclusionSummary();
@@ -502,11 +503,6 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                 ),
               ),
               const SizedBox(height: 24),
-
-              if (activeJob != null || queueState.queuedCount > 0) ...[
-                const BackupQueuePanel(compact: true),
-                const SizedBox(height: 20),
-              ],
 
               _SectionCard(
                 title: 'Included Paths',
@@ -837,7 +833,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                     ),
                     const SizedBox(height: 12),
                     DropdownButtonFormField<String>(
-                      value: _compression,
+                      initialValue: _compression,
                       decoration: InputDecoration(
                         labelText: 'Compression',
                         border: OutlineInputBorder(

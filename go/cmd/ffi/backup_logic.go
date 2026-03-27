@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -313,12 +312,27 @@ func runBackup(req backupRequest) *C.char {
 
 	snapshotDone := make(chan struct{})
 	go func() {
-		select {
-		case <-snapshotDone:
-		case <-time.After(30 * time.Second):
-			buf := make([]byte, 1<<20)
-			n := runtime.Stack(buf, true)
-			fmt.Fprintf(os.Stderr, "[DEBUG RcloneBackup] TIMEOUT – goroutine dump:\n%s\n", buf[:n])
+		ticker := time.NewTicker(30 * time.Second)
+		defer ticker.Stop()
+
+		for {
+			select {
+			case <-snapshotDone:
+				return
+			case <-ticker.C:
+				progress := snapshotBackupProgress()
+				fmt.Fprintf(
+					os.Stderr,
+					"[DEBUG RcloneBackup] still running: elapsed=%ds phase=%q files=%d/%d bytes=%d/%d percent=%.2f\n",
+					progress.SecondsElapsed,
+					progress.Phase,
+					progress.FilesDone,
+					progress.TotalFiles,
+					progress.BytesDone,
+					progress.TotalBytes,
+					progress.PercentDone,
+				)
+			}
 		}
 	}()
 

@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:app_links/app_links.dart';
+import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../../core/oauth/oauth_constants.dart';
 import '../../../core/ffi/repository.dart';
 import '../../auth/data/sync_client_service.dart';
 import '../../dashboard/data/repository_config_service.dart';
@@ -22,11 +25,43 @@ enum OAuthStep {
   idle,
   launching,
   waitingForBrowser,
+  receivingCallback,
   exchangingToken,
+  fetchingCloudMetadata,
+  creatingRemoteConfig,
   selectBucket,
   registeringRemote,
+  initializingRepository,
+  savingRepository,
+  finalizing,
   done,
   error,
+}
+
+class OAuthProgressState {
+  final OAuthStep step;
+  final String provider;
+  final String title;
+  final String detail;
+  final int currentStage;
+  final int totalStages;
+
+  const OAuthProgressState({
+    required this.step,
+    required this.provider,
+    required this.title,
+    required this.detail,
+    required this.currentStage,
+    required this.totalStages,
+  });
+
+  const OAuthProgressState.idle()
+      : step = OAuthStep.idle,
+        provider = '',
+        title = '',
+        detail = '',
+        currentStage = 0,
+        totalStages = 0;
 }
 
 // ============================================================================
@@ -36,6 +71,18 @@ enum OAuthStep {
 @riverpod
 class OAuthController extends _$OAuthController {
   StreamSubscription<Uri>? _linkSub;
+  HttpServer? _loopbackServer;
+  StreamSubscription<HttpRequest>? _loopbackSub;
+
+  void _log(String message) {
+    debugPrint('[OAuthController] $message');
+  }
+
+  String _mask(String? value, {int visible = 8}) {
+    if (value == null || value.isEmpty) return '<empty>';
+    if (value.length <= visible) return value;
+    return '${value.substring(0, visible)}...';
+  }
 
   // State held between async steps
   String? _pendingState;
@@ -43,6 +90,7 @@ class OAuthController extends _$OAuthController {
   String? _pendingProvider;
   String? _pendingPassword;
   String? _pendingPath;
+  String? _pendingRedirectUri;
   OAuthTokens? _pendingTokens;
   String? _pendingCfApiToken;  // Cloudflare guided
 
@@ -50,7 +98,8 @@ class OAuthController extends _$OAuthController {
   List<({String accountId, String bucketName})> _pendingBuckets = [];
 
   @override
-  AsyncValue<OAuthStep> build() => const AsyncData(OAuthStep.idle);
+  AsyncValue<OAuthProgressState> build() =>
+      const AsyncData(OAuthProgressState.idle());
 
   // --------------------------------------------------------------------------
   // Public API: start OAuth flow (Google / OneDrive / Cloudflare OAuth)
@@ -64,29 +113,57 @@ class OAuthController extends _$OAuthController {
     required String password,
     required String path,
   }) async {
+    _log('startOAuth provider=$provider path=$path');
     _reset();
-    state = const AsyncData(OAuthStep.launching);
 
     _pendingProvider = provider;
     _pendingPassword = password;
     _pendingPath = path;
+    _setProgress(
+      OAuthStep.launching,
+      title: 'Preparing secure sign-in',
+      detail: 'Opening the provider authorization page and setting up the callback.',
+    );
 
     try {
       final service = ref.read(oAuthServiceProvider);
-      final (:url, :state, :pkceVerifier) = service.buildAuthUrl(provider);
+      int? loopbackPort;
+      if (provider == 'google') {
+        loopbackPort = await _startLoopbackServer();
+        _log('Loopback server started for google on port=$loopbackPort');
+      }
+
+      final (:url, :state, :pkceVerifier, :redirectUri) =
+          service.buildAuthUrl(provider, loopbackPort: loopbackPort);
       _pendingState = state;
       _pendingPkceVerifier = pkceVerifier;
+      _pendingRedirectUri = redirectUri;
+
+      _log('OAuth prepared provider=$provider redirectUri=$redirectUri '
+          'state=${_mask(state)} verifier=${_mask(pkceVerifier)}');
 
       final launched = await launchUrl(
         Uri.parse(url),
         mode: LaunchMode.externalApplication,
       );
+      _log('Browser launch result for provider=$provider launched=$launched');
       if (!launched) throw Exception('Could not open browser');
 
-      this.state = const AsyncData(OAuthStep.waitingForBrowser);
-      _listenForDeepLink();
+      _setProgress(
+        OAuthStep.waitingForBrowser,
+        title: 'Waiting for browser sign-in',
+        detail: 'Finish authorizing $provider in your browser. This window will update automatically.',
+      );
+      if (provider != 'google') {
+        _log('Listening for deep-link callback for provider=$provider');
+        _listenForDeepLink();
+      } else {
+        _log('Waiting for loopback callback for provider=google');
+      }
     } catch (e, st) {
-      this.state = AsyncError(e, st);
+      _log('startOAuth failed for provider=$provider error=$e');
+      _closeLoopbackServer();
+        state = AsyncError(e, st);
     }
   }
 
@@ -102,12 +179,16 @@ class OAuthController extends _$OAuthController {
     required String path,
   }) async {
     _reset();
-    state = const AsyncData(OAuthStep.exchangingToken);
 
     _pendingProvider = 'cloudflare';
     _pendingPassword = password;
     _pendingPath = path;
     _pendingCfApiToken = apiToken;
+    _setProgress(
+      OAuthStep.fetchingCloudMetadata,
+      title: 'Reading Cloudflare account',
+      detail: 'Validating your API token and loading available R2 buckets.',
+    );
 
     try {
       final service = ref.read(oAuthServiceProvider);
@@ -126,7 +207,11 @@ class OAuthController extends _$OAuthController {
           bucketName: bucket.bucketName,
         );
       } else {
-        state = const AsyncData(OAuthStep.selectBucket);
+        _setProgress(
+          OAuthStep.selectBucket,
+          title: 'Choose a bucket',
+          detail: 'Select which R2 bucket should hold this repository.',
+        );
       }
     } catch (e, st) {
       state = AsyncError(e, st);
@@ -158,7 +243,11 @@ class OAuthController extends _$OAuthController {
 
   /// Selects an R2 bucket after [OAuthStep.selectBucket] is entered.
   Future<void> selectBucket(String bucketName) async {
-    state = const AsyncData(OAuthStep.registeringRemote);
+    _setProgress(
+      OAuthStep.fetchingCloudMetadata,
+      title: 'Preparing cloud access',
+      detail: 'Creating temporary credentials for the selected bucket.',
+    );
 
     try {
       // Cloudflare OAuth flow: exchange OAuth tokens for S3 credentials.
@@ -188,17 +277,24 @@ class OAuthController extends _$OAuthController {
   // --------------------------------------------------------------------------
 
   void _listenForDeepLink() {
+    _log('Subscribing to app-links deep-link stream');
     _linkSub?.cancel();
     _linkSub = AppLinks().uriLinkStream.listen(
       _onDeepLink,
-      onError: (Object e, StackTrace st) =>
-          state = AsyncError(e, st),
+      onError: (Object e, StackTrace st) {
+        _log('Deep-link stream error: $e');
+        state = AsyncError(e, st);
+      },
     );
   }
 
   void _onDeepLink(Uri uri) {
+    _log('Deep-link callback received uri=$uri');
     // Only handle our own scheme and host.
-    if (uri.scheme != 'restic' || uri.host != 'oauth') return;
+    if (uri.scheme != 'restic' || uri.host != 'oauth') {
+      _log('Ignoring unrelated deep-link callback uri=$uri');
+      return;
+    }
 
     _linkSub?.cancel();
     _linkSub = null;
@@ -231,11 +327,109 @@ class OAuthController extends _$OAuthController {
       return;
     }
 
+    _log('Deep-link callback validated state=${_mask(returnedState)} '
+        'code=${_mask(code)}');
+    _setProgress(
+      OAuthStep.receivingCallback,
+      title: 'Authorization received',
+      detail: 'Verifying the callback and exchanging the authorization code.',
+    );
     _exchangeCode(code);
   }
 
+  Future<int> _startLoopbackServer() async {
+    final server = await HttpServer.bind(
+      InternetAddress.loopbackIPv4,
+      0,
+      shared: false,
+    );
+
+    _loopbackServer = server;
+    _loopbackSub?.cancel();
+    _loopbackSub = server.listen(_handleLoopbackRequest);
+    _log('Loopback HTTP server bound to '
+        '${server.address.address}:${server.port}');
+    return server.port;
+  }
+
+  Future<void> _handleLoopbackRequest(HttpRequest request) async {
+    final uri = request.uri;
+    _log('Loopback request method=${request.method} uri=$uri');
+    if (uri.path != OAuthConstants.localhostCallbackPath) {
+      _log('Ignoring loopback request with unexpected path=${uri.path}');
+      request.response
+        ..statusCode = HttpStatus.notFound
+        ..headers.contentType = ContentType.html
+        ..write('<html><body>Not found.</body></html>');
+      await request.response.close();
+      return;
+    }
+
+    request.response
+      ..statusCode = HttpStatus.ok
+      ..headers.contentType = ContentType.html
+      ..write('<html><body>You can close this window and return to the app.</body></html>');
+    await request.response.close();
+
+    _closeLoopbackServer();
+    _log('Loopback callback response sent; server closed');
+
+    final error = uri.queryParameters['error'];
+    if (error != null) {
+      state = AsyncError(
+        Exception('OAuth error from provider: $error '
+            '(${uri.queryParameters['error_description'] ?? ''})'),
+        StackTrace.current,
+      );
+      return;
+    }
+
+    final returnedState = uri.queryParameters['state'];
+    if (returnedState != _pendingState) {
+      state = AsyncError(
+        Exception('OAuth state mismatch — possible CSRF attempt'),
+        StackTrace.current,
+      );
+      return;
+    }
+
+    final code = uri.queryParameters['code'];
+    if (code == null || code.isEmpty) {
+      state = AsyncError(
+        Exception('OAuth callback missing authorization code'),
+        StackTrace.current,
+      );
+      return;
+    }
+
+    _log('Loopback callback validated state=${_mask(returnedState)} '
+        'code=${_mask(code)}');
+    _setProgress(
+      OAuthStep.receivingCallback,
+      title: 'Authorization received',
+      detail: 'Verifying the browser callback and exchanging the authorization code.',
+    );
+    unawaited(_exchangeCode(code));
+  }
+
+  void _closeLoopbackServer() {
+    if (_loopbackServer != null || _loopbackSub != null) {
+      _log('Closing loopback server resources');
+    }
+    unawaited(_loopbackSub?.cancel());
+    _loopbackSub = null;
+    unawaited(_loopbackServer?.close(force: true));
+    _loopbackServer = null;
+  }
+
   Future<void> _exchangeCode(String code) async {
-    state = const AsyncData(OAuthStep.exchangingToken);
+    _log('Starting token exchange provider=$_pendingProvider '
+        'redirectUri=$_pendingRedirectUri code=${_mask(code)}');
+    _setProgress(
+      OAuthStep.exchangingToken,
+      title: 'Getting cloud credentials',
+      detail: 'Exchanging the authorization code for cloud access tokens.',
+    );
 
     try {
       final service = ref.read(oAuthServiceProvider);
@@ -243,11 +437,22 @@ class OAuthController extends _$OAuthController {
         provider: _pendingProvider!,
         code: code,
         pkceVerifier: _pendingPkceVerifier!,
+        redirectUri: _pendingRedirectUri!,
       );
       _pendingTokens = tokens;
 
+      _log('Token exchange complete provider=$_pendingProvider '
+          'hasRefresh=${tokens.refreshToken?.isNotEmpty == true} '
+          'expiresAt=${tokens.expiresAt}');
+
       switch (_pendingProvider) {
         case 'google':
+          _log('Building Google rclone config');
+          _setProgress(
+            OAuthStep.creatingRemoteConfig,
+            title: 'Preparing Google Drive connection',
+            detail: 'Building the local connection profile for Google Drive.',
+          );
           final config = service.buildRcloneConfig(
             provider: 'google',
             tokens: tokens,
@@ -255,7 +460,18 @@ class OAuthController extends _$OAuthController {
           await _registerRemote(config);
 
         case 'onedrive':
+          _log('Fetching OneDrive drive metadata');
+          _setProgress(
+            OAuthStep.fetchingCloudMetadata,
+            title: 'Reading OneDrive details',
+            detail: 'Loading drive metadata required to finish the OneDrive connection.',
+          );
           final driveInfo = await service.fetchOneDriveInfo(tokens.accessToken);
+          _setProgress(
+            OAuthStep.creatingRemoteConfig,
+            title: 'Preparing OneDrive connection',
+            detail: 'Building the local connection profile for OneDrive.',
+          );
           final config = service.buildRcloneConfig(
             provider: 'onedrive',
             tokens: tokens,
@@ -268,6 +484,7 @@ class OAuthController extends _$OAuthController {
           throw StateError('Unexpected provider in OAuth callback: $_pendingProvider');
       }
     } catch (e, st) {
+      _log('Token exchange flow failed provider=$_pendingProvider error=$e');
       state = AsyncError(e, st);
     }
   }
@@ -282,6 +499,11 @@ class OAuthController extends _$OAuthController {
     required String bucketName,
   }) async {
     final service = ref.read(oAuthServiceProvider);
+    _setProgress(
+      OAuthStep.fetchingCloudMetadata,
+      title: 'Getting R2 credentials',
+      detail: 'Creating temporary bucket credentials for Cloudflare R2.',
+    );
     final creds = await service.createR2Credentials(
       apiToken: apiToken,
       accountId: accountId,
@@ -295,6 +517,11 @@ class OAuthController extends _$OAuthController {
       r2AccountId: accountId,
       r2SessionToken: creds.sessionToken,
     );
+    _setProgress(
+      OAuthStep.creatingRemoteConfig,
+      title: 'Preparing Cloudflare R2 connection',
+      detail: 'Building the local connection profile for the selected bucket.',
+    );
     await _registerRemote(config, bucketName: bucketName);
   }
 
@@ -306,7 +533,12 @@ class OAuthController extends _$OAuthController {
     Map<String, String> rcloneConfig, {
     String? bucketName,
   }) async {
-    state = const AsyncData(OAuthStep.registeringRemote);
+    _log('Registering remote provider=$_pendingProvider bucketName=$bucketName');
+    _setProgress(
+      OAuthStep.registeringRemote,
+      title: 'Connecting cloud backend',
+      detail: 'Writing the cloud remote configuration locally so rclone can use it.',
+    );
 
     final provider = _pendingProvider!;
     final password = _pendingPassword!;
@@ -322,27 +554,59 @@ class OAuthController extends _$OAuthController {
         : rawPath;
 
     try {
+      _log('Writing rclone config remoteName=$remoteName path=$effectivePath');
       // ── 1. Write rclone config to disk via FFI ──────────────────────────────
       await ref
           .read(ffiRepositoryProvider)
           .registerRemote(remoteName, rcloneConfig);
 
-      // ── 2. Persist RepositoryConfig in FlutterSecureStorage ────────────────
-      //    This is the authoritative local store.  App is fully operational
-      //    from this point on.
+      _setProgress(
+        OAuthStep.initializingRepository,
+        title: 'Creating encrypted repository',
+        detail: 'Initializing the restic repository on the cloud destination.',
+      );
+      _log('Initializing restic repository remoteName=$remoteName '
+        'path=$effectivePath');
+      await ref
+        .read(ffiRepositoryProvider)
+        .initRepository(remoteName, effectivePath, password);
+      _log('Restic repository initialized remoteName=$remoteName');
+
+      _setProgress(
+        OAuthStep.savingRepository,
+        title: 'Saving repository settings',
+        detail: 'Storing the repository configuration locally so it is available on restart.',
+      );
+
+      // ── 2. Persist RepositoryConfig locally ───────────────────────────────
       final config = RepositoryConfig(
         id: const Uuid().v4(),
         name: '$remoteName:$effectivePath',
-        path: '$remoteName:$effectivePath',
+        path: effectivePath,
         password: password,
+        rcloneConfig: jsonEncode(rcloneConfig),
         type: 'rclone',
+        remoteName: remoteName,
       );
       await ref
           .read(repositoryConfigServiceProvider)
           .addRepository(config);
 
-      // ── 3. LOCAL WRITE COMPLETE ─────────────────────────────────────────────
-      state = const AsyncData(OAuthStep.done);
+        _log('Repository config stored remoteName=$remoteName');
+
+      _setProgress(
+        OAuthStep.finalizing,
+        title: 'Finalizing connection',
+        detail: 'Repository setup is complete. Opening the dashboard next.',
+      );
+
+      // ── 3. LOCAL WRITE COMPLETE ───────────────────────────────────────────
+      _setProgress(
+        OAuthStep.done,
+        title: 'Cloud repository ready',
+        detail: 'The connection succeeded and the repository is available to use.',
+      );
+      _log('OAuth flow completed successfully remoteName=$remoteName');
 
       // ── 4. Optional fire-and-forget mirror to sync server ───────────────────
       //    Failure here is logged and silently discarded; the user is already
@@ -353,6 +617,7 @@ class OAuthController extends _$OAuthController {
         rcloneConfig: rcloneConfig,
       );
     } catch (e, st) {
+      _log('Remote registration failed provider=$provider error=$e');
       state = AsyncError(e, st);
     }
   }
@@ -398,7 +663,7 @@ class OAuthController extends _$OAuthController {
 
   void cancel() {
     _reset();
-    state = const AsyncData(OAuthStep.idle);
+    state = const AsyncData(OAuthProgressState.idle());
   }
 
   // --------------------------------------------------------------------------
@@ -410,15 +675,73 @@ class OAuthController extends _$OAuthController {
       List.unmodifiable(_pendingBuckets);
 
   void _reset() {
+    _log('Resetting OAuth controller state');
     _linkSub?.cancel();
     _linkSub = null;
+    _closeLoopbackServer();
     _pendingState = null;
     _pendingPkceVerifier = null;
     _pendingProvider = null;
     _pendingPassword = null;
     _pendingPath = null;
+    _pendingRedirectUri = null;
     _pendingTokens = null;
     _pendingCfApiToken = null;
     _pendingBuckets = [];
+  }
+
+  void _setProgress(
+    OAuthStep step, {
+    required String title,
+    required String detail,
+  }) {
+    final provider = _pendingProvider ?? '';
+    state = AsyncData(
+      OAuthProgressState(
+        step: step,
+        provider: provider,
+        title: title,
+        detail: detail,
+        currentStage: _currentStageFor(step, provider),
+        totalStages: _totalStagesFor(provider),
+      ),
+    );
+  }
+
+  int _currentStageFor(OAuthStep step, String provider) {
+    switch (step) {
+      case OAuthStep.idle:
+        return 0;
+      case OAuthStep.launching:
+        return 1;
+      case OAuthStep.waitingForBrowser:
+        return 2;
+      case OAuthStep.receivingCallback:
+      case OAuthStep.exchangingToken:
+        return 3;
+      case OAuthStep.fetchingCloudMetadata:
+        return 4;
+      case OAuthStep.creatingRemoteConfig:
+      case OAuthStep.selectBucket:
+        return provider == 'cloudflare' ? 4 : 5;
+      case OAuthStep.registeringRemote:
+        return provider == 'cloudflare' ? 5 : 6;
+      case OAuthStep.initializingRepository:
+        return provider == 'cloudflare' ? 6 : 7;
+      case OAuthStep.savingRepository:
+        return provider == 'cloudflare' ? 7 : 8;
+      case OAuthStep.finalizing:
+      case OAuthStep.done:
+        return _totalStagesFor(provider);
+      case OAuthStep.error:
+        return 0;
+    }
+  }
+
+  int _totalStagesFor(String provider) {
+    if (provider == 'cloudflare') {
+      return 7;
+    }
+    return 8;
   }
 }

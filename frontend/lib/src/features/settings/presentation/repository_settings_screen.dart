@@ -267,7 +267,11 @@ class _RepositorySettingsScreenState
           : (repository.type == 'local' ? '' : repository.type);
       await ref
           .read(ffiRepositoryProvider)
-          .connect(effectiveRemote, repository.path);
+          .connectWithStoredConfig(
+            effectiveRemote,
+            repository.path,
+            serializedRemoteConfig: repository.rcloneConfig,
+          );
 
       final result = await ref
           .read(ffiRepositoryProvider)
@@ -326,7 +330,11 @@ class _RepositorySettingsScreenState
           : (repository.type == 'local' ? '' : repository.type);
       await ref
           .read(ffiRepositoryProvider)
-          .connect(effectiveRemote, repository.path);
+          .connectWithStoredConfig(
+            effectiveRemote,
+            repository.path,
+            serializedRemoteConfig: repository.rcloneConfig,
+          );
 
       await ref.read(ffiRepositoryProvider).prune(repository.password, '5');
       setState(() {

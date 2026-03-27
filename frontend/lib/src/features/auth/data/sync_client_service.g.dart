@@ -54,4 +54,4 @@ final class SyncClientServiceProvider
   }
 }
 
-String _$syncClientServiceHash() => r'6de0720f23b35446a8da4cbc6a6576351dee06bc';
+String _$syncClientServiceHash() => r'178f5974c92007100daaad7310ace67cf6b67dc4';

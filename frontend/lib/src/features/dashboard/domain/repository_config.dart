@@ -9,7 +9,7 @@ abstract class RepositoryConfig with _$RepositoryConfig {
     required String id,
     required String name,
     required String path, // Local path or remote URL
-    required String password, // Stored securely
+    required String password, // Stored locally for repository access
     String? rcloneConfig, // Optional rclone config content
     @Default('local') String type, // 'local', 's3', 'b2'
     @Default('') String remoteName, // Actual rclone remote name (empty = local)

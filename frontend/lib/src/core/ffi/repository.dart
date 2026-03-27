@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'bridge.dart';
 
@@ -283,8 +285,22 @@ class FFIRepository {
   }
 
   Future<void> connect(String remote, String path) async {
+    await connectWithStoredConfig(remote, path);
+  }
+
+  Future<void> connectWithStoredConfig(
+    String remote,
+    String path, {
+    String? serializedRemoteConfig,
+  }) async {
     final normalizedRemote = remote.trim();
     final normalizedPath = path.trim();
+
+    await _restoreRemoteConfigIfNeeded(
+      normalizedRemote,
+      serializedRemoteConfig,
+    );
+
     if (isConnectedTo(normalizedRemote, normalizedPath)) {
       return;
     }
@@ -293,6 +309,44 @@ class FFIRepository {
     _require(result, 'connect');
     _connectedRemote = normalizedRemote;
     _connectedPath = normalizedPath;
+  }
+
+  Future<void> _restoreRemoteConfigIfNeeded(
+    String remote,
+    String? serializedRemoteConfig,
+  ) async {
+    if (remote.isEmpty || remote == 'local') {
+      return;
+    }
+
+    final raw = serializedRemoteConfig?.trim();
+    if (raw == null || raw.isEmpty) {
+      return;
+    }
+
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FfiException(
+        'Stored rclone config is invalid',
+        code: 'INVALID_RCLONE_CONFIG',
+      );
+    }
+
+    final config = <String, String>{};
+    for (final entry in decoded.entries) {
+      final value = entry.value;
+      if (value == null) continue;
+      config[entry.key] = value.toString();
+    }
+
+    if (config.isEmpty) {
+      throw const FfiException(
+        'Stored rclone config is empty',
+        code: 'INVALID_RCLONE_CONFIG',
+      );
+    }
+
+    await FFIBridge.registerRemote(remote, config);
   }
 
   Future<void> initRepository(

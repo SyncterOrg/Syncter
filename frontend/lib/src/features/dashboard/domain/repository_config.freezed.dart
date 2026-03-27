@@ -16,7 +16,7 @@ T _$identity<T>(T value) => value;
 mixin _$RepositoryConfig {
 
  String get id; String get name; String get path;// Local path or remote URL
- String get password;// Stored securely
+ String get password;// Stored locally for repository access
  String? get rcloneConfig;// Optional rclone config content
  String get type;// 'local', 's3', 'b2'
  String get remoteName;// Actual rclone remote name (empty = local)
@@ -229,7 +229,7 @@ class _RepositoryConfig implements RepositoryConfig {
 @override final  String path;
 // Local path or remote URL
 @override final  String password;
-// Stored securely
+// Stored locally for repository access
 @override final  String? rcloneConfig;
 // Optional rclone config content
 @override@JsonKey() final  String type;

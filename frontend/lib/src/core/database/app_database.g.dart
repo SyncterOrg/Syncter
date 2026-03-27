@@ -1,0 +1,1768 @@
+// GENERATED CODE - DO NOT MODIFY BY HAND
+
+part of 'app_database.dart';
+
+// ignore_for_file: type=lint
+class $RepositoriesTable extends Repositories
+    with TableInfo<$RepositoriesTable, Repository> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $RepositoriesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _pathMeta = const VerificationMeta('path');
+  @override
+  late final GeneratedColumn<String> path = GeneratedColumn<String>(
+    'path',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _passwordMeta = const VerificationMeta(
+    'password',
+  );
+  @override
+  late final GeneratedColumn<String> password = GeneratedColumn<String>(
+    'password',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _rcloneConfigMeta = const VerificationMeta(
+    'rcloneConfig',
+  );
+  @override
+  late final GeneratedColumn<String> rcloneConfig = GeneratedColumn<String>(
+    'rclone_config',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _typeMeta = const VerificationMeta('type');
+  @override
+  late final GeneratedColumn<String> type = GeneratedColumn<String>(
+    'type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('local'),
+  );
+  static const VerificationMeta _remoteNameMeta = const VerificationMeta(
+    'remoteName',
+  );
+  @override
+  late final GeneratedColumn<String> remoteName = GeneratedColumn<String>(
+    'remote_name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _defaultCompressionMeta =
+      const VerificationMeta('defaultCompression');
+  @override
+  late final GeneratedColumn<String> defaultCompression =
+      GeneratedColumn<String>(
+        'default_compression',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultValue: const Constant(''),
+      );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    name,
+    path,
+    password,
+    rcloneConfig,
+    type,
+    remoteName,
+    defaultCompression,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'repositories';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<Repository> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('path')) {
+      context.handle(
+        _pathMeta,
+        path.isAcceptableOrUnknown(data['path']!, _pathMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_pathMeta);
+    }
+    if (data.containsKey('password')) {
+      context.handle(
+        _passwordMeta,
+        password.isAcceptableOrUnknown(data['password']!, _passwordMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_passwordMeta);
+    }
+    if (data.containsKey('rclone_config')) {
+      context.handle(
+        _rcloneConfigMeta,
+        rcloneConfig.isAcceptableOrUnknown(
+          data['rclone_config']!,
+          _rcloneConfigMeta,
+        ),
+      );
+    }
+    if (data.containsKey('type')) {
+      context.handle(
+        _typeMeta,
+        type.isAcceptableOrUnknown(data['type']!, _typeMeta),
+      );
+    }
+    if (data.containsKey('remote_name')) {
+      context.handle(
+        _remoteNameMeta,
+        remoteName.isAcceptableOrUnknown(data['remote_name']!, _remoteNameMeta),
+      );
+    }
+    if (data.containsKey('default_compression')) {
+      context.handle(
+        _defaultCompressionMeta,
+        defaultCompression.isAcceptableOrUnknown(
+          data['default_compression']!,
+          _defaultCompressionMeta,
+        ),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  Repository map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return Repository(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      path: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}path'],
+      )!,
+      password: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}password'],
+      )!,
+      rcloneConfig: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}rclone_config'],
+      ),
+      type: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}type'],
+      )!,
+      remoteName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}remote_name'],
+      )!,
+      defaultCompression: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}default_compression'],
+      )!,
+    );
+  }
+
+  @override
+  $RepositoriesTable createAlias(String alias) {
+    return $RepositoriesTable(attachedDatabase, alias);
+  }
+}
+
+class Repository extends DataClass implements Insertable<Repository> {
+  final String id;
+  final String name;
+  final String path;
+  final String password;
+  final String? rcloneConfig;
+  final String type;
+  final String remoteName;
+  final String defaultCompression;
+  const Repository({
+    required this.id,
+    required this.name,
+    required this.path,
+    required this.password,
+    this.rcloneConfig,
+    required this.type,
+    required this.remoteName,
+    required this.defaultCompression,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['name'] = Variable<String>(name);
+    map['path'] = Variable<String>(path);
+    map['password'] = Variable<String>(password);
+    if (!nullToAbsent || rcloneConfig != null) {
+      map['rclone_config'] = Variable<String>(rcloneConfig);
+    }
+    map['type'] = Variable<String>(type);
+    map['remote_name'] = Variable<String>(remoteName);
+    map['default_compression'] = Variable<String>(defaultCompression);
+    return map;
+  }
+
+  RepositoriesCompanion toCompanion(bool nullToAbsent) {
+    return RepositoriesCompanion(
+      id: Value(id),
+      name: Value(name),
+      path: Value(path),
+      password: Value(password),
+      rcloneConfig: rcloneConfig == null && nullToAbsent
+          ? const Value.absent()
+          : Value(rcloneConfig),
+      type: Value(type),
+      remoteName: Value(remoteName),
+      defaultCompression: Value(defaultCompression),
+    );
+  }
+
+  factory Repository.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return Repository(
+      id: serializer.fromJson<String>(json['id']),
+      name: serializer.fromJson<String>(json['name']),
+      path: serializer.fromJson<String>(json['path']),
+      password: serializer.fromJson<String>(json['password']),
+      rcloneConfig: serializer.fromJson<String?>(json['rcloneConfig']),
+      type: serializer.fromJson<String>(json['type']),
+      remoteName: serializer.fromJson<String>(json['remoteName']),
+      defaultCompression: serializer.fromJson<String>(
+        json['defaultCompression'],
+      ),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'name': serializer.toJson<String>(name),
+      'path': serializer.toJson<String>(path),
+      'password': serializer.toJson<String>(password),
+      'rcloneConfig': serializer.toJson<String?>(rcloneConfig),
+      'type': serializer.toJson<String>(type),
+      'remoteName': serializer.toJson<String>(remoteName),
+      'defaultCompression': serializer.toJson<String>(defaultCompression),
+    };
+  }
+
+  Repository copyWith({
+    String? id,
+    String? name,
+    String? path,
+    String? password,
+    Value<String?> rcloneConfig = const Value.absent(),
+    String? type,
+    String? remoteName,
+    String? defaultCompression,
+  }) => Repository(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    path: path ?? this.path,
+    password: password ?? this.password,
+    rcloneConfig: rcloneConfig.present ? rcloneConfig.value : this.rcloneConfig,
+    type: type ?? this.type,
+    remoteName: remoteName ?? this.remoteName,
+    defaultCompression: defaultCompression ?? this.defaultCompression,
+  );
+  Repository copyWithCompanion(RepositoriesCompanion data) {
+    return Repository(
+      id: data.id.present ? data.id.value : this.id,
+      name: data.name.present ? data.name.value : this.name,
+      path: data.path.present ? data.path.value : this.path,
+      password: data.password.present ? data.password.value : this.password,
+      rcloneConfig: data.rcloneConfig.present
+          ? data.rcloneConfig.value
+          : this.rcloneConfig,
+      type: data.type.present ? data.type.value : this.type,
+      remoteName: data.remoteName.present
+          ? data.remoteName.value
+          : this.remoteName,
+      defaultCompression: data.defaultCompression.present
+          ? data.defaultCompression.value
+          : this.defaultCompression,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('Repository(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('path: $path, ')
+          ..write('password: $password, ')
+          ..write('rcloneConfig: $rcloneConfig, ')
+          ..write('type: $type, ')
+          ..write('remoteName: $remoteName, ')
+          ..write('defaultCompression: $defaultCompression')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    name,
+    path,
+    password,
+    rcloneConfig,
+    type,
+    remoteName,
+    defaultCompression,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is Repository &&
+          other.id == this.id &&
+          other.name == this.name &&
+          other.path == this.path &&
+          other.password == this.password &&
+          other.rcloneConfig == this.rcloneConfig &&
+          other.type == this.type &&
+          other.remoteName == this.remoteName &&
+          other.defaultCompression == this.defaultCompression);
+}
+
+class RepositoriesCompanion extends UpdateCompanion<Repository> {
+  final Value<String> id;
+  final Value<String> name;
+  final Value<String> path;
+  final Value<String> password;
+  final Value<String?> rcloneConfig;
+  final Value<String> type;
+  final Value<String> remoteName;
+  final Value<String> defaultCompression;
+  final Value<int> rowid;
+  const RepositoriesCompanion({
+    this.id = const Value.absent(),
+    this.name = const Value.absent(),
+    this.path = const Value.absent(),
+    this.password = const Value.absent(),
+    this.rcloneConfig = const Value.absent(),
+    this.type = const Value.absent(),
+    this.remoteName = const Value.absent(),
+    this.defaultCompression = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  RepositoriesCompanion.insert({
+    required String id,
+    required String name,
+    required String path,
+    required String password,
+    this.rcloneConfig = const Value.absent(),
+    this.type = const Value.absent(),
+    this.remoteName = const Value.absent(),
+    this.defaultCompression = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       name = Value(name),
+       path = Value(path),
+       password = Value(password);
+  static Insertable<Repository> custom({
+    Expression<String>? id,
+    Expression<String>? name,
+    Expression<String>? path,
+    Expression<String>? password,
+    Expression<String>? rcloneConfig,
+    Expression<String>? type,
+    Expression<String>? remoteName,
+    Expression<String>? defaultCompression,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (name != null) 'name': name,
+      if (path != null) 'path': path,
+      if (password != null) 'password': password,
+      if (rcloneConfig != null) 'rclone_config': rcloneConfig,
+      if (type != null) 'type': type,
+      if (remoteName != null) 'remote_name': remoteName,
+      if (defaultCompression != null) 'default_compression': defaultCompression,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  RepositoriesCompanion copyWith({
+    Value<String>? id,
+    Value<String>? name,
+    Value<String>? path,
+    Value<String>? password,
+    Value<String?>? rcloneConfig,
+    Value<String>? type,
+    Value<String>? remoteName,
+    Value<String>? defaultCompression,
+    Value<int>? rowid,
+  }) {
+    return RepositoriesCompanion(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      path: path ?? this.path,
+      password: password ?? this.password,
+      rcloneConfig: rcloneConfig ?? this.rcloneConfig,
+      type: type ?? this.type,
+      remoteName: remoteName ?? this.remoteName,
+      defaultCompression: defaultCompression ?? this.defaultCompression,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (path.present) {
+      map['path'] = Variable<String>(path.value);
+    }
+    if (password.present) {
+      map['password'] = Variable<String>(password.value);
+    }
+    if (rcloneConfig.present) {
+      map['rclone_config'] = Variable<String>(rcloneConfig.value);
+    }
+    if (type.present) {
+      map['type'] = Variable<String>(type.value);
+    }
+    if (remoteName.present) {
+      map['remote_name'] = Variable<String>(remoteName.value);
+    }
+    if (defaultCompression.present) {
+      map['default_compression'] = Variable<String>(defaultCompression.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RepositoriesCompanion(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('path: $path, ')
+          ..write('password: $password, ')
+          ..write('rcloneConfig: $rcloneConfig, ')
+          ..write('type: $type, ')
+          ..write('remoteName: $remoteName, ')
+          ..write('defaultCompression: $defaultCompression, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $AppPreferencesTable extends AppPreferences
+    with TableInfo<$AppPreferencesTable, AppPreference> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $AppPreferencesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _keyMeta = const VerificationMeta('key');
+  @override
+  late final GeneratedColumn<String> key = GeneratedColumn<String>(
+    'key',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _valueMeta = const VerificationMeta('value');
+  @override
+  late final GeneratedColumn<String> value = GeneratedColumn<String>(
+    'value',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [key, value];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'app_preferences';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<AppPreference> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('key')) {
+      context.handle(
+        _keyMeta,
+        key.isAcceptableOrUnknown(data['key']!, _keyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_keyMeta);
+    }
+    if (data.containsKey('value')) {
+      context.handle(
+        _valueMeta,
+        value.isAcceptableOrUnknown(data['value']!, _valueMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_valueMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {key};
+  @override
+  AppPreference map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return AppPreference(
+      key: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}key'],
+      )!,
+      value: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}value'],
+      )!,
+    );
+  }
+
+  @override
+  $AppPreferencesTable createAlias(String alias) {
+    return $AppPreferencesTable(attachedDatabase, alias);
+  }
+}
+
+class AppPreference extends DataClass implements Insertable<AppPreference> {
+  final String key;
+  final String value;
+  const AppPreference({required this.key, required this.value});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['key'] = Variable<String>(key);
+    map['value'] = Variable<String>(value);
+    return map;
+  }
+
+  AppPreferencesCompanion toCompanion(bool nullToAbsent) {
+    return AppPreferencesCompanion(key: Value(key), value: Value(value));
+  }
+
+  factory AppPreference.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return AppPreference(
+      key: serializer.fromJson<String>(json['key']),
+      value: serializer.fromJson<String>(json['value']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'key': serializer.toJson<String>(key),
+      'value': serializer.toJson<String>(value),
+    };
+  }
+
+  AppPreference copyWith({String? key, String? value}) =>
+      AppPreference(key: key ?? this.key, value: value ?? this.value);
+  AppPreference copyWithCompanion(AppPreferencesCompanion data) {
+    return AppPreference(
+      key: data.key.present ? data.key.value : this.key,
+      value: data.value.present ? data.value.value : this.value,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AppPreference(')
+          ..write('key: $key, ')
+          ..write('value: $value')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(key, value);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is AppPreference &&
+          other.key == this.key &&
+          other.value == this.value);
+}
+
+class AppPreferencesCompanion extends UpdateCompanion<AppPreference> {
+  final Value<String> key;
+  final Value<String> value;
+  final Value<int> rowid;
+  const AppPreferencesCompanion({
+    this.key = const Value.absent(),
+    this.value = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  AppPreferencesCompanion.insert({
+    required String key,
+    required String value,
+    this.rowid = const Value.absent(),
+  }) : key = Value(key),
+       value = Value(value);
+  static Insertable<AppPreference> custom({
+    Expression<String>? key,
+    Expression<String>? value,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (key != null) 'key': key,
+      if (value != null) 'value': value,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  AppPreferencesCompanion copyWith({
+    Value<String>? key,
+    Value<String>? value,
+    Value<int>? rowid,
+  }) {
+    return AppPreferencesCompanion(
+      key: key ?? this.key,
+      value: value ?? this.value,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (key.present) {
+      map['key'] = Variable<String>(key.value);
+    }
+    if (value.present) {
+      map['value'] = Variable<String>(value.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AppPreferencesCompanion(')
+          ..write('key: $key, ')
+          ..write('value: $value, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $SyncSessionsTable extends SyncSessions
+    with TableInfo<$SyncSessionsTable, SyncSession> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SyncSessionsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _serverUrlMeta = const VerificationMeta(
+    'serverUrl',
+  );
+  @override
+  late final GeneratedColumn<String> serverUrl = GeneratedColumn<String>(
+    'server_url',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _tokenMeta = const VerificationMeta('token');
+  @override
+  late final GeneratedColumn<String> token = GeneratedColumn<String>(
+    'token',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _userIdMeta = const VerificationMeta('userId');
+  @override
+  late final GeneratedColumn<String> userId = GeneratedColumn<String>(
+    'user_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _emailMeta = const VerificationMeta('email');
+  @override
+  late final GeneratedColumn<String> email = GeneratedColumn<String>(
+    'email',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _expiresAtMeta = const VerificationMeta(
+    'expiresAt',
+  );
+  @override
+  late final GeneratedColumn<int> expiresAt = GeneratedColumn<int>(
+    'expires_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    serverUrl,
+    token,
+    userId,
+    email,
+    expiresAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'sync_sessions';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SyncSession> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('server_url')) {
+      context.handle(
+        _serverUrlMeta,
+        serverUrl.isAcceptableOrUnknown(data['server_url']!, _serverUrlMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_serverUrlMeta);
+    }
+    if (data.containsKey('token')) {
+      context.handle(
+        _tokenMeta,
+        token.isAcceptableOrUnknown(data['token']!, _tokenMeta),
+      );
+    }
+    if (data.containsKey('user_id')) {
+      context.handle(
+        _userIdMeta,
+        userId.isAcceptableOrUnknown(data['user_id']!, _userIdMeta),
+      );
+    }
+    if (data.containsKey('email')) {
+      context.handle(
+        _emailMeta,
+        email.isAcceptableOrUnknown(data['email']!, _emailMeta),
+      );
+    }
+    if (data.containsKey('expires_at')) {
+      context.handle(
+        _expiresAtMeta,
+        expiresAt.isAcceptableOrUnknown(data['expires_at']!, _expiresAtMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  SyncSession map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SyncSession(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      serverUrl: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}server_url'],
+      )!,
+      token: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}token'],
+      ),
+      userId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}user_id'],
+      ),
+      email: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}email'],
+      ),
+      expiresAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}expires_at'],
+      ),
+    );
+  }
+
+  @override
+  $SyncSessionsTable createAlias(String alias) {
+    return $SyncSessionsTable(attachedDatabase, alias);
+  }
+}
+
+class SyncSession extends DataClass implements Insertable<SyncSession> {
+  final int id;
+  final String serverUrl;
+  final String? token;
+  final String? userId;
+  final String? email;
+  final int? expiresAt;
+  const SyncSession({
+    required this.id,
+    required this.serverUrl,
+    this.token,
+    this.userId,
+    this.email,
+    this.expiresAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['server_url'] = Variable<String>(serverUrl);
+    if (!nullToAbsent || token != null) {
+      map['token'] = Variable<String>(token);
+    }
+    if (!nullToAbsent || userId != null) {
+      map['user_id'] = Variable<String>(userId);
+    }
+    if (!nullToAbsent || email != null) {
+      map['email'] = Variable<String>(email);
+    }
+    if (!nullToAbsent || expiresAt != null) {
+      map['expires_at'] = Variable<int>(expiresAt);
+    }
+    return map;
+  }
+
+  SyncSessionsCompanion toCompanion(bool nullToAbsent) {
+    return SyncSessionsCompanion(
+      id: Value(id),
+      serverUrl: Value(serverUrl),
+      token: token == null && nullToAbsent
+          ? const Value.absent()
+          : Value(token),
+      userId: userId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(userId),
+      email: email == null && nullToAbsent
+          ? const Value.absent()
+          : Value(email),
+      expiresAt: expiresAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(expiresAt),
+    );
+  }
+
+  factory SyncSession.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SyncSession(
+      id: serializer.fromJson<int>(json['id']),
+      serverUrl: serializer.fromJson<String>(json['serverUrl']),
+      token: serializer.fromJson<String?>(json['token']),
+      userId: serializer.fromJson<String?>(json['userId']),
+      email: serializer.fromJson<String?>(json['email']),
+      expiresAt: serializer.fromJson<int?>(json['expiresAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'serverUrl': serializer.toJson<String>(serverUrl),
+      'token': serializer.toJson<String?>(token),
+      'userId': serializer.toJson<String?>(userId),
+      'email': serializer.toJson<String?>(email),
+      'expiresAt': serializer.toJson<int?>(expiresAt),
+    };
+  }
+
+  SyncSession copyWith({
+    int? id,
+    String? serverUrl,
+    Value<String?> token = const Value.absent(),
+    Value<String?> userId = const Value.absent(),
+    Value<String?> email = const Value.absent(),
+    Value<int?> expiresAt = const Value.absent(),
+  }) => SyncSession(
+    id: id ?? this.id,
+    serverUrl: serverUrl ?? this.serverUrl,
+    token: token.present ? token.value : this.token,
+    userId: userId.present ? userId.value : this.userId,
+    email: email.present ? email.value : this.email,
+    expiresAt: expiresAt.present ? expiresAt.value : this.expiresAt,
+  );
+  SyncSession copyWithCompanion(SyncSessionsCompanion data) {
+    return SyncSession(
+      id: data.id.present ? data.id.value : this.id,
+      serverUrl: data.serverUrl.present ? data.serverUrl.value : this.serverUrl,
+      token: data.token.present ? data.token.value : this.token,
+      userId: data.userId.present ? data.userId.value : this.userId,
+      email: data.email.present ? data.email.value : this.email,
+      expiresAt: data.expiresAt.present ? data.expiresAt.value : this.expiresAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SyncSession(')
+          ..write('id: $id, ')
+          ..write('serverUrl: $serverUrl, ')
+          ..write('token: $token, ')
+          ..write('userId: $userId, ')
+          ..write('email: $email, ')
+          ..write('expiresAt: $expiresAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(id, serverUrl, token, userId, email, expiresAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SyncSession &&
+          other.id == this.id &&
+          other.serverUrl == this.serverUrl &&
+          other.token == this.token &&
+          other.userId == this.userId &&
+          other.email == this.email &&
+          other.expiresAt == this.expiresAt);
+}
+
+class SyncSessionsCompanion extends UpdateCompanion<SyncSession> {
+  final Value<int> id;
+  final Value<String> serverUrl;
+  final Value<String?> token;
+  final Value<String?> userId;
+  final Value<String?> email;
+  final Value<int?> expiresAt;
+  const SyncSessionsCompanion({
+    this.id = const Value.absent(),
+    this.serverUrl = const Value.absent(),
+    this.token = const Value.absent(),
+    this.userId = const Value.absent(),
+    this.email = const Value.absent(),
+    this.expiresAt = const Value.absent(),
+  });
+  SyncSessionsCompanion.insert({
+    this.id = const Value.absent(),
+    required String serverUrl,
+    this.token = const Value.absent(),
+    this.userId = const Value.absent(),
+    this.email = const Value.absent(),
+    this.expiresAt = const Value.absent(),
+  }) : serverUrl = Value(serverUrl);
+  static Insertable<SyncSession> custom({
+    Expression<int>? id,
+    Expression<String>? serverUrl,
+    Expression<String>? token,
+    Expression<String>? userId,
+    Expression<String>? email,
+    Expression<int>? expiresAt,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (serverUrl != null) 'server_url': serverUrl,
+      if (token != null) 'token': token,
+      if (userId != null) 'user_id': userId,
+      if (email != null) 'email': email,
+      if (expiresAt != null) 'expires_at': expiresAt,
+    });
+  }
+
+  SyncSessionsCompanion copyWith({
+    Value<int>? id,
+    Value<String>? serverUrl,
+    Value<String?>? token,
+    Value<String?>? userId,
+    Value<String?>? email,
+    Value<int?>? expiresAt,
+  }) {
+    return SyncSessionsCompanion(
+      id: id ?? this.id,
+      serverUrl: serverUrl ?? this.serverUrl,
+      token: token ?? this.token,
+      userId: userId ?? this.userId,
+      email: email ?? this.email,
+      expiresAt: expiresAt ?? this.expiresAt,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (serverUrl.present) {
+      map['server_url'] = Variable<String>(serverUrl.value);
+    }
+    if (token.present) {
+      map['token'] = Variable<String>(token.value);
+    }
+    if (userId.present) {
+      map['user_id'] = Variable<String>(userId.value);
+    }
+    if (email.present) {
+      map['email'] = Variable<String>(email.value);
+    }
+    if (expiresAt.present) {
+      map['expires_at'] = Variable<int>(expiresAt.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SyncSessionsCompanion(')
+          ..write('id: $id, ')
+          ..write('serverUrl: $serverUrl, ')
+          ..write('token: $token, ')
+          ..write('userId: $userId, ')
+          ..write('email: $email, ')
+          ..write('expiresAt: $expiresAt')
+          ..write(')'))
+        .toString();
+  }
+}
+
+abstract class _$AppDatabase extends GeneratedDatabase {
+  _$AppDatabase(QueryExecutor e) : super(e);
+  $AppDatabaseManager get managers => $AppDatabaseManager(this);
+  late final $RepositoriesTable repositories = $RepositoriesTable(this);
+  late final $AppPreferencesTable appPreferences = $AppPreferencesTable(this);
+  late final $SyncSessionsTable syncSessions = $SyncSessionsTable(this);
+  @override
+  Iterable<TableInfo<Table, Object?>> get allTables =>
+      allSchemaEntities.whereType<TableInfo<Table, Object?>>();
+  @override
+  List<DatabaseSchemaEntity> get allSchemaEntities => [
+    repositories,
+    appPreferences,
+    syncSessions,
+  ];
+}
+
+typedef $$RepositoriesTableCreateCompanionBuilder =
+    RepositoriesCompanion Function({
+      required String id,
+      required String name,
+      required String path,
+      required String password,
+      Value<String?> rcloneConfig,
+      Value<String> type,
+      Value<String> remoteName,
+      Value<String> defaultCompression,
+      Value<int> rowid,
+    });
+typedef $$RepositoriesTableUpdateCompanionBuilder =
+    RepositoriesCompanion Function({
+      Value<String> id,
+      Value<String> name,
+      Value<String> path,
+      Value<String> password,
+      Value<String?> rcloneConfig,
+      Value<String> type,
+      Value<String> remoteName,
+      Value<String> defaultCompression,
+      Value<int> rowid,
+    });
+
+class $$RepositoriesTableFilterComposer
+    extends Composer<_$AppDatabase, $RepositoriesTable> {
+  $$RepositoriesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get path => $composableBuilder(
+    column: $table.path,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get password => $composableBuilder(
+    column: $table.password,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get rcloneConfig => $composableBuilder(
+    column: $table.rcloneConfig,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get type => $composableBuilder(
+    column: $table.type,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get remoteName => $composableBuilder(
+    column: $table.remoteName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get defaultCompression => $composableBuilder(
+    column: $table.defaultCompression,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$RepositoriesTableOrderingComposer
+    extends Composer<_$AppDatabase, $RepositoriesTable> {
+  $$RepositoriesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get path => $composableBuilder(
+    column: $table.path,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get password => $composableBuilder(
+    column: $table.password,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get rcloneConfig => $composableBuilder(
+    column: $table.rcloneConfig,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get type => $composableBuilder(
+    column: $table.type,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get remoteName => $composableBuilder(
+    column: $table.remoteName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get defaultCompression => $composableBuilder(
+    column: $table.defaultCompression,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$RepositoriesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $RepositoriesTable> {
+  $$RepositoriesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get path =>
+      $composableBuilder(column: $table.path, builder: (column) => column);
+
+  GeneratedColumn<String> get password =>
+      $composableBuilder(column: $table.password, builder: (column) => column);
+
+  GeneratedColumn<String> get rcloneConfig => $composableBuilder(
+    column: $table.rcloneConfig,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get type =>
+      $composableBuilder(column: $table.type, builder: (column) => column);
+
+  GeneratedColumn<String> get remoteName => $composableBuilder(
+    column: $table.remoteName,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get defaultCompression => $composableBuilder(
+    column: $table.defaultCompression,
+    builder: (column) => column,
+  );
+}
+
+class $$RepositoriesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $RepositoriesTable,
+          Repository,
+          $$RepositoriesTableFilterComposer,
+          $$RepositoriesTableOrderingComposer,
+          $$RepositoriesTableAnnotationComposer,
+          $$RepositoriesTableCreateCompanionBuilder,
+          $$RepositoriesTableUpdateCompanionBuilder,
+          (
+            Repository,
+            BaseReferences<_$AppDatabase, $RepositoriesTable, Repository>,
+          ),
+          Repository,
+          PrefetchHooks Function()
+        > {
+  $$RepositoriesTableTableManager(_$AppDatabase db, $RepositoriesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$RepositoriesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$RepositoriesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$RepositoriesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<String> path = const Value.absent(),
+                Value<String> password = const Value.absent(),
+                Value<String?> rcloneConfig = const Value.absent(),
+                Value<String> type = const Value.absent(),
+                Value<String> remoteName = const Value.absent(),
+                Value<String> defaultCompression = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => RepositoriesCompanion(
+                id: id,
+                name: name,
+                path: path,
+                password: password,
+                rcloneConfig: rcloneConfig,
+                type: type,
+                remoteName: remoteName,
+                defaultCompression: defaultCompression,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String name,
+                required String path,
+                required String password,
+                Value<String?> rcloneConfig = const Value.absent(),
+                Value<String> type = const Value.absent(),
+                Value<String> remoteName = const Value.absent(),
+                Value<String> defaultCompression = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => RepositoriesCompanion.insert(
+                id: id,
+                name: name,
+                path: path,
+                password: password,
+                rcloneConfig: rcloneConfig,
+                type: type,
+                remoteName: remoteName,
+                defaultCompression: defaultCompression,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$RepositoriesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $RepositoriesTable,
+      Repository,
+      $$RepositoriesTableFilterComposer,
+      $$RepositoriesTableOrderingComposer,
+      $$RepositoriesTableAnnotationComposer,
+      $$RepositoriesTableCreateCompanionBuilder,
+      $$RepositoriesTableUpdateCompanionBuilder,
+      (
+        Repository,
+        BaseReferences<_$AppDatabase, $RepositoriesTable, Repository>,
+      ),
+      Repository,
+      PrefetchHooks Function()
+    >;
+typedef $$AppPreferencesTableCreateCompanionBuilder =
+    AppPreferencesCompanion Function({
+      required String key,
+      required String value,
+      Value<int> rowid,
+    });
+typedef $$AppPreferencesTableUpdateCompanionBuilder =
+    AppPreferencesCompanion Function({
+      Value<String> key,
+      Value<String> value,
+      Value<int> rowid,
+    });
+
+class $$AppPreferencesTableFilterComposer
+    extends Composer<_$AppDatabase, $AppPreferencesTable> {
+  $$AppPreferencesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get key => $composableBuilder(
+    column: $table.key,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get value => $composableBuilder(
+    column: $table.value,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$AppPreferencesTableOrderingComposer
+    extends Composer<_$AppDatabase, $AppPreferencesTable> {
+  $$AppPreferencesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get key => $composableBuilder(
+    column: $table.key,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get value => $composableBuilder(
+    column: $table.value,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$AppPreferencesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $AppPreferencesTable> {
+  $$AppPreferencesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get key =>
+      $composableBuilder(column: $table.key, builder: (column) => column);
+
+  GeneratedColumn<String> get value =>
+      $composableBuilder(column: $table.value, builder: (column) => column);
+}
+
+class $$AppPreferencesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $AppPreferencesTable,
+          AppPreference,
+          $$AppPreferencesTableFilterComposer,
+          $$AppPreferencesTableOrderingComposer,
+          $$AppPreferencesTableAnnotationComposer,
+          $$AppPreferencesTableCreateCompanionBuilder,
+          $$AppPreferencesTableUpdateCompanionBuilder,
+          (
+            AppPreference,
+            BaseReferences<_$AppDatabase, $AppPreferencesTable, AppPreference>,
+          ),
+          AppPreference,
+          PrefetchHooks Function()
+        > {
+  $$AppPreferencesTableTableManager(
+    _$AppDatabase db,
+    $AppPreferencesTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$AppPreferencesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$AppPreferencesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$AppPreferencesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> key = const Value.absent(),
+                Value<String> value = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) =>
+                  AppPreferencesCompanion(key: key, value: value, rowid: rowid),
+          createCompanionCallback:
+              ({
+                required String key,
+                required String value,
+                Value<int> rowid = const Value.absent(),
+              }) => AppPreferencesCompanion.insert(
+                key: key,
+                value: value,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$AppPreferencesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $AppPreferencesTable,
+      AppPreference,
+      $$AppPreferencesTableFilterComposer,
+      $$AppPreferencesTableOrderingComposer,
+      $$AppPreferencesTableAnnotationComposer,
+      $$AppPreferencesTableCreateCompanionBuilder,
+      $$AppPreferencesTableUpdateCompanionBuilder,
+      (
+        AppPreference,
+        BaseReferences<_$AppDatabase, $AppPreferencesTable, AppPreference>,
+      ),
+      AppPreference,
+      PrefetchHooks Function()
+    >;
+typedef $$SyncSessionsTableCreateCompanionBuilder =
+    SyncSessionsCompanion Function({
+      Value<int> id,
+      required String serverUrl,
+      Value<String?> token,
+      Value<String?> userId,
+      Value<String?> email,
+      Value<int?> expiresAt,
+    });
+typedef $$SyncSessionsTableUpdateCompanionBuilder =
+    SyncSessionsCompanion Function({
+      Value<int> id,
+      Value<String> serverUrl,
+      Value<String?> token,
+      Value<String?> userId,
+      Value<String?> email,
+      Value<int?> expiresAt,
+    });
+
+class $$SyncSessionsTableFilterComposer
+    extends Composer<_$AppDatabase, $SyncSessionsTable> {
+  $$SyncSessionsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get serverUrl => $composableBuilder(
+    column: $table.serverUrl,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get token => $composableBuilder(
+    column: $table.token,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get email => $composableBuilder(
+    column: $table.email,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get expiresAt => $composableBuilder(
+    column: $table.expiresAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$SyncSessionsTableOrderingComposer
+    extends Composer<_$AppDatabase, $SyncSessionsTable> {
+  $$SyncSessionsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get serverUrl => $composableBuilder(
+    column: $table.serverUrl,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get token => $composableBuilder(
+    column: $table.token,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get email => $composableBuilder(
+    column: $table.email,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get expiresAt => $composableBuilder(
+    column: $table.expiresAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$SyncSessionsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SyncSessionsTable> {
+  $$SyncSessionsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get serverUrl =>
+      $composableBuilder(column: $table.serverUrl, builder: (column) => column);
+
+  GeneratedColumn<String> get token =>
+      $composableBuilder(column: $table.token, builder: (column) => column);
+
+  GeneratedColumn<String> get userId =>
+      $composableBuilder(column: $table.userId, builder: (column) => column);
+
+  GeneratedColumn<String> get email =>
+      $composableBuilder(column: $table.email, builder: (column) => column);
+
+  GeneratedColumn<int> get expiresAt =>
+      $composableBuilder(column: $table.expiresAt, builder: (column) => column);
+}
+
+class $$SyncSessionsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SyncSessionsTable,
+          SyncSession,
+          $$SyncSessionsTableFilterComposer,
+          $$SyncSessionsTableOrderingComposer,
+          $$SyncSessionsTableAnnotationComposer,
+          $$SyncSessionsTableCreateCompanionBuilder,
+          $$SyncSessionsTableUpdateCompanionBuilder,
+          (
+            SyncSession,
+            BaseReferences<_$AppDatabase, $SyncSessionsTable, SyncSession>,
+          ),
+          SyncSession,
+          PrefetchHooks Function()
+        > {
+  $$SyncSessionsTableTableManager(_$AppDatabase db, $SyncSessionsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SyncSessionsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$SyncSessionsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$SyncSessionsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> serverUrl = const Value.absent(),
+                Value<String?> token = const Value.absent(),
+                Value<String?> userId = const Value.absent(),
+                Value<String?> email = const Value.absent(),
+                Value<int?> expiresAt = const Value.absent(),
+              }) => SyncSessionsCompanion(
+                id: id,
+                serverUrl: serverUrl,
+                token: token,
+                userId: userId,
+                email: email,
+                expiresAt: expiresAt,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String serverUrl,
+                Value<String?> token = const Value.absent(),
+                Value<String?> userId = const Value.absent(),
+                Value<String?> email = const Value.absent(),
+                Value<int?> expiresAt = const Value.absent(),
+              }) => SyncSessionsCompanion.insert(
+                id: id,
+                serverUrl: serverUrl,
+                token: token,
+                userId: userId,
+                email: email,
+                expiresAt: expiresAt,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$SyncSessionsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SyncSessionsTable,
+      SyncSession,
+      $$SyncSessionsTableFilterComposer,
+      $$SyncSessionsTableOrderingComposer,
+      $$SyncSessionsTableAnnotationComposer,
+      $$SyncSessionsTableCreateCompanionBuilder,
+      $$SyncSessionsTableUpdateCompanionBuilder,
+      (
+        SyncSession,
+        BaseReferences<_$AppDatabase, $SyncSessionsTable, SyncSession>,
+      ),
+      SyncSession,
+      PrefetchHooks Function()
+    >;
+
+class $AppDatabaseManager {
+  final _$AppDatabase _db;
+  $AppDatabaseManager(this._db);
+  $$RepositoriesTableTableManager get repositories =>
+      $$RepositoriesTableTableManager(_db, _db.repositories);
+  $$AppPreferencesTableTableManager get appPreferences =>
+      $$AppPreferencesTableTableManager(_db, _db.appPreferences);
+  $$SyncSessionsTableTableManager get syncSessions =>
+      $$SyncSessionsTableTableManager(_db, _db.syncSessions);
+}

@@ -1,15 +1,16 @@
-import 'package:http/http.dart' as http;
 import 'dart:convert';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
+import 'package:drift/drift.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+
+import '../../../core/database/app_database.dart';
 
 part 'sync_client_service.g.dart';
 
 @riverpod
 SyncClientService syncClientService(Ref ref) {
   return SyncClientService(
-    serverUrl: 'http://localhost:8080',
-    secureStorage: const FlutterSecureStorage(),
+    database: ref.watch(appDatabaseProvider),
   );
 }
 
@@ -28,20 +29,25 @@ class AuthResponse {
 }
 
 class SyncClientService {
+  static const _defaultServerUrl = 'http://localhost:8080';
+  static const _sessionId = 1;
+
+  final AppDatabase _database;
   String serverUrl;
-  final FlutterSecureStorage _secureStorage;
 
   String? _token;
   String? _userId;
+  Future<void>? _initializationFuture;
 
   SyncClientService({
-    required this.serverUrl,
-    required FlutterSecureStorage secureStorage,
-  }) : _secureStorage = secureStorage;
+    required AppDatabase database,
+    this.serverUrl = _defaultServerUrl,
+  }) : _database = database;
 
   Future<void> setServerUrl(String url) async {
+    await _ensureInitialized();
     serverUrl = url;
-    await _secureStorage.write(key: 'sync_server_url', value: url);
+    await _upsertSession(serverUrl: url);
   }
 
   // ============================================================================
@@ -54,6 +60,7 @@ class SyncClientService {
     required String password,
   }) async {
     try {
+      await _ensureInitialized();
       final response = await http.post(
         Uri.parse('$serverUrl/api/v1/auth/signup'),
         headers: {'Content-Type': 'application/json'},
@@ -86,6 +93,7 @@ class SyncClientService {
     required String password,
   }) async {
     try {
+      await _ensureInitialized();
       final response = await http.post(
         Uri.parse('$serverUrl/api/v1/auth/login'),
         headers: {'Content-Type': 'application/json'},
@@ -113,15 +121,15 @@ class SyncClientService {
   }
 
   Future<void> _saveToken(String token, String userId, String email) async {
-    await _secureStorage.write(key: 'sync_token', value: token);
-    await _secureStorage.write(key: 'sync_user_id', value: userId);
-    await _secureStorage.write(key: 'sync_email', value: email);
+    await _upsertSession(token: token, userId: userId, email: email);
   }
 
   Future<AuthResponse?> tryRestoreSession() async {
-    final token = await _secureStorage.read(key: 'sync_token');
-    final userId = await _secureStorage.read(key: 'sync_user_id');
-    final email = await _secureStorage.read(key: 'sync_email');
+    await _ensureInitialized();
+    final session = await _sessionRow();
+    final token = session?.token;
+    final userId = session?.userId;
+    final email = session?.email;
 
     if (token != null && userId != null && email != null) {
       _token = token;
@@ -131,16 +139,15 @@ class SyncClientService {
         token: token,
         userId: userId,
         email: email,
-        expiresAt: 0,
+        expiresAt: session?.expiresAt ?? 0,
       );
     }
     return null;
   }
 
   Future<void> logout() async {
-    await _secureStorage.delete(key: 'sync_token');
-    await _secureStorage.delete(key: 'sync_user_id');
-    await _secureStorage.delete(key: 'sync_email');
+    await _ensureInitialized();
+    await _upsertSession(token: null, userId: null, email: null, expiresAt: null);
     _token = null;
     _userId = null;
   }
@@ -155,9 +162,8 @@ class SyncClientService {
   /// Pushes encrypted OAuth credentials to the sync server so other devices
   /// owned by the same user can replay the local setup via [getOAuthCredentials].
   ///
-  /// Must only be called AFTER local storage (FlutterSecureStorage + rclone
-  /// config) has already been written successfully.  Callers should ignore any
-  /// exceptions thrown here.
+  /// Must only be called AFTER local storage has already been written
+  /// successfully. Callers should ignore any exceptions thrown here.
   Future<void> storeOAuthCredentials({
     required String provider,
     required String remoteName,
@@ -165,6 +171,7 @@ class SyncClientService {
     required String encryptedOAuthToken,
     required String encryptedRefreshToken,
   }) async {
+    await _ensureInitialized();
     if (_token == null) return;
     await http.post(
       Uri.parse('$serverUrl/api/v1/repositories/credentials'),
@@ -185,6 +192,7 @@ class SyncClientService {
   /// Fetches credential mirrors stored by this account on the sync server.
   /// Used exclusively during new-device onboarding.
   Future<List<Map<String, dynamic>>> getOAuthCredentials() async {
+    await _ensureInitialized();
     if (_token == null) return [];
     final response = await http.get(
       Uri.parse('$serverUrl/api/v1/repositories/credentials'),
@@ -195,5 +203,58 @@ class SyncClientService {
     final data = body['data'] as Map<String, dynamic>?;
     return List<Map<String, dynamic>>.from(
         (data?['credentials'] as List<dynamic>?) ?? []);
+  }
+
+  Future<void> _ensureInitialized() {
+    return _initializationFuture ??= _initialize();
+  }
+
+  Future<void> _initialize() async {
+    final session = await _sessionRow();
+    if (session == null) {
+      await _database.into(_database.syncSessions).insert(
+        SyncSessionsCompanion.insert(
+          id: const Value(_sessionId),
+          serverUrl: _defaultServerUrl,
+        ),
+      );
+      serverUrl = _defaultServerUrl;
+      return;
+    }
+
+    serverUrl = session.serverUrl.trim().isEmpty
+        ? _defaultServerUrl
+        : session.serverUrl;
+    _token = session.token;
+    _userId = session.userId;
+  }
+
+  Future<SyncSession?> _sessionRow() {
+    return (_database.select(_database.syncSessions)
+          ..where((table) => table.id.equals(_sessionId)))
+        .getSingleOrNull();
+  }
+
+  Future<void> _upsertSession({
+    String? serverUrl,
+    String? token,
+    String? userId,
+    String? email,
+    int? expiresAt,
+  }) async {
+    final current = await _sessionRow();
+    final nextServerUrl = (serverUrl ?? current?.serverUrl ?? this.serverUrl).trim();
+    await _database.into(_database.syncSessions).insertOnConflictUpdate(
+      SyncSessionsCompanion(
+        id: const Value(_sessionId),
+        serverUrl: Value(
+          nextServerUrl.isEmpty ? _defaultServerUrl : nextServerUrl,
+        ),
+        token: Value(token),
+        userId: Value(userId),
+        email: Value(email),
+        expiresAt: Value(expiresAt),
+      ),
+    );
   }
 }

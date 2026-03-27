@@ -81,6 +81,22 @@ class _BackupQueueJobTile extends StatelessWidget {
     final percent = (job.progress.percentDone * 100).round().clamp(0, 100);
     final hasProgress =
         job.progress.totalBytes > 0 || job.progress.totalFiles > 0;
+    final elapsed = _formatElapsed(job.progress.secondsElapsed);
+    final detailParts = <String>[];
+    if (job.progress.phase.isNotEmpty) {
+      detailParts.add(job.progress.phase);
+    }
+    if (hasProgress) {
+      detailParts.add('$percent%');
+    }
+    if (job.progress.totalFiles > 0) {
+      detailParts.add(
+        '${job.progress.filesDone}/${job.progress.totalFiles} files',
+      );
+    }
+    if (elapsed.isNotEmpty) {
+      detailParts.add(elapsed);
+    }
 
     return Container(
       padding: EdgeInsets.all(compact ? 12 : 14),
@@ -146,11 +162,9 @@ class _BackupQueueJobTile extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              hasProgress
-                  ? '${job.progress.phase.isNotEmpty ? '${job.progress.phase} • ' : ''}$percent%'
-                  : (job.progress.phase.isNotEmpty
-                        ? job.progress.phase
-                        : 'Preparing backup…'),
+              detailParts.isNotEmpty
+                  ? detailParts.join(' • ')
+                  : 'Preparing backup…',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: cs.onSurface.withValues(alpha: 0.7),
               ),
@@ -181,5 +195,20 @@ class _BackupQueueJobTile extends StatelessWidget {
       case BackupQueueJobStatus.failed:
         return cs.error;
     }
+  }
+
+  String _formatElapsed(int secondsElapsed) {
+    if (secondsElapsed <= 0) return '';
+    final duration = Duration(seconds: secondsElapsed);
+    if (duration.inHours > 0) {
+      final minutes = duration.inMinutes.remainder(60).toString().padLeft(2, '0');
+      final seconds = duration.inSeconds.remainder(60).toString().padLeft(2, '0');
+      return 'elapsed ${duration.inHours}:$minutes:$seconds';
+    }
+    if (duration.inMinutes > 0) {
+      final seconds = duration.inSeconds.remainder(60).toString().padLeft(2, '0');
+      return 'elapsed ${duration.inMinutes}:$seconds';
+    }
+    return 'elapsed ${duration.inSeconds}s';
   }
 }

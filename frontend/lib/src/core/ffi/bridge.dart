@@ -205,6 +205,23 @@ Map<String, dynamic> _runAdvancedBackupInBackground(String inputJson) {
   }
 }
 
+Map<String, dynamic> _runListDirInBackground(Map<String, String> args) {
+  final lib = loadLibrary();
+  final listDir = lib
+      .lookup<NativeFunction<RcloneListDirFunc>>('RcloneListDir')
+      .asFunction<RcloneListDir>();
+  final idPtr = args['snapshotID']!.toNativeUtf8();
+  final dirPtr = args['browseDir']!.toNativeUtf8();
+  final pwdPtr = args['password']!.toNativeUtf8();
+  try {
+    return _decodeJsonResponse(listDir(idPtr, dirPtr, pwdPtr));
+  } finally {
+    malloc.free(idPtr);
+    malloc.free(dirPtr);
+    malloc.free(pwdPtr);
+  }
+}
+
 class FFIBridge {
   static final DynamicLibrary _lib = loadLibrary();
 
@@ -250,10 +267,6 @@ class FFIBridge {
   static final RcloneRegisterRemote _rcloneRegisterRemote = _lib
       .lookup<NativeFunction<RcloneRegisterRemoteFunc>>('RcloneRegisterRemote')
       .asFunction<RcloneRegisterRemote>();
-
-  static final RcloneListDir _rcloneListDir = _lib
-      .lookup<NativeFunction<RcloneListDirFunc>>('RcloneListDir')
-      .asFunction<RcloneListDir>();
 
   static final RcloneExtractFile _rcloneExtractFile = _lib
       .lookup<NativeFunction<RcloneExtractFileFunc>>('RcloneExtractFile')
@@ -505,22 +518,19 @@ class FFIBridge {
     String password,
   ) async {
     _ffiLogCall('RcloneListDir', {'id': snapshotID, 'dir': browseDir});
-    final idPtr = snapshotID.toNativeUtf8();
-    final dirPtr = browseDir.toNativeUtf8();
-    final pwdPtr = password.toNativeUtf8();
     try {
-      final resultPtr = _rcloneListDir(idPtr, dirPtr, pwdPtr);
-      final result =
-          jsonDecode(resultPtr.toDartString()) as Map<String, dynamic>;
+      final result = await Isolate.run(
+        () => _runListDirInBackground({
+          'snapshotID': snapshotID,
+          'browseDir': browseDir,
+          'password': password,
+        }),
+      );
       _ffiLogResult('RcloneListDir', result);
       return result;
     } catch (e, st) {
       _ffiLogError('RcloneListDir', e, st);
       rethrow;
-    } finally {
-      malloc.free(idPtr);
-      malloc.free(dirPtr);
-      malloc.free(pwdPtr);
     }
   }
 

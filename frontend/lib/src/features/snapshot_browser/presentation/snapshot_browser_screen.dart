@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -5,7 +6,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:open_file/open_file.dart';
 
 import '../../../core/ffi/repository.dart';
-import '../../backup/presentation/backup_queue_panel.dart';
 
 enum SnapshotBrowserViewType { list, compact, grid }
 
@@ -32,11 +32,18 @@ class SnapshotBrowserScreen extends ConsumerStatefulWidget {
 }
 
 class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
+  static const _maxParallelFolderPrefetches = 4;
+
   // Stack of directory paths; '/' is the root.
   final List<String> _pathStack = ['/'];
 
-  // Cache: path → entries (avoids re-fetching on back navigation)
+  // Cache: snapshot|path -> entries (avoids re-fetching on back navigation).
   final Map<String, Future<List<Map<String, dynamic>>>> _cache = {};
+  final Map<String, List<Map<String, dynamic>>> _resolvedEntries = {};
+  final Set<String> _prefetchInFlight = {};
+  final Set<String> _folderSkeletons = {};
+  final ListQueue<({String key, String path})> _prefetchQueue = ListQueue();
+  int _activePrefetches = 0;
 
   String get _currentPath => _pathStack.last;
 
@@ -45,15 +52,105 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
   SnapshotBrowserViewType _viewType = SnapshotBrowserViewType.list;
   SnapshotBrowserSortOption _sortOption = SnapshotBrowserSortOption.nameAsc;
 
+  @override
+  void didUpdateWidget(covariant SnapshotBrowserScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.snapshotID != widget.snapshotID) {
+      _invalidateSnapshotCache(oldWidget.snapshotID);
+      _pathStack
+        ..clear()
+        ..add('/');
+    }
+  }
+
+  String _cacheKey(String path, {String? snapshotID}) {
+    return '${snapshotID ?? widget.snapshotID}|${_normalizePath(path)}';
+  }
+
+  String _normalizePath(String path) {
+    final trimmed = path.trim();
+    if (trimmed.isEmpty || trimmed == '/') {
+      return '/';
+    }
+
+    final segments = trimmed
+        .split('/')
+        .where((segment) => segment.isNotEmpty)
+        .toList();
+    if (segments.isEmpty) {
+      return '/';
+    }
+    return '/${segments.join('/')}';
+  }
+
+  void _invalidateSnapshotCache(String snapshotID) {
+    final prefix = '$snapshotID|';
+    _cache.removeWhere((key, _) => key.startsWith(prefix));
+    _resolvedEntries.removeWhere((key, _) => key.startsWith(prefix));
+    _prefetchInFlight.removeWhere((key) => key.startsWith(prefix));
+    _folderSkeletons.removeWhere((key) => key.startsWith(prefix));
+    _prefetchQueue.removeWhere((item) => item.key.startsWith(prefix));
+  }
+
+  void _invalidateCurrentPathCache() {
+    final normalized = _normalizePath(_currentPath);
+    final prefix = '$normalized/';
+    _cache.removeWhere((key, _) {
+      if (!key.startsWith('${widget.snapshotID}|')) {
+        return false;
+      }
+      final path = key.substring(widget.snapshotID.length + 1);
+      return path == normalized || path.startsWith(prefix);
+    });
+    _resolvedEntries.removeWhere((key, _) {
+      if (!key.startsWith('${widget.snapshotID}|')) {
+        return false;
+      }
+      final path = key.substring(widget.snapshotID.length + 1);
+      return path == normalized || path.startsWith(prefix);
+    });
+    _prefetchInFlight.removeWhere((key) {
+      if (!key.startsWith('${widget.snapshotID}|')) {
+        return false;
+      }
+      final path = key.substring(widget.snapshotID.length + 1);
+      return path == normalized || path.startsWith(prefix);
+    });
+    _folderSkeletons.removeWhere((key) {
+      if (!key.startsWith('${widget.snapshotID}|')) {
+        return false;
+      }
+      final path = key.substring(widget.snapshotID.length + 1);
+      return path == normalized || path.startsWith(prefix);
+    });
+    _prefetchQueue.removeWhere((item) {
+      if (!item.key.startsWith('${widget.snapshotID}|')) {
+        return false;
+      }
+      final path = item.key.substring(widget.snapshotID.length + 1);
+      return path == normalized || path.startsWith(prefix);
+    });
+  }
+
   Future<List<Map<String, dynamic>>> _listDir(String path) {
+    final normalizedPath = _normalizePath(path);
+    final key = _cacheKey(normalizedPath);
+    final cachedEntries = _resolvedEntries[key];
+    if (cachedEntries != null) {
+      return Future.value(cachedEntries);
+    }
     return _cache.putIfAbsent(
-      path,
+      key,
       () => ref
           .read(ffiRepositoryProvider)
-          .listDir(widget.snapshotID, path, widget.password)
+          .listDir(widget.snapshotID, normalizedPath, widget.password)
           .then((entries) {
-            _prefetchChildDirs(path, entries);
+            _resolvedEntries[key] = entries;
+            _prefetchChildDirs(normalizedPath, entries);
             return entries;
+          }).catchError((error) {
+            _cache.remove(key);
+            throw error;
           }),
     );
   }
@@ -62,23 +159,94 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     String parentPath,
     List<Map<String, dynamic>> entries,
   ) {
+    var shouldRebuild = false;
     for (final entry in entries) {
       if ((entry['type'] as String? ?? '') != 'dir') continue;
       final name = entry['name'] as String? ?? '';
       if (name.isEmpty) continue;
       final childPath = parentPath == '/' ? '/$name' : '$parentPath/$name';
-      _cache.putIfAbsent(
-        childPath,
-        () => ref
-            .read(ffiRepositoryProvider)
-            .listDir(widget.snapshotID, childPath, widget.password),
-      );
+      final normalizedChildPath = _normalizePath(childPath);
+      final key = _cacheKey(normalizedChildPath);
+      final alreadyQueued = _prefetchQueue.any((item) => item.key == key);
+      if (_cache.containsKey(key) || _prefetchInFlight.contains(key) || alreadyQueued) {
+        continue;
+      }
+      _folderSkeletons.add(key);
+      _prefetchQueue.add((key: key, path: normalizedChildPath));
+      shouldRebuild = true;
+    }
+
+    _drainPrefetchQueue();
+    if (shouldRebuild && mounted) {
+      setState(() {});
     }
   }
 
-  void _pushDir(String name) {
+  void _drainPrefetchQueue() {
+    while (_activePrefetches < _maxParallelFolderPrefetches &&
+        _prefetchQueue.isNotEmpty) {
+      final next = _prefetchQueue.removeFirst();
+      if (_cache.containsKey(next.key) || _prefetchInFlight.contains(next.key)) {
+        continue;
+      }
+
+      _activePrefetches += 1;
+      _prefetchInFlight.add(next.key);
+      final future = ref
+          .read(ffiRepositoryProvider)
+          .listDir(widget.snapshotID, next.path, widget.password)
+          .then((childEntries) {
+            _resolvedEntries[next.key] = childEntries;
+            _prefetchChildDirs(next.path, childEntries);
+            _prefetchInFlight.remove(next.key);
+            _folderSkeletons.remove(next.key);
+            _activePrefetches -= 1;
+            if (mounted) {
+              setState(() {});
+            }
+            _drainPrefetchQueue();
+            return childEntries;
+          }).catchError((error) {
+            _prefetchInFlight.remove(next.key);
+            _folderSkeletons.remove(next.key);
+            _cache.remove(next.key);
+            _activePrefetches -= 1;
+            if (mounted) {
+              setState(() {});
+            }
+            _drainPrefetchQueue();
+            throw error;
+          });
+      _cache[next.key] = future;
+    }
+  }
+
+  bool _isFolderLoading(String fullPath) {
+    return _folderSkeletons.contains(_cacheKey(fullPath));
+  }
+
+  Future<void> _pushDir(String name) async {
     final next = _currentPath == '/' ? '/$name' : '$_currentPath/$name';
-    setState(() => _pathStack.add(next));
+    final nextKey = _cacheKey(next);
+    final cachedEntries = _resolvedEntries[nextKey];
+    if (cachedEntries != null) {
+      _prefetchChildDirs(next, cachedEntries);
+      if (mounted) {
+        setState(() => _pathStack.add(next));
+      }
+      return;
+    }
+
+    try {
+      await _listDir(next);
+      if (!mounted) return;
+      setState(() => _pathStack.add(next));
+    } on Exception catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to open folder: $error')),
+      );
+    }
   }
 
   bool _onPop() {
@@ -156,7 +324,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                 child: Image.file(
                   File(localPath),
                   fit: BoxFit.contain,
-                  errorBuilder: (_, error, __) => Padding(
+                  errorBuilder: (context, error, stackTrace) => Padding(
                     padding: const EdgeInsets.all(24),
                     child: Text(
                       'Could not render image: $error',
@@ -314,7 +482,18 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
       child: Row(
         children: [
-          Icon(Icons.folder_open_rounded, size: 18, color: cs.primary),
+          InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => Navigator.of(context).pop(),
+            child: Padding(
+              padding: const EdgeInsets.all(4),
+              child: Icon(
+                Icons.folder_open_rounded,
+                size: 18,
+                color: cs.primary,
+              ),
+            ),
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: SingleChildScrollView(
@@ -427,6 +606,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     final icon = _iconFor(entry);
     final color = _colorFor(entry, cs);
     final isExtracting = _extracting.contains(fullPath);
+    final isFolderLoading = type == 'dir' && _isFolderLoading(fullPath);
 
     return Material(
       color: Colors.transparent,
@@ -453,13 +633,17 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
           ),
         ),
         title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
-        subtitle: type == 'dir'
-            ? const Text('Folder')
-            : Text(_fmtSize(entry['size'])),
+        subtitle: isFolderLoading
+          ? const _TileSkeletonLines(compact: true)
+          : type == 'dir'
+          ? const Text('Folder')
+          : Text(_fmtSize(entry['size'])),
         trailing: type == 'dir'
-            ? Icon(
-                Icons.chevron_right_rounded,
-                color: cs.onSurface.withValues(alpha: 0.35),
+          ? isFolderLoading
+            ? const _TileTrailingSkeleton()
+            : Icon(
+              Icons.chevron_right_rounded,
+              color: cs.onSurface.withValues(alpha: 0.35),
               )
             : Text(
                 _fmtSize(entry['size']),
@@ -489,6 +673,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     final icon = _iconFor(entry);
     final color = _colorFor(entry, cs);
     final isExtracting = _extracting.contains(fullPath);
+    final isFolderLoading = type == 'dir' && _isFolderLoading(fullPath);
 
     return Material(
       color: cs.surfaceContainerLowest,
@@ -534,10 +719,15 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                 ),
               ),
               const SizedBox(height: 6),
-              Text(
-                type == 'dir' ? 'Folder' : _fmtSize(entry['size']),
-                style: TextStyle(color: cs.onSurface.withValues(alpha: 0.65)),
-              ),
+              if (isFolderLoading)
+                const _TileSkeletonLines(compact: false)
+              else
+                Text(
+                  type == 'dir' ? 'Folder' : _fmtSize(entry['size']),
+                  style: TextStyle(
+                    color: cs.onSurface.withValues(alpha: 0.65),
+                  ),
+                ),
             ],
           ),
         ),
@@ -551,13 +741,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     ThemeData theme,
   ) {
     if (snapshot.connectionState == ConnectionState.waiting) {
-      return Center(
-        child: SizedBox(
-          width: 24,
-          height: 24,
-          child: CircularProgressIndicator(strokeWidth: 2.2, color: cs.primary),
-        ),
-      );
+      return _buildDirectorySkeleton(cs);
     }
 
     if (snapshot.hasError) {
@@ -585,7 +769,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
               ),
               const SizedBox(height: 12),
               TextButton.icon(
-                onPressed: () => setState(() => _cache.remove(_currentPath)),
+                onPressed: () => setState(_invalidateCurrentPathCache),
                 icon: const Icon(Icons.refresh_rounded),
                 label: const Text('Retry'),
               ),
@@ -665,10 +849,54 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     }
   }
 
+  Widget _buildDirectorySkeleton(ColorScheme cs) {
+    switch (_viewType) {
+      case SnapshotBrowserViewType.list:
+        return ListView.separated(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+          itemCount: 8,
+          separatorBuilder: (_, _) => const SizedBox(height: 8),
+          itemBuilder: (_, _) => const _DirectoryListSkeleton(compact: false),
+        );
+      case SnapshotBrowserViewType.compact:
+        return ListView.separated(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+          itemCount: 10,
+          separatorBuilder: (_, _) => const SizedBox(height: 6),
+          itemBuilder: (_, _) => const _DirectoryListSkeleton(compact: true),
+        );
+      case SnapshotBrowserViewType.grid:
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final crossAxisCount = constraints.maxWidth >= 1100
+                ? 5
+                : constraints.maxWidth >= 820
+                ? 4
+                : constraints.maxWidth >= 560
+                ? 3
+                : 2;
+            return GridView.builder(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: crossAxisCount,
+                crossAxisSpacing: 12,
+                mainAxisSpacing: 12,
+                childAspectRatio: 1.1,
+              ),
+              itemCount: crossAxisCount * 2,
+              itemBuilder: (_, _) => const _DirectoryGridSkeleton(),
+            );
+          },
+        );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final theme = Theme.of(context);
+    final currentKey = _cacheKey(_currentPath);
+    final cachedEntries = _resolvedEntries[currentKey];
     return PopScope(
       canPop: _pathStack.length <= 1,
       onPopInvokedWithResult: (didPop, _) {
@@ -703,21 +931,190 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                 )
               : null,
         ),
-        body: FutureBuilder<List<Map<String, dynamic>>>(
-          future: _listDir(_currentPath),
-          builder: (context, snapshot) {
-            return Column(
-              children: [
-                _buildPathRow(cs, theme),
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(16, 0, 16, 12),
-                  child: BackupQueuePanel(compact: true),
-                ),
-                Expanded(child: _buildDirectoryContent(snapshot, cs, theme)),
-              ],
-            );
-          },
+        body: cachedEntries != null
+            ? Column(
+                children: [
+                  _buildPathRow(cs, theme),
+                  Expanded(
+                    child: _buildResolvedDirectoryContent(
+                      cachedEntries,
+                      cs,
+                      theme,
+                    ),
+                  ),
+                ],
+              )
+            : FutureBuilder<List<Map<String, dynamic>>>(
+                future: _listDir(_currentPath),
+                builder: (context, snapshot) {
+                  return Column(
+                    children: [
+                      _buildPathRow(cs, theme),
+                      Expanded(
+                        child: _buildDirectoryContent(snapshot, cs, theme),
+                      ),
+                    ],
+                  );
+                },
+              ),
+      ),
+    );
+  }
+}
+
+extension on _SnapshotBrowserScreenState {
+  Widget _buildResolvedDirectoryContent(
+    List<Map<String, dynamic>> entries,
+    ColorScheme cs,
+    ThemeData theme,
+  ) {
+    return _buildDirectoryContent(
+      AsyncSnapshot.withData(ConnectionState.done, entries),
+      cs,
+      theme,
+    );
+  }
+}
+
+class _TileSkeletonLines extends StatelessWidget {
+  final bool compact;
+
+  const _TileSkeletonLines({required this.compact});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: compact ? 52 : 72,
+          height: 10,
+          decoration: BoxDecoration(
+            color: cs.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(999),
+          ),
         ),
+        SizedBox(height: compact ? 4 : 6),
+        Container(
+          width: compact ? 34 : 48,
+          height: 8,
+          decoration: BoxDecoration(
+            color: cs.surfaceContainerHighest.withValues(alpha: 0.7),
+            borderRadius: BorderRadius.circular(999),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _TileTrailingSkeleton extends StatelessWidget {
+  const _TileTrailingSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      width: 18,
+      height: 18,
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(999),
+      ),
+    );
+  }
+}
+
+class _DirectoryListSkeleton extends StatelessWidget {
+  final bool compact;
+
+  const _DirectoryListSkeleton({required this.compact});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 10 : 12,
+        vertical: compact ? 8 : 12,
+      ),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: compact ? 34 : 40,
+            height: compact ? 34 : 40,
+            decoration: BoxDecoration(
+              color: cs.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: compact ? 120 : 160,
+                  height: 12,
+                  decoration: BoxDecoration(
+                    color: cs.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+                SizedBox(height: compact ? 6 : 8),
+                const _TileSkeletonLines(compact: true),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          const _TileTrailingSkeleton(),
+        ],
+      ),
+    );
+  }
+}
+
+class _DirectoryGridSkeleton extends StatelessWidget {
+  const _DirectoryGridSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(22),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: cs.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(16),
+            ),
+          ),
+          const Spacer(),
+          Container(
+            width: 110,
+            height: 13,
+            decoration: BoxDecoration(
+              color: cs.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(999),
+            ),
+          ),
+          const SizedBox(height: 8),
+          const _TileSkeletonLines(compact: false),
+        ],
       ),
     );
   }

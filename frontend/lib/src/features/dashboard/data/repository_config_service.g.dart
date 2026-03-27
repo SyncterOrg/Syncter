@@ -55,4 +55,4 @@ final class RepositoryConfigServiceProvider
 }
 
 String _$repositoryConfigServiceHash() =>
-    r'aecf17b3acb3f32c3bf15b41df311af18074bc94';
+    r'b5df32fa2d747c7cf5408604e667c2b32661009a';

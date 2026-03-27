@@ -34,7 +34,7 @@ final class DashboardControllerProvider
 }
 
 String _$dashboardControllerHash() =>
-    r'6412b7c05b5ce4d45bf7697e80ee1fdb2f220493';
+    r'61d730fd8ac1638280c3de5f2c699dbda03cc26c';
 
 abstract class _$DashboardController
     extends $AsyncNotifier<List<SnapshotSummary>> {

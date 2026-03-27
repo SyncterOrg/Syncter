@@ -3,13 +3,184 @@ package main
 import "C"
 
 import (
+	"container/list"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"sort"
+	"strings"
+	"sync"
 
 	"github.com/restic/restic/pkg/client_adapter"
+)
+
+// Snapshot browse cache tuning. Keep these in one place so cache behavior is
+// easy to adjust without touching the LRU implementation.
+const (
+	browseSnapshotCacheCapacity = 4
+	browseTreeCacheCapacity     = 256
+)
+
+type browseCacheConfig struct {
+	snapshotCapacity int
+	treeCapacity     int
+}
+
+var snapshotBrowseCacheConfig = browseCacheConfig{
+	snapshotCapacity: browseSnapshotCacheCapacity,
+	treeCapacity:     browseTreeCacheCapacity,
+}
+
+type snapshotCacheEntry struct {
+	key      string
+	snapshot *client_adapter.Snapshot
+}
+
+type treeCacheEntry struct {
+	key        string
+	snapshotID string
+	tree       *client_adapter.Tree
+}
+
+type snapshotBrowseLRU struct {
+	capacity int
+	items    map[string]*list.Element
+	order    *list.List
+}
+
+func newSnapshotBrowseLRU(capacity int) *snapshotBrowseLRU {
+	return &snapshotBrowseLRU{
+		capacity: capacity,
+		items:    make(map[string]*list.Element, capacity),
+		order:    list.New(),
+	}
+}
+
+func (cache *snapshotBrowseLRU) clear() {
+	cache.items = make(map[string]*list.Element, cache.capacity)
+	cache.order.Init()
+}
+
+func (cache *snapshotBrowseLRU) get(key string) *client_adapter.Snapshot {
+	element, ok := cache.items[key]
+	if !ok {
+		return nil
+	}
+	cache.order.MoveToFront(element)
+	return element.Value.(*snapshotCacheEntry).snapshot
+}
+
+func (cache *snapshotBrowseLRU) set(key string, snapshot *client_adapter.Snapshot) {
+	if snapshot == nil {
+		return
+	}
+	if element, ok := cache.items[key]; ok {
+		entry := element.Value.(*snapshotCacheEntry)
+		entry.snapshot = snapshot
+		cache.order.MoveToFront(element)
+		return
+	}
+
+	element := cache.order.PushFront(&snapshotCacheEntry{key: key, snapshot: snapshot})
+	cache.items[key] = element
+	cache.trim()
+}
+
+func (cache *snapshotBrowseLRU) trim() {
+	for cache.order.Len() > cache.capacity {
+		tail := cache.order.Back()
+		if tail == nil {
+			return
+		}
+		cache.order.Remove(tail)
+		entry := tail.Value.(*snapshotCacheEntry)
+		delete(cache.items, entry.key)
+	}
+}
+
+type treeBrowseLRU struct {
+	capacity int
+	items    map[string]*list.Element
+	order    *list.List
+}
+
+func newTreeBrowseLRU(capacity int) *treeBrowseLRU {
+	return &treeBrowseLRU{
+		capacity: capacity,
+		items:    make(map[string]*list.Element, capacity),
+		order:    list.New(),
+	}
+}
+
+func (cache *treeBrowseLRU) clear() {
+	cache.items = make(map[string]*list.Element, cache.capacity)
+	cache.order.Init()
+}
+
+func (cache *treeBrowseLRU) get(key string) *client_adapter.Tree {
+	element, ok := cache.items[key]
+	if !ok {
+		return nil
+	}
+	cache.order.MoveToFront(element)
+	return element.Value.(*treeCacheEntry).tree
+}
+
+func (cache *treeBrowseLRU) set(snapshotID, key string, tree *client_adapter.Tree) {
+	if tree == nil {
+		return
+	}
+	if element, ok := cache.items[key]; ok {
+		entry := element.Value.(*treeCacheEntry)
+		entry.tree = tree
+		entry.snapshotID = snapshotID
+		cache.order.MoveToFront(element)
+		return
+	}
+
+	element := cache.order.PushFront(&treeCacheEntry{
+		key:        key,
+		snapshotID: snapshotID,
+		tree:       tree,
+	})
+	cache.items[key] = element
+	cache.trim()
+}
+
+func (cache *treeBrowseLRU) trim() {
+	for cache.order.Len() > cache.capacity {
+		tail := cache.order.Back()
+		if tail == nil {
+			return
+		}
+		cache.order.Remove(tail)
+		entry := tail.Value.(*treeCacheEntry)
+		delete(cache.items, entry.key)
+	}
+}
+
+func (cache *treeBrowseLRU) removeSnapshot(snapshotID string) {
+	for element := cache.order.Front(); element != nil; {
+		next := element.Next()
+		entry := element.Value.(*treeCacheEntry)
+		if entry.snapshotID == snapshotID {
+			cache.order.Remove(element)
+			delete(cache.items, entry.key)
+		}
+		element = next
+	}
+}
+
+var (
+	snapshotBrowseCacheMu sync.Mutex
+	cachedBrowseSnapshots = newSnapshotBrowseLRU(
+		snapshotBrowseCacheConfig.snapshotCapacity,
+	)
+	cachedBrowseTrees = newTreeBrowseLRU(
+		snapshotBrowseCacheConfig.treeCapacity,
+	)
 )
 
 func initRepo(ctx context.Context, pwd string) (*client_adapter.Repository, error) {
@@ -26,22 +197,29 @@ func initRepoWithCompression(ctx context.Context, pwd, compression string) (*cli
 }
 
 func initRepoWithOptions(ctx context.Context, pwd string, opts client_adapter.Options) (*client_adapter.Repository, error) {
-	fmt.Fprintf(os.Stderr, "[DEBUG initRepo] called: pwd_len=%d, has_backend=%v, cached=%v\n", len(pwd), currentRcloneBackend != nil, cachedRepo != nil)
-	if currentRcloneBackend == nil {
+	repoStateMu.RLock()
+	backendRef := currentRcloneBackend
+	cachedRepoRef := cachedRepo
+	cachedRepoPwdRef := cachedRepoPwd
+	cachedRepoCompressionRef := cachedRepoCompression
+	repoStateMu.RUnlock()
+
+	fmt.Fprintf(os.Stderr, "[DEBUG initRepo] called: pwd_len=%d, has_backend=%v, cached=%v\n", len(pwd), backendRef != nil, cachedRepoRef != nil)
+	if backendRef == nil {
 		fmt.Fprintf(os.Stderr, "[DEBUG initRepo] ERROR: no backend connected\n")
 		return nil, fmt.Errorf("no backend connected")
 	}
 
 	compressionKey := opts.Compression.String()
-	if cachedRepo != nil && cachedRepoPwd == pwd && cachedRepoCompression == compressionKey {
+	if cachedRepoRef != nil && cachedRepoPwdRef == pwd && cachedRepoCompressionRef == compressionKey {
 		fmt.Fprintf(os.Stderr, "[DEBUG initRepo] returning cached repo\n")
-		return cachedRepo, nil
+		return cachedRepoRef, nil
 	}
 
 	fmt.Fprintf(os.Stderr, "[DEBUG initRepo] backend remote=%q basePath=%q\n",
-		currentRcloneBackend.Remote(), currentRcloneBackend.BasePath())
+		backendRef.Remote(), backendRef.BasePath())
 
-	repo, err := client_adapter.NewRepository(currentRcloneBackend, opts)
+	repo, err := client_adapter.NewRepository(backendRef, opts)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "[DEBUG initRepo] NewRepository ERROR: %v\n", err)
 		return nil, fmt.Errorf("failed to create repo: %w", err)
@@ -49,7 +227,7 @@ func initRepoWithOptions(ctx context.Context, pwd string, opts client_adapter.Op
 	fmt.Fprintf(os.Stderr, "[DEBUG initRepo] NewRepository: OK\n")
 
 	keyCount := 0
-	if err := currentRcloneBackend.List(ctx, client_adapter.KeyFile, func(_ client_adapter.FileInfo) error {
+	if err := backendRef.List(ctx, client_adapter.KeyFile, func(_ client_adapter.FileInfo) error {
 		keyCount++
 		return nil
 	}); err != nil {
@@ -73,27 +251,128 @@ func initRepoWithOptions(ctx context.Context, pwd string, opts client_adapter.Op
 	}
 	fmt.Fprintf(os.Stderr, "[DEBUG initRepo] LoadIndex: OK\n")
 
+	repoStateMu.Lock()
 	cachedRepo = repo
 	cachedRepoPwd = pwd
 	cachedRepoCompression = compressionKey
+	repoStateMu.Unlock()
 	return repo, nil
 }
 
-func loadTreeAtPath(ctx context.Context, repo *client_adapter.Repository, treeID *client_adapter.ID, absPath string) (*client_adapter.Tree, error) {
-	p := absPath
-	for len(p) > 1 && p[len(p)-1] == '/' {
-		p = p[:len(p)-1]
-	}
-	if p == "" || p == "/" {
-		return client_adapter.LoadTree(ctx, repo, *treeID)
+func clearSnapshotBrowseCache() {
+	snapshotBrowseCacheMu.Lock()
+	defer snapshotBrowseCacheMu.Unlock()
+	cachedBrowseSnapshots.clear()
+	cachedBrowseTrees.clear()
+}
+
+func normalizeBrowsePath(absPath string) string {
+	trimmed := strings.TrimSpace(absPath)
+	if trimmed == "" || trimmed == "/" {
+		return "/"
 	}
 
-	parts := splitPath(p)
-	current, err := client_adapter.LoadTree(ctx, repo, *treeID)
+	parts := splitPath(trimmed)
+	if len(parts) == 0 {
+		return "/"
+	}
+
+	return "/" + strings.Join(parts, "/")
+}
+
+func cacheKeyForSnapshotPath(snapshotID, absPath string) string {
+	return snapshotID + "|" + normalizeBrowsePath(absPath)
+}
+
+func getOrLoadSnapshot(
+	ctx context.Context,
+	repo *client_adapter.Repository,
+	snapshotID string,
+	parsedID client_adapter.ID,
+) (*client_adapter.Snapshot, error) {
+	snapshotBrowseCacheMu.Lock()
+	if snapshot := cachedBrowseSnapshots.get(snapshotID); snapshot != nil {
+		snapshotBrowseCacheMu.Unlock()
+		return snapshot, nil
+	}
+	snapshotBrowseCacheMu.Unlock()
+
+	snapshot, err := client_adapter.LoadSnapshot(ctx, repo, parsedID)
 	if err != nil {
 		return nil, err
 	}
+
+	snapshotBrowseCacheMu.Lock()
+	defer snapshotBrowseCacheMu.Unlock()
+	cachedBrowseSnapshots.set(snapshotID, snapshot)
+	return snapshot, nil
+}
+
+func getCachedTree(snapshotID, absPath string) *client_adapter.Tree {
+	snapshotBrowseCacheMu.Lock()
+	defer snapshotBrowseCacheMu.Unlock()
+	return cachedBrowseTrees.get(cacheKeyForSnapshotPath(snapshotID, absPath))
+}
+
+func setCachedTree(snapshotID, absPath string, tree *client_adapter.Tree) {
+	if tree == nil {
+		return
+	}
+	snapshotBrowseCacheMu.Lock()
+	defer snapshotBrowseCacheMu.Unlock()
+	cachedBrowseTrees.set(snapshotID, cacheKeyForSnapshotPath(snapshotID, absPath), tree)
+}
+
+func cacheTreeChain(snapshotID string, paths []string, trees []*client_adapter.Tree) {
+	for index, path := range paths {
+		if index >= len(trees) {
+			break
+		}
+		setCachedTree(snapshotID, path, trees[index])
+	}
+}
+
+func loadTreeAtPath(
+	ctx context.Context,
+	repo *client_adapter.Repository,
+	snapshotID string,
+	treeID *client_adapter.ID,
+	absPath string,
+) (*client_adapter.Tree, error) {
+	normalizedPath := normalizeBrowsePath(absPath)
+	if cached := getCachedTree(snapshotID, normalizedPath); cached != nil {
+		return cached, nil
+	}
+
+	rootPath := "/"
+	current := getCachedTree(snapshotID, rootPath)
+	var err error
+	if current == nil {
+		current, err = client_adapter.LoadTree(ctx, repo, *treeID)
+		if err != nil {
+			return nil, err
+		}
+		setCachedTree(snapshotID, rootPath, current)
+	}
+
+	if normalizedPath == rootPath {
+		return current, nil
+	}
+
+	parts := splitPath(normalizedPath)
+	paths := []string{rootPath}
+	trees := []*client_adapter.Tree{current}
+	currentPath := ""
+
 	for _, part := range parts {
+		currentPath += "/" + part
+		if cached := getCachedTree(snapshotID, currentPath); cached != nil {
+			current = cached
+			paths = append(paths, currentPath)
+			trees = append(trees, current)
+			continue
+		}
+
 		var next *client_adapter.ID
 		for _, n := range current.Nodes {
 			if n.Name == part && n.Type == "dir" && n.Subtree != nil {
@@ -104,12 +383,32 @@ func loadTreeAtPath(ctx context.Context, repo *client_adapter.Repository, treeID
 		if next == nil {
 			return nil, fmt.Errorf("directory %q not found", part)
 		}
+
 		current, err = client_adapter.LoadTree(ctx, repo, *next)
 		if err != nil {
 			return nil, err
 		}
+		paths = append(paths, currentPath)
+		trees = append(trees, current)
 	}
+
+	cacheTreeChain(snapshotID, paths, trees)
 	return current, nil
+}
+
+func sortTreeNodes(tree *client_adapter.Tree) {
+	if tree == nil || len(tree.Nodes) < 2 {
+		return
+	}
+
+	sort.SliceStable(tree.Nodes, func(i, j int) bool {
+		left := tree.Nodes[i]
+		right := tree.Nodes[j]
+		if left.Type != right.Type {
+			return left.Type == "dir"
+		}
+		return strings.ToLower(left.Name) < strings.ToLower(right.Name)
+	})
 }
 
 func splitPath(p string) []string {

@@ -56,7 +56,11 @@ final repositorySnapshotsProvider =
       repository,
     ) async {
       final ffi = ref.read(ffiRepositoryProvider);
-      await ffi.connect(_effectiveRemote(repository), repository.path);
+      await ffi.connectWithStoredConfig(
+        _effectiveRemote(repository),
+        repository.path,
+        serializedRemoteConfig: repository.rcloneConfig,
+      );
 
       final snapshotIds = await ffi.listSnapshots();
       final summaries = <SnapshotSummary>[];

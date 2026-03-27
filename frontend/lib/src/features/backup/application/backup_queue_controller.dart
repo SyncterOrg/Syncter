@@ -239,7 +239,11 @@ class BackupQueueController extends Notifier<BackupQueueState> {
           ? repoConfig.remoteName
           : (repoConfig.type == 'local' ? '' : repoConfig.type);
 
-      await repo.connect(effectiveRemote, repoConfig.path);
+      await repo.connectWithStoredConfig(
+        effectiveRemote,
+        repoConfig.path,
+        serializedRemoteConfig: repoConfig.rcloneConfig,
+      );
 
       _updateJob(jobId, status: BackupQueueJobStatus.archiving);
       await _refreshProgress(jobId, repo, forceNotification: true);

@@ -27,9 +27,10 @@ class DashboardController extends _$DashboardController {
       final remoteName = repoConfig.remoteName.isNotEmpty
           ? repoConfig.remoteName
           : (repoConfig.type == 'local' ? '' : repoConfig.type);
-      await ffi.connect(
+      await ffi.connectWithStoredConfig(
         remoteName,
         repoConfig.path,
+        serializedRemoteConfig: repoConfig.rcloneConfig,
       );
     } catch (e) {
       debugPrint('Auto-connect failed: $e');

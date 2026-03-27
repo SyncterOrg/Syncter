@@ -19,30 +19,50 @@ class SetupScreen extends ConsumerStatefulWidget {
 
 class _SetupScreenState extends ConsumerState<SetupScreen> {
   String? _activeMode; // null | 'create' | 'connect'
+  bool _handledOAuthCompletion = false;
 
   @override
   Widget build(BuildContext context) {
-    final oauthState = ref.watch(oAuthControllerProvider);
-    final step = oauthState.value ?? OAuthStep.idle;
+    ref.listen<AsyncValue<OAuthProgressState>>(oAuthControllerProvider, (
+      previous,
+      next,
+    ) {
+      final step = next.value?.step ?? OAuthStep.idle;
 
-    ref.listen(oAuthControllerProvider, (_, next) {
-      if (next.value == OAuthStep.done) {
-        Future.delayed(const Duration(milliseconds: 500), () {
-          if (mounted) {
-            Navigator.of(context).pushReplacement(
-              MaterialPageRoute(builder: (_) => const DashboardScreen()),
-            );
-          }
-        });
+      if (step != OAuthStep.done) {
+        _handledOAuthCompletion = false;
+        return;
       }
+      if (_handledOAuthCompletion) {
+        return;
+      }
+      _handledOAuthCompletion = true;
+      final navigator = Navigator.of(context, rootNavigator: true);
+
+      Future.delayed(const Duration(milliseconds: 700), () {
+        if (!mounted) {
+          return;
+        }
+        ref.read(oAuthControllerProvider.notifier).cancel();
+        navigator.pushReplacement(
+          MaterialPageRoute(builder: (_) => const DashboardScreen()),
+        );
+      });
     });
+
+    final AsyncValue<OAuthProgressState> oauthState = ref.watch(
+      oAuthControllerProvider,
+    );
+    final OAuthProgressState status =
+        oauthState.value ?? const OAuthProgressState.idle();
+    final step = status.step;
 
     return Scaffold(
       body: Stack(
         children: [
           _buildBody(context),
           if (step != OAuthStep.idle)
-            _OAuthOverlay(step: step, error: oauthState.error),
+            _OAuthOverlay(status: status, error: oauthState.error),
         ],
       ),
     );
@@ -1192,10 +1212,10 @@ class _ProviderSheetState extends State<_ProviderSheet> {
 // ── OAuth progress overlay ────────────────────────────────────────────────────
 
 class _OAuthOverlay extends ConsumerWidget {
-  final OAuthStep step;
+  final OAuthProgressState status;
   final Object? error;
 
-  const _OAuthOverlay({required this.step, this.error});
+  const _OAuthOverlay({required this.status, this.error});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1211,14 +1231,14 @@ class _OAuthOverlay extends ConsumerWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (step == OAuthStep.selectBucket)
+                if (status.step == OAuthStep.selectBucket)
                   _BucketPicker()
-                else if (step == OAuthStep.done)
+                else if (status.step == OAuthStep.done)
                   _doneContent(cs)
-                else if (step == OAuthStep.error || error != null)
+                else if (status.step == OAuthStep.error || error != null)
                   _errorContent(context, ref, cs)
                 else
-                  _progressContent(cs),
+                  _progressContent(ref, cs),
               ],
             ),
           ),
@@ -1227,19 +1247,63 @@ class _OAuthOverlay extends ConsumerWidget {
     );
   }
 
-  Widget _progressContent(ColorScheme cs) {
+  Widget _progressContent(WidgetRef ref, ColorScheme cs) {
+    final progress = status.totalStages == 0
+        ? null
+        : status.currentStage / status.totalStages;
     return Column(
       children: [
         CircularProgressIndicator(color: cs.primary),
         const SizedBox(height: 24),
         Text(
-          _statusText(),
+          status.title,
           textAlign: TextAlign.center,
           style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w500,
+            fontSize: 18,
+            fontWeight: FontWeight.w600,
             color: cs.onSurface,
           ),
+        ),
+        const SizedBox(height: 10),
+        Text(
+          status.detail,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 13,
+            height: 1.4,
+            color: cs.onSurface.withValues(alpha: 0.72),
+          ),
+        ),
+        const SizedBox(height: 18),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(999),
+          child: LinearProgressIndicator(
+            value: progress,
+            minHeight: 8,
+            backgroundColor: cs.surfaceContainerHighest,
+            color: cs.primary,
+          ),
+        ),
+        const SizedBox(height: 14),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Text(
+            status.totalStages == 0
+                ? 'Preparing'
+                : 'Step ${status.currentStage} of ${status.totalStages}',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: cs.onSurface.withValues(alpha: 0.65),
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+        _StageTimeline(status: status),
+        const SizedBox(height: 20),
+        TextButton(
+          onPressed: () => ref.read(oAuthControllerProvider.notifier).cancel(),
+          child: const Text('Cancel'),
         ),
       ],
     );
@@ -1258,6 +1322,15 @@ class _OAuthOverlay extends ConsumerWidget {
             color: cs.onSurface,
           ),
         ),
+        const SizedBox(height: 8),
+        Text(
+          status.detail,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 13,
+            color: cs.onSurface.withValues(alpha: 0.7),
+          ),
+        ),
       ],
     );
   }
@@ -1268,9 +1341,19 @@ class _OAuthOverlay extends ConsumerWidget {
         Icon(Icons.error_outline_rounded, color: cs.error, size: 64),
         const SizedBox(height: 16),
         Text(
+          status.title.isEmpty ? 'Something went wrong' : status.title,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontWeight: FontWeight.w700,
+            fontSize: 18,
+            color: cs.onSurface,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Text(
           error?.toString() ?? 'An error occurred',
           textAlign: TextAlign.center,
-          style: TextStyle(color: cs.onSurface),
+          style: TextStyle(color: cs.onSurface.withValues(alpha: 0.8)),
         ),
         const SizedBox(height: 24),
         FilledButton.icon(
@@ -1282,18 +1365,82 @@ class _OAuthOverlay extends ConsumerWidget {
     );
   }
 
-  String _statusText() {
-    switch (step) {
-      case OAuthStep.launching:
-      case OAuthStep.waitingForBrowser:
-        return 'Waiting for authorization in browser…';
-      case OAuthStep.exchangingToken:
-        return 'Exchanging credentials…';
-      case OAuthStep.registeringRemote:
-        return 'Setting up repository…';
-      default:
-        return 'Working…';
+}
+
+class _StageTimeline extends StatelessWidget {
+  final OAuthProgressState status;
+
+  const _StageTimeline({required this.status});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final stages = _stagesForProvider(status.provider);
+
+    return Column(
+      children: [
+        for (var index = 0; index < stages.length; index++)
+          Padding(
+            padding: EdgeInsets.only(bottom: index == stages.length - 1 ? 0 : 10),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  index + 1 < status.currentStage
+                      ? Icons.check_circle_rounded
+                      : index + 1 == status.currentStage
+                      ? Icons.radio_button_checked_rounded
+                      : Icons.radio_button_unchecked_rounded,
+                  size: 18,
+                  color: index + 1 <= status.currentStage
+                      ? cs.primary
+                      : cs.onSurface.withValues(alpha: 0.25),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    stages[index],
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: index + 1 == status.currentStage
+                          ? FontWeight.w600
+                          : FontWeight.w400,
+                      color: index + 1 <= status.currentStage
+                          ? cs.onSurface
+                          : cs.onSurface.withValues(alpha: 0.45),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  List<String> _stagesForProvider(String provider) {
+    if (provider == 'cloudflare') {
+      return const [
+        'Read cloud account',
+        'Choose or confirm the destination bucket',
+        'Create cloud credentials',
+        'Build the remote configuration',
+        'Connect the cloud backend',
+        'Initialize the encrypted repository',
+        'Save the repository locally',
+      ];
     }
+
+    return const [
+      'Open the provider authorization page',
+      'Wait for browser sign-in to finish',
+      'Exchange the authorization for credentials',
+      'Load provider-specific cloud details',
+      'Build the remote configuration',
+      'Connect the cloud backend',
+      'Initialize the encrypted repository',
+      'Save the repository locally',
+    ];
   }
 }
 

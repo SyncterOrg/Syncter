@@ -50,9 +50,13 @@ func RcloneConnect(remoteName *C.char, path *C.char) *C.char {
 	}
 
 	// Store for subsequent calls; invalidate repo cache (new backend = new index)
+	repoStateMu.Lock()
 	currentRcloneBackend = b
 	cachedRepo = nil
 	cachedRepoPwd = ""
+	cachedRepoCompression = ""
+	repoStateMu.Unlock()
+	clearSnapshotBrowseCache()
 	fmt.Fprintf(os.Stderr, "[DEBUG RcloneConnect] OK: backend set, remote=%q path=%q\n", effectiveRemote, rPath)
 
 	return encodeResponse(true, map[string]string{
@@ -206,9 +210,13 @@ func RcloneRestore(snapshotID *C.char, destPath *C.char, password *C.char) *C.ch
 //export RcloneDisconnect
 func RcloneDisconnect() *C.char {
 	fmt.Fprintf(os.Stderr, "[DEBUG RcloneDisconnect] was_connected=%v\n", currentRcloneBackend != nil)
+	repoStateMu.Lock()
 	currentRcloneBackend = nil
 	cachedRepo = nil
 	cachedRepoPwd = ""
+	cachedRepoCompression = ""
+	repoStateMu.Unlock()
+	clearSnapshotBrowseCache()
 	fmt.Fprintf(os.Stderr, "[DEBUG RcloneDisconnect] backend cleared\n")
 	return encodeResponse(true, nil, "", "")
 }
@@ -253,7 +261,13 @@ func RcloneInit(remoteName *C.char, path *C.char, password *C.char) *C.char {
 	}
 	fmt.Fprintf(os.Stderr, "[DEBUG RcloneInit] InitRepository OK: id=%s\n", repo.Config().ID)
 
+	repoStateMu.Lock()
 	currentRcloneBackend = b
+	cachedRepo = nil
+	cachedRepoPwd = ""
+	cachedRepoCompression = ""
+	repoStateMu.Unlock()
+	clearSnapshotBrowseCache()
 
 	return encodeResponse(true, map[string]string{
 		"message": "repository initialized",
@@ -289,16 +303,17 @@ func RcloneListDir(snapshotID *C.char, browseDir *C.char, password *C.char) *C.c
 	if err != nil {
 		return encodeResponse(false, nil, fmt.Sprintf("invalid id: %v", err), "INVALID_ID")
 	}
-	sn, err := client_adapter.LoadSnapshot(ctx, repo, parsedID)
+	sn, err := getOrLoadSnapshot(ctx, repo, sID, parsedID)
 	if err != nil {
 		return encodeResponse(false, nil, fmt.Sprintf("load snapshot: %v", err), "LOAD_ERROR")
 	}
 
 	// Walk tree to the requested directory
-	tree, err := loadTreeAtPath(ctx, repo, sn.Tree, dir)
+	tree, err := loadTreeAtPath(ctx, repo, sID, sn.Tree, dir)
 	if err != nil {
 		return encodeResponse(false, nil, fmt.Sprintf("list dir: %v", err), "TREE_ERROR")
 	}
+	sortTreeNodes(tree)
 
 	type Entry struct {
 		Name  string `json:"name"`
@@ -341,7 +356,7 @@ func RcloneExtractFile(snapshotID *C.char, filePath *C.char, password *C.char) *
 	if err != nil {
 		return encodeResponse(false, nil, fmt.Sprintf("invalid id: %v", err), "INVALID_ID")
 	}
-	sn, err := client_adapter.LoadSnapshot(ctx, repo, parsedID)
+	sn, err := getOrLoadSnapshot(ctx, repo, sID, parsedID)
 	if err != nil {
 		return encodeResponse(false, nil, fmt.Sprintf("load snapshot: %v", err), "LOAD_ERROR")
 	}
@@ -353,7 +368,7 @@ func RcloneExtractFile(snapshotID *C.char, filePath *C.char, password *C.char) *
 	}
 	name := fPath[lastSlash(fPath)+1:]
 
-	tree, err := loadTreeAtPath(ctx, repo, sn.Tree, dir)
+	tree, err := loadTreeAtPath(ctx, repo, sID, sn.Tree, dir)
 	if err != nil {
 		return encodeResponse(false, nil, fmt.Sprintf("tree: %v", err), "TREE_ERROR")
 	}

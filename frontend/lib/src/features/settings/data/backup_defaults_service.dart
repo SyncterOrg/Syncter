@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../../../core/database/app_database.dart';
 import '../../dashboard/domain/repository_config.dart';
 
 const kBackupCompressionAuto = 'auto';
@@ -61,17 +62,23 @@ class GlobalBackupDefaults {
 }
 
 final backupDefaultsServiceProvider = Provider<BackupDefaultsService>((ref) {
-  return BackupDefaultsService(const FlutterSecureStorage());
+  return BackupDefaultsService(
+    ref.watch(appDatabaseProvider),
+    const FlutterSecureStorage(),
+  );
 });
 
 class BackupDefaultsService {
+  final AppDatabase _database;
   final FlutterSecureStorage _storage;
   static const _globalDefaultsKey = 'global_backup_defaults';
+  Future<void>? _migrationFuture;
 
-  BackupDefaultsService(this._storage);
+  BackupDefaultsService(this._database, this._storage);
 
   Future<GlobalBackupDefaults> getGlobalDefaults() async {
-    final raw = await _storage.read(key: _globalDefaultsKey);
+    await _ensureMigrated();
+    final raw = await _readPreference(_globalDefaultsKey);
     if (raw == null || raw.trim().isEmpty) {
       return const GlobalBackupDefaults();
     }
@@ -90,12 +97,15 @@ class BackupDefaultsService {
   }
 
   Future<void> setGlobalCompression(String value) async {
+    await _ensureMigrated();
     final defaults = GlobalBackupDefaults(
       compression: normalizeBackupCompression(value),
     );
-    await _storage.write(
-      key: _globalDefaultsKey,
-      value: jsonEncode(defaults.toJson()),
+    await _database.into(_database.appPreferences).insertOnConflictUpdate(
+      AppPreferencesCompanion.insert(
+        key: _globalDefaultsKey,
+        value: jsonEncode(defaults.toJson()),
+      ),
     );
   }
 
@@ -107,5 +117,33 @@ class BackupDefaultsService {
       return normalizeBackupCompression(repoCompression);
     }
     return getGlobalCompression();
+  }
+
+  Future<void> _ensureMigrated() {
+    return _migrationFuture ??= _migrateLegacyStorage();
+  }
+
+  Future<void> _migrateLegacyStorage() async {
+    final existing = await _readPreference(_globalDefaultsKey);
+    if (existing != null && existing.trim().isNotEmpty) {
+      return;
+    }
+
+    final raw = await _storage.read(key: _globalDefaultsKey);
+    if (raw == null || raw.trim().isEmpty) {
+      return;
+    }
+
+    await _database.into(_database.appPreferences).insertOnConflictUpdate(
+      AppPreferencesCompanion.insert(key: _globalDefaultsKey, value: raw),
+    );
+    await _storage.delete(key: _globalDefaultsKey);
+  }
+
+  Future<String?> _readPreference(String key) async {
+    final row = await (_database.select(_database.appPreferences)
+          ..where((table) => table.key.equals(key)))
+        .getSingleOrNull();
+    return row?.value;
   }
 }

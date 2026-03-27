@@ -13,7 +13,7 @@ part of 'oauth_controller.dart';
 const oAuthControllerProvider = OAuthControllerProvider._();
 
 final class OAuthControllerProvider
-    extends $NotifierProvider<OAuthController, AsyncValue<OAuthStep>> {
+    extends $NotifierProvider<OAuthController, AsyncValue<OAuthProgressState>> {
   const OAuthControllerProvider._()
     : super(
         from: null,
@@ -33,28 +33,39 @@ final class OAuthControllerProvider
   OAuthController create() => OAuthController();
 
   /// {@macro riverpod.override_with_value}
-  Override overrideWithValue(AsyncValue<OAuthStep> value) {
+  Override overrideWithValue(AsyncValue<OAuthProgressState> value) {
     return $ProviderOverride(
       origin: this,
-      providerOverride: $SyncValueProvider<AsyncValue<OAuthStep>>(value),
+      providerOverride: $SyncValueProvider<AsyncValue<OAuthProgressState>>(
+        value,
+      ),
     );
   }
 }
 
-String _$oAuthControllerHash() => r'5a3eb227adcaafc9af6126716d86f03146f0855d';
+String _$oAuthControllerHash() => r'9af3a6370638d08dd584366df6ef674b86454bff';
 
-abstract class _$OAuthController extends $Notifier<AsyncValue<OAuthStep>> {
-  AsyncValue<OAuthStep> build();
+abstract class _$OAuthController
+    extends $Notifier<AsyncValue<OAuthProgressState>> {
+  AsyncValue<OAuthProgressState> build();
   @$mustCallSuper
   @override
   void runBuild() {
     final created = build();
-    final ref = this.ref as $Ref<AsyncValue<OAuthStep>, AsyncValue<OAuthStep>>;
+    final ref =
+        this.ref
+            as $Ref<
+              AsyncValue<OAuthProgressState>,
+              AsyncValue<OAuthProgressState>
+            >;
     final element =
         ref.element
             as $ClassProviderElement<
-              AnyNotifier<AsyncValue<OAuthStep>, AsyncValue<OAuthStep>>,
-              AsyncValue<OAuthStep>,
+              AnyNotifier<
+                AsyncValue<OAuthProgressState>,
+                AsyncValue<OAuthProgressState>
+              >,
+              AsyncValue<OAuthProgressState>,
               Object?,
               Object?
             >;

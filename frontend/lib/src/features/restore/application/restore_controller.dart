@@ -32,7 +32,11 @@ class RestoreController extends _$RestoreController {
           : (repository.type == 'local' ? '' : repository.type);
       await ref
           .read(ffiRepositoryProvider)
-          .connect(effectiveRemote, repository.path);
+          .connectWithStoredConfig(
+            effectiveRemote,
+            repository.path,
+            serializedRemoteConfig: repository.rcloneConfig,
+          );
       await ref
           .read(ffiRepositoryProvider)
           .restore(snapshotID, destPath, password);
@@ -52,6 +56,10 @@ Future<List<String>> availableSnapshots(Ref ref) async {
   final effectiveRemote = repository.remoteName.isNotEmpty
       ? repository.remoteName
       : (repository.type == 'local' ? '' : repository.type);
-  await repo.connect(effectiveRemote, repository.path);
+  await repo.connectWithStoredConfig(
+    effectiveRemote,
+    repository.path,
+    serializedRemoteConfig: repository.rcloneConfig,
+  );
   return repo.listSnapshots();
 }

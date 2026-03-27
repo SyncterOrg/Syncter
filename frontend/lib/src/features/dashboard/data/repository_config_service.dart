@@ -1,39 +1,36 @@
 import 'dart:convert';
 import 'dart:io';
+
+import 'package:drift/drift.dart' as drift;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+
+import '../../../core/database/app_database.dart';
 import '../domain/repository_config.dart';
 
 part 'repository_config_service.g.dart';
 
 @riverpod
 RepositoryConfigService repositoryConfigService(Ref ref) {
-  return RepositoryConfigService(const FlutterSecureStorage());
+  return RepositoryConfigService(
+    ref.watch(appDatabaseProvider),
+    const FlutterSecureStorage(),
+  );
 }
 
 class RepositoryConfigService {
+  final AppDatabase _database;
   final FlutterSecureStorage _storage;
   static const _key = 'restic_repositories';
   static const _selectedRepositoryKey = 'selected_repository_id';
+  Future<void>? _migrationFuture;
 
-  RepositoryConfigService(this._storage);
+  RepositoryConfigService(this._database, this._storage);
 
   Future<List<RepositoryConfig>> getRepositories() async {
-    final jsonStr = await _storage.read(key: _key);
-    if (jsonStr == null) return [];
-
-    try {
-      final List<dynamic> list = jsonDecode(jsonStr);
-      final decoded = list.map((e) => RepositoryConfig.fromJson(e)).toList();
-      final normalized = _normalizeRepositories(decoded);
-      if (!_sameRepositoryList(decoded, normalized)) {
-        await _save(normalized);
-      }
-      return normalized;
-    } catch (e) {
-      // If corruption, return empty (or handle better in prod)
-      return [];
-    }
+    await _ensureMigrated();
+    final rows = await _database.select(_database.repositories).get();
+    return rows.map(_mapRepositoryRow).toList();
   }
 
   Future<void> addRepository(RepositoryConfig repo) async {
@@ -81,7 +78,8 @@ class RepositoryConfigService {
   }
 
   Future<String?> getSelectedRepositoryId() async {
-    final selectedId = await _storage.read(key: _selectedRepositoryKey);
+    await _ensureMigrated();
+    final selectedId = await _readPreference(_selectedRepositoryKey);
     if (selectedId == null || selectedId.trim().isEmpty) {
       return null;
     }
@@ -91,7 +89,7 @@ class RepositoryConfigService {
   Future<void> setSelectedRepositoryId(String? id) async {
     final trimmed = id?.trim();
     if (trimmed == null || trimmed.isEmpty) {
-      await _storage.delete(key: _selectedRepositoryKey);
+      await _deletePreference(_selectedRepositoryKey);
       return;
     }
 
@@ -99,12 +97,24 @@ class RepositoryConfigService {
     if (repo == null) {
       throw Exception('Repository not found: $trimmed');
     }
-    await _storage.write(key: _selectedRepositoryKey, value: trimmed);
+    await _writePreference(_selectedRepositoryKey, trimmed);
   }
 
   Future<void> _save(List<RepositoryConfig> repos) async {
-    final jsonStr = jsonEncode(repos.map((e) => e.toJson()).toList());
-    await _storage.write(key: _key, value: jsonStr);
+    await _database.transaction(() async {
+      await _database.delete(_database.repositories).go();
+      if (repos.isEmpty) {
+        return;
+      }
+
+      await _database.batch((batch) {
+        batch.insertAll(
+          _database.repositories,
+          repos.map(_mapRepositoryToCompanion).toList(),
+          mode: drift.InsertMode.insertOrReplace,
+        );
+      });
+    });
   }
 
   /// Returns true if at least one repository is configured
@@ -119,15 +129,40 @@ class RepositoryConfigService {
     final normalized = <RepositoryConfig>[];
 
     for (final repo in repos) {
-      if (repo.id.trim().isEmpty) continue;
-      if (!seenIds.add(repo.id)) continue;
+      final repaired = _repairRepository(repo);
+      if (repaired.id.trim().isEmpty) continue;
+      if (!seenIds.add(repaired.id)) continue;
 
-      final locationKey = _repositoryLocationKey(repo);
+      final locationKey = _repositoryLocationKey(repaired);
       if (!seenLocations.add(locationKey)) continue;
-      normalized.add(repo);
+      normalized.add(repaired);
     }
 
     return normalized;
+  }
+
+  RepositoryConfig _repairRepository(RepositoryConfig repo) {
+    if (repo.remoteName.isNotEmpty || repo.type != 'rclone') {
+      return repo;
+    }
+
+    final trimmedPath = repo.path.trim();
+    final separator = trimmedPath.indexOf(':');
+    if (separator <= 0 || separator == trimmedPath.length - 1) {
+      return repo;
+    }
+
+    final remoteName = trimmedPath.substring(0, separator).trim();
+    final remotePath = trimmedPath.substring(separator + 1).trim();
+    if (remoteName.isEmpty || remotePath.isEmpty) {
+      return repo;
+    }
+
+    return repo.copyWith(
+      remoteName: remoteName,
+      path: remotePath,
+      name: repo.name.trim().isEmpty ? '$remoteName:$remotePath' : repo.name,
+    );
   }
 
   List<RepositoryConfig> _upsertRepository(
@@ -165,35 +200,106 @@ class RepositoryConfigService {
     return '$remote|${repo.path.trim()}';
   }
 
-  bool _sameRepositoryList(
-    List<RepositoryConfig> first,
-    List<RepositoryConfig> second,
-  ) {
-    if (first.length != second.length) return false;
-    for (var index = 0; index < first.length; index++) {
-      if (first[index] != second[index]) return false;
-    }
-    return true;
-  }
-
   Future<void> _ensureSelectedRepositoryId(
     List<RepositoryConfig> repos, {
     String? preferredId,
   }) async {
     if (repos.isEmpty) {
-      await _storage.delete(key: _selectedRepositoryKey);
+      await _deletePreference(_selectedRepositoryKey);
       return;
     }
 
     final existing = await getSelectedRepositoryId();
     final preferred = preferredId?.trim();
-    final selected =
-        preferred != null && repos.any((repo) => repo.id == preferred)
-        ? preferred
-        : repos.any((repo) => repo.id == existing)
-        ? existing
-        : repos.first.id;
+  final selected =
+    preferred != null && repos.any((repo) => repo.id == preferred)
+    ? preferred
+    : existing != null && repos.any((repo) => repo.id == existing)
+    ? existing
+    : repos.first.id;
 
-    await _storage.write(key: _selectedRepositoryKey, value: selected);
+    await _writePreference(_selectedRepositoryKey, selected);
+  }
+
+  Future<void> _ensureMigrated() {
+    return _migrationFuture ??= _migrateLegacyStorage();
+  }
+
+  Future<void> _migrateLegacyStorage() async {
+    final existingRepositories = await (_database.select(
+      _database.repositories,
+    )..limit(1)).get();
+    if (existingRepositories.isEmpty) {
+      final jsonStr = await _storage.read(key: _key);
+      if (jsonStr != null && jsonStr.trim().isNotEmpty) {
+        try {
+          final List<dynamic> list = jsonDecode(jsonStr) as List<dynamic>;
+          final decoded = list
+              .map((entry) => RepositoryConfig.fromJson(entry))
+              .toList();
+          final normalized = _normalizeRepositories(decoded);
+          if (normalized.isNotEmpty) {
+            await _save(normalized);
+          }
+          await _storage.delete(key: _key);
+        } catch (_) {
+          // Ignore malformed legacy payloads and continue with a clean DB.
+        }
+      }
+    }
+
+    final existingSelected = await _readPreference(_selectedRepositoryKey);
+    if (existingSelected == null || existingSelected.trim().isEmpty) {
+      final legacySelected = await _storage.read(key: _selectedRepositoryKey);
+      if (legacySelected != null && legacySelected.trim().isNotEmpty) {
+        await _writePreference(_selectedRepositoryKey, legacySelected.trim());
+        await _storage.delete(key: _selectedRepositoryKey);
+      }
+    }
+  }
+
+  Future<String?> _readPreference(String key) async {
+    final row = await (_database.select(_database.appPreferences)
+          ..where((table) => table.key.equals(key)))
+        .getSingleOrNull();
+    return row?.value;
+  }
+
+  Future<void> _writePreference(String key, String value) {
+    return _database.into(_database.appPreferences).insertOnConflictUpdate(
+          AppPreferencesCompanion.insert(key: key, value: value),
+        );
+  }
+
+  Future<void> _deletePreference(String key) {
+    return (_database.delete(
+      _database.appPreferences,
+    )..where((table) => table.key.equals(key))).go();
+  }
+
+  RepositoryConfig _mapRepositoryRow(Repository row) {
+    return RepositoryConfig(
+      id: row.id,
+      name: row.name,
+      path: row.path,
+      password: row.password,
+      rcloneConfig: row.rcloneConfig,
+      type: row.type,
+      remoteName: row.remoteName,
+      defaultCompression: row.defaultCompression,
+    );
+  }
+
+  RepositoriesCompanion _mapRepositoryToCompanion(RepositoryConfig repo) {
+    return RepositoriesCompanion.insert(
+      id: repo.id,
+      name: repo.name,
+      path: repo.path,
+      password: repo.password,
+      rcloneConfig: drift.Value(repo.rcloneConfig),
+      type: drift.Value(repo.type),
+      remoteName: drift.Value(repo.remoteName),
+      defaultCompression: drift.Value(repo.defaultCompression),
+    );
   }
 }

@@ -86,7 +86,11 @@ class BackupController extends _$BackupController {
       final effectiveRemote = repoConfig.remoteName.isNotEmpty
           ? repoConfig.remoteName
           : (repoConfig.type == 'local' ? '' : repoConfig.type);
-      await repo.connect(effectiveRemote, repoConfig.path);
+      await repo.connectWithStoredConfig(
+        effectiveRemote,
+        repoConfig.path,
+        serializedRemoteConfig: repoConfig.rcloneConfig,
+      );
 
       // ── Step 2: run the backup ────────────────────────────────────────────
       state = AsyncData(const BackupState(step: BackupStep.archiving));

@@ -6,7 +6,6 @@ import '../data/repository_config_service.dart';
 import '../domain/repository_config.dart';
 import '../domain/snapshot_summary.dart';
 import '../../backup/presentation/backup_screen.dart';
-import '../../backup/presentation/backup_queue_panel.dart';
 import '../../restore/presentation/restore_screen.dart';
 import '../../settings/presentation/repository_settings_screen.dart';
 import '../../snapshot_browser/presentation/snapshot_browser_screen.dart';
@@ -59,12 +58,6 @@ class RepositoryDetailScreen extends ConsumerWidget {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                 child: _RepositoryHero(repository: repository),
-              ),
-            ),
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                child: const BackupQueuePanel(compact: true),
               ),
             ),
             SliverToBoxAdapter(
