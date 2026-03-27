@@ -148,6 +148,15 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
                 subtitle: 'S3-compatible object storage',
                 onConnect: () => _showProviderSheet(context, ref, 'cloudflare'),
               ),
+              const SizedBox(height: 10),
+              _ProviderCard(
+                icon: Icons.cloud_circle_outlined,
+                iconColor: const Color(0xFF5AC8FA), // iOS Blue
+                gradientColors: const [Color(0xFF8E8E93), Color(0xFF5AC8FA)],
+                title: 'iCloud Drive',
+                subtitle: 'Connect via Apple ID (Requires 2FA)',
+                onConnect: () => _showProviderSheet(context, ref, 'icloud'),
+              ),
             ]),
           ),
         ),
@@ -510,7 +519,7 @@ class _ModeCard extends StatelessWidget {
   }
 }
 
-// ── Manual form (inline — replaces dialog) ────────────────────────────────────
+// ── Manual form (inline) ──────────────────────────────────────────────────────
 
 class _ManualForm extends StatefulWidget {
   final bool isCreate;
@@ -537,7 +546,6 @@ class _ManualFormState extends State<_ManualForm> {
   bool _isLoading = false;
   bool _obscurePwd = true;
   bool _obscureConfirmPwd = true;
-  // Create always remembers; connect defaults to true but user can uncheck.
   bool _rememberPassword = true;
 
   @override
@@ -646,6 +654,12 @@ class _ManualFormState extends State<_ManualForm> {
                 : Icons.dns_rounded,
             onPickFolder: _repoType == 'local' ? _pickRepoFolder : null,
           ),
+
+          // Creation note for local path (create mode)
+          if (widget.isCreate && _repoType == 'local') ...[
+            const SizedBox(height: 6),
+            _buildCreationNote(context),
+          ],
           const SizedBox(height: 10),
 
           // Password
@@ -702,7 +716,6 @@ class _ManualFormState extends State<_ManualForm> {
               ),
             ),
             const SizedBox(height: 10),
-            // Create always remembers — show informational chip
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               decoration: BoxDecoration(
@@ -733,7 +746,6 @@ class _ManualFormState extends State<_ManualForm> {
               ),
             ),
           ] else ...[
-            // Connect — checkbox to remember password
             const SizedBox(height: 6),
             InkWell(
               onTap: () =>
@@ -807,6 +819,34 @@ class _ManualFormState extends State<_ManualForm> {
                   ),
             label: Text(
               widget.isCreate ? 'Initialize Repository' : 'Connect Repository',
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCreationNote(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: cs.primaryContainer.withValues(alpha: 0.4),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: cs.outlineVariant),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.info_outline_rounded, size: 15, color: cs.primary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'A new folder with the repository name will be created at this location.',
+              style: TextStyle(
+                fontSize: 12,
+                color: cs.onSurface.withValues(alpha: 0.75),
+              ),
             ),
           ),
         ],
@@ -943,11 +983,9 @@ class _ManualFormState extends State<_ManualForm> {
             .read(ffiRepositoryProvider)
             .initRepository(effectiveRemote, path, password);
       } else {
-        // Connect first, then verify password is actually correct.
         await widget.ref
             .read(ffiRepositoryProvider)
             .connect(effectiveRemote, path);
-        // check() surfaces the structured restic exit code from SearchKey.
         await widget.ref.read(ffiRepositoryProvider).check(password);
       }
 
@@ -955,7 +993,6 @@ class _ManualFormState extends State<_ManualForm> {
         id: const Uuid().v4(),
         name: path.split('/').last,
         path: path,
-        // Always store password for create; for connect store only if remembered.
         password: (widget.isCreate || _rememberPassword) ? password : '',
         type: _repoType,
         remoteName: effectiveRemote,
@@ -992,7 +1029,6 @@ class _ManualFormState extends State<_ManualForm> {
 // ── Provider bottom sheet ─────────────────────────────────────────────────────
 
 void _showProviderSheet(BuildContext context, WidgetRef ref, String provider) {
-  // Cloudflare always uses the API-token guided flow — no browser OAuth.
   final isCloudflareGuided = provider == 'cloudflare';
 
   showModalBottomSheet<void>(
@@ -1026,9 +1062,11 @@ class _ProviderSheet extends StatefulWidget {
 
 class _ProviderSheetState extends State<_ProviderSheet> {
   final _passwordCtrl = TextEditingController();
+  // OAuth providers: this becomes the repo/folder name chosen after sign-in
+  // Cloudflare: bucket path
   final _pathCtrl = TextEditingController(text: 'restic-backups');
-  // Cloudflare API-token guided flow
   final _cfApiTokenCtrl = TextEditingController();
+  final _repoPasswordCtrl = TextEditingController();
 
   bool _isLoading = false;
 
@@ -1037,8 +1075,14 @@ class _ProviderSheetState extends State<_ProviderSheet> {
     _passwordCtrl.dispose();
     _pathCtrl.dispose();
     _cfApiTokenCtrl.dispose();
+    _repoPasswordCtrl.dispose();
     super.dispose();
   }
+
+  bool get _isOAuthProvider =>
+      widget.provider == 'google' || widget.provider == 'onedrive';
+
+  bool get _isICloud => widget.provider == 'icloud';
 
   @override
   Widget build(BuildContext context) {
@@ -1074,7 +1118,81 @@ class _ProviderSheetState extends State<_ProviderSheet> {
                 fontWeight: FontWeight.bold,
               ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 12),
+
+            // Info banner for OAuth providers explaining the folder-picker step
+            if (_isOAuthProvider) ...[
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: cs.primaryContainer.withValues(alpha: 0.35),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: cs.outlineVariant),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.info_outline_rounded, size: 15, color: cs.primary),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'After signing in, you\'ll pick a folder in your '
+                        '${widget.provider == 'google' ? 'Google Drive' : 'OneDrive'}. '
+                        'A new sub-folder named after your repository will be '
+                        'created there automatically.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: cs.onSurface.withValues(alpha: 0.75),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+            ],
+
+            // ── iCloud Specific Warning Banner ──
+            if (_isICloud) ...[
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: cs.errorContainer.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                      color: cs.error.withValues(alpha: 0.3), width: 1.5),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.warning_amber_rounded,
+                            color: cs.error, size: 18),
+                        const SizedBox(width: 8),
+                        Text(
+                          'iCloud Drive Requirements',
+                          style: TextStyle(
+                            color: cs.error,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    _requirementItem(
+                        cs,
+                        'Use your REAL Apple ID password (NOT an app-specific one). rclone requires it to mimic the official web client.'),
+                    _requirementItem(cs,
+                        'Advanced Data Protection (ADP) must be DISABLED on your Apple account.'),
+                    _requirementItem(cs,
+                        'Settings → Apple ID → iCloud → "Access iCloud Data on the Web" must be ON.'),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+            ],
 
             if (widget.isCloudflareGuided) ...[
               _field(
@@ -1087,18 +1205,58 @@ class _ProviderSheetState extends State<_ProviderSheet> {
               const SizedBox(height: 12),
             ],
 
-            _field(
-              _pathCtrl,
-              widget.provider == 'cloudflare' ? 'Bucket Name' : 'Folder path',
-              hint: widget.provider == 'cloudflare'
-                  ? 'my-r2-bucket'
-                  : 'restic-backups',
-            ),
+            // Repo name (OAuth) or bucket/path (Cloudflare/iCloud)
+            if (_isOAuthProvider || _isICloud)
+              _field(
+                _pathCtrl,
+                'Repository folder name',
+                hint: 'restic-backups',
+                helper: _isICloud
+                    ? 'A folder with this name will be created at the root level of your iCloud Drive'
+                    : 'A folder with this name will be created inside the location you choose after sign-in',
+              )
+            else
+              _field(
+                _pathCtrl,
+                widget.provider == 'cloudflare' ? 'Bucket Name' : 'Folder path',
+                hint: widget.provider == 'cloudflare'
+                    ? 'my-r2-bucket'
+                    : 'restic-backups',
+              ),
             const SizedBox(height: 12),
+
+            if (_isICloud) ...[
+              _field(
+                _cfApiTokenCtrl, // resusing this for Apple ID for simplicity in _ProviderSheetState
+                'Apple ID Email',
+                hint: 'user@icloud.com',
+                helper: 'The primary email address for your Apple ID',
+              ),
+              const SizedBox(height: 12),
+              _field(
+                _passwordCtrl, // Apple ID password
+                'Apple ID Password',
+                obscure: true,
+                helper:
+                    'Your real Apple ID password is required. It is encrypted locally.',
+              ),
+              const SizedBox(height: 12),
+              // We'll need another field for restic encryption password if it's iCloud
+              Text(
+                'Repository Encryption',
+                style: theme.textTheme.labelMedium?.copyWith(
+                  fontWeight: FontWeight.bold,
+                  color: cs.primary,
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
+
             _field(
-              _passwordCtrl,
+              _isICloud ? _repoPasswordCtrl : _passwordCtrl,
               'Encryption password',
               obscure: true,
+              hint: _isICloud ? 'Choose a password for your backup' : null,
               helper:
                   'Choose a strong password — required to access your backup',
             ),
@@ -1124,7 +1282,9 @@ class _ProviderSheetState extends State<_ProviderSheet> {
                   : Text(
                       widget.isCloudflareGuided
                           ? 'Fetch Buckets'
-                          : 'Continue to authorization',
+                          : _isOAuthProvider
+                              ? 'Sign in & choose folder'
+                              : 'Continue to authorization',
                     ),
             ),
             const SizedBox(height: 24),
@@ -1148,6 +1308,7 @@ class _ProviderSheetState extends State<_ProviderSheet> {
         labelText: label,
         hintText: hint,
         helperText: helper,
+        helperMaxLines: 2,
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
       ),
     );
@@ -1161,9 +1322,35 @@ class _ProviderSheetState extends State<_ProviderSheet> {
         return 'Connect Microsoft OneDrive';
       case 'cloudflare':
         return 'Connect Cloudflare R2';
+      case 'icloud':
+        return 'Initialise iCloud Drive';
       default:
         return 'Connect Cloud Storage';
     }
+  }
+
+  Widget _requirementItem(ColorScheme cs, String text) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.check_circle_outline_rounded,
+              size: 14, color: cs.error.withValues(alpha: 0.6)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(
+                fontSize: 11,
+                height: 1.3,
+                color: cs.onSurface.withValues(alpha: 0.7),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _onConnect() async {
@@ -1172,7 +1359,7 @@ class _ProviderSheetState extends State<_ProviderSheet> {
 
     if (password.isEmpty || path.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Password and path are required')),
+        const SnackBar(content: Text('Password and path / name are required')),
       );
       return;
     }
@@ -1188,8 +1375,6 @@ class _ProviderSheetState extends State<_ProviderSheet> {
 
     setState(() => _isLoading = true);
 
-    // Capture the notifier BEFORE dismissing the sheet so the WidgetRef
-    // remains valid (the sheet is unmounted after Navigator.pop).
     final notifier = widget.ref.read(oAuthControllerProvider.notifier);
     Navigator.pop(context);
 
@@ -1199,10 +1384,30 @@ class _ProviderSheetState extends State<_ProviderSheet> {
         password: password,
         path: path,
       );
+    } else if (_isICloud) {
+      final appleId = _cfApiTokenCtrl.text.trim();
+      final applePwd = _passwordCtrl.text.trim();
+      final repoPwd = _repoPasswordCtrl.text.trim();
+
+      if (appleId.isEmpty || applePwd.isEmpty || repoPwd.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text('Apple ID, Password and Repo Password are required')),
+        );
+        return;
+      }
+
+      await notifier.startICloudGuided(
+        appleId: appleId,
+        password: applePwd,
+        repoName: path,
+        repoPassword: repoPwd,
+      );
     } else {
       await notifier.startOAuth(
         provider: widget.provider,
         password: password,
+        // for OAuth providers `path` is the repo name; folder parent chosen later
         path: path,
       );
     }
@@ -1232,7 +1437,11 @@ class _OAuthOverlay extends ConsumerWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (status.step == OAuthStep.selectBucket)
-                  _BucketPicker()
+                  const _BucketPicker()
+                else if (status.step == OAuthStep.selectFolder)
+                  const _FolderPicker()
+                else if (status.step == OAuthStep.waiting2fa)
+                  const _TwoFAInput()
                 else if (status.step == OAuthStep.done)
                   _doneContent(cs)
                 else if (status.step == OAuthStep.error || error != null)
@@ -1312,7 +1521,7 @@ class _OAuthOverlay extends ConsumerWidget {
   Widget _doneContent(ColorScheme cs) {
     return Column(
       children: [
-        Icon(Icons.check_circle_rounded, color: Colors.green, size: 64),
+        const Icon(Icons.check_circle_rounded, color: Colors.green, size: 64),
         const SizedBox(height: 16),
         Text(
           'Connected!',
@@ -1355,6 +1564,40 @@ class _OAuthOverlay extends ConsumerWidget {
           textAlign: TextAlign.center,
           style: TextStyle(color: cs.onSurface.withValues(alpha: 0.8)),
         ),
+        if (status.provider == 'icloud') ...[
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: cs.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.help_outline_rounded,
+                        size: 14, color: cs.primary),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Troubleshooting iCloud',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: cs.primary,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                _hintItem(cs, 'Ensure ADP is DISABLED on your device.'),
+                _hintItem(cs, 'Use your REAL password (no app-specific).'),
+                _hintItem(cs, 'Enable "Access iCloud Data on the Web".'),
+              ],
+            ),
+          ),
+        ],
         const SizedBox(height: 24),
         FilledButton.icon(
           onPressed: () => ref.read(oAuthControllerProvider.notifier).cancel(),
@@ -1365,6 +1608,26 @@ class _OAuthOverlay extends ConsumerWidget {
     );
   }
 
+  Widget _hintItem(ColorScheme cs, String text) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 2),
+      child: Row(
+        children: [
+          Icon(Icons.arrow_right_rounded,
+              size: 16, color: cs.onSurface.withValues(alpha: 0.4)),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(
+                fontSize: 11,
+                color: cs.onSurface.withValues(alpha: 0.7),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _StageTimeline extends StatelessWidget {
@@ -1431,18 +1694,31 @@ class _StageTimeline extends StatelessWidget {
       ];
     }
 
+    if (provider == 'icloud') {
+      return const [
+        'Authenticate with Apple ID',
+        'Verify with Two-Factor code (2FA)',
+        'Connect to iCloud Drive',
+        'Initialize the encrypted repository',
+        'Save the repository locally',
+      ];
+    }
+
     return const [
       'Open the provider authorization page',
       'Wait for browser sign-in to finish',
       'Exchange the authorization for credentials',
       'Load provider-specific cloud details',
       'Build the remote configuration',
-      'Connect the cloud backend',
+      'Connect to cloud & verify access',
+      'Choose a folder on the cloud storage',
       'Initialize the encrypted repository',
       'Save the repository locally',
     ];
   }
 }
+
+// ── Cloudflare bucket picker ──────────────────────────────────────────────────
 
 class _BucketPicker extends ConsumerWidget {
   const _BucketPicker();
@@ -1457,9 +1733,9 @@ class _BucketPicker extends ConsumerWidget {
       children: [
         const Icon(Icons.storage_rounded, size: 48),
         const SizedBox(height: 16),
-        Text(
+        const Text(
           'Select R2 Bucket',
-          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 8),
         Text(
@@ -1489,4 +1765,248 @@ class _BucketPicker extends ConsumerWidget {
   }
 }
 
-// ── Provider bottom sheet ─────────────────────────────────────────────────────
+// ── Cloud folder picker (Google Drive / OneDrive) ─────────────────────────────
+
+class _FolderPicker extends ConsumerWidget {
+  const _FolderPicker();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final controller = ref.read(oAuthControllerProvider.notifier);
+    final folders = controller.pendingFolders;
+    final repoName = controller.pendingRepoName;
+    final cs = Theme.of(context).colorScheme;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Icon(Icons.folder_open_rounded, size: 48),
+        const SizedBox(height: 16),
+        const Text(
+          'Choose a folder',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'Select where to store the repository. A new folder named '
+          '"$repoName" will be created inside the chosen location.',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 13,
+            height: 1.4,
+            color: cs.onSurface.withValues(alpha: 0.65),
+          ),
+        ),
+        const SizedBox(height: 8),
+        // Hint banner
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: cs.primaryContainer.withValues(alpha: 0.4),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: cs.outlineVariant),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.create_new_folder_outlined, size: 15, color: cs.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'The folder "$repoName" will be automatically created at the location you select.',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: cs.onSurface.withValues(alpha: 0.8),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        // Root option
+        Card(
+          margin: const EdgeInsets.symmetric(vertical: 4),
+          child: ListTile(
+            leading: const Icon(Icons.cloud_rounded),
+            title: const Text('Root (top level)'),
+            subtitle: const Text('Create the folder at the top level of your storage'),
+            onTap: () => controller.selectFolder(null),
+          ),
+        ),
+        if (folders.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Text(
+              'No sub-folders found — the repo folder will be created at the root.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 12,
+                color: cs.onSurface.withValues(alpha: 0.5),
+              ),
+            ),
+          )
+        else ...[
+          Padding(
+            padding: const EdgeInsets.only(top: 8, bottom: 4),
+            child: Text(
+              'Or choose a sub-folder:',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                color: cs.onSurface.withValues(alpha: 0.6),
+              ),
+            ),
+          ),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 260),
+            child: SingleChildScrollView(
+              child: Column(
+                children: folders
+                    .map(
+                      (f) => Card(
+                        margin: const EdgeInsets.symmetric(vertical: 3),
+                        child: ListTile(
+                          leading: const Icon(Icons.folder_rounded),
+                          title: Text(f.name),
+                          onTap: () => controller.selectFolder(f.id),
+                        ),
+                      ),
+                    )
+                    .toList(),
+              ),
+            ),
+          ),
+        ],
+        const SizedBox(height: 12),
+        TextButton(
+          onPressed: () => ref.read(oAuthControllerProvider.notifier).cancel(),
+          child: const Text('Cancel'),
+        ),
+      ],
+    );
+  }
+}
+
+// ── iCloud 2FA Input ─────────────────────────────────────────────────────────
+
+class _TwoFAInput extends StatefulWidget {
+  const _TwoFAInput();
+
+  @override
+  State<_TwoFAInput> createState() => _TwoFAInputState();
+}
+
+class _TwoFAInputState extends State<_TwoFAInput> {
+  final _codeCtrl = TextEditingController();
+  bool _submitting = false;
+
+  @override
+  void dispose() {
+    _codeCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Consumer(
+      builder: (context, ref, child) {
+        final status = ref.watch(oAuthControllerProvider).value!;
+        final cs = Theme.of(context).colorScheme;
+
+        return Column(
+          children: [
+            const Icon(Icons.security_rounded, size: 48, color: Colors.blue),
+            const SizedBox(height: 16),
+            const Text(
+              'Enter Verification Code',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              status.detail,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 13,
+                height: 1.4,
+                color: cs.onSurface.withValues(alpha: 0.65),
+              ),
+            ),
+            const SizedBox(height: 24),
+            TextField(
+              controller: _codeCtrl,
+              keyboardType: TextInputType.number,
+              textAlign: TextAlign.center,
+              maxLength: 6,
+              style: const TextStyle(
+                fontSize: 24,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 8,
+              ),
+              decoration: InputDecoration(
+                counterText: '',
+                hintText: '000000',
+                hintStyle: TextStyle(color: cs.outlineVariant),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              onChanged: (value) {
+                if (value.length == 6 && !_submitting) {
+                  _submit(ref);
+                }
+              },
+            ),
+            const SizedBox(height: 24),
+            Row(
+              children: [
+                Expanded(
+                  child: TextButton(
+                    onPressed: () =>
+                        ref.read(oAuthControllerProvider.notifier).cancel(),
+                    child: const Text('Cancel'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: FilledButton(
+                    onPressed: _submitting ? null : () => _submit(ref),
+                    child: _submitting
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Text('Verify'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Future<void> _submit(WidgetRef ref) async {
+    final code = _codeCtrl.text.trim();
+    if (code.length != 6) return;
+
+    if (!mounted) return;
+    setState(() => _submitting = true);
+
+    try {
+      await ref.read(oAuthControllerProvider.notifier).submit2FA(code);
+    } catch (_) {
+      // Errors are handled by the stream listener in SetupScreen
+    } finally {
+      if (mounted) {
+        setState(() => _submitting = false);
+      }
+    }
+  }
+}

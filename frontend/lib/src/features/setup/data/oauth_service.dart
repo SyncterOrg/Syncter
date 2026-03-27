@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../core/oauth/oauth_constants.dart';
+import '../application/oauth_controller.dart' show CloudFolder;
 
 part 'oauth_service.g.dart';
 
@@ -396,6 +397,81 @@ class OAuthService {
   }
 
   // --------------------------------------------------------------------------
+  // Step 3d (Google Drive): list top-level folders for the folder picker
+  // --------------------------------------------------------------------------
+
+  /// Returns the top-level folders visible to the app in the user's Drive.
+  /// Requires the `drive` or `drive.readonly` scope.
+  Future<List<CloudFolder>> listGoogleDriveFolders(String accessToken) async {
+    // Query for folders in the root
+    const query =
+        "mimeType='application/vnd.google-apps.folder' and 'root' in parents and trashed=false";
+    final uri = Uri.parse('https://www.googleapis.com/drive/v3/files').replace(
+      queryParameters: {
+        'q': query,
+        'fields': 'files(id,name)',
+        'pageSize': '50',
+        'orderBy': 'name',
+      },
+    );
+    final response = await http
+        .get(uri, headers: {'Authorization': 'Bearer $accessToken'})
+        .timeout(
+          const Duration(seconds: 20),
+          onTimeout: () => throw TimeoutException(
+              'Google Drive folder list timed out after 20 seconds'),
+        );
+
+    if (response.statusCode != 200) {
+      // Non-fatal — return empty list; user can still choose root
+      _log('listGoogleDriveFolders returned ${response.statusCode}: ${response.body}');
+      return [];
+    }
+
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    final files = (data['files'] as List<dynamic>?) ?? [];
+    return files
+        .map((f) => CloudFolder(
+              id: f['id'] as String,
+              name: f['name'] as String,
+            ))
+        .toList();
+  }
+
+  // --------------------------------------------------------------------------
+  // Step 3e (OneDrive): list top-level folders for the folder picker
+  // --------------------------------------------------------------------------
+
+  /// Returns the top-level folders in the user's OneDrive root.
+  /// Requires the `Files.ReadWrite` scope (already requested).
+  Future<List<CloudFolder>> listOneDriveFolders(String accessToken) async {
+    final uri = Uri.parse(
+        'https://graph.microsoft.com/v1.0/me/drive/root/children'
+        '?\$filter=folder ne null&\$select=id,name&\$top=50&\$orderby=name');
+    final response = await http
+        .get(uri, headers: {'Authorization': 'Bearer $accessToken'})
+        .timeout(
+          const Duration(seconds: 20),
+          onTimeout: () => throw TimeoutException(
+              'OneDrive folder list timed out after 20 seconds'),
+        );
+
+    if (response.statusCode != 200) {
+      _log('listOneDriveFolders returned ${response.statusCode}: ${response.body}');
+      return [];
+    }
+
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    final items = (data['value'] as List<dynamic>?) ?? [];
+    return items
+        .map((f) => CloudFolder(
+              id: f['id'] as String,
+              name: f['name'] as String,
+            ))
+        .toList();
+  }
+
+  // --------------------------------------------------------------------------
   // Build the rclone config map to pass to FFI RcloneRegisterRemote
   // --------------------------------------------------------------------------
 
@@ -422,7 +498,7 @@ class OAuthService {
           'type': 'drive',
           'client_id': OAuthConstants.googleClientId,
           'client_secret': OAuthConstants.googleClientSecret,
-          'scope': 'drive.file',
+          'scope': 'drive',
           'token': tokenJson,
         };
 

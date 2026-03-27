@@ -423,6 +423,37 @@ class FFIRepository {
     await FFIBridge.registerRemote(remoteName, config);
   }
 
+  // ── iCloud Drive authentication ────────────────────────────────────────────
+
+  /// Initiates iCloud Drive authentication.
+  ///
+  /// The returned map always has `status`: either `"complete"` (done) or
+  /// `"needs_2fa"` (call [iCloudSubmit2FA] next).
+  Future<Map<String, dynamic>> iCloudAuth({
+    required String remoteName,
+    required String appleId,
+    required String password,
+  }) async {
+    final result = await FFIBridge.iCloudAuth(
+      remoteName: remoteName,
+      appleId: appleId,
+      password: password,
+    );
+    if (result['success'] != true) {
+      final msg = (result['error'] as String?)?.isNotEmpty == true
+          ? result['error'] as String
+          : 'iCloud authentication failed';
+      throw FfiException(msg, code: result['code'] as String?);
+    }
+    return (result['data'] as Map<String, dynamic>?) ?? {};
+  }
+
+  /// Submits the 2FA code after [iCloudAuth] returned `{ status: "needs_2fa" }`.
+  Future<void> iCloudSubmit2FA(String code) async {
+    final result = await FFIBridge.iCloudSubmit2FA(code);
+    _require(result, 'iCloudSubmit2FA');
+  }
+
   /// Lists entries in [browseDir] inside [snapshotID].
   /// Returns a list of `{name, type, size, mtime}` maps.
   Future<List<Map<String, dynamic>>> listDir(

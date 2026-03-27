@@ -162,6 +162,14 @@ typedef RcloneRegisterRemoteFunc =
     Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
 typedef RcloneRegisterRemote = Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
 
+typedef RcloneICloudAuthFunc = Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
+typedef RcloneICloudAuth = Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
+
+typedef RcloneICloudSubmit2FAFunc =
+    Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
+typedef RcloneICloudSubmit2FA =
+    Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
+
 typedef RcloneListDirFunc =
     Pointer<Utf8> Function(
       Pointer<Utf8> snapshotID,
@@ -267,6 +275,14 @@ class FFIBridge {
   static final RcloneRegisterRemote _rcloneRegisterRemote = _lib
       .lookup<NativeFunction<RcloneRegisterRemoteFunc>>('RcloneRegisterRemote')
       .asFunction<RcloneRegisterRemote>();
+
+  static final RcloneICloudAuth _rcloneICloudAuth = _lib
+      .lookup<NativeFunction<RcloneICloudAuthFunc>>('RcloneICloudAuth')
+      .asFunction<RcloneICloudAuth>();
+
+  static final RcloneICloudSubmit2FA _rcloneICloudSubmit2FA = _lib
+      .lookup<NativeFunction<RcloneICloudSubmit2FAFunc>>('RcloneICloudSubmit2FA')
+      .asFunction<RcloneICloudSubmit2FA>();
 
   static final RcloneExtractFile _rcloneExtractFile = _lib
       .lookup<NativeFunction<RcloneExtractFileFunc>>('RcloneExtractFile')
@@ -480,6 +496,62 @@ class FFIBridge {
     _ffiLogCall('RcloneDisconnect');
     _rcloneDisconnect();
     _ffiLog('← RcloneDisconnect OK');
+  }
+
+  // ── iCloud Drive authentication ────────────────────────────────────────────
+
+  /// Initiates iCloud Drive authentication.
+  ///
+  /// Returns `{ "status": "complete", "remote": "..." }` if auth succeeded
+  /// without 2FA, or `{ "status": "needs_2fa", "message": "..." }` when a
+  /// 2FA code is required (call [iCloudSubmit2FA] next).
+  static Future<Map<String, dynamic>> iCloudAuth({
+    required String remoteName,
+    required String appleId,
+    required String password,
+  }) async {
+    _ffiLogCall('RcloneICloudAuth', {
+      'remoteName': remoteName,
+      'appleId': appleId,
+      'pwd_len': password.length,
+    });
+    final inputJson = jsonEncode({
+      'remoteName': remoteName,
+      'appleID': appleId,
+      'password': password,
+    });
+    final inputPtr = inputJson.toNativeUtf8();
+    try {
+      final resultPtr = _rcloneICloudAuth(inputPtr);
+      final result =
+          jsonDecode(resultPtr.toDartString()) as Map<String, dynamic>;
+      _ffiLogResult('RcloneICloudAuth', result);
+      return result;
+    } catch (e, st) {
+      _ffiLogError('RcloneICloudAuth', e, st);
+      rethrow;
+    } finally {
+      malloc.free(inputPtr);
+    }
+  }
+
+  /// Submits a 2FA verification code after [iCloudAuth] returned needs_2fa.
+  static Future<Map<String, dynamic>> iCloudSubmit2FA(String code) async {
+    _ffiLogCall('RcloneICloudSubmit2FA', {'code_len': code.length});
+    final inputJson = jsonEncode({'code': code});
+    final inputPtr = inputJson.toNativeUtf8();
+    try {
+      final resultPtr = _rcloneICloudSubmit2FA(inputPtr);
+      final result =
+          jsonDecode(resultPtr.toDartString()) as Map<String, dynamic>;
+      _ffiLogResult('RcloneICloudSubmit2FA', result);
+      return result;
+    } catch (e, st) {
+      _ffiLogError('RcloneICloudSubmit2FA', e, st);
+      rethrow;
+    } finally {
+      malloc.free(inputPtr);
+    }
   }
 
   /// Writes an rclone remote configuration entry to the on-disk rclone config
