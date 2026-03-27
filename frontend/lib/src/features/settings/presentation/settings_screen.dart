@@ -156,7 +156,53 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
           const SizedBox(height: 16),
 
-          // ─── Danger Zone ───
+          _buildSectionHeader(
+            context,
+            'Snapshot Browsing',
+            Icons.folder_copy_rounded,
+          ),
+          Consumer(
+            builder: (context, ref, child) {
+              final defaultsAsync = ref.watch(globalBackupDefaultsProvider);
+              return defaultsAsync.when(
+                data: (defaults) => Card(
+                  margin: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 4,
+                  ),
+                  child: Column(
+                    children: [
+                      ListTile(
+                        leading: const Icon(Icons.memory_rounded),
+                        title: const Text('Browse Cache Memory'),
+                        subtitle: Text(
+                          '${defaults.browseCacheMemoryCapMB} MB memory cap for rclone directory listing cache.',
+                        ),
+                        trailing: const Icon(Icons.chevron_right_rounded),
+                        onTap: () => _showMemoryCapDialog(
+                          context,
+                          ref,
+                          defaults.browseCacheMemoryCapMB,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                loading: () => const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(16.0),
+                    child: CircularProgressIndicator(),
+                  ),
+                ),
+                error: (e, stack) =>
+                    ListTile(title: Text('Error loading cloud settings: $e')),
+              );
+            },
+          ),
+
+          const SizedBox(height: 16),
+
+          // ─── Session ───
           if (user != null) ...[
             _buildSectionHeader(context, 'Session', Icons.logout),
             Padding(
@@ -364,6 +410,63 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ],
             );
           },
+        );
+      },
+    );
+  }
+
+  Future<void> _showMemoryCapDialog(
+    BuildContext context,
+    WidgetRef ref,
+    int currentCap,
+  ) async {
+    final controller = TextEditingController(text: currentCap.toString());
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Browse Cache Memory'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Maximum memory budget for the snapshot-browser LRUs in the Go backend. '
+                'Higher values keep more snapshot trees hot and make repeat navigation faster.',
+                style: TextStyle(fontSize: 13, color: Colors.grey),
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: controller,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Cache Memory (MB)',
+                  border: OutlineInputBorder(),
+                  suffixText: 'MB',
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final val = int.tryParse(controller.text);
+                if (val != null && val > 0) {
+                  await ref
+                      .read(backupDefaultsServiceProvider)
+                      .setBrowseCacheMemoryCap(val);
+                  ref.invalidate(globalBackupDefaultsProvider);
+                  if (dialogContext.mounted) {
+                    Navigator.pop(dialogContext);
+                  }
+                }
+              },
+              child: const Text('Save'),
+            ),
+          ],
         );
       },
     );

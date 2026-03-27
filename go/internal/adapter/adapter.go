@@ -8,12 +8,30 @@ import (
 	"os"
 	"path"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/rclone"
+	"github.com/hashicorp/golang-lru/v2/expirable"
 	"github.com/rclone/rclone/fs"
 	"github.com/rclone/rclone/fs/hash"
 )
+
+var (
+	// globalDirCache stores directory listings.
+	// Key is the backend identity plus the full path. Value is the list of fileInfos.
+	// We use expirable LRU to ensure stale data eventually leaves.
+	globalDirCache *expirable.LRU[string, []*fileInfo]
+	cacheOnce      sync.Once
+)
+
+func getDirCache() *expirable.LRU[string, []*fileInfo] {
+	cacheOnce.Do(func() {
+		// 1000 directories, each entry expires in 10 minutes
+		globalDirCache = expirable.NewLRU[string, []*fileInfo](1000, nil, 10*time.Minute)
+	})
+	return globalDirCache
+}
 
 type RESTAdapter struct {
 	rfs *rclone.RcloneFS
@@ -26,6 +44,14 @@ func NewRESTAdapter(rfs *rclone.RcloneFS) *RESTAdapter {
 		rfs: rfs,
 		ctx: rfs.Context(),
 	}
+}
+
+func (a *RESTAdapter) dirCacheKey(listPath string) string {
+	return fmt.Sprintf("%s|%s", a.rfs.FullPath(), path.Clean(listPath))
+}
+
+func (a *RESTAdapter) invalidateDirCache(listPath string) {
+	getDirCache().Remove(a.dirCacheKey(listPath))
 }
 
 // ============================================================================
@@ -190,6 +216,7 @@ func (a *RESTAdapter) SaveBlob(basePath, blobType, name string,
 		fmt.Fprintf(os.Stderr, "[DEBUG SaveBlob] Put ERROR: %v\n", err)
 		return fmt.Errorf("failed to save blob %s: %w", blobPath, err)
 	}
+	a.invalidateDirCache(path.Join(basePath, blobType))
 	fmt.Fprintf(os.Stderr, "[DEBUG SaveBlob] OK: %q\n", blobPath)
 
 	return nil
@@ -217,6 +244,7 @@ func (a *RESTAdapter) DeleteBlob(basePath, blobType, name string) error {
 		fmt.Fprintf(os.Stderr, "[DEBUG DeleteBlob] Remove ERROR: %v\n", err)
 		return fmt.Errorf("failed to delete blob %s: %w", blobPath, err)
 	}
+	a.invalidateDirCache(path.Join(basePath, blobType))
 	fmt.Fprintf(os.Stderr, "[DEBUG DeleteBlob] OK: %q\n", blobPath)
 
 	return nil
@@ -240,13 +268,21 @@ func (a *RESTAdapter) StatBlob(basePath, blobType, name string) (*fileInfo, erro
 }
 
 // ListBlobsWithInfo lists all blobs with metadata.
-// Returns an empty list (no error) when the directory doesn't exist yet —
-// restic Init calls List before writing anything, so an empty directory is valid.
 func (a *RESTAdapter) ListBlobsWithInfo(basePath, blobType string) ([]*fileInfo, error) {
 	listPath := path.Join(basePath, blobType)
+	cacheKey := a.dirCacheKey(listPath)
 	fmt.Fprintf(os.Stderr, "[DEBUG ListBlobsWithInfo] listPath=%q\n", listPath)
+
+	// 1. Check Cache
+	cache := getDirCache()
+	if cached, ok := cache.Get(cacheKey); ok {
+		fmt.Fprintf(os.Stderr, "[DEBUG ListBlobsWithInfo] CACHE HIT: %q (%d entries)\n", listPath, len(cached))
+		return cached, nil
+	}
+
 	var blobs []*fileInfo
 
+	// 2. Perform List
 	lister, err := a.rfs.List(a.ctx, listPath)
 	if err != nil {
 		// Treat a missing directory as empty — not an error.
@@ -269,6 +305,18 @@ func (a *RESTAdapter) ListBlobsWithInfo(basePath, blobType string) ([]*fileInfo,
 			})
 		}
 	}
+
+	// 3. Memory Cap Check (Estimate ~200 bytes per fileInfo)
+	memCapMB := rclone.BrowseCacheMemoryCap()
+	estimatedBytes := int64(len(blobs)) * 200
+	if memCapMB > 0 && estimatedBytes > int64(memCapMB)*1024*1024 {
+		fmt.Fprintf(os.Stderr, "[WARNING ListBlobsWithInfo] Memory limit exceeded (%d > %dMB). Skipping cache for %s\n",
+			estimatedBytes, memCapMB, listPath)
+	} else {
+		// Cache it
+		cache.Add(cacheKey, blobs)
+	}
+
 	fmt.Fprintf(os.Stderr, "[DEBUG ListBlobsWithInfo] OK: listPath=%q count=%d\n", listPath, len(blobs))
 	return blobs, nil
 }
@@ -309,6 +357,7 @@ func (a *RESTAdapter) CreateRepository(basePath string) error {
 		} else {
 			fmt.Fprintf(os.Stderr, "[DEBUG CreateRepository] mkdir %q OK\n", dir)
 		}
+		a.invalidateDirCache(dir)
 	}
 
 	fmt.Fprintf(os.Stderr, "[DEBUG CreateRepository] all dirs ready\n")

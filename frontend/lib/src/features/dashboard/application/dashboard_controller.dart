@@ -10,20 +10,15 @@ part 'dashboard_controller.g.dart';
 class DashboardController extends _$DashboardController {
   @override
   FutureOr<List<SnapshotSummary>> build() async {
-    // 1. Load config
     final configService = ref.read(repositoryConfigServiceProvider);
-    final repos = await configService.getRepositories();
-
-    if (repos.isEmpty) {
+    final repoConfig = await configService.getSelectedRepository();
+    if (repoConfig == null) {
       return [];
     }
 
-    // 2. Connect to the first repo (Multiplexing TODO)
-    final repoConfig = repos.first;
     final password = repoConfig.password;
     final ffi = ref.read(ffiRepositoryProvider);
     try {
-      // Use stored remoteName; fall back to type-based guess for legacy configs
       final remoteName = repoConfig.remoteName.isNotEmpty
           ? repoConfig.remoteName
           : (repoConfig.type == 'local' ? '' : repoConfig.type);
@@ -40,7 +35,6 @@ class DashboardController extends _$DashboardController {
       return [];
     }
 
-    // 3. Fetch snapshots
     return _fetchSnapshots(password);
   }
 
@@ -54,8 +48,7 @@ class DashboardController extends _$DashboardController {
         try {
           final result = await repo.getSnapshot(id, password);
           if (result['success'] == true) {
-            final jsonMap =
-                Map<String, dynamic>.from(result['data'] as Map);
+            final jsonMap = Map<String, dynamic>.from(result['data'] as Map);
             summaries.add(SnapshotSummary.fromJson(jsonMap));
           }
         } catch (e) {

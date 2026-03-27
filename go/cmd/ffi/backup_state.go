@@ -11,6 +11,8 @@ import (
 
 var (
 	currentRcloneBackend  *backend.RcloneBackend
+	currentBackendRemote  string
+	currentBackendPath    string
 	cachedRepo            *client_adapter.Repository
 	cachedRepoPwd         string
 	cachedRepoCompression string

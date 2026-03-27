@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'bridge.dart';
 
@@ -276,9 +277,15 @@ void _require(Map<String, dynamic> result, String context) {
   }
 }
 
+void _repoLog(String message) {
+  if (!kDebugMode) return;
+  debugPrint('[FFIRepository] $message');
+}
+
 class FFIRepository {
   String? _connectedRemote;
   String? _connectedPath;
+  final Map<String, String> _restoredRemoteConfigs = {};
 
   bool isConnectedTo(String remote, String path) {
     return _connectedRemote == remote.trim() && _connectedPath == path.trim();
@@ -293,6 +300,7 @@ class FFIRepository {
     String path, {
     String? serializedRemoteConfig,
   }) async {
+    final stopwatch = Stopwatch()..start();
     final normalizedRemote = remote.trim();
     final normalizedPath = path.trim();
 
@@ -302,13 +310,19 @@ class FFIRepository {
     );
 
     if (isConnectedTo(normalizedRemote, normalizedPath)) {
+      _repoLog(
+        'connect reuse remote=$normalizedRemote path=$normalizedPath elapsed=${stopwatch.elapsedMilliseconds}ms',
+      );
       return;
     }
 
-    final result = await FFIBridge.connect(remote, path);
+    final result = await FFIBridge.connect(normalizedRemote, normalizedPath);
     _require(result, 'connect');
     _connectedRemote = normalizedRemote;
     _connectedPath = normalizedPath;
+    _repoLog(
+      'connect remote=$normalizedRemote path=$normalizedPath elapsed=${stopwatch.elapsedMilliseconds}ms',
+    );
   }
 
   Future<void> _restoreRemoteConfigIfNeeded(
@@ -321,6 +335,11 @@ class FFIRepository {
 
     final raw = serializedRemoteConfig?.trim();
     if (raw == null || raw.isEmpty) {
+      return;
+    }
+
+    if (_restoredRemoteConfigs[remote] == raw) {
+      _repoLog('registerRemote unchanged remote=$remote');
       return;
     }
 
@@ -347,6 +366,8 @@ class FFIRepository {
     }
 
     await FFIBridge.registerRemote(remote, config);
+    _restoredRemoteConfigs[remote] = raw;
+    _repoLog('registerRemote restored remote=$remote keys=${config.length}');
   }
 
   Future<void> initRepository(
@@ -354,21 +375,73 @@ class FFIRepository {
     String path,
     String password,
   ) async {
-    final result = await FFIBridge.initRepository(remote, path, password);
+    final normalizedRemote = remote.trim();
+    final normalizedPath = path.trim();
+    final result = await FFIBridge.initRepository(
+      normalizedRemote,
+      normalizedPath,
+      password,
+    );
     _require(result, 'initRepository');
+    _connectedRemote = normalizedRemote;
+    _connectedPath = normalizedPath;
   }
 
   Future<List<String>> listSnapshots() async {
-    return FFIBridge.listSnapshots();
+    final stopwatch = Stopwatch()..start();
+    final result = await FFIBridge.listSnapshots();
+    _require(result, 'listSnapshots');
+    final data = List<String>.from(result['data'] as List? ?? const []);
+    _repoLog(
+      'listSnapshots loaded count=${data.length} elapsed=${stopwatch.elapsedMilliseconds}ms',
+    );
+    return data;
+  }
+
+  Future<void> prepareRepository(String password) async {
+    final stopwatch = Stopwatch()..start();
+    final result = await FFIBridge.prepareRepository(password);
+    _require(result, 'prepareRepository');
+    _repoLog('prepareRepository elapsed=${stopwatch.elapsedMilliseconds}ms');
+  }
+
+  Future<List<Map<String, dynamic>>> getSnapshotSummariesBatch(
+    List<String> snapshotIDs,
+    String password,
+  ) async {
+    final stopwatch = Stopwatch()..start();
+    final normalizedIds = List<String>.from(snapshotIDs);
+    if (normalizedIds.isEmpty) {
+      _repoLog('getSnapshotSummariesBatch empty elapsed=0ms');
+      return const [];
+    }
+    final resultMap = await FFIBridge.getSnapshotSummariesBatch(
+      normalizedIds,
+      password,
+    );
+    _require(resultMap, 'getSnapshotSummariesBatch');
+    final result = List<Map<String, dynamic>>.from(
+      (resultMap['data'] as List? ?? const []).map(
+        (entry) => Map<String, dynamic>.from(entry as Map),
+      ),
+    );
+    _repoLog(
+      'getSnapshotSummariesBatch loaded count=${result.length} elapsed=${stopwatch.elapsedMilliseconds}ms',
+    );
+    return result;
   }
 
   Future<Map<String, dynamic>> getSnapshot(
     String snapshotID,
     String password,
   ) async {
+    final stopwatch = Stopwatch()..start();
     final result = await FFIBridge.getSnapshot(snapshotID, password);
     _require(result, 'getSnapshot');
-    return result;
+    _repoLog(
+      'getSnapshot loaded id=$snapshotID elapsed=${stopwatch.elapsedMilliseconds}ms',
+    );
+    return Map<String, dynamic>.from(result);
   }
 
   /// Returns snapshot data: `{snapshot_id, size, files}`.
@@ -409,7 +482,8 @@ class FFIRepository {
   }
 
   Future<void> disconnect() async {
-    await FFIBridge.disconnect();
+    final result = await FFIBridge.disconnect();
+    _require(result, 'disconnect');
     _connectedRemote = null;
     _connectedPath = null;
   }
@@ -420,7 +494,8 @@ class FFIRepository {
     String remoteName,
     Map<String, String> config,
   ) async {
-    await FFIBridge.registerRemote(remoteName, config);
+    final result = await FFIBridge.registerRemote(remoteName, config);
+    _require(result, 'registerRemote');
   }
 
   // ── iCloud Drive authentication ────────────────────────────────────────────
@@ -461,8 +536,12 @@ class FFIRepository {
     String browseDir,
     String password,
   ) async {
+    final stopwatch = Stopwatch()..start();
     final result = await FFIBridge.listDir(snapshotID, browseDir, password);
     _require(result, 'listDir');
+    _repoLog(
+      'listDir snapshot=$snapshotID dir=$browseDir elapsed=${stopwatch.elapsedMilliseconds}ms',
+    );
     return List<Map<String, dynamic>>.from(result['data'] ?? []);
   }
 
@@ -479,7 +558,7 @@ class FFIRepository {
   }
 }
 
-@riverpod
+@Riverpod(keepAlive: true)
 FFIRepository ffiRepository(Ref ref) {
   return FFIRepository();
 }

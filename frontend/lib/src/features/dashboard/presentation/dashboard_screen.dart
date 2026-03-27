@@ -248,7 +248,10 @@ class _RepositoryCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final statsAsync = ref.watch(repositoryStatsProvider(repository));
+    final isRouteCurrent = ModalRoute.of(context)?.isCurrent ?? true;
+    final statsAsync = isSelected && isRouteCurrent
+        ? ref.watch(repositoryStatsProvider(repository))
+        : null;
     final isLocal = repository.type == 'local';
 
     return AnimatedContainer(
@@ -361,35 +364,47 @@ class _RepositoryCard extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 16),
-              statsAsync.when(
-                data: (stats) => Wrap(
+              if (statsAsync == null)
+                Wrap(
                   spacing: 10,
                   runSpacing: 10,
-                  children: [
+                  children: const [
                     _MetricChip(
-                      icon: Icons.history_rounded,
-                      label: '${stats.totalSnapshots} snapshots',
-                    ),
-                    _MetricChip(
-                      icon: Icons.schedule_rounded,
-                      label: _lastBackupLabel(stats.daysSinceLastBackup),
+                      icon: Icons.tips_and_updates_rounded,
+                      label: 'Open to load stats',
                     ),
                   ],
-                ),
-                loading: () => const Row(
-                  children: [
-                    Expanded(child: _MetricChipSkeleton()),
-                    SizedBox(width: 10),
-                    Expanded(child: _MetricChipSkeleton()),
-                  ],
-                ),
-                error: (_, _) => Text(
-                  'Repository stats unavailable',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colorScheme.error,
+                )
+              else
+                statsAsync.when(
+                  data: (stats) => Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: [
+                      _MetricChip(
+                        icon: Icons.history_rounded,
+                        label: '${stats.totalSnapshots} snapshots',
+                      ),
+                      _MetricChip(
+                        icon: Icons.schedule_rounded,
+                        label: _lastBackupLabel(stats.daysSinceLastBackup),
+                      ),
+                    ],
+                  ),
+                  loading: () => const Row(
+                    children: [
+                      Expanded(child: _MetricChipSkeleton()),
+                      SizedBox(width: 10),
+                      Expanded(child: _MetricChipSkeleton()),
+                    ],
+                  ),
+                  error: (_, _) => Text(
+                    'Repository stats unavailable',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colorScheme.error,
+                    ),
                   ),
                 ),
-              ),
               const SizedBox(height: 16),
               Row(
                 children: [

@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import '../../../core/ffi/repository.dart';
 import '../../../core/notifications/local_notification_service.dart';
 import '../../dashboard/application/repository_browser_controller.dart';
+import '../../dashboard/data/repository_metadata_cache_service.dart';
 import '../../dashboard/domain/repository_config.dart';
 
 enum BackupQueueJobStatus { queued, connecting, archiving, succeeded, failed }
@@ -275,6 +276,9 @@ class BackupQueueController extends Notifier<BackupQueueState> {
         success: true,
       );
 
+      await ref
+          .read(repositoryMetadataStoreProvider)
+          .removeRepositorySnapshotData(repoConfig.id);
       ref.invalidate(repositoriesProvider);
       ref.invalidate(repositorySnapshotsProvider);
       ref.invalidate(repositoryStatsProvider);

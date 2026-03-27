@@ -1123,7 +1123,10 @@ class _ProviderSheetState extends State<_ProviderSheet> {
             // Info banner for OAuth providers explaining the folder-picker step
             if (_isOAuthProvider) ...[
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
                 decoration: BoxDecoration(
                   color: cs.primaryContainer.withValues(alpha: 0.35),
                   borderRadius: BorderRadius.circular(10),
@@ -1132,7 +1135,11 @@ class _ProviderSheetState extends State<_ProviderSheet> {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(Icons.info_outline_rounded, size: 15, color: cs.primary),
+                    Icon(
+                      Icons.info_outline_rounded,
+                      size: 15,
+                      color: cs.primary,
+                    ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -1160,15 +1167,20 @@ class _ProviderSheetState extends State<_ProviderSheet> {
                   color: cs.errorContainer.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
-                      color: cs.error.withValues(alpha: 0.3), width: 1.5),
+                    color: cs.error.withValues(alpha: 0.3),
+                    width: 1.5,
+                  ),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
-                        Icon(Icons.warning_amber_rounded,
-                            color: cs.error, size: 18),
+                        Icon(
+                          Icons.warning_amber_rounded,
+                          color: cs.error,
+                          size: 18,
+                        ),
                         const SizedBox(width: 8),
                         Text(
                           'iCloud Drive Requirements',
@@ -1182,12 +1194,17 @@ class _ProviderSheetState extends State<_ProviderSheet> {
                     ),
                     const SizedBox(height: 10),
                     _requirementItem(
-                        cs,
-                        'Use your REAL Apple ID password (NOT an app-specific one). rclone requires it to mimic the official web client.'),
-                    _requirementItem(cs,
-                        'Advanced Data Protection (ADP) must be DISABLED on your Apple account.'),
-                    _requirementItem(cs,
-                        'Settings → Apple ID → iCloud → "Access iCloud Data on the Web" must be ON.'),
+                      cs,
+                      'Use your REAL Apple ID password (NOT an app-specific one). rclone requires it to mimic the official web client.',
+                    ),
+                    _requirementItem(
+                      cs,
+                      'Advanced Data Protection (ADP) must be DISABLED on your Apple account.',
+                    ),
+                    _requirementItem(
+                      cs,
+                      'Settings → Apple ID → iCloud → "Access iCloud Data on the Web" must be ON.',
+                    ),
                   ],
                 ),
               ),
@@ -1283,8 +1300,8 @@ class _ProviderSheetState extends State<_ProviderSheet> {
                       widget.isCloudflareGuided
                           ? 'Fetch Buckets'
                           : _isOAuthProvider
-                              ? 'Sign in & choose folder'
-                              : 'Continue to authorization',
+                          ? 'Sign in & choose folder'
+                          : 'Continue to authorization',
                     ),
             ),
             const SizedBox(height: 24),
@@ -1335,8 +1352,11 @@ class _ProviderSheetState extends State<_ProviderSheet> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.check_circle_outline_rounded,
-              size: 14, color: cs.error.withValues(alpha: 0.6)),
+          Icon(
+            Icons.check_circle_outline_rounded,
+            size: 14,
+            color: cs.error.withValues(alpha: 0.6),
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -1354,10 +1374,28 @@ class _ProviderSheetState extends State<_ProviderSheet> {
   }
 
   Future<void> _onConnect() async {
-    final password = _passwordCtrl.text.trim();
     final path = _pathCtrl.text.trim();
+    final cloudPassword = _passwordCtrl.text.trim();
+    final appleId = _cfApiTokenCtrl.text.trim();
+    final repoPassword = _repoPasswordCtrl.text.trim();
 
-    if (password.isEmpty || path.isEmpty) {
+    if (path.isEmpty) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Path / name is required')));
+      return;
+    }
+
+    if (_isICloud) {
+      if (appleId.isEmpty || cloudPassword.isEmpty || repoPassword.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Apple ID, Password and Repo Password are required'),
+          ),
+        );
+        return;
+      }
+    } else if (cloudPassword.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Password and path / name are required')),
       );
@@ -1365,7 +1403,7 @@ class _ProviderSheetState extends State<_ProviderSheet> {
     }
 
     if (widget.isCloudflareGuided) {
-      if (_cfApiTokenCtrl.text.trim().isEmpty) {
+      if (appleId.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Cloudflare API Token is required')),
         );
@@ -1380,33 +1418,21 @@ class _ProviderSheetState extends State<_ProviderSheet> {
 
     if (widget.isCloudflareGuided) {
       await notifier.startCloudflareGuided(
-        apiToken: _cfApiTokenCtrl.text.trim(),
-        password: password,
+        apiToken: appleId,
+        password: cloudPassword,
         path: path,
       );
     } else if (_isICloud) {
-      final appleId = _cfApiTokenCtrl.text.trim();
-      final applePwd = _passwordCtrl.text.trim();
-      final repoPwd = _repoPasswordCtrl.text.trim();
-
-      if (appleId.isEmpty || applePwd.isEmpty || repoPwd.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              content: Text('Apple ID, Password and Repo Password are required')),
-        );
-        return;
-      }
-
       await notifier.startICloudGuided(
         appleId: appleId,
-        password: applePwd,
+        password: cloudPassword,
         repoName: path,
-        repoPassword: repoPwd,
+        repoPassword: repoPassword,
       );
     } else {
       await notifier.startOAuth(
         provider: widget.provider,
-        password: password,
+        password: cloudPassword,
         // for OAuth providers `path` is the repo name; folder parent chosen later
         path: path,
       );
@@ -1577,8 +1603,11 @@ class _OAuthOverlay extends ConsumerWidget {
               children: [
                 Row(
                   children: [
-                    Icon(Icons.help_outline_rounded,
-                        size: 14, color: cs.primary),
+                    Icon(
+                      Icons.help_outline_rounded,
+                      size: 14,
+                      color: cs.primary,
+                    ),
                     const SizedBox(width: 6),
                     Text(
                       'Troubleshooting iCloud',
@@ -1613,8 +1642,11 @@ class _OAuthOverlay extends ConsumerWidget {
       padding: const EdgeInsets.only(bottom: 2),
       child: Row(
         children: [
-          Icon(Icons.arrow_right_rounded,
-              size: 16, color: cs.onSurface.withValues(alpha: 0.4)),
+          Icon(
+            Icons.arrow_right_rounded,
+            size: 16,
+            color: cs.onSurface.withValues(alpha: 0.4),
+          ),
           Expanded(
             child: Text(
               text,
@@ -1644,7 +1676,9 @@ class _StageTimeline extends StatelessWidget {
       children: [
         for (var index = 0; index < stages.length; index++)
           Padding(
-            padding: EdgeInsets.only(bottom: index == stages.length - 1 ? 0 : 10),
+            padding: EdgeInsets.only(
+              bottom: index == stages.length - 1 ? 0 : 10,
+            ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -1767,15 +1801,32 @@ class _BucketPicker extends ConsumerWidget {
 
 // ── Cloud folder picker (Google Drive / OneDrive) ─────────────────────────────
 
-class _FolderPicker extends ConsumerWidget {
+class _FolderPicker extends ConsumerStatefulWidget {
   const _FolderPicker();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_FolderPicker> createState() => _FolderPickerState();
+}
+
+class _FolderPickerState extends ConsumerState<_FolderPicker> {
+  final _newFolderCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _newFolderCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final controller = ref.read(oAuthControllerProvider.notifier);
+    final status =
+        ref.watch(oAuthControllerProvider).value ??
+        const OAuthProgressState.idle();
     final folders = controller.pendingFolders;
     final repoName = controller.pendingRepoName;
     final cs = Theme.of(context).colorScheme;
+    final isBusy = status.isBusy;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1789,7 +1840,7 @@ class _FolderPicker extends ConsumerWidget {
         ),
         const SizedBox(height: 8),
         Text(
-          'Select where to store the repository. A new folder named '
+          'Select where to store the repository. A new restic folder named '
           '"$repoName" will be created inside the chosen location.',
           textAlign: TextAlign.center,
           style: TextStyle(
@@ -1810,11 +1861,15 @@ class _FolderPicker extends ConsumerWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(Icons.create_new_folder_outlined, size: 15, color: cs.primary),
+              Icon(
+                Icons.create_new_folder_outlined,
+                size: 15,
+                color: cs.primary,
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'The folder "$repoName" will be automatically created at the location you select.',
+                  'The repository folder "$repoName" will be created inside the location you select.',
                   style: TextStyle(
                     fontSize: 11,
                     color: cs.onSurface.withValues(alpha: 0.8),
@@ -1824,61 +1879,145 @@ class _FolderPicker extends ConsumerWidget {
             ],
           ),
         ),
-        const SizedBox(height: 16),
-        // Root option
-        Card(
-          margin: const EdgeInsets.symmetric(vertical: 4),
-          child: ListTile(
-            leading: const Icon(Icons.cloud_rounded),
-            title: const Text('Root (top level)'),
-            subtitle: const Text('Create the folder at the top level of your storage'),
-            onTap: () => controller.selectFolder(null),
-          ),
-        ),
-        if (folders.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            child: Text(
-              'No sub-folders found — the repo folder will be created at the root.',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 12,
-                color: cs.onSurface.withValues(alpha: 0.5),
-              ),
+        if (status.actionError != null) ...[
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: cs.errorContainer.withValues(alpha: 0.45),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: cs.error.withValues(alpha: 0.3)),
             ),
-          )
-        else ...[
-          Padding(
-            padding: const EdgeInsets.only(top: 8, bottom: 4),
-            child: Text(
-              'Or choose a sub-folder:',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-                color: cs.onSurface.withValues(alpha: 0.6),
-              ),
-            ),
-          ),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 260),
-            child: SingleChildScrollView(
-              child: Column(
-                children: folders
-                    .map(
-                      (f) => Card(
-                        margin: const EdgeInsets.symmetric(vertical: 3),
-                        child: ListTile(
-                          leading: const Icon(Icons.folder_rounded),
-                          title: Text(f.name),
-                          onTap: () => controller.selectFolder(f.id),
-                        ),
-                      ),
-                    )
-                    .toList(),
-              ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.error_outline_rounded, size: 16, color: cs.error),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    status.actionError!,
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.35,
+                      color: cs.onErrorContainer,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ],
+        const SizedBox(height: 16),
+        TextField(
+          controller: _newFolderCtrl,
+          enabled: !isBusy,
+          decoration: InputDecoration(
+            labelText: 'Create a new parent folder',
+            hintText: 'e.g. Backups',
+            helperText:
+                'A new folder will be created on the cloud, then the repository will be placed inside it.',
+            prefixIcon: const Icon(Icons.create_new_folder_outlined),
+            suffixIcon: TextButton(
+              onPressed: isBusy
+                  ? null
+                  : () => controller.createFolder(_newFolderCtrl.text),
+              child: const Text('Create & use'),
+            ),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+          onSubmitted: isBusy
+              ? null
+              : (_) => controller.createFolder(_newFolderCtrl.text),
+        ),
+        const SizedBox(height: 16),
+        if (isBusy) ...[
+          Row(
+            children: [
+              SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: cs.primary,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  status.detail,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: cs.onSurface.withValues(alpha: 0.7),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+        ],
+        AbsorbPointer(
+          absorbing: isBusy,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Card(
+                margin: const EdgeInsets.symmetric(vertical: 4),
+                child: ListTile(
+                  leading: const Icon(Icons.cloud_rounded),
+                  title: const Text('Root (top level)'),
+                  subtitle: const Text(
+                    'Create the repository folder at the top level of your storage',
+                  ),
+                  onTap: () => controller.selectFolder(null),
+                ),
+              ),
+              if (folders.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Text(
+                    'No top-level folders found. You can use the root location or create a new folder above.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: cs.onSurface.withValues(alpha: 0.5),
+                    ),
+                  ),
+                )
+              else ...[
+                Padding(
+                  padding: const EdgeInsets.only(top: 8, bottom: 4),
+                  child: Text(
+                    'Or choose an existing folder:',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: cs.onSurface.withValues(alpha: 0.6),
+                    ),
+                  ),
+                ),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 260),
+                  child: SingleChildScrollView(
+                    child: Column(
+                      children: folders
+                          .map(
+                            (f) => Card(
+                              margin: const EdgeInsets.symmetric(vertical: 3),
+                              child: ListTile(
+                                leading: const Icon(Icons.folder_rounded),
+                                title: Text(f.name),
+                                onTap: () => controller.selectFolder(f.id),
+                              ),
+                            ),
+                          )
+                          .toList(),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
         const SizedBox(height: 12),
         TextButton(
           onPressed: () => ref.read(oAuthControllerProvider.notifier).cancel(),

@@ -23,7 +23,7 @@ part 'oauth_controller.g.dart';
 
 enum OAuthStep {
   idle,
-  connecting,         // shown immediately after tapping connect
+  connecting, // shown immediately after tapping connect
   launching,
   waitingForBrowser,
   receivingCallback,
@@ -31,8 +31,8 @@ enum OAuthStep {
   fetchingCloudMetadata,
   creatingRemoteConfig,
   selectBucket,
-  selectFolder,       // choose Drive/OneDrive parent folder
-  waiting2fa,         // iCloud: waiting for the 2FA code from the user
+  selectFolder, // choose Drive/OneDrive parent folder
+  waiting2fa, // iCloud: waiting for the 2FA code from the user
   registeringRemote,
   initializingRepository,
   savingRepository,
@@ -48,6 +48,8 @@ class OAuthProgressState {
   final String detail;
   final int currentStage;
   final int totalStages;
+  final bool isBusy;
+  final String? actionError;
 
   const OAuthProgressState({
     required this.step,
@@ -56,15 +58,19 @@ class OAuthProgressState {
     required this.detail,
     required this.currentStage,
     required this.totalStages,
+    this.isBusy = false,
+    this.actionError,
   });
 
   const OAuthProgressState.idle()
-      : step = OAuthStep.idle,
-        provider = '',
-        title = '',
-        detail = '',
-        currentStage = 0,
-        totalStages = 0;
+    : step = OAuthStep.idle,
+      provider = '',
+      title = '',
+      detail = '',
+      currentStage = 0,
+      totalStages = 0,
+      isBusy = false,
+      actionError = null;
 }
 
 // A folder entry returned by Drive / OneDrive
@@ -100,15 +106,16 @@ class OAuthController extends _$OAuthController {
   String? _pendingPkceVerifier;
   String? _pendingProvider;
   String? _pendingPassword;
-  String? _pendingPath;       // repo name / folder name for OAuth providers
+  String? _pendingPath; // repo name / folder name for OAuth providers
   String? _pendingRedirectUri;
   OAuthTokens? _pendingTokens;
   String? _pendingCfApiToken; // Cloudflare guided
-  Map<String, String>? _pendingRcloneConfig; // built rclone config, held until folder chosen
+  Map<String, String>?
+  _pendingRcloneConfig; // built rclone config, held until folder chosen
 
   // iCloud-specific
   String? _pendingICloudRemoteName; // remote name registered during iCloudAuth
-  String? _pendingTwoFaMessage;    // Apple's 2FA prompt message
+  String? _pendingTwoFaMessage; // Apple's 2FA prompt message
 
   // R2 bucket options populated before OAuthStep.selectBucket
   List<({String accountId, String bucketName})> _pendingBuckets = [];
@@ -149,7 +156,8 @@ class OAuthController extends _$OAuthController {
     _setProgress(
       OAuthStep.exchangingToken,
       title: 'Authenticating with Apple',
-      detail: 'Verifying your Apple ID credentials. If 2FA is enabled, a '
+      detail:
+          'Verifying your Apple ID credentials. If 2FA is enabled, a '
           'verification code will be sent to your trusted device.',
     );
 
@@ -170,7 +178,8 @@ class OAuthController extends _$OAuthController {
       if (status == 'complete') {
         await _completeICloudSetup(remoteName);
       } else if (status == 'needs_2fa') {
-        final msg = (authResult['message'] as String?) ??
+        final msg =
+            (authResult['message'] as String?) ??
             'Apple sent a 6-digit verification code to your trusted device.';
         _pendingTwoFaMessage = msg;
         _pendingICloudRemoteName = remoteName;
@@ -217,11 +226,13 @@ class OAuthController extends _$OAuthController {
   Future<void> _completeICloudSetup(String remoteName) async {
     final repoName = _pendingPath ?? 'restic-backups';
     final password = _pendingPassword!;
+    final provider = _pendingProvider!;
 
     _setProgress(
       OAuthStep.fetchingCloudMetadata,
       title: 'Loading your iCloud folders',
-      detail: 'Fetching top-level iCloud Drive folders so you can choose where to create the repository.',
+      detail:
+          'Fetching top-level iCloud Drive folders so you can choose where to create the repository.',
     );
 
     // For iCloud the folder list comes from rclone listing the remote itself.
@@ -247,34 +258,32 @@ class OAuthController extends _$OAuthController {
 
     try {
       final ffi = ref.read(ffiRepositoryProvider);
-      await ffi.initRepository(remoteName, repoName, password);
-      _log('iCloud repo initialized remoteName=$remoteName path=$repoName');
-
-      _setProgress(
-        OAuthStep.savingRepository,
-        title: 'Saving repository settings',
-        detail: 'Storing the configuration so the repository is available on next launch.',
-      );
-
-      final repoConfig = RepositoryConfig(
-        id: const Uuid().v4(),
-        name: '$remoteName:$repoName',
+      final connectedExistingRepository = await _initializeOrConnectRepository(
+        repository: ffi,
+        remoteName: remoteName,
         path: repoName,
         password: password,
-        rcloneConfig: jsonEncode({'type': 'iclouddrive'}),
-        type: 'rclone',
-        remoteName: remoteName,
       );
-      await ref
-          .read(repositoryConfigServiceProvider)
-          .addRepository(repoConfig);
-
-      _setProgress(
-        OAuthStep.done,
-        title: 'iCloud repository ready',
-        detail: 'Connected to iCloud Drive. The repository is ready to use.',
+      await _persistRepositoryConfig(
+        remoteName: remoteName,
+        path: repoName,
+        password: password,
+        rcloneConfig: const {'type': 'iclouddrive'},
+        connectedExistingRepository: connectedExistingRepository,
+        doneTitle: 'iCloud repository ready',
+        doneDetail: connectedExistingRepository
+            ? 'The existing iCloud repository was connected and is ready to use.'
+            : 'Connected to iCloud Drive. The repository is ready to use.',
+        savingDetail:
+            'Storing the configuration so the repository is available on next launch.',
       );
       _log('iCloud setup complete remoteName=$remoteName');
+
+      _mirrorToServer(
+        provider: provider,
+        remoteName: remoteName,
+        rcloneConfig: const {'type': 'iclouddrive'},
+      );
     } catch (e, st) {
       _log('_completeICloudSetup failed error=$e');
       state = AsyncError(e, st);
@@ -301,7 +310,8 @@ class OAuthController extends _$OAuthController {
     _setProgress(
       OAuthStep.connecting,
       title: 'Connecting to ${_providerDisplayName(provider)}',
-      detail: 'Preparing the secure sign-in flow. Your browser will open shortly.',
+      detail:
+          'Preparing the secure sign-in flow. Your browser will open shortly.',
     );
 
     // Brief pause so the user sees the connecting screen
@@ -310,7 +320,8 @@ class OAuthController extends _$OAuthController {
     _setProgress(
       OAuthStep.launching,
       title: 'Preparing secure sign-in',
-      detail: 'Opening the provider authorization page and setting up the callback.',
+      detail:
+          'Opening the provider authorization page and setting up the callback.',
     );
 
     try {
@@ -321,14 +332,18 @@ class OAuthController extends _$OAuthController {
         _log('Loopback server started for google on port=$loopbackPort');
       }
 
-      final (:url, :state, :pkceVerifier, :redirectUri) =
-          service.buildAuthUrl(provider, loopbackPort: loopbackPort);
+      final (:url, :state, :pkceVerifier, :redirectUri) = service.buildAuthUrl(
+        provider,
+        loopbackPort: loopbackPort,
+      );
       _pendingState = state;
       _pendingPkceVerifier = pkceVerifier;
       _pendingRedirectUri = redirectUri;
 
-      _log('OAuth prepared provider=$provider redirectUri=$redirectUri '
-          'state=${_mask(state)} verifier=${_mask(pkceVerifier)}');
+      _log(
+        'OAuth prepared provider=$provider redirectUri=$redirectUri '
+        'state=${_mask(state)} verifier=${_mask(pkceVerifier)}',
+      );
 
       final launched = await launchUrl(
         Uri.parse(url),
@@ -340,7 +355,8 @@ class OAuthController extends _$OAuthController {
       _setProgress(
         OAuthStep.waitingForBrowser,
         title: 'Waiting for browser sign-in',
-        detail: 'Finish authorizing $provider in your browser. This window will update automatically.',
+        detail:
+            'Finish authorizing $provider in your browser. This window will update automatically.',
       );
       if (provider != 'google') {
         _log('Listening for deep-link callback for provider=$provider');
@@ -453,7 +469,8 @@ class OAuthController extends _$OAuthController {
         );
       } else if (_pendingTokens != null) {
         throw UnimplementedError(
-            'Cloudflare Marketplace OAuth bucket selection not yet implemented');
+          'Cloudflare Marketplace OAuth bucket selection not yet implemented',
+        );
       }
     } catch (e, st) {
       state = AsyncError(e, st);
@@ -468,78 +485,72 @@ class OAuthController extends _$OAuthController {
   /// [parentId] is null for root.
   Future<void> selectFolder(String? parentId) async {
     _log('selectFolder parentId=$parentId');
-    _setProgress(
-      OAuthStep.initializingRepository,
-      title: 'Creating encrypted repository',
-      detail: 'Initializing the restic repository on the cloud destination.',
+    try {
+      await _completeFolderSelection(parentId);
+    } catch (e, st) {
+      _log('selectFolder failed error=$e');
+      _showFolderPicker(
+        detail:
+            'Select where to store the repository on '
+            '${_providerDisplayName(_pendingProvider ?? '')}.',
+        actionError: _describeError(e),
+      );
+      debugPrintStack(stackTrace: st);
+    }
+  }
+
+  Future<void> createFolder(String folderName) async {
+    final normalizedName = folderName.trim();
+    if (normalizedName.isEmpty) {
+      _showFolderPicker(actionError: 'Folder name is required.');
+      return;
+    }
+
+    final provider = _pendingProvider;
+    final accessToken = _pendingTokens?.accessToken;
+    if (provider == null || accessToken == null || accessToken.isEmpty) {
+      _showFolderPicker(
+        actionError: 'Cloud session expired. Start the sign-in flow again.',
+      );
+      return;
+    }
+
+    _log('createFolder name=$normalizedName provider=$provider');
+    _showFolderPicker(
+      detail:
+          'Creating "$normalizedName" on '
+          '${_providerDisplayName(provider)}.',
+      isBusy: true,
     );
 
     try {
-      final config = _pendingRcloneConfig;
-      if (config == null) throw StateError('No rclone config pending');
+      final service = ref.read(oAuthServiceProvider);
+      final folder = switch (provider) {
+        'google' => await service.createGoogleDriveFolder(
+          accessToken,
+          normalizedName,
+        ),
+        'onedrive' => await service.createOneDriveFolder(
+          accessToken,
+          normalizedName,
+        ),
+        _ => throw StateError(
+          'Folder creation is not supported for provider: $provider',
+        ),
+      };
 
-      final provider = _pendingProvider!;
-      final password = _pendingPassword!;
-      final repoName = _pendingPath ?? 'restic-backups';
+      _pendingFolders = [..._pendingFolders, folder]
+        ..sort(
+          (left, right) =>
+              left.name.toLowerCase().compareTo(right.name.toLowerCase()),
+        );
+      _log('Created folder id=${folder.id} name=${folder.name}');
 
-      // For Drive the rclone path can use the folder id:
-      //   "drive:parentId/repoName" or just "drive:repoName" for root.
-      // For OneDrive: "onedrive:parentId/repoName" or "onedrive:repoName".
-      final effectivePath = parentId != null
-          ? '$parentId/$repoName'
-          : repoName;
-
-      final remoteName =
-          '${provider}_${const Uuid().v4().replaceAll('-', '').substring(0, 8)}';
-
-      _log('Writing rclone config remoteName=$remoteName path=$effectivePath');
-      await ref
-          .read(ffiRepositoryProvider)
-          .registerRemote(remoteName, config);
-
-      _log('Initializing restic repository remoteName=$remoteName '
-          'path=$effectivePath');
-      await ref
-          .read(ffiRepositoryProvider)
-          .initRepository(remoteName, effectivePath, password);
-      _log('Restic repository initialized remoteName=$remoteName');
-
-      _setProgress(
-        OAuthStep.savingRepository,
-        title: 'Saving repository settings',
-        detail: 'Storing the repository configuration locally so it is available on restart.',
-      );
-
-      final repoConfig = RepositoryConfig(
-        id: const Uuid().v4(),
-        name: '$remoteName:$effectivePath',
-        path: effectivePath,
-        password: password,
-        rcloneConfig: jsonEncode(config),
-        type: 'rclone',
-        remoteName: remoteName,
-      );
-      await ref
-          .read(repositoryConfigServiceProvider)
-          .addRepository(repoConfig);
-
-      _log('Repository config stored remoteName=$remoteName');
-
-      _setProgress(
-        OAuthStep.done,
-        title: 'Cloud repository ready',
-        detail: 'The connection succeeded and the repository is available to use.',
-      );
-      _log('OAuth flow completed successfully remoteName=$remoteName');
-
-      _mirrorToServer(
-        provider: provider,
-        remoteName: remoteName,
-        rcloneConfig: config,
-      );
+      await _completeFolderSelection(folder.id);
     } catch (e, st) {
-      _log('selectFolder failed error=$e');
-      state = AsyncError(e, st);
+      _log('createFolder failed error=$e');
+      _showFolderPicker(actionError: _describeError(e));
+      debugPrintStack(stackTrace: st);
     }
   }
 
@@ -572,8 +583,10 @@ class OAuthController extends _$OAuthController {
     final error = uri.queryParameters['error'];
     if (error != null) {
       state = AsyncError(
-        Exception('OAuth error from provider: $error '
-            '(${uri.queryParameters['error_description'] ?? ''})'),
+        Exception(
+          'OAuth error from provider: $error '
+          '(${uri.queryParameters['error_description'] ?? ''})',
+        ),
         StackTrace.current,
       );
       return;
@@ -597,8 +610,10 @@ class OAuthController extends _$OAuthController {
       return;
     }
 
-    _log('Deep-link callback validated state=${_mask(returnedState)} '
-        'code=${_mask(code)}');
+    _log(
+      'Deep-link callback validated state=${_mask(returnedState)} '
+      'code=${_mask(code)}',
+    );
     _setProgress(
       OAuthStep.receivingCallback,
       title: 'Authorization received',
@@ -617,8 +632,10 @@ class OAuthController extends _$OAuthController {
     _loopbackServer = server;
     _loopbackSub?.cancel();
     _loopbackSub = server.listen(_handleLoopbackRequest);
-    _log('Loopback HTTP server bound to '
-        '${server.address.address}:${server.port}');
+    _log(
+      'Loopback HTTP server bound to '
+      '${server.address.address}:${server.port}',
+    );
     return server.port;
   }
 
@@ -638,7 +655,9 @@ class OAuthController extends _$OAuthController {
     request.response
       ..statusCode = HttpStatus.ok
       ..headers.contentType = ContentType.html
-      ..write('<html><body>You can close this window and return to the app.</body></html>');
+      ..write(
+        '<html><body>You can close this window and return to the app.</body></html>',
+      );
     await request.response.close();
 
     _closeLoopbackServer();
@@ -647,8 +666,10 @@ class OAuthController extends _$OAuthController {
     final error = uri.queryParameters['error'];
     if (error != null) {
       state = AsyncError(
-        Exception('OAuth error from provider: $error '
-            '(${uri.queryParameters['error_description'] ?? ''})'),
+        Exception(
+          'OAuth error from provider: $error '
+          '(${uri.queryParameters['error_description'] ?? ''})',
+        ),
         StackTrace.current,
       );
       return;
@@ -672,12 +693,15 @@ class OAuthController extends _$OAuthController {
       return;
     }
 
-    _log('Loopback callback validated state=${_mask(returnedState)} '
-        'code=${_mask(code)}');
+    _log(
+      'Loopback callback validated state=${_mask(returnedState)} '
+      'code=${_mask(code)}',
+    );
     _setProgress(
       OAuthStep.receivingCallback,
       title: 'Authorization received',
-      detail: 'Verifying the browser callback and exchanging the authorization code.',
+      detail:
+          'Verifying the browser callback and exchanging the authorization code.',
     );
     unawaited(_exchangeCode(code));
   }
@@ -693,8 +717,10 @@ class OAuthController extends _$OAuthController {
   }
 
   Future<void> _exchangeCode(String code) async {
-    _log('Starting token exchange provider=$_pendingProvider '
-        'redirectUri=$_pendingRedirectUri code=${_mask(code)}');
+    _log(
+      'Starting token exchange provider=$_pendingProvider '
+      'redirectUri=$_pendingRedirectUri code=${_mask(code)}',
+    );
     _setProgress(
       OAuthStep.exchangingToken,
       title: 'Getting cloud credentials',
@@ -711,9 +737,11 @@ class OAuthController extends _$OAuthController {
       );
       _pendingTokens = tokens;
 
-      _log('Token exchange complete provider=$_pendingProvider '
-          'hasRefresh=${tokens.refreshToken?.isNotEmpty == true} '
-          'expiresAt=${tokens.expiresAt}');
+      _log(
+        'Token exchange complete provider=$_pendingProvider '
+        'hasRefresh=${tokens.refreshToken?.isNotEmpty == true} '
+        'expiresAt=${tokens.expiresAt}',
+      );
 
       switch (_pendingProvider) {
         case 'google':
@@ -735,7 +763,8 @@ class OAuthController extends _$OAuthController {
           _setProgress(
             OAuthStep.fetchingCloudMetadata,
             title: 'Reading OneDrive details',
-            detail: 'Loading drive metadata required to finish the OneDrive connection.',
+            detail:
+                'Loading drive metadata required to finish the OneDrive connection.',
           );
           final driveInfo = await service.fetchOneDriveInfo(tokens.accessToken);
           _setProgress(
@@ -752,7 +781,9 @@ class OAuthController extends _$OAuthController {
           await _fetchFoldersAndPrompt(config, tokens.accessToken);
 
         default:
-          throw StateError('Unexpected provider in OAuth callback: $_pendingProvider');
+          throw StateError(
+            'Unexpected provider in OAuth callback: $_pendingProvider',
+          );
       }
     } catch (e, st) {
       _log('Token exchange flow failed provider=$_pendingProvider error=$e');
@@ -774,7 +805,8 @@ class OAuthController extends _$OAuthController {
     _setProgress(
       OAuthStep.fetchingCloudMetadata,
       title: 'Loading your folders',
-      detail: 'Fetching top-level folders from ${_providerDisplayName(provider)} so you can choose where to create the repository.',
+      detail:
+          'Fetching top-level folders from ${_providerDisplayName(provider)} so you can choose where to create the repository.',
     );
 
     try {
@@ -792,11 +824,7 @@ class OAuthController extends _$OAuthController {
       _pendingFolders = folders;
       _log('Fetched ${folders.length} folders for provider=$provider');
 
-      _setProgress(
-        OAuthStep.selectFolder,
-        title: 'Choose a folder',
-        detail: 'Select where to store the repository on ${_providerDisplayName(provider)}.',
-      );
+      _showFolderPicker();
     } catch (e, st) {
       _log('Folder fetch failed for provider=$provider error=$e');
       state = AsyncError(e, st);
@@ -847,11 +875,14 @@ class OAuthController extends _$OAuthController {
     Map<String, String> rcloneConfig, {
     String? bucketName,
   }) async {
-    _log('Registering remote provider=$_pendingProvider bucketName=$bucketName');
+    _log(
+      'Registering remote provider=$_pendingProvider bucketName=$bucketName',
+    );
     _setProgress(
       OAuthStep.registeringRemote,
       title: 'Connecting cloud backend',
-      detail: 'Writing the cloud remote configuration locally so rclone can use it.',
+      detail:
+          'Writing the cloud remote configuration locally so rclone can use it.',
     );
 
     final provider = _pendingProvider!;
@@ -867,54 +898,34 @@ class OAuthController extends _$OAuthController {
 
     try {
       _log('Writing rclone config remoteName=$remoteName path=$effectivePath');
-      await ref
-          .read(ffiRepositoryProvider)
-          .registerRemote(remoteName, rcloneConfig);
+      final repository = ref.read(ffiRepositoryProvider);
+      await repository.registerRemote(remoteName, rcloneConfig);
 
       _setProgress(
         OAuthStep.initializingRepository,
         title: 'Creating encrypted repository',
         detail: 'Initializing the restic repository on the cloud destination.',
       );
-      _log('Initializing restic repository remoteName=$remoteName '
-        'path=$effectivePath');
-      await ref
-        .read(ffiRepositoryProvider)
-        .initRepository(remoteName, effectivePath, password);
-      _log('Restic repository initialized remoteName=$remoteName');
 
-      _setProgress(
-        OAuthStep.savingRepository,
-        title: 'Saving repository settings',
-        detail: 'Storing the repository configuration locally so it is available on restart.',
-      );
-
-      final config = RepositoryConfig(
-        id: const Uuid().v4(),
-        name: '$remoteName:$effectivePath',
+      final connectedExistingRepository = await _initializeOrConnectRepository(
+        repository: repository,
+        remoteName: remoteName,
         path: effectivePath,
         password: password,
-        rcloneConfig: jsonEncode(rcloneConfig),
-        type: 'rclone',
+      );
+
+      await _persistRepositoryConfig(
         remoteName: remoteName,
-      );
-      await ref
-          .read(repositoryConfigServiceProvider)
-          .addRepository(config);
-
-        _log('Repository config stored remoteName=$remoteName');
-
-      _setProgress(
-        OAuthStep.finalizing,
-        title: 'Finalizing connection',
-        detail: 'Repository setup is complete. Opening the dashboard next.',
+        path: effectivePath,
+        password: password,
+        rcloneConfig: rcloneConfig,
+        connectedExistingRepository: connectedExistingRepository,
+        doneTitle: 'Cloud repository ready',
+        doneDetail: connectedExistingRepository
+            ? 'The existing repository was connected and is ready to use.'
+            : 'The connection succeeded and the repository is available to use.',
       );
 
-      _setProgress(
-        OAuthStep.done,
-        title: 'Cloud repository ready',
-        detail: 'The connection succeeded and the repository is available to use.',
-      );
       _log('OAuth flow completed successfully remoteName=$remoteName');
 
       _mirrorToServer(
@@ -933,6 +944,8 @@ class OAuthController extends _$OAuthController {
     required String remoteName,
     required Map<String, String> rcloneConfig,
   }) {
+    final accessToken = _pendingTokens?.accessToken ?? '';
+    final refreshToken = _pendingTokens?.refreshToken ?? '';
     Future(() async {
       try {
         final syncService = ref.read(syncClientServiceProvider);
@@ -942,10 +955,10 @@ class OAuthController extends _$OAuthController {
           provider: provider,
           remoteName: remoteName,
           encryptedRcloneConfig: _encodeForMirror(rcloneConfig),
-          encryptedOAuthToken: _encodeForMirror(
-              {'access_token': _pendingTokens?.accessToken ?? ''}),
-          encryptedRefreshToken: _encodeForMirror(
-              {'refresh_token': _pendingTokens?.refreshToken ?? ''}),
+          encryptedOAuthToken: _encodeForMirror({'access_token': accessToken}),
+          encryptedRefreshToken: _encodeForMirror({
+            'refresh_token': refreshToken,
+          }),
         );
       } catch (e) {
         // ignore: avoid_print
@@ -982,7 +995,8 @@ class OAuthController extends _$OAuthController {
 
   /// Message from Apple explaining the 2FA requirement (iCloud only).
   String get pendingTwoFaMessage =>
-      _pendingTwoFaMessage ?? 'Check your trusted Apple device for a 6-digit code.';
+      _pendingTwoFaMessage ??
+      'Check your trusted Apple device for a 6-digit code.';
 
   String _providerDisplayName(String provider) {
     switch (provider) {
@@ -1023,6 +1037,8 @@ class OAuthController extends _$OAuthController {
     OAuthStep step, {
     required String title,
     required String detail,
+    bool isBusy = false,
+    String? actionError,
   }) {
     final provider = _pendingProvider ?? '';
     state = AsyncData(
@@ -1033,8 +1049,156 @@ class OAuthController extends _$OAuthController {
         detail: detail,
         currentStage: _currentStageFor(step, provider),
         totalStages: _totalStagesFor(provider),
+        isBusy: isBusy,
+        actionError: actionError,
       ),
     );
+  }
+
+  void _showFolderPicker({
+    String? detail,
+    bool isBusy = false,
+    String? actionError,
+  }) {
+    final provider = _pendingProvider ?? '';
+    _setProgress(
+      OAuthStep.selectFolder,
+      title: 'Choose a folder',
+      detail:
+          detail ??
+          'Select where to store the repository on '
+              '${_providerDisplayName(provider)}.',
+      isBusy: isBusy,
+      actionError: actionError,
+    );
+  }
+
+  Future<void> _completeFolderSelection(String? parentId) async {
+    _showFolderPicker(
+      detail:
+          'Connecting to ${_providerDisplayName(_pendingProvider ?? '')} '
+          'and preparing the repository.',
+      isBusy: true,
+    );
+
+    final config = _pendingRcloneConfig;
+    if (config == null) throw StateError('No rclone config pending');
+
+    final provider = _pendingProvider!;
+    final password = _pendingPassword!;
+    final repoName = _pendingPath ?? 'restic-backups';
+    final effectivePath = parentId != null ? '$parentId/$repoName' : repoName;
+    final remoteName =
+        '${provider}_${const Uuid().v4().replaceAll('-', '').substring(0, 8)}';
+
+    _log('Writing rclone config remoteName=$remoteName path=$effectivePath');
+    final repository = ref.read(ffiRepositoryProvider);
+    await repository.registerRemote(remoteName, config);
+
+    final connectedExistingRepository = await _initializeOrConnectRepository(
+      repository: repository,
+      remoteName: remoteName,
+      path: effectivePath,
+      password: password,
+    );
+
+    await _persistRepositoryConfig(
+      remoteName: remoteName,
+      path: effectivePath,
+      password: password,
+      rcloneConfig: config,
+      connectedExistingRepository: connectedExistingRepository,
+      doneTitle: 'Cloud repository ready',
+      doneDetail: connectedExistingRepository
+          ? 'The existing repository was connected and is ready to use.'
+          : 'The connection succeeded and the repository is available to use.',
+    );
+    _log('OAuth flow completed successfully remoteName=$remoteName');
+
+    _mirrorToServer(
+      provider: provider,
+      remoteName: remoteName,
+      rcloneConfig: config,
+    );
+  }
+
+  Future<bool> _initializeOrConnectRepository({
+    required FFIRepository repository,
+    required String remoteName,
+    required String path,
+    required String password,
+  }) async {
+    try {
+      _log('Initializing restic repository remoteName=$remoteName path=$path');
+      await repository.initRepository(remoteName, path, password);
+      _log('Restic repository initialized remoteName=$remoteName');
+      return false;
+    } catch (error) {
+      if (!_isExistingRepositoryError(error)) {
+        rethrow;
+      }
+
+      _log(
+        'Repository already exists; validating credentials '
+        'remoteName=$remoteName path=$path',
+      );
+      await repository.connect(remoteName, path);
+      await repository.check(password);
+      _log('Existing repository connected successfully remoteName=$remoteName');
+      return true;
+    }
+  }
+
+  Future<void> _persistRepositoryConfig({
+    required String remoteName,
+    required String path,
+    required String password,
+    required Map<String, String> rcloneConfig,
+    required bool connectedExistingRepository,
+    required String doneTitle,
+    required String doneDetail,
+    String savingDetail =
+        'Storing the repository configuration locally so it is available on restart.',
+  }) async {
+    _setProgress(
+      OAuthStep.savingRepository,
+      title: connectedExistingRepository
+          ? 'Saving existing repository'
+          : 'Saving repository settings',
+      detail: connectedExistingRepository
+          ? 'The existing repository was verified and is being stored locally.'
+          : savingDetail,
+    );
+
+    final repoConfig = RepositoryConfig(
+      id: const Uuid().v4(),
+      name: '$remoteName:$path',
+      path: path,
+      password: password,
+      rcloneConfig: jsonEncode(rcloneConfig),
+      type: 'rclone',
+      remoteName: remoteName,
+    );
+    await ref.read(repositoryConfigServiceProvider).addRepository(repoConfig);
+
+    _log('Repository config stored remoteName=$remoteName');
+
+    _setProgress(OAuthStep.done, title: doneTitle, detail: doneDetail);
+  }
+
+  bool _isExistingRepositoryError(Object error) {
+    return error is FfiException &&
+        error.code == 'INIT_ERROR' &&
+        error.message.toLowerCase().contains(
+          'repository already contains keys',
+        );
+  }
+
+  String _describeError(Object error) {
+    if (error is FfiException) {
+      return error.message;
+    }
+    return error.toString();
   }
 
   int _currentStageFor(OAuthStep step, String provider) {

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../../core/database/app_database.dart';
+import '../../../core/ffi/bridge.dart';
 import '../../dashboard/domain/repository_config.dart';
 
 const kBackupCompressionAuto = 'auto';
@@ -47,17 +48,26 @@ String backupCompressionLabel(String value) {
 
 class GlobalBackupDefaults {
   final String compression;
+  final int browseCacheMemoryCapMB;
 
-  const GlobalBackupDefaults({this.compression = kBackupCompressionAuto});
+  const GlobalBackupDefaults({
+    this.compression = kBackupCompressionAuto,
+    this.browseCacheMemoryCapMB = 512,
+  });
 
   factory GlobalBackupDefaults.fromJson(Map<String, dynamic> json) {
     return GlobalBackupDefaults(
       compression: normalizeBackupCompression(json['compression'] as String?),
+      browseCacheMemoryCapMB:
+          json['browseCacheMemoryCapMB'] as int? ??
+          json['fastListMemoryCapMB'] as int? ??
+          512,
     );
   }
 
   Map<String, dynamic> toJson() => {
     'compression': normalizeBackupCompression(compression),
+    'browseCacheMemoryCapMB': browseCacheMemoryCapMB,
   };
 }
 
@@ -66,6 +76,12 @@ final backupDefaultsServiceProvider = Provider<BackupDefaultsService>((ref) {
     ref.watch(appDatabaseProvider),
     const FlutterSecureStorage(),
   );
+});
+
+final globalBackupDefaultsProvider = FutureProvider<GlobalBackupDefaults>((
+  ref,
+) {
+  return ref.watch(backupDefaultsServiceProvider).getGlobalDefaults();
 });
 
 class BackupDefaultsService {
@@ -84,9 +100,14 @@ class BackupDefaultsService {
     }
 
     try {
-      return GlobalBackupDefaults.fromJson(
+      final defaults = GlobalBackupDefaults.fromJson(
         Map<String, dynamic>.from(jsonDecode(raw) as Map),
       );
+      // Ensure Go is synced when we read (handles first-load)
+      await FFIBridge.updateOptimizationSettings(
+        browseCacheMemoryCapMB: defaults.browseCacheMemoryCapMB,
+      );
+      return defaults;
     } catch (_) {
       return const GlobalBackupDefaults();
     }
@@ -97,16 +118,45 @@ class BackupDefaultsService {
   }
 
   Future<void> setGlobalCompression(String value) async {
-    await _ensureMigrated();
-    final defaults = GlobalBackupDefaults(
-      compression: normalizeBackupCompression(value),
-    );
-    await _database.into(_database.appPreferences).insertOnConflictUpdate(
-      AppPreferencesCompanion.insert(
-        key: _globalDefaultsKey,
-        value: jsonEncode(defaults.toJson()),
+    final current = await getGlobalDefaults();
+    await _updateDefaults(
+      GlobalBackupDefaults(
+        compression: normalizeBackupCompression(value),
+        browseCacheMemoryCapMB: current.browseCacheMemoryCapMB,
       ),
     );
+  }
+
+  Future<void> setBrowseCacheMemoryCap(int capMB) async {
+    final current = await getGlobalDefaults();
+    await _updateDefaults(
+      GlobalBackupDefaults(
+        compression: current.compression,
+        browseCacheMemoryCapMB: capMB,
+      ),
+    );
+  }
+
+  Future<void> _updateDefaults(GlobalBackupDefaults defaults) async {
+    await _ensureMigrated();
+    await _database
+        .into(_database.appPreferences)
+        .insertOnConflictUpdate(
+          AppPreferencesCompanion.insert(
+            key: _globalDefaultsKey,
+            value: jsonEncode(defaults.toJson()),
+          ),
+        );
+
+    // Sync to Go FFI
+    try {
+      await FFIBridge.updateOptimizationSettings(
+        browseCacheMemoryCapMB: defaults.browseCacheMemoryCapMB,
+      );
+    } catch (e) {
+      // ignore: avoid_print
+      print('[Settings] Failed to sync optimization settings to Go: $e');
+    }
   }
 
   Future<String> resolveCompressionForRepository(
@@ -134,16 +184,18 @@ class BackupDefaultsService {
       return;
     }
 
-    await _database.into(_database.appPreferences).insertOnConflictUpdate(
-      AppPreferencesCompanion.insert(key: _globalDefaultsKey, value: raw),
-    );
+    await _database
+        .into(_database.appPreferences)
+        .insertOnConflictUpdate(
+          AppPreferencesCompanion.insert(key: _globalDefaultsKey, value: raw),
+        );
     await _storage.delete(key: _globalDefaultsKey);
   }
 
   Future<String?> _readPreference(String key) async {
-    final row = await (_database.select(_database.appPreferences)
-          ..where((table) => table.key.equals(key)))
-        .getSingleOrNull();
+    final row = await (_database.select(
+      _database.appPreferences,
+    )..where((table) => table.key.equals(key))).getSingleOrNull();
     return row?.value;
   }
 }

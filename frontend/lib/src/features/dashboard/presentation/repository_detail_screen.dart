@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../application/repository_browser_controller.dart';
+import '../data/repository_metadata_cache_service.dart';
 import '../data/repository_config_service.dart';
 import '../domain/repository_config.dart';
 import '../domain/snapshot_summary.dart';
+import '../../backup/presentation/backup_queue_panel.dart';
 import '../../backup/presentation/backup_screen.dart';
 import '../../restore/presentation/restore_screen.dart';
 import '../../settings/presentation/repository_settings_screen.dart';
@@ -25,6 +27,9 @@ class RepositoryDetailScreen extends ConsumerWidget {
     return Scaffold(
       body: RefreshIndicator(
         onRefresh: () async {
+          await ref
+              .read(repositoryMetadataStoreProvider)
+              .removeRepositorySnapshotData(repository.id);
           ref.invalidate(repositorySnapshotsProvider(repository));
           ref.invalidate(repositoryStatsProvider(repository));
         },
@@ -46,7 +51,10 @@ class RepositoryDetailScreen extends ConsumerWidget {
                 ),
                 IconButton(
                   tooltip: 'Refresh',
-                  onPressed: () {
+                  onPressed: () async {
+                    await ref
+                        .read(repositoryMetadataStoreProvider)
+                        .removeRepositorySnapshotData(repository.id);
                     ref.invalidate(repositorySnapshotsProvider(repository));
                     ref.invalidate(repositoryStatsProvider(repository));
                   },
@@ -86,6 +94,12 @@ class RepositoryDetailScreen extends ConsumerWidget {
                     message: 'Unable to load repository stats: $error',
                   ),
                 ),
+              ),
+            ),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                child: const BackupQueuePanel(compact: true),
               ),
             ),
             SliverToBoxAdapter(
@@ -349,6 +363,7 @@ class _SnapshotTile extends ConsumerWidget {
                 snapshotID: snapshot.id,
                 password: repository.password,
                 snapshotLabel: shortId,
+                repository: repository,
               ),
             ),
           ),
@@ -473,6 +488,7 @@ class _SnapshotDetailSheet extends StatelessWidget {
                             snapshotID: snapshot.id,
                             password: repository.password,
                             snapshotLabel: shortId,
+                            repository: repository,
                           ),
                         ),
                       );

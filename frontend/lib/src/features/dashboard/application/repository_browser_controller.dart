@@ -1,6 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/ffi/repository.dart';
+import '../data/repository_metadata_cache_service.dart';
 import '../data/repository_config_service.dart';
 import '../domain/repository_config.dart';
 import '../domain/snapshot_summary.dart';
@@ -50,34 +52,76 @@ final selectedRepositoryProvider = Provider<AsyncValue<RepositoryConfig?>>((
   });
 });
 
-final repositorySnapshotsProvider =
-    FutureProvider.family<List<SnapshotSummary>, RepositoryConfig>((
-      ref,
-      repository,
-    ) async {
-      final ffi = ref.read(ffiRepositoryProvider);
-      await ffi.connectWithStoredConfig(
-        _effectiveRemote(repository),
-        repository.path,
-        serializedRemoteConfig: repository.rcloneConfig,
+final repositorySnapshotsProvider = FutureProvider.family<List<SnapshotSummary>, RepositoryConfig>((
+  ref,
+  repository,
+) async {
+  final ffi = ref.read(ffiRepositoryProvider);
+  final store = ref.read(repositoryMetadataStoreProvider);
+  final stopwatch = Stopwatch()..start();
+  final remote = _effectiveRemote(repository);
+  debugPrint(
+    '[RepositorySnapshots] start repo=${repository.name} remote=$remote path=${repository.path}',
+  );
+
+  final storedData = await store.getRepositorySnapshotData(repository.id);
+
+  try {
+    await ffi.connectWithStoredConfig(
+      remote,
+      repository.path,
+      serializedRemoteConfig: repository.rcloneConfig,
+    );
+
+    final snapshotIds = await ffi.listSnapshots();
+    final snapshotFingerprint = store.snapshotIdsFingerprint(snapshotIds);
+
+    if (storedData != null &&
+        storedData.snapshotIdsFingerprint == snapshotFingerprint &&
+        storedData.summaries.length == snapshotIds.length) {
+      await store.markRepositorySnapshotDataCurrent(repository.id);
+      debugPrint(
+        '[RepositorySnapshots] stored-data-current repo=${repository.name} ids=${snapshotIds.length} elapsed=${stopwatch.elapsedMilliseconds}ms',
       );
+      return storedData.summaries;
+    }
 
-      final snapshotIds = await ffi.listSnapshots();
-      final summaries = <SnapshotSummary>[];
-      for (final id in snapshotIds) {
-        try {
-          final result = await ffi.getSnapshot(id, repository.password);
-          if (result['success'] != true) continue;
-          final data = Map<String, dynamic>.from(result['data'] as Map);
-          summaries.add(SnapshotSummary.fromJson(data));
-        } on Exception {
-          // Skip malformed snapshot payloads so one bad snapshot does not block the page.
-        }
+    await ffi.prepareRepository(repository.password);
+
+    final rawSummaries = await ffi.getSnapshotSummariesBatch(
+      snapshotIds,
+      repository.password,
+    );
+    final summaries = <SnapshotSummary>[];
+    for (final entry in rawSummaries) {
+      try {
+        summaries.add(SnapshotSummary.fromJson(entry));
+      } on Exception {
+        // Skip malformed snapshot payloads so one bad snapshot does not block the page.
       }
+    }
 
-      summaries.sort((a, b) => b.time.compareTo(a.time));
-      return summaries;
-    });
+    summaries.sort((a, b) => b.time.compareTo(a.time));
+    await store.upsertRepositorySnapshotData(
+      repository.id,
+      snapshotIds,
+      summaries,
+    );
+    await store.pruneSnapshotDirectoryEntries(repository.id, snapshotIds);
+    debugPrint(
+      '[RepositorySnapshots] done repo=${repository.name} ids=${snapshotIds.length} summaries=${summaries.length} elapsed=${stopwatch.elapsedMilliseconds}ms',
+    );
+    return summaries;
+  } on Exception catch (error) {
+    if (storedData != null) {
+      debugPrint(
+        '[RepositorySnapshots] using stored-data repo=${repository.name} summaries=${storedData.summaries.length} elapsed=${stopwatch.elapsedMilliseconds}ms error=$error',
+      );
+      return storedData.summaries;
+    }
+    rethrow;
+  }
+});
 
 final repositoryStatsProvider =
     FutureProvider.family<DashboardStats, RepositoryConfig>((

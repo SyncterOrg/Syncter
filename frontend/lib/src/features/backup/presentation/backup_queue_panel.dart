@@ -5,16 +5,24 @@ import '../application/backup_queue_controller.dart';
 
 class BackupQueuePanel extends ConsumerWidget {
   final bool compact;
+  final String? repositoryId;
 
-  const BackupQueuePanel({super.key, this.compact = false});
+  const BackupQueuePanel({super.key, this.compact = false, this.repositoryId});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final queueState = ref.watch(backupQueueControllerProvider);
-    if (queueState.jobs.isEmpty) return const SizedBox.shrink();
+    final jobs = repositoryId == null
+        ? queueState.jobs
+        : queueState.jobs
+              .where((job) => job.repository.id == repositoryId)
+              .toList();
+    if (jobs.isEmpty) return const SizedBox.shrink();
 
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final queuedCount = jobs.where((job) => job.isQueued).length;
+    final hasTerminalJobs = jobs.any((job) => job.isTerminal);
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -32,13 +40,13 @@ class BackupQueuePanel extends ConsumerWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Backup Queue',
+                  repositoryId == null ? 'Backup Queue' : 'Backup Progress',
                   style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
-              if (queueState.jobs.any((job) => job.isTerminal))
+              if (hasTerminalJobs)
                 TextButton(
                   onPressed: () => ref
                       .read(backupQueueControllerProvider.notifier)
@@ -49,13 +57,13 @@ class BackupQueuePanel extends ConsumerWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            '${queueState.jobs.length} total • ${queueState.queuedCount} waiting',
+            '${jobs.length} total • $queuedCount waiting',
             style: theme.textTheme.bodySmall?.copyWith(
               color: cs.onSurface.withValues(alpha: 0.65),
             ),
           ),
           const SizedBox(height: 12),
-          ...queueState.jobs.map(
+          ...jobs.map(
             (job) => Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: _BackupQueueJobTile(job: job, compact: compact),
@@ -201,12 +209,21 @@ class _BackupQueueJobTile extends StatelessWidget {
     if (secondsElapsed <= 0) return '';
     final duration = Duration(seconds: secondsElapsed);
     if (duration.inHours > 0) {
-      final minutes = duration.inMinutes.remainder(60).toString().padLeft(2, '0');
-      final seconds = duration.inSeconds.remainder(60).toString().padLeft(2, '0');
+      final minutes = duration.inMinutes
+          .remainder(60)
+          .toString()
+          .padLeft(2, '0');
+      final seconds = duration.inSeconds
+          .remainder(60)
+          .toString()
+          .padLeft(2, '0');
       return 'elapsed ${duration.inHours}:$minutes:$seconds';
     }
     if (duration.inMinutes > 0) {
-      final seconds = duration.inSeconds.remainder(60).toString().padLeft(2, '0');
+      final seconds = duration.inSeconds
+          .remainder(60)
+          .toString()
+          .padLeft(2, '0');
       return 'elapsed ${duration.inMinutes}:$seconds';
     }
     return 'elapsed ${duration.inSeconds}s';

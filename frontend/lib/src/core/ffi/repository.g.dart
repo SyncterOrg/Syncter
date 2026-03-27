@@ -21,7 +21,7 @@ final class FfiRepositoryProvider
         argument: null,
         retry: null,
         name: r'ffiRepositoryProvider',
-        isAutoDispose: true,
+        isAutoDispose: false,
         dependencies: null,
         $allTransitiveDependencies: null,
       );
@@ -48,4 +48,4 @@ final class FfiRepositoryProvider
   }
 }
 
-String _$ffiRepositoryHash() => r'0cfbb048bad3493c555d29b2d6b1b7ca957b065f';
+String _$ffiRepositoryHash() => r'ad4b0d09105fecfb1fe315bc9a3b16e738abfac2';

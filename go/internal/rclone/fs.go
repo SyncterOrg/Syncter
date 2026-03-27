@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/rclone/rclone/fs"
 
@@ -21,6 +22,7 @@ type RcloneFS struct {
 
 // NewRcloneFS creates filesystem from rclone remote
 func NewRcloneFS(ctx context.Context, remoteName, path string) (*RcloneFS, error) {
+	startedAt := time.Now()
 	// remoteName example: "b2backup" (configured in rclone config), or "local" / "" for local fs
 	// path example: "mybucket/restic-backups" or "/home/user/backups"
 
@@ -38,6 +40,11 @@ func NewRcloneFS(ctx context.Context, remoteName, path string) (*RcloneFS, error
 
 	fmt.Fprintf(os.Stderr, "[DEBUG NewRcloneFS] remoteName=%q path=%q fsPath=%q\n", remoteName, path, fsPath)
 
+	// Keep directory traversal optimized without exposing legacy tuning names.
+	newCtx, ci := fs.AddConfig(ctx)
+	ci.UseListR = true
+	ctx = newCtx
+
 	fsInstance, err := fs.NewFs(ctx, fsPath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "[DEBUG NewRcloneFS] fs.NewFs ERROR: %v\n", err)
@@ -45,6 +52,7 @@ func NewRcloneFS(ctx context.Context, remoteName, path string) (*RcloneFS, error
 			remoteName, path, err)
 	}
 	fmt.Fprintf(os.Stderr, "[DEBUG NewRcloneFS] fs.NewFs OK: %s\n", fsInstance.String())
+	fmt.Fprintf(os.Stderr, "[DEBUG NewRcloneFS] elapsed=%dms remoteName=%q path=%q\n", time.Since(startedAt).Milliseconds(), remoteName, path)
 
 	// Step 3: Wrap and return
 	return &RcloneFS{

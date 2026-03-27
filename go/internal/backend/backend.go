@@ -187,13 +187,6 @@ func NewRcloneBackend(ctx context.Context, remoteName, path string) (
 	// Step 2: Create REST adapter
 	adapter := adapter.NewRESTAdapter(rfs)
 
-	// Step 3: Initialize repository structure (ensure directories exist)
-	if err := adapter.CreateRepository("/"); err != nil {
-		fmt.Fprintf(os.Stderr, "[DEBUG NewRcloneBackend] CreateRepository ERROR: %v\n", err)
-		return nil, fmt.Errorf("failed to create repository: %w", err)
-	}
-	fmt.Fprintf(os.Stderr, "[DEBUG NewRcloneBackend] CreateRepository OK\n")
-
 	return &RcloneBackend{
 		adapter:    adapter,
 		basePath:   "",

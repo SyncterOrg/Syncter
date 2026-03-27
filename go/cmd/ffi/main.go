@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/backend"
+	"github.com/SyncterOrg/Syncter/go/internal/rclone"
 
 	// Public Adapter Import
 	"github.com/restic/restic/pkg/client_adapter"
@@ -20,6 +21,7 @@ import (
 
 //export RcloneConnect
 func RcloneConnect(remoteName *C.char, path *C.char) *C.char {
+	startedAt := time.Now()
 	ctx := context.Background()
 
 	rName := C.GoString(remoteName)
@@ -41,6 +43,21 @@ func RcloneConnect(remoteName *C.char, path *C.char) *C.char {
 	}
 	fmt.Fprintf(os.Stderr, "[DEBUG RcloneConnect] effectiveRemote=%q\n", effectiveRemote)
 
+	repoStateMu.RLock()
+	alreadyConnected := currentRcloneBackend != nil &&
+		currentBackendRemote == effectiveRemote &&
+		currentBackendPath == rPath
+	repoStateMu.RUnlock()
+	if alreadyConnected {
+		fmt.Fprintf(os.Stderr, "[DEBUG RcloneConnect] reusing existing backend\n")
+		debugElapsed(startedAt, "RcloneConnect", "remote=%q path=%q reused=true", effectiveRemote, rPath)
+		return encodeResponse(true, map[string]string{
+			"status": "connected",
+			"remote": effectiveRemote,
+			"path":   rPath,
+		}, "", "")
+	}
+
 	// Initialize backend
 	b, err := backend.NewRcloneBackend(ctx, effectiveRemote, rPath)
 	if err != nil {
@@ -52,12 +69,14 @@ func RcloneConnect(remoteName *C.char, path *C.char) *C.char {
 	// Store for subsequent calls; invalidate repo cache (new backend = new index)
 	repoStateMu.Lock()
 	currentRcloneBackend = b
+	currentBackendRemote = effectiveRemote
+	currentBackendPath = rPath
 	cachedRepo = nil
 	cachedRepoPwd = ""
 	cachedRepoCompression = ""
 	repoStateMu.Unlock()
-	clearSnapshotBrowseCache()
 	fmt.Fprintf(os.Stderr, "[DEBUG RcloneConnect] OK: backend set, remote=%q path=%q\n", effectiveRemote, rPath)
+	debugElapsed(startedAt, "RcloneConnect", "remote=%q path=%q reused=false", effectiveRemote, rPath)
 
 	return encodeResponse(true, map[string]string{
 		"status": "connected",
@@ -68,6 +87,7 @@ func RcloneConnect(remoteName *C.char, path *C.char) *C.char {
 
 //export RcloneListSnapshots
 func RcloneListSnapshots() *C.char {
+	startedAt := time.Now()
 	fmt.Fprintf(os.Stderr, "[DEBUG RcloneListSnapshots] has_backend=%v\n", currentRcloneBackend != nil)
 	if currentRcloneBackend == nil {
 		fmt.Fprintf(os.Stderr, "[DEBUG RcloneListSnapshots] ERROR: no backend connected\n")
@@ -83,12 +103,29 @@ func RcloneListSnapshots() *C.char {
 			fmt.Sprintf("failed to list snapshots: %v", err), "LIST_ERROR")
 	}
 	fmt.Fprintf(os.Stderr, "[DEBUG RcloneListSnapshots] OK: count=%d\n", len(snapshots))
+	debugElapsed(startedAt, "RcloneListSnapshots", "count=%d", len(snapshots))
 
 	return encodeResponse(true, snapshots, "", "")
 }
 
+//export RclonePrepareRepository
+func RclonePrepareRepository(password *C.char) *C.char {
+	startedAt := time.Now()
+	pwd := C.GoString(password)
+	ctx := context.Background()
+
+	if _, err := initRepo(ctx, pwd); err != nil {
+		fmt.Fprintf(os.Stderr, "[DEBUG RclonePrepareRepository] initRepo ERROR: %v\n", err)
+		return encodeResticError(err, fmt.Sprintf("failed to open repo: %v", err), "REPO_ERROR")
+	}
+
+	debugElapsed(startedAt, "RclonePrepareRepository", "")
+	return encodeResponse(true, map[string]bool{"prepared": true}, "", "")
+}
+
 //export RcloneGetSnapshot
 func RcloneGetSnapshot(snapshotID *C.char, password *C.char) *C.char {
+	startedAt := time.Now()
 	id := C.GoString(snapshotID)
 	pwd := C.GoString(password)
 	fmt.Fprintf(os.Stderr, "[DEBUG RcloneGetSnapshot] id=%q has_backend=%v\n", id, currentRcloneBackend != nil)
@@ -99,12 +136,14 @@ func RcloneGetSnapshot(snapshotID *C.char, password *C.char) *C.char {
 	}
 
 	ctx := context.Background()
+	initRepoStartedAt := time.Now()
 	repo, err := initRepo(ctx, pwd)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "[DEBUG RcloneGetSnapshot] initRepo ERROR: %v\n", err)
 		return encodeResticError(err,
 			fmt.Sprintf("failed to open repo: %v", err), "REPO_ERROR")
 	}
+	debugElapsed(initRepoStartedAt, "RcloneGetSnapshot.initRepo", "snapshot=%q", id)
 
 	parsedID, err := client_adapter.ParseID(id)
 	if err != nil {
@@ -120,15 +159,43 @@ func RcloneGetSnapshot(snapshotID *C.char, password *C.char) *C.char {
 			fmt.Sprintf("failed to load snapshot: %v", err), "LOAD_ERROR")
 	}
 	fmt.Fprintf(os.Stderr, "[DEBUG RcloneGetSnapshot] OK: id=%q time=%v\n", id, sn.Time)
+	debugElapsed(startedAt, "RcloneGetSnapshot", "snapshot=%q", id)
 
-	return encodeResponse(true, map[string]interface{}{
-		"id":       id,
-		"time":     sn.Time.Format("2006-01-02T15:04:05Z07:00"),
-		"paths":    sn.Paths,
-		"hostname": sn.Hostname,
-		"username": sn.Username,
-		"tags":     sn.Tags,
-	}, "", "")
+	return encodeResponse(true, snapshotSummaryData(id, sn), "", "")
+}
+
+//export RcloneGetSnapshotSummariesBatch
+func RcloneGetSnapshotSummariesBatch(inputJSON *C.char) *C.char {
+	startedAt := time.Now()
+	var request struct {
+		SnapshotIDs []string `json:"snapshotIDs"`
+		Password    string   `json:"password"`
+	}
+	if err := json.Unmarshal([]byte(C.GoString(inputJSON)), &request); err != nil {
+		return encodeResponse(false, nil, fmt.Sprintf("invalid snapshot batch request: %v", err), "INVALID_INPUT")
+	}
+
+	ctx := context.Background()
+	repo, err := initRepo(ctx, request.Password)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[DEBUG RcloneGetSnapshotSummariesBatch] initRepo ERROR: %v\n", err)
+		return encodeResticError(err, fmt.Sprintf("failed to open repo: %v", err), "REPO_ERROR")
+	}
+
+	summaries, err := loadSnapshotSummaries(ctx, repo, request.SnapshotIDs)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[DEBUG RcloneGetSnapshotSummariesBatch] load ERROR: %v\n", err)
+		return encodeResponse(false, nil, fmt.Sprintf("failed to load snapshots: %v", err), "LOAD_ERROR")
+	}
+
+	debugElapsed(
+		startedAt,
+		"RcloneGetSnapshotSummariesBatch",
+		"requested=%d returned=%d",
+		len(request.SnapshotIDs),
+		len(summaries),
+	)
+	return encodeResponse(true, summaries, "", "")
 }
 
 //export RcloneBackup
@@ -212,13 +279,37 @@ func RcloneDisconnect() *C.char {
 	fmt.Fprintf(os.Stderr, "[DEBUG RcloneDisconnect] was_connected=%v\n", currentRcloneBackend != nil)
 	repoStateMu.Lock()
 	currentRcloneBackend = nil
+	currentBackendRemote = ""
+	currentBackendPath = ""
 	cachedRepo = nil
 	cachedRepoPwd = ""
 	cachedRepoCompression = ""
 	repoStateMu.Unlock()
-	clearSnapshotBrowseCache()
 	fmt.Fprintf(os.Stderr, "[DEBUG RcloneDisconnect] backend cleared\n")
 	return encodeResponse(true, nil, "", "")
+}
+
+//export RcloneUpdateOptimizationSettings
+func RcloneUpdateOptimizationSettings(inputJSON *C.char) *C.char {
+	var settings struct {
+		BrowseCacheMemoryCapMB int `json:"browseCacheMemoryCapMB"`
+	}
+	if err := json.Unmarshal([]byte(C.GoString(inputJSON)), &settings); err != nil {
+		return encodeResponse(false, nil, fmt.Sprintf("invalid settings: %v", err), "INVALID_INPUT")
+	}
+
+	browseCacheMemoryCapMB := settings.BrowseCacheMemoryCapMB
+	rclone.SetBrowseCacheMemoryCap(browseCacheMemoryCapMB)
+
+	fmt.Fprintf(
+		os.Stderr,
+		"[DEBUG UpdateOptimizationSettings] listingMemory=%dMB\n",
+		browseCacheMemoryCapMB,
+	)
+
+	return encodeResponse(true, map[string]interface{}{
+		"browseCacheMemoryCapMB": browseCacheMemoryCapMB,
+	}, "", "")
 }
 
 // ============================================================================
@@ -263,11 +354,12 @@ func RcloneInit(remoteName *C.char, path *C.char, password *C.char) *C.char {
 
 	repoStateMu.Lock()
 	currentRcloneBackend = b
+	currentBackendRemote = rName
+	currentBackendPath = rPath
 	cachedRepo = nil
 	cachedRepoPwd = ""
 	cachedRepoCompression = ""
 	repoStateMu.Unlock()
-	clearSnapshotBrowseCache()
 
 	return encodeResponse(true, map[string]string{
 		"message": "repository initialized",
@@ -289,6 +381,7 @@ func RcloneInit(remoteName *C.char, path *C.char, password *C.char) *C.char {
 //
 //export RcloneListDir
 func RcloneListDir(snapshotID *C.char, browseDir *C.char, password *C.char) *C.char {
+	startedAt := time.Now()
 	sID := C.GoString(snapshotID)
 	dir := C.GoString(browseDir)
 	pwd := C.GoString(password)
@@ -313,28 +406,8 @@ func RcloneListDir(snapshotID *C.char, browseDir *C.char, password *C.char) *C.c
 	if err != nil {
 		return encodeResponse(false, nil, fmt.Sprintf("list dir: %v", err), "TREE_ERROR")
 	}
-	sortTreeNodes(tree)
-
-	type Entry struct {
-		Name  string `json:"name"`
-		Type  string `json:"type"`
-		Size  uint64 `json:"size"`
-		Mtime string `json:"mtime"`
-	}
-	entries := make([]Entry, 0, len(tree.Nodes))
-	for _, n := range tree.Nodes {
-		t := "file"
-		if n.Type == "dir" {
-			t = "dir"
-		}
-		entries = append(entries, Entry{
-			Name:  n.Name,
-			Type:  t,
-			Size:  n.Size,
-			Mtime: n.ModTime.Format(time.RFC3339),
-		})
-	}
-	return encodeResponse(true, entries, "", "")
+	debugElapsed(startedAt, "RcloneListDir", "snapshot=%q dir=%q entries=%d", sID, dir, len(tree.Nodes))
+	return encodeResponse(true, entriesForTree(tree), "", "")
 }
 
 // RcloneExtractFile extracts a single file from a snapshot to a temp directory

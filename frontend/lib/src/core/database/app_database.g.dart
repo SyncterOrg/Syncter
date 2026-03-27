@@ -1120,12 +1120,868 @@ class SyncSessionsCompanion extends UpdateCompanion<SyncSession> {
   }
 }
 
+class $RepositorySnapshotRecordsTable extends RepositorySnapshotRecords
+    with TableInfo<$RepositorySnapshotRecordsTable, RepositorySnapshotRecord> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $RepositorySnapshotRecordsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _repositoryIdMeta = const VerificationMeta(
+    'repositoryId',
+  );
+  @override
+  late final GeneratedColumn<String> repositoryId = GeneratedColumn<String>(
+    'repository_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _snapshotIdsFingerprintMeta =
+      const VerificationMeta('snapshotIdsFingerprint');
+  @override
+  late final GeneratedColumn<String> snapshotIdsFingerprint =
+      GeneratedColumn<String>(
+        'snapshot_ids_fingerprint',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: true,
+      );
+  static const VerificationMeta _summariesJsonMeta = const VerificationMeta(
+    'summariesJson',
+  );
+  @override
+  late final GeneratedColumn<String> summariesJson = GeneratedColumn<String>(
+    'summaries_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _statsJsonMeta = const VerificationMeta(
+    'statsJson',
+  );
+  @override
+  late final GeneratedColumn<String> statsJson = GeneratedColumn<String>(
+    'stats_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _lastFetchedAtMeta = const VerificationMeta(
+    'lastFetchedAt',
+  );
+  @override
+  late final GeneratedColumn<int> lastFetchedAt = GeneratedColumn<int>(
+    'last_fetched_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _lastValidatedAtMeta = const VerificationMeta(
+    'lastValidatedAt',
+  );
+  @override
+  late final GeneratedColumn<int> lastValidatedAt = GeneratedColumn<int>(
+    'last_validated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    repositoryId,
+    snapshotIdsFingerprint,
+    summariesJson,
+    statsJson,
+    lastFetchedAt,
+    lastValidatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'repository_snapshot_caches';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<RepositorySnapshotRecord> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('repository_id')) {
+      context.handle(
+        _repositoryIdMeta,
+        repositoryId.isAcceptableOrUnknown(
+          data['repository_id']!,
+          _repositoryIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_repositoryIdMeta);
+    }
+    if (data.containsKey('snapshot_ids_fingerprint')) {
+      context.handle(
+        _snapshotIdsFingerprintMeta,
+        snapshotIdsFingerprint.isAcceptableOrUnknown(
+          data['snapshot_ids_fingerprint']!,
+          _snapshotIdsFingerprintMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_snapshotIdsFingerprintMeta);
+    }
+    if (data.containsKey('summaries_json')) {
+      context.handle(
+        _summariesJsonMeta,
+        summariesJson.isAcceptableOrUnknown(
+          data['summaries_json']!,
+          _summariesJsonMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_summariesJsonMeta);
+    }
+    if (data.containsKey('stats_json')) {
+      context.handle(
+        _statsJsonMeta,
+        statsJson.isAcceptableOrUnknown(data['stats_json']!, _statsJsonMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_statsJsonMeta);
+    }
+    if (data.containsKey('last_fetched_at')) {
+      context.handle(
+        _lastFetchedAtMeta,
+        lastFetchedAt.isAcceptableOrUnknown(
+          data['last_fetched_at']!,
+          _lastFetchedAtMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_lastFetchedAtMeta);
+    }
+    if (data.containsKey('last_validated_at')) {
+      context.handle(
+        _lastValidatedAtMeta,
+        lastValidatedAt.isAcceptableOrUnknown(
+          data['last_validated_at']!,
+          _lastValidatedAtMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_lastValidatedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {repositoryId};
+  @override
+  RepositorySnapshotRecord map(
+    Map<String, dynamic> data, {
+    String? tablePrefix,
+  }) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return RepositorySnapshotRecord(
+      repositoryId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}repository_id'],
+      )!,
+      snapshotIdsFingerprint: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}snapshot_ids_fingerprint'],
+      )!,
+      summariesJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}summaries_json'],
+      )!,
+      statsJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}stats_json'],
+      )!,
+      lastFetchedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}last_fetched_at'],
+      )!,
+      lastValidatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}last_validated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $RepositorySnapshotRecordsTable createAlias(String alias) {
+    return $RepositorySnapshotRecordsTable(attachedDatabase, alias);
+  }
+}
+
+class RepositorySnapshotRecord extends DataClass
+    implements Insertable<RepositorySnapshotRecord> {
+  final String repositoryId;
+  final String snapshotIdsFingerprint;
+  final String summariesJson;
+  final String statsJson;
+  final int lastFetchedAt;
+  final int lastValidatedAt;
+  const RepositorySnapshotRecord({
+    required this.repositoryId,
+    required this.snapshotIdsFingerprint,
+    required this.summariesJson,
+    required this.statsJson,
+    required this.lastFetchedAt,
+    required this.lastValidatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['repository_id'] = Variable<String>(repositoryId);
+    map['snapshot_ids_fingerprint'] = Variable<String>(snapshotIdsFingerprint);
+    map['summaries_json'] = Variable<String>(summariesJson);
+    map['stats_json'] = Variable<String>(statsJson);
+    map['last_fetched_at'] = Variable<int>(lastFetchedAt);
+    map['last_validated_at'] = Variable<int>(lastValidatedAt);
+    return map;
+  }
+
+  RepositorySnapshotRecordsCompanion toCompanion(bool nullToAbsent) {
+    return RepositorySnapshotRecordsCompanion(
+      repositoryId: Value(repositoryId),
+      snapshotIdsFingerprint: Value(snapshotIdsFingerprint),
+      summariesJson: Value(summariesJson),
+      statsJson: Value(statsJson),
+      lastFetchedAt: Value(lastFetchedAt),
+      lastValidatedAt: Value(lastValidatedAt),
+    );
+  }
+
+  factory RepositorySnapshotRecord.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return RepositorySnapshotRecord(
+      repositoryId: serializer.fromJson<String>(json['repositoryId']),
+      snapshotIdsFingerprint: serializer.fromJson<String>(
+        json['snapshotIdsFingerprint'],
+      ),
+      summariesJson: serializer.fromJson<String>(json['summariesJson']),
+      statsJson: serializer.fromJson<String>(json['statsJson']),
+      lastFetchedAt: serializer.fromJson<int>(json['lastFetchedAt']),
+      lastValidatedAt: serializer.fromJson<int>(json['lastValidatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'repositoryId': serializer.toJson<String>(repositoryId),
+      'snapshotIdsFingerprint': serializer.toJson<String>(
+        snapshotIdsFingerprint,
+      ),
+      'summariesJson': serializer.toJson<String>(summariesJson),
+      'statsJson': serializer.toJson<String>(statsJson),
+      'lastFetchedAt': serializer.toJson<int>(lastFetchedAt),
+      'lastValidatedAt': serializer.toJson<int>(lastValidatedAt),
+    };
+  }
+
+  RepositorySnapshotRecord copyWith({
+    String? repositoryId,
+    String? snapshotIdsFingerprint,
+    String? summariesJson,
+    String? statsJson,
+    int? lastFetchedAt,
+    int? lastValidatedAt,
+  }) => RepositorySnapshotRecord(
+    repositoryId: repositoryId ?? this.repositoryId,
+    snapshotIdsFingerprint:
+        snapshotIdsFingerprint ?? this.snapshotIdsFingerprint,
+    summariesJson: summariesJson ?? this.summariesJson,
+    statsJson: statsJson ?? this.statsJson,
+    lastFetchedAt: lastFetchedAt ?? this.lastFetchedAt,
+    lastValidatedAt: lastValidatedAt ?? this.lastValidatedAt,
+  );
+  RepositorySnapshotRecord copyWithCompanion(
+    RepositorySnapshotRecordsCompanion data,
+  ) {
+    return RepositorySnapshotRecord(
+      repositoryId: data.repositoryId.present
+          ? data.repositoryId.value
+          : this.repositoryId,
+      snapshotIdsFingerprint: data.snapshotIdsFingerprint.present
+          ? data.snapshotIdsFingerprint.value
+          : this.snapshotIdsFingerprint,
+      summariesJson: data.summariesJson.present
+          ? data.summariesJson.value
+          : this.summariesJson,
+      statsJson: data.statsJson.present ? data.statsJson.value : this.statsJson,
+      lastFetchedAt: data.lastFetchedAt.present
+          ? data.lastFetchedAt.value
+          : this.lastFetchedAt,
+      lastValidatedAt: data.lastValidatedAt.present
+          ? data.lastValidatedAt.value
+          : this.lastValidatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RepositorySnapshotRecord(')
+          ..write('repositoryId: $repositoryId, ')
+          ..write('snapshotIdsFingerprint: $snapshotIdsFingerprint, ')
+          ..write('summariesJson: $summariesJson, ')
+          ..write('statsJson: $statsJson, ')
+          ..write('lastFetchedAt: $lastFetchedAt, ')
+          ..write('lastValidatedAt: $lastValidatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    repositoryId,
+    snapshotIdsFingerprint,
+    summariesJson,
+    statsJson,
+    lastFetchedAt,
+    lastValidatedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is RepositorySnapshotRecord &&
+          other.repositoryId == this.repositoryId &&
+          other.snapshotIdsFingerprint == this.snapshotIdsFingerprint &&
+          other.summariesJson == this.summariesJson &&
+          other.statsJson == this.statsJson &&
+          other.lastFetchedAt == this.lastFetchedAt &&
+          other.lastValidatedAt == this.lastValidatedAt);
+}
+
+class RepositorySnapshotRecordsCompanion
+    extends UpdateCompanion<RepositorySnapshotRecord> {
+  final Value<String> repositoryId;
+  final Value<String> snapshotIdsFingerprint;
+  final Value<String> summariesJson;
+  final Value<String> statsJson;
+  final Value<int> lastFetchedAt;
+  final Value<int> lastValidatedAt;
+  final Value<int> rowid;
+  const RepositorySnapshotRecordsCompanion({
+    this.repositoryId = const Value.absent(),
+    this.snapshotIdsFingerprint = const Value.absent(),
+    this.summariesJson = const Value.absent(),
+    this.statsJson = const Value.absent(),
+    this.lastFetchedAt = const Value.absent(),
+    this.lastValidatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  RepositorySnapshotRecordsCompanion.insert({
+    required String repositoryId,
+    required String snapshotIdsFingerprint,
+    required String summariesJson,
+    required String statsJson,
+    required int lastFetchedAt,
+    required int lastValidatedAt,
+    this.rowid = const Value.absent(),
+  }) : repositoryId = Value(repositoryId),
+       snapshotIdsFingerprint = Value(snapshotIdsFingerprint),
+       summariesJson = Value(summariesJson),
+       statsJson = Value(statsJson),
+       lastFetchedAt = Value(lastFetchedAt),
+       lastValidatedAt = Value(lastValidatedAt);
+  static Insertable<RepositorySnapshotRecord> custom({
+    Expression<String>? repositoryId,
+    Expression<String>? snapshotIdsFingerprint,
+    Expression<String>? summariesJson,
+    Expression<String>? statsJson,
+    Expression<int>? lastFetchedAt,
+    Expression<int>? lastValidatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (repositoryId != null) 'repository_id': repositoryId,
+      if (snapshotIdsFingerprint != null)
+        'snapshot_ids_fingerprint': snapshotIdsFingerprint,
+      if (summariesJson != null) 'summaries_json': summariesJson,
+      if (statsJson != null) 'stats_json': statsJson,
+      if (lastFetchedAt != null) 'last_fetched_at': lastFetchedAt,
+      if (lastValidatedAt != null) 'last_validated_at': lastValidatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  RepositorySnapshotRecordsCompanion copyWith({
+    Value<String>? repositoryId,
+    Value<String>? snapshotIdsFingerprint,
+    Value<String>? summariesJson,
+    Value<String>? statsJson,
+    Value<int>? lastFetchedAt,
+    Value<int>? lastValidatedAt,
+    Value<int>? rowid,
+  }) {
+    return RepositorySnapshotRecordsCompanion(
+      repositoryId: repositoryId ?? this.repositoryId,
+      snapshotIdsFingerprint:
+          snapshotIdsFingerprint ?? this.snapshotIdsFingerprint,
+      summariesJson: summariesJson ?? this.summariesJson,
+      statsJson: statsJson ?? this.statsJson,
+      lastFetchedAt: lastFetchedAt ?? this.lastFetchedAt,
+      lastValidatedAt: lastValidatedAt ?? this.lastValidatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (repositoryId.present) {
+      map['repository_id'] = Variable<String>(repositoryId.value);
+    }
+    if (snapshotIdsFingerprint.present) {
+      map['snapshot_ids_fingerprint'] = Variable<String>(
+        snapshotIdsFingerprint.value,
+      );
+    }
+    if (summariesJson.present) {
+      map['summaries_json'] = Variable<String>(summariesJson.value);
+    }
+    if (statsJson.present) {
+      map['stats_json'] = Variable<String>(statsJson.value);
+    }
+    if (lastFetchedAt.present) {
+      map['last_fetched_at'] = Variable<int>(lastFetchedAt.value);
+    }
+    if (lastValidatedAt.present) {
+      map['last_validated_at'] = Variable<int>(lastValidatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RepositorySnapshotRecordsCompanion(')
+          ..write('repositoryId: $repositoryId, ')
+          ..write('snapshotIdsFingerprint: $snapshotIdsFingerprint, ')
+          ..write('summariesJson: $summariesJson, ')
+          ..write('statsJson: $statsJson, ')
+          ..write('lastFetchedAt: $lastFetchedAt, ')
+          ..write('lastValidatedAt: $lastValidatedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $SnapshotDirectoryRecordsTable extends SnapshotDirectoryRecords
+    with TableInfo<$SnapshotDirectoryRecordsTable, SnapshotDirectoryRecord> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SnapshotDirectoryRecordsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _repositoryIdMeta = const VerificationMeta(
+    'repositoryId',
+  );
+  @override
+  late final GeneratedColumn<String> repositoryId = GeneratedColumn<String>(
+    'repository_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _snapshotIdMeta = const VerificationMeta(
+    'snapshotId',
+  );
+  @override
+  late final GeneratedColumn<String> snapshotId = GeneratedColumn<String>(
+    'snapshot_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _pathMeta = const VerificationMeta('path');
+  @override
+  late final GeneratedColumn<String> path = GeneratedColumn<String>(
+    'path',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _entriesJsonMeta = const VerificationMeta(
+    'entriesJson',
+  );
+  @override
+  late final GeneratedColumn<String> entriesJson = GeneratedColumn<String>(
+    'entries_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _lastFetchedAtMeta = const VerificationMeta(
+    'lastFetchedAt',
+  );
+  @override
+  late final GeneratedColumn<int> lastFetchedAt = GeneratedColumn<int>(
+    'last_fetched_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    repositoryId,
+    snapshotId,
+    path,
+    entriesJson,
+    lastFetchedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'snapshot_directory_caches';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SnapshotDirectoryRecord> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('repository_id')) {
+      context.handle(
+        _repositoryIdMeta,
+        repositoryId.isAcceptableOrUnknown(
+          data['repository_id']!,
+          _repositoryIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_repositoryIdMeta);
+    }
+    if (data.containsKey('snapshot_id')) {
+      context.handle(
+        _snapshotIdMeta,
+        snapshotId.isAcceptableOrUnknown(data['snapshot_id']!, _snapshotIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_snapshotIdMeta);
+    }
+    if (data.containsKey('path')) {
+      context.handle(
+        _pathMeta,
+        path.isAcceptableOrUnknown(data['path']!, _pathMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_pathMeta);
+    }
+    if (data.containsKey('entries_json')) {
+      context.handle(
+        _entriesJsonMeta,
+        entriesJson.isAcceptableOrUnknown(
+          data['entries_json']!,
+          _entriesJsonMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_entriesJsonMeta);
+    }
+    if (data.containsKey('last_fetched_at')) {
+      context.handle(
+        _lastFetchedAtMeta,
+        lastFetchedAt.isAcceptableOrUnknown(
+          data['last_fetched_at']!,
+          _lastFetchedAtMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_lastFetchedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {repositoryId, snapshotId, path};
+  @override
+  SnapshotDirectoryRecord map(
+    Map<String, dynamic> data, {
+    String? tablePrefix,
+  }) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SnapshotDirectoryRecord(
+      repositoryId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}repository_id'],
+      )!,
+      snapshotId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}snapshot_id'],
+      )!,
+      path: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}path'],
+      )!,
+      entriesJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}entries_json'],
+      )!,
+      lastFetchedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}last_fetched_at'],
+      )!,
+    );
+  }
+
+  @override
+  $SnapshotDirectoryRecordsTable createAlias(String alias) {
+    return $SnapshotDirectoryRecordsTable(attachedDatabase, alias);
+  }
+}
+
+class SnapshotDirectoryRecord extends DataClass
+    implements Insertable<SnapshotDirectoryRecord> {
+  final String repositoryId;
+  final String snapshotId;
+  final String path;
+  final String entriesJson;
+  final int lastFetchedAt;
+  const SnapshotDirectoryRecord({
+    required this.repositoryId,
+    required this.snapshotId,
+    required this.path,
+    required this.entriesJson,
+    required this.lastFetchedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['repository_id'] = Variable<String>(repositoryId);
+    map['snapshot_id'] = Variable<String>(snapshotId);
+    map['path'] = Variable<String>(path);
+    map['entries_json'] = Variable<String>(entriesJson);
+    map['last_fetched_at'] = Variable<int>(lastFetchedAt);
+    return map;
+  }
+
+  SnapshotDirectoryRecordsCompanion toCompanion(bool nullToAbsent) {
+    return SnapshotDirectoryRecordsCompanion(
+      repositoryId: Value(repositoryId),
+      snapshotId: Value(snapshotId),
+      path: Value(path),
+      entriesJson: Value(entriesJson),
+      lastFetchedAt: Value(lastFetchedAt),
+    );
+  }
+
+  factory SnapshotDirectoryRecord.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SnapshotDirectoryRecord(
+      repositoryId: serializer.fromJson<String>(json['repositoryId']),
+      snapshotId: serializer.fromJson<String>(json['snapshotId']),
+      path: serializer.fromJson<String>(json['path']),
+      entriesJson: serializer.fromJson<String>(json['entriesJson']),
+      lastFetchedAt: serializer.fromJson<int>(json['lastFetchedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'repositoryId': serializer.toJson<String>(repositoryId),
+      'snapshotId': serializer.toJson<String>(snapshotId),
+      'path': serializer.toJson<String>(path),
+      'entriesJson': serializer.toJson<String>(entriesJson),
+      'lastFetchedAt': serializer.toJson<int>(lastFetchedAt),
+    };
+  }
+
+  SnapshotDirectoryRecord copyWith({
+    String? repositoryId,
+    String? snapshotId,
+    String? path,
+    String? entriesJson,
+    int? lastFetchedAt,
+  }) => SnapshotDirectoryRecord(
+    repositoryId: repositoryId ?? this.repositoryId,
+    snapshotId: snapshotId ?? this.snapshotId,
+    path: path ?? this.path,
+    entriesJson: entriesJson ?? this.entriesJson,
+    lastFetchedAt: lastFetchedAt ?? this.lastFetchedAt,
+  );
+  SnapshotDirectoryRecord copyWithCompanion(
+    SnapshotDirectoryRecordsCompanion data,
+  ) {
+    return SnapshotDirectoryRecord(
+      repositoryId: data.repositoryId.present
+          ? data.repositoryId.value
+          : this.repositoryId,
+      snapshotId: data.snapshotId.present
+          ? data.snapshotId.value
+          : this.snapshotId,
+      path: data.path.present ? data.path.value : this.path,
+      entriesJson: data.entriesJson.present
+          ? data.entriesJson.value
+          : this.entriesJson,
+      lastFetchedAt: data.lastFetchedAt.present
+          ? data.lastFetchedAt.value
+          : this.lastFetchedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SnapshotDirectoryRecord(')
+          ..write('repositoryId: $repositoryId, ')
+          ..write('snapshotId: $snapshotId, ')
+          ..write('path: $path, ')
+          ..write('entriesJson: $entriesJson, ')
+          ..write('lastFetchedAt: $lastFetchedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(repositoryId, snapshotId, path, entriesJson, lastFetchedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SnapshotDirectoryRecord &&
+          other.repositoryId == this.repositoryId &&
+          other.snapshotId == this.snapshotId &&
+          other.path == this.path &&
+          other.entriesJson == this.entriesJson &&
+          other.lastFetchedAt == this.lastFetchedAt);
+}
+
+class SnapshotDirectoryRecordsCompanion
+    extends UpdateCompanion<SnapshotDirectoryRecord> {
+  final Value<String> repositoryId;
+  final Value<String> snapshotId;
+  final Value<String> path;
+  final Value<String> entriesJson;
+  final Value<int> lastFetchedAt;
+  final Value<int> rowid;
+  const SnapshotDirectoryRecordsCompanion({
+    this.repositoryId = const Value.absent(),
+    this.snapshotId = const Value.absent(),
+    this.path = const Value.absent(),
+    this.entriesJson = const Value.absent(),
+    this.lastFetchedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SnapshotDirectoryRecordsCompanion.insert({
+    required String repositoryId,
+    required String snapshotId,
+    required String path,
+    required String entriesJson,
+    required int lastFetchedAt,
+    this.rowid = const Value.absent(),
+  }) : repositoryId = Value(repositoryId),
+       snapshotId = Value(snapshotId),
+       path = Value(path),
+       entriesJson = Value(entriesJson),
+       lastFetchedAt = Value(lastFetchedAt);
+  static Insertable<SnapshotDirectoryRecord> custom({
+    Expression<String>? repositoryId,
+    Expression<String>? snapshotId,
+    Expression<String>? path,
+    Expression<String>? entriesJson,
+    Expression<int>? lastFetchedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (repositoryId != null) 'repository_id': repositoryId,
+      if (snapshotId != null) 'snapshot_id': snapshotId,
+      if (path != null) 'path': path,
+      if (entriesJson != null) 'entries_json': entriesJson,
+      if (lastFetchedAt != null) 'last_fetched_at': lastFetchedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SnapshotDirectoryRecordsCompanion copyWith({
+    Value<String>? repositoryId,
+    Value<String>? snapshotId,
+    Value<String>? path,
+    Value<String>? entriesJson,
+    Value<int>? lastFetchedAt,
+    Value<int>? rowid,
+  }) {
+    return SnapshotDirectoryRecordsCompanion(
+      repositoryId: repositoryId ?? this.repositoryId,
+      snapshotId: snapshotId ?? this.snapshotId,
+      path: path ?? this.path,
+      entriesJson: entriesJson ?? this.entriesJson,
+      lastFetchedAt: lastFetchedAt ?? this.lastFetchedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (repositoryId.present) {
+      map['repository_id'] = Variable<String>(repositoryId.value);
+    }
+    if (snapshotId.present) {
+      map['snapshot_id'] = Variable<String>(snapshotId.value);
+    }
+    if (path.present) {
+      map['path'] = Variable<String>(path.value);
+    }
+    if (entriesJson.present) {
+      map['entries_json'] = Variable<String>(entriesJson.value);
+    }
+    if (lastFetchedAt.present) {
+      map['last_fetched_at'] = Variable<int>(lastFetchedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SnapshotDirectoryRecordsCompanion(')
+          ..write('repositoryId: $repositoryId, ')
+          ..write('snapshotId: $snapshotId, ')
+          ..write('path: $path, ')
+          ..write('entriesJson: $entriesJson, ')
+          ..write('lastFetchedAt: $lastFetchedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
   late final $RepositoriesTable repositories = $RepositoriesTable(this);
   late final $AppPreferencesTable appPreferences = $AppPreferencesTable(this);
   late final $SyncSessionsTable syncSessions = $SyncSessionsTable(this);
+  late final $RepositorySnapshotRecordsTable repositorySnapshotRecords =
+      $RepositorySnapshotRecordsTable(this);
+  late final $SnapshotDirectoryRecordsTable snapshotDirectoryRecords =
+      $SnapshotDirectoryRecordsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -1134,6 +1990,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     repositories,
     appPreferences,
     syncSessions,
+    repositorySnapshotRecords,
+    snapshotDirectoryRecords,
   ];
 }
 
@@ -1755,6 +2613,481 @@ typedef $$SyncSessionsTableProcessedTableManager =
       SyncSession,
       PrefetchHooks Function()
     >;
+typedef $$RepositorySnapshotRecordsTableCreateCompanionBuilder =
+    RepositorySnapshotRecordsCompanion Function({
+      required String repositoryId,
+      required String snapshotIdsFingerprint,
+      required String summariesJson,
+      required String statsJson,
+      required int lastFetchedAt,
+      required int lastValidatedAt,
+      Value<int> rowid,
+    });
+typedef $$RepositorySnapshotRecordsTableUpdateCompanionBuilder =
+    RepositorySnapshotRecordsCompanion Function({
+      Value<String> repositoryId,
+      Value<String> snapshotIdsFingerprint,
+      Value<String> summariesJson,
+      Value<String> statsJson,
+      Value<int> lastFetchedAt,
+      Value<int> lastValidatedAt,
+      Value<int> rowid,
+    });
+
+class $$RepositorySnapshotRecordsTableFilterComposer
+    extends Composer<_$AppDatabase, $RepositorySnapshotRecordsTable> {
+  $$RepositorySnapshotRecordsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get repositoryId => $composableBuilder(
+    column: $table.repositoryId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get snapshotIdsFingerprint => $composableBuilder(
+    column: $table.snapshotIdsFingerprint,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get summariesJson => $composableBuilder(
+    column: $table.summariesJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get statsJson => $composableBuilder(
+    column: $table.statsJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get lastFetchedAt => $composableBuilder(
+    column: $table.lastFetchedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get lastValidatedAt => $composableBuilder(
+    column: $table.lastValidatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$RepositorySnapshotRecordsTableOrderingComposer
+    extends Composer<_$AppDatabase, $RepositorySnapshotRecordsTable> {
+  $$RepositorySnapshotRecordsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get repositoryId => $composableBuilder(
+    column: $table.repositoryId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get snapshotIdsFingerprint => $composableBuilder(
+    column: $table.snapshotIdsFingerprint,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get summariesJson => $composableBuilder(
+    column: $table.summariesJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get statsJson => $composableBuilder(
+    column: $table.statsJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get lastFetchedAt => $composableBuilder(
+    column: $table.lastFetchedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get lastValidatedAt => $composableBuilder(
+    column: $table.lastValidatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$RepositorySnapshotRecordsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $RepositorySnapshotRecordsTable> {
+  $$RepositorySnapshotRecordsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get repositoryId => $composableBuilder(
+    column: $table.repositoryId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get snapshotIdsFingerprint => $composableBuilder(
+    column: $table.snapshotIdsFingerprint,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get summariesJson => $composableBuilder(
+    column: $table.summariesJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get statsJson =>
+      $composableBuilder(column: $table.statsJson, builder: (column) => column);
+
+  GeneratedColumn<int> get lastFetchedAt => $composableBuilder(
+    column: $table.lastFetchedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get lastValidatedAt => $composableBuilder(
+    column: $table.lastValidatedAt,
+    builder: (column) => column,
+  );
+}
+
+class $$RepositorySnapshotRecordsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $RepositorySnapshotRecordsTable,
+          RepositorySnapshotRecord,
+          $$RepositorySnapshotRecordsTableFilterComposer,
+          $$RepositorySnapshotRecordsTableOrderingComposer,
+          $$RepositorySnapshotRecordsTableAnnotationComposer,
+          $$RepositorySnapshotRecordsTableCreateCompanionBuilder,
+          $$RepositorySnapshotRecordsTableUpdateCompanionBuilder,
+          (
+            RepositorySnapshotRecord,
+            BaseReferences<
+              _$AppDatabase,
+              $RepositorySnapshotRecordsTable,
+              RepositorySnapshotRecord
+            >,
+          ),
+          RepositorySnapshotRecord,
+          PrefetchHooks Function()
+        > {
+  $$RepositorySnapshotRecordsTableTableManager(
+    _$AppDatabase db,
+    $RepositorySnapshotRecordsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$RepositorySnapshotRecordsTableFilterComposer(
+                $db: db,
+                $table: table,
+              ),
+          createOrderingComposer: () =>
+              $$RepositorySnapshotRecordsTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$RepositorySnapshotRecordsTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> repositoryId = const Value.absent(),
+                Value<String> snapshotIdsFingerprint = const Value.absent(),
+                Value<String> summariesJson = const Value.absent(),
+                Value<String> statsJson = const Value.absent(),
+                Value<int> lastFetchedAt = const Value.absent(),
+                Value<int> lastValidatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => RepositorySnapshotRecordsCompanion(
+                repositoryId: repositoryId,
+                snapshotIdsFingerprint: snapshotIdsFingerprint,
+                summariesJson: summariesJson,
+                statsJson: statsJson,
+                lastFetchedAt: lastFetchedAt,
+                lastValidatedAt: lastValidatedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String repositoryId,
+                required String snapshotIdsFingerprint,
+                required String summariesJson,
+                required String statsJson,
+                required int lastFetchedAt,
+                required int lastValidatedAt,
+                Value<int> rowid = const Value.absent(),
+              }) => RepositorySnapshotRecordsCompanion.insert(
+                repositoryId: repositoryId,
+                snapshotIdsFingerprint: snapshotIdsFingerprint,
+                summariesJson: summariesJson,
+                statsJson: statsJson,
+                lastFetchedAt: lastFetchedAt,
+                lastValidatedAt: lastValidatedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$RepositorySnapshotRecordsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $RepositorySnapshotRecordsTable,
+      RepositorySnapshotRecord,
+      $$RepositorySnapshotRecordsTableFilterComposer,
+      $$RepositorySnapshotRecordsTableOrderingComposer,
+      $$RepositorySnapshotRecordsTableAnnotationComposer,
+      $$RepositorySnapshotRecordsTableCreateCompanionBuilder,
+      $$RepositorySnapshotRecordsTableUpdateCompanionBuilder,
+      (
+        RepositorySnapshotRecord,
+        BaseReferences<
+          _$AppDatabase,
+          $RepositorySnapshotRecordsTable,
+          RepositorySnapshotRecord
+        >,
+      ),
+      RepositorySnapshotRecord,
+      PrefetchHooks Function()
+    >;
+typedef $$SnapshotDirectoryRecordsTableCreateCompanionBuilder =
+    SnapshotDirectoryRecordsCompanion Function({
+      required String repositoryId,
+      required String snapshotId,
+      required String path,
+      required String entriesJson,
+      required int lastFetchedAt,
+      Value<int> rowid,
+    });
+typedef $$SnapshotDirectoryRecordsTableUpdateCompanionBuilder =
+    SnapshotDirectoryRecordsCompanion Function({
+      Value<String> repositoryId,
+      Value<String> snapshotId,
+      Value<String> path,
+      Value<String> entriesJson,
+      Value<int> lastFetchedAt,
+      Value<int> rowid,
+    });
+
+class $$SnapshotDirectoryRecordsTableFilterComposer
+    extends Composer<_$AppDatabase, $SnapshotDirectoryRecordsTable> {
+  $$SnapshotDirectoryRecordsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get repositoryId => $composableBuilder(
+    column: $table.repositoryId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get snapshotId => $composableBuilder(
+    column: $table.snapshotId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get path => $composableBuilder(
+    column: $table.path,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get entriesJson => $composableBuilder(
+    column: $table.entriesJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get lastFetchedAt => $composableBuilder(
+    column: $table.lastFetchedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$SnapshotDirectoryRecordsTableOrderingComposer
+    extends Composer<_$AppDatabase, $SnapshotDirectoryRecordsTable> {
+  $$SnapshotDirectoryRecordsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get repositoryId => $composableBuilder(
+    column: $table.repositoryId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get snapshotId => $composableBuilder(
+    column: $table.snapshotId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get path => $composableBuilder(
+    column: $table.path,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get entriesJson => $composableBuilder(
+    column: $table.entriesJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get lastFetchedAt => $composableBuilder(
+    column: $table.lastFetchedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$SnapshotDirectoryRecordsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SnapshotDirectoryRecordsTable> {
+  $$SnapshotDirectoryRecordsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get repositoryId => $composableBuilder(
+    column: $table.repositoryId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get snapshotId => $composableBuilder(
+    column: $table.snapshotId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get path =>
+      $composableBuilder(column: $table.path, builder: (column) => column);
+
+  GeneratedColumn<String> get entriesJson => $composableBuilder(
+    column: $table.entriesJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get lastFetchedAt => $composableBuilder(
+    column: $table.lastFetchedAt,
+    builder: (column) => column,
+  );
+}
+
+class $$SnapshotDirectoryRecordsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SnapshotDirectoryRecordsTable,
+          SnapshotDirectoryRecord,
+          $$SnapshotDirectoryRecordsTableFilterComposer,
+          $$SnapshotDirectoryRecordsTableOrderingComposer,
+          $$SnapshotDirectoryRecordsTableAnnotationComposer,
+          $$SnapshotDirectoryRecordsTableCreateCompanionBuilder,
+          $$SnapshotDirectoryRecordsTableUpdateCompanionBuilder,
+          (
+            SnapshotDirectoryRecord,
+            BaseReferences<
+              _$AppDatabase,
+              $SnapshotDirectoryRecordsTable,
+              SnapshotDirectoryRecord
+            >,
+          ),
+          SnapshotDirectoryRecord,
+          PrefetchHooks Function()
+        > {
+  $$SnapshotDirectoryRecordsTableTableManager(
+    _$AppDatabase db,
+    $SnapshotDirectoryRecordsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SnapshotDirectoryRecordsTableFilterComposer(
+                $db: db,
+                $table: table,
+              ),
+          createOrderingComposer: () =>
+              $$SnapshotDirectoryRecordsTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$SnapshotDirectoryRecordsTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> repositoryId = const Value.absent(),
+                Value<String> snapshotId = const Value.absent(),
+                Value<String> path = const Value.absent(),
+                Value<String> entriesJson = const Value.absent(),
+                Value<int> lastFetchedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SnapshotDirectoryRecordsCompanion(
+                repositoryId: repositoryId,
+                snapshotId: snapshotId,
+                path: path,
+                entriesJson: entriesJson,
+                lastFetchedAt: lastFetchedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String repositoryId,
+                required String snapshotId,
+                required String path,
+                required String entriesJson,
+                required int lastFetchedAt,
+                Value<int> rowid = const Value.absent(),
+              }) => SnapshotDirectoryRecordsCompanion.insert(
+                repositoryId: repositoryId,
+                snapshotId: snapshotId,
+                path: path,
+                entriesJson: entriesJson,
+                lastFetchedAt: lastFetchedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$SnapshotDirectoryRecordsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SnapshotDirectoryRecordsTable,
+      SnapshotDirectoryRecord,
+      $$SnapshotDirectoryRecordsTableFilterComposer,
+      $$SnapshotDirectoryRecordsTableOrderingComposer,
+      $$SnapshotDirectoryRecordsTableAnnotationComposer,
+      $$SnapshotDirectoryRecordsTableCreateCompanionBuilder,
+      $$SnapshotDirectoryRecordsTableUpdateCompanionBuilder,
+      (
+        SnapshotDirectoryRecord,
+        BaseReferences<
+          _$AppDatabase,
+          $SnapshotDirectoryRecordsTable,
+          SnapshotDirectoryRecord
+        >,
+      ),
+      SnapshotDirectoryRecord,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -1765,4 +3098,14 @@ class $AppDatabaseManager {
       $$AppPreferencesTableTableManager(_db, _db.appPreferences);
   $$SyncSessionsTableTableManager get syncSessions =>
       $$SyncSessionsTableTableManager(_db, _db.syncSessions);
+  $$RepositorySnapshotRecordsTableTableManager get repositorySnapshotRecords =>
+      $$RepositorySnapshotRecordsTableTableManager(
+        _db,
+        _db.repositorySnapshotRecords,
+      );
+  $$SnapshotDirectoryRecordsTableTableManager get snapshotDirectoryRecords =>
+      $$SnapshotDirectoryRecordsTableTableManager(
+        _db,
+        _db.snapshotDirectoryRecords,
+      );
 }

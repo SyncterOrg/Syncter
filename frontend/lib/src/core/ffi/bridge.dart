@@ -1,9 +1,8 @@
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
-import 'dart:isolate';
 import 'package:ffi/ffi.dart';
-import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/foundation.dart' show kDebugMode, compute;
 import 'package:path/path.dart' as p;
 
 // ── Debug logger ─────────────────────────────────────────────────────────────
@@ -22,19 +21,21 @@ void _ffiLogCall(String fn, [Map<String, dynamic>? args]) {
   _ffiLog('→ $fn($argStr)');
 }
 
-void _ffiLogResult(String fn, Map<String, dynamic> result) {
+void _ffiLogResult(String fn, Map<String, dynamic> result, [Stopwatch? watch]) {
   if (!kDebugMode) return;
   final success = result['success'];
+  final elapsed = watch == null ? '' : ' ${watch.elapsedMilliseconds}ms';
   if (success == true) {
-    _ffiLog('← $fn OK');
+    _ffiLog('← $fn OK$elapsed');
   } else {
-    _ffiLog('← $fn FAILED: ${result["error"] ?? result}');
+    _ffiLog('← $fn FAILED$elapsed: ${result["error"] ?? result}');
   }
 }
 
-void _ffiLogError(String fn, Object e, StackTrace st) {
+void _ffiLogError(String fn, Object e, StackTrace st, [Stopwatch? watch]) {
   if (!kDebugMode) return;
-  _ffiLog('← $fn EXCEPTION: $e\n$st');
+  final elapsed = watch == null ? '' : ' ${watch.elapsedMilliseconds}ms';
+  _ffiLog('← $fn EXCEPTION$elapsed: $e\n$st');
 }
 
 // Helper to load the library
@@ -57,17 +58,14 @@ DynamicLibrary loadLibrary() {
         p.join(exeDir, '..', '..', 'go', 'librestic_ffi.dylib'),
       ];
       for (final path in candidates) {
-        _ffiLog('macOS: trying $path …');
         if (File(path).existsSync()) {
           _ffiLog('macOS: found at $path');
           return DynamicLibrary.open(path);
         }
       }
-      _ffiLog('macOS: falling back to system lookup for librestic_ffi.dylib');
       return DynamicLibrary.open('librestic_ffi.dylib');
     }
     if (Platform.isWindows) {
-      _ffiLog('Windows: opening restic_ffi.dll');
       return DynamicLibrary.open('restic_ffi.dll');
     }
     if (Platform.isLinux) {
@@ -78,15 +76,11 @@ DynamicLibrary loadLibrary() {
         p.join(exeDir, '..', '..', '..', '..', 'go', 'librestic_ffi.so'),
       ];
       for (final path in candidates) {
-        _ffiLog('Linux: trying $path …');
         if (File(path).existsSync()) {
           _ffiLog('Linux: found at $path');
           return DynamicLibrary.open(path);
         }
       }
-      _ffiLog(
-        'Linux: falling back to system/RPATH lookup for librestic_ffi.so',
-      );
       return DynamicLibrary.open('librestic_ffi.so');
     }
     throw UnsupportedError('Unknown platform: ${Platform.operatingSystem}');
@@ -162,12 +156,17 @@ typedef RcloneRegisterRemoteFunc =
     Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
 typedef RcloneRegisterRemote = Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
 
+typedef RcloneUpdateOptimizationSettingsFunc =
+    Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
+typedef RcloneUpdateOptimizationSettings =
+    Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
+
 typedef RcloneICloudAuthFunc = Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
-typedef RcloneICloudAuth = Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
+typedef RcloneICloudAuth_N = Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
 
 typedef RcloneICloudSubmit2FAFunc =
     Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
-typedef RcloneICloudSubmit2FA =
+typedef RcloneICloudSubmit2FA_N =
     Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
 
 typedef RcloneListDirFunc =
@@ -195,6 +194,16 @@ typedef RcloneExtractFile =
       Pointer<Utf8> filePath,
       Pointer<Utf8> password,
     );
+
+typedef RclonePrepareRepositoryFunc =
+    Pointer<Utf8> Function(Pointer<Utf8> password);
+typedef RclonePrepareRepository =
+    Pointer<Utf8> Function(Pointer<Utf8> password);
+
+typedef RcloneGetSnapshotSummariesBatchFunc =
+    Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
+typedef RcloneGetSnapshotSummariesBatch =
+    Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
 
 Map<String, dynamic> _decodeJsonResponse(Pointer<Utf8> resultPtr) {
   return jsonDecode(resultPtr.toDartString()) as Map<String, dynamic>;
@@ -227,6 +236,23 @@ Map<String, dynamic> _runListDirInBackground(Map<String, String> args) {
     malloc.free(idPtr);
     malloc.free(dirPtr);
     malloc.free(pwdPtr);
+  }
+}
+
+Map<String, dynamic> _runGetSnapshotSummariesBatchInBackground(
+  String inputJson,
+) {
+  final lib = loadLibrary();
+  final getSnapshotSummariesBatch = lib
+      .lookup<NativeFunction<RcloneGetSnapshotSummariesBatchFunc>>(
+        'RcloneGetSnapshotSummariesBatch',
+      )
+      .asFunction<RcloneGetSnapshotSummariesBatch>();
+  final inputPtr = inputJson.toNativeUtf8();
+  try {
+    return _decodeJsonResponse(getSnapshotSummariesBatch(inputPtr));
+  } finally {
+    malloc.free(inputPtr);
   }
 }
 
@@ -276,22 +302,38 @@ class FFIBridge {
       .lookup<NativeFunction<RcloneRegisterRemoteFunc>>('RcloneRegisterRemote')
       .asFunction<RcloneRegisterRemote>();
 
-  static final RcloneICloudAuth _rcloneICloudAuth = _lib
-      .lookup<NativeFunction<RcloneICloudAuthFunc>>('RcloneICloudAuth')
-      .asFunction<RcloneICloudAuth>();
+  static final RcloneUpdateOptimizationSettings
+  _rcloneUpdateOptimizationSettings = _lib
+      .lookup<NativeFunction<RcloneUpdateOptimizationSettingsFunc>>(
+        'RcloneUpdateOptimizationSettings',
+      )
+      .asFunction<RcloneUpdateOptimizationSettings>();
 
-  static final RcloneICloudSubmit2FA _rcloneICloudSubmit2FA = _lib
-      .lookup<NativeFunction<RcloneICloudSubmit2FAFunc>>('RcloneICloudSubmit2FA')
-      .asFunction<RcloneICloudSubmit2FA>();
+  static final RcloneICloudAuth_N _rcloneICloudAuth = _lib
+      .lookup<NativeFunction<RcloneICloudAuthFunc>>('RcloneICloudAuth')
+      .asFunction<RcloneICloudAuth_N>();
+
+  static final RcloneICloudSubmit2FA_N _rcloneICloudSubmit2FA = _lib
+      .lookup<NativeFunction<RcloneICloudSubmit2FAFunc>>(
+        'RcloneICloudSubmit2FA',
+      )
+      .asFunction<RcloneICloudSubmit2FA_N>();
 
   static final RcloneExtractFile _rcloneExtractFile = _lib
       .lookup<NativeFunction<RcloneExtractFileFunc>>('RcloneExtractFile')
       .asFunction<RcloneExtractFile>();
 
+  static final RclonePrepareRepository _rclonePrepareRepository = _lib
+      .lookup<NativeFunction<RclonePrepareRepositoryFunc>>(
+        'RclonePrepareRepository',
+      )
+      .asFunction<RclonePrepareRepository>();
+
   static Future<Map<String, dynamic>> connect(
     String remote,
     String path,
   ) async {
+    final stopwatch = Stopwatch()..start();
     _ffiLogCall('RcloneConnect', {'remote': remote, 'path': path});
     final remotePtr = remote.toNativeUtf8();
     final pathPtr = path.toNativeUtf8();
@@ -299,10 +341,10 @@ class FFIBridge {
       final resultPtr = _rcloneConnect(remotePtr, pathPtr);
       final jsonStr = resultPtr.toDartString();
       final result = jsonDecode(jsonStr) as Map<String, dynamic>;
-      _ffiLogResult('RcloneConnect', result);
+      _ffiLogResult('RcloneConnect', result, stopwatch);
       return result;
     } catch (e, st) {
-      _ffiLogError('RcloneConnect', e, st);
+      _ffiLogError('RcloneConnect', e, st, stopwatch);
       rethrow;
     } finally {
       malloc.free(remotePtr);
@@ -310,19 +352,59 @@ class FFIBridge {
     }
   }
 
-  static Future<List<String>> listSnapshots() async {
+  static Future<Map<String, dynamic>> listSnapshots() async {
+    final stopwatch = Stopwatch()..start();
     _ffiLogCall('RcloneListSnapshots');
     try {
       final resultPtr = _rcloneListSnapshots();
-      final jsonStr = resultPtr.toDartString();
-      final result = jsonDecode(jsonStr) as Map<String, dynamic>;
-      _ffiLogResult('RcloneListSnapshots', result);
-      if (result['success'] == true) {
-        return List<String>.from(result['data'] ?? []);
-      }
-      throw Exception(result['error']);
+      final result = _decodeJsonResponse(resultPtr);
+      _ffiLogResult('RcloneListSnapshots', result, stopwatch);
+      return result;
     } catch (e, st) {
-      _ffiLogError('RcloneListSnapshots', e, st);
+      _ffiLogError('RcloneListSnapshots', e, st, stopwatch);
+      rethrow;
+    }
+  }
+
+  static Future<Map<String, dynamic>> prepareRepository(String password) async {
+    final stopwatch = Stopwatch()..start();
+    _ffiLogCall('RclonePrepareRepository', {'password': '***'});
+    final pwdPtr = password.toNativeUtf8();
+    try {
+      final resultPtr = _rclonePrepareRepository(pwdPtr);
+      final result = _decodeJsonResponse(resultPtr);
+      _ffiLogResult('RclonePrepareRepository', result, stopwatch);
+      return result;
+    } catch (e, st) {
+      _ffiLogError('RclonePrepareRepository', e, st, stopwatch);
+      rethrow;
+    } finally {
+      malloc.free(pwdPtr);
+    }
+  }
+
+  static Future<Map<String, dynamic>> getSnapshotSummariesBatch(
+    List<String> snapshotIDs,
+    String password,
+  ) async {
+    final stopwatch = Stopwatch()..start();
+    _ffiLogCall('RcloneGetSnapshotSummariesBatch', {
+      'snapshotCount': snapshotIDs.length,
+      'password': '***',
+    });
+    final requestJson = jsonEncode({
+      'snapshotIDs': snapshotIDs,
+      'password': password,
+    });
+    try {
+      final result = await compute(
+        _runGetSnapshotSummariesBatchInBackground,
+        requestJson,
+      );
+      _ffiLogResult('RcloneGetSnapshotSummariesBatch', result, stopwatch);
+      return result;
+    } catch (e, st) {
+      _ffiLogError('RcloneGetSnapshotSummariesBatch', e, st, stopwatch);
       rethrow;
     }
   }
@@ -331,17 +413,20 @@ class FFIBridge {
     String snapshotID,
     String password,
   ) async {
-    _ffiLogCall('RcloneGetSnapshot', {'snapshotID': snapshotID});
+    final stopwatch = Stopwatch()..start();
+    _ffiLogCall('RcloneGetSnapshot', {
+      'snapshotID': snapshotID,
+      'password': '***',
+    });
     final idPtr = snapshotID.toNativeUtf8();
     final pwdPtr = password.toNativeUtf8();
     try {
       final resultPtr = _rcloneGetSnapshot(idPtr, pwdPtr);
-      final jsonStr = resultPtr.toDartString();
-      final result = jsonDecode(jsonStr) as Map<String, dynamic>;
-      _ffiLogResult('RcloneGetSnapshot', result);
+      final result = _decodeJsonResponse(resultPtr);
+      _ffiLogResult('RcloneGetSnapshot', result, stopwatch);
       return result;
     } catch (e, st) {
-      _ffiLogError('RcloneGetSnapshot', e, st);
+      _ffiLogError('RcloneGetSnapshot', e, st, stopwatch);
       rethrow;
     } finally {
       malloc.free(idPtr);
@@ -352,37 +437,15 @@ class FFIBridge {
   static Future<Map<String, dynamic>> backup(
     Map<String, dynamic> request,
   ) async {
-    final sources = List<String>.from(request['sources'] as List? ?? const []);
-    final password = (request['password'] as String? ?? '');
-    _ffiLogCall('RcloneBackupAdvanced', {
-      'sources': sources.join(', '),
-      'pwd_len': password.length,
-      'pwd_empty': password.isEmpty,
-      'dry_run': request['dry_run'],
-      'skip_if_unchanged': request['skip_if_unchanged'],
-    });
-    if (password.isEmpty) {
-      _ffiLog('RcloneBackupAdvanced WARNING: password is empty!');
-    }
-    try {
-      final inputJson = jsonEncode(request);
-      final result = await Isolate.run(
-        () => _runAdvancedBackupInBackground(inputJson),
-      );
-      _ffiLogResult('RcloneBackupAdvanced', result);
-      return result;
-    } catch (e, st) {
-      _ffiLogError('RcloneBackupAdvanced', e, st);
-      rethrow;
-    }
+    _ffiLogCall('RcloneBackup', request);
+    final configJson = jsonEncode(request);
+    return compute(_runAdvancedBackupInBackground, configJson);
   }
 
   static Future<Map<String, dynamic>> getBackupProgress() async {
-    _ffiLogCall('RcloneGetBackupProgress');
     try {
-      final result = _decodeJsonResponse(_rcloneGetBackupProgress());
-      _ffiLogResult('RcloneGetBackupProgress', result);
-      return result;
+      final resultPtr = _rcloneGetBackupProgress();
+      return _decodeJsonResponse(resultPtr);
     } catch (e, st) {
       _ffiLogError('RcloneGetBackupProgress', e, st);
       rethrow;
@@ -394,14 +457,17 @@ class FFIBridge {
     String dest,
     String password,
   ) async {
-    _ffiLogCall('RcloneRestore', {'snapshotID': snapshotID, 'dest': dest});
+    _ffiLogCall('RcloneRestore', {
+      'snapshotID': snapshotID,
+      'dest': dest,
+      'password': '***',
+    });
     final idPtr = snapshotID.toNativeUtf8();
-    final dstPtr = dest.toNativeUtf8();
+    final destPtr = dest.toNativeUtf8();
     final pwdPtr = password.toNativeUtf8();
     try {
-      final resultPtr = _rcloneRestore(idPtr, dstPtr, pwdPtr);
-      final jsonStr = resultPtr.toDartString();
-      final result = jsonDecode(jsonStr) as Map<String, dynamic>;
+      final resultPtr = _rcloneRestore(idPtr, destPtr, pwdPtr);
+      final result = _decodeJsonResponse(resultPtr);
       _ffiLogResult('RcloneRestore', result);
       return result;
     } catch (e, st) {
@@ -409,7 +475,7 @@ class FFIBridge {
       rethrow;
     } finally {
       malloc.free(idPtr);
-      malloc.free(dstPtr);
+      malloc.free(destPtr);
       malloc.free(pwdPtr);
     }
   }
@@ -422,19 +488,14 @@ class FFIBridge {
     _ffiLogCall('RcloneInit', {
       'remote': remote,
       'path': path,
-      'pwd_len': password.length,
-      'pwd_empty': password.isEmpty,
+      'password': '***',
     });
-    if (password.isEmpty) {
-      _ffiLog('RcloneInit WARNING: password is empty!');
-    }
     final remotePtr = remote.toNativeUtf8();
     final pathPtr = path.toNativeUtf8();
     final pwdPtr = password.toNativeUtf8();
     try {
       final resultPtr = _rcloneInit(remotePtr, pathPtr, pwdPtr);
-      final jsonStr = resultPtr.toDartString();
-      final result = jsonDecode(jsonStr) as Map<String, dynamic>;
+      final result = _decodeJsonResponse(resultPtr);
       _ffiLogResult('RcloneInit', result);
       return result;
     } catch (e, st) {
@@ -448,18 +509,11 @@ class FFIBridge {
   }
 
   static Future<Map<String, dynamic>> check(String password) async {
-    _ffiLogCall('ResticCheck', {
-      'pwd_len': password.length,
-      'pwd_empty': password.isEmpty,
-    });
-    if (password.isEmpty) {
-      _ffiLog('ResticCheck WARNING: password is empty!');
-    }
+    _ffiLogCall('ResticCheck', {'password': '***'});
     final pwdPtr = password.toNativeUtf8();
     try {
       final resultPtr = _resticCheck(pwdPtr);
-      final jsonStr = resultPtr.toDartString();
-      final result = jsonDecode(jsonStr) as Map<String, dynamic>;
+      final result = _decodeJsonResponse(resultPtr);
       _ffiLogResult('ResticCheck', result);
       return result;
     } catch (e, st) {
@@ -474,13 +528,15 @@ class FFIBridge {
     String password,
     String unusedPercent,
   ) async {
-    _ffiLogCall('ResticPrune', {'unusedPercent': unusedPercent});
+    _ffiLogCall('ResticPrune', {
+      'password': '***',
+      'unusedPercent': unusedPercent,
+    });
     final pwdPtr = password.toNativeUtf8();
-    final unusedPtr = unusedPercent.toNativeUtf8();
+    final percentPtr = unusedPercent.toNativeUtf8();
     try {
-      final resultPtr = _resticPrune(pwdPtr, unusedPtr);
-      final jsonStr = resultPtr.toDartString();
-      final result = jsonDecode(jsonStr) as Map<String, dynamic>;
+      final resultPtr = _resticPrune(pwdPtr, percentPtr);
+      final result = _decodeJsonResponse(resultPtr);
       _ffiLogResult('ResticPrune', result);
       return result;
     } catch (e, st) {
@@ -488,43 +544,129 @@ class FFIBridge {
       rethrow;
     } finally {
       malloc.free(pwdPtr);
-      malloc.free(unusedPtr);
+      malloc.free(percentPtr);
     }
   }
 
-  static Future<void> disconnect() async {
+  static Future<Map<String, dynamic>> disconnect() async {
     _ffiLogCall('RcloneDisconnect');
-    _rcloneDisconnect();
-    _ffiLog('← RcloneDisconnect OK');
+    try {
+      final resultPtr = _rcloneDisconnect();
+      final result = _decodeJsonResponse(resultPtr);
+      _ffiLogResult('RcloneDisconnect', result);
+      return result;
+    } catch (e, st) {
+      _ffiLogError('RcloneDisconnect', e, st);
+      rethrow;
+    }
   }
 
-  // ── iCloud Drive authentication ────────────────────────────────────────────
+  static Future<Map<String, dynamic>> registerRemote(
+    String remoteName,
+    Map<String, String> config,
+  ) async {
+    _ffiLogCall('RcloneRegisterRemote', {
+      'remote': remoteName,
+      'config': config,
+    });
+    final configJson = jsonEncode({'remoteName': remoteName, 'config': config});
+    final configPtr = configJson.toNativeUtf8();
+    try {
+      final resultPtr = _rcloneRegisterRemote(configPtr);
+      final result = _decodeJsonResponse(resultPtr);
+      _ffiLogResult('RcloneRegisterRemote', result);
+      return result;
+    } catch (e, st) {
+      _ffiLogError('RcloneRegisterRemote', e, st);
+      rethrow;
+    } finally {
+      malloc.free(configPtr);
+    }
+  }
 
-  /// Initiates iCloud Drive authentication.
-  ///
-  /// Returns `{ "status": "complete", "remote": "..." }` if auth succeeded
-  /// without 2FA, or `{ "status": "needs_2fa", "message": "..." }` when a
-  /// 2FA code is required (call [iCloudSubmit2FA] next).
+  static Future<Map<String, dynamic>> listDir(
+    String snapshotID,
+    String browseDir,
+    String password,
+  ) async {
+    final stopwatch = Stopwatch()..start();
+    _ffiLogCall('RcloneListDir', {
+      'snapshotID': snapshotID,
+      'dir': browseDir,
+      'password': '***',
+    });
+    final result = await compute(_runListDirInBackground, {
+      'snapshotID': snapshotID,
+      'browseDir': browseDir,
+      'password': password,
+    });
+    _ffiLogResult('RcloneListDir', result, stopwatch);
+    return result;
+  }
+
+  static Future<Map<String, dynamic>> extractFile(
+    String snapshotID,
+    String filePath,
+    String password,
+  ) async {
+    _ffiLogCall('RcloneExtractFile', {
+      'snapshotID': snapshotID,
+      'file': filePath,
+      'password': '***',
+    });
+    final idPtr = snapshotID.toNativeUtf8();
+    final pathPtr = filePath.toNativeUtf8();
+    final pwdPtr = password.toNativeUtf8();
+    try {
+      final resultPtr = _rcloneExtractFile(idPtr, pathPtr, pwdPtr);
+      final result = _decodeJsonResponse(resultPtr);
+      _ffiLogResult('RcloneExtractFile', result);
+      return result;
+    } catch (e, st) {
+      _ffiLogError('RcloneExtractFile', e, st);
+      rethrow;
+    } finally {
+      malloc.free(idPtr);
+      malloc.free(pathPtr);
+      malloc.free(pwdPtr);
+    }
+  }
+
+  static Future<Map<String, dynamic>> updateOptimizationSettings({
+    required int browseCacheMemoryCapMB,
+  }) async {
+    final config = {'browseCacheMemoryCapMB': browseCacheMemoryCapMB};
+    _ffiLogCall('RcloneUpdateOptimizationSettings', config);
+    final configJson = jsonEncode(config);
+    final configPtr = configJson.toNativeUtf8();
+    try {
+      final resultPtr = _rcloneUpdateOptimizationSettings(configPtr);
+      final result = _decodeJsonResponse(resultPtr);
+      _ffiLogResult('RcloneUpdateOptimizationSettings', result);
+      return result;
+    } catch (e, st) {
+      _ffiLogError('RcloneUpdateOptimizationSettings', e, st);
+      rethrow;
+    } finally {
+      malloc.free(configPtr);
+    }
+  }
+
   static Future<Map<String, dynamic>> iCloudAuth({
     required String remoteName,
     required String appleId,
     required String password,
   }) async {
-    _ffiLogCall('RcloneICloudAuth', {
-      'remoteName': remoteName,
-      'appleId': appleId,
-      'pwd_len': password.length,
-    });
-    final inputJson = jsonEncode({
+    final input = {
       'remoteName': remoteName,
       'appleID': appleId,
       'password': password,
-    });
-    final inputPtr = inputJson.toNativeUtf8();
+    };
+    _ffiLogCall('RcloneICloudAuth', input);
+    final inputPtr = jsonEncode(input).toNativeUtf8();
     try {
       final resultPtr = _rcloneICloudAuth(inputPtr);
-      final result =
-          jsonDecode(resultPtr.toDartString()) as Map<String, dynamic>;
+      final result = _decodeJsonResponse(resultPtr);
       _ffiLogResult('RcloneICloudAuth', result);
       return result;
     } catch (e, st) {
@@ -535,15 +677,13 @@ class FFIBridge {
     }
   }
 
-  /// Submits a 2FA verification code after [iCloudAuth] returned needs_2fa.
   static Future<Map<String, dynamic>> iCloudSubmit2FA(String code) async {
-    _ffiLogCall('RcloneICloudSubmit2FA', {'code_len': code.length});
-    final inputJson = jsonEncode({'code': code});
-    final inputPtr = inputJson.toNativeUtf8();
+    final input = {'code': code};
+    _ffiLogCall('RcloneICloudSubmit2FA', input);
+    final inputPtr = jsonEncode(input).toNativeUtf8();
     try {
       final resultPtr = _rcloneICloudSubmit2FA(inputPtr);
-      final result =
-          jsonDecode(resultPtr.toDartString()) as Map<String, dynamic>;
+      final result = _decodeJsonResponse(resultPtr);
       _ffiLogResult('RcloneICloudSubmit2FA', result);
       return result;
     } catch (e, st) {
@@ -551,83 +691,6 @@ class FFIBridge {
       rethrow;
     } finally {
       malloc.free(inputPtr);
-    }
-  }
-
-  /// Writes an rclone remote configuration entry to the on-disk rclone config
-  /// file by calling the Go FFI export `RcloneRegisterRemote`.
-  static Future<void> registerRemote(
-    String remoteName,
-    Map<String, String> config,
-  ) async {
-    _ffiLogCall('RcloneRegisterRemote', {
-      'remoteName': remoteName,
-      'keys': config.keys.toList().toString(),
-    });
-    final inputJson = jsonEncode({'remoteName': remoteName, 'config': config});
-    final inputPtr = inputJson.toNativeUtf8();
-    try {
-      final resultPtr = _rcloneRegisterRemote(inputPtr);
-      final jsonStr = resultPtr.toDartString();
-      final result = jsonDecode(jsonStr) as Map<String, dynamic>;
-      _ffiLogResult('RcloneRegisterRemote', result);
-      if (result['success'] != true) {
-        throw Exception(
-          result['error'] ?? 'RcloneRegisterRemote returned failure',
-        );
-      }
-    } catch (e, st) {
-      _ffiLogError('RcloneRegisterRemote', e, st);
-      rethrow;
-    } finally {
-      malloc.free(inputPtr);
-    }
-  }
-
-  static Future<Map<String, dynamic>> listDir(
-    String snapshotID,
-    String browseDir,
-    String password,
-  ) async {
-    _ffiLogCall('RcloneListDir', {'id': snapshotID, 'dir': browseDir});
-    try {
-      final result = await Isolate.run(
-        () => _runListDirInBackground({
-          'snapshotID': snapshotID,
-          'browseDir': browseDir,
-          'password': password,
-        }),
-      );
-      _ffiLogResult('RcloneListDir', result);
-      return result;
-    } catch (e, st) {
-      _ffiLogError('RcloneListDir', e, st);
-      rethrow;
-    }
-  }
-
-  static Future<Map<String, dynamic>> extractFile(
-    String snapshotID,
-    String filePath,
-    String password,
-  ) async {
-    _ffiLogCall('RcloneExtractFile', {'id': snapshotID, 'file': filePath});
-    final idPtr = snapshotID.toNativeUtf8();
-    final filePtr = filePath.toNativeUtf8();
-    final pwdPtr = password.toNativeUtf8();
-    try {
-      final resultPtr = _rcloneExtractFile(idPtr, filePtr, pwdPtr);
-      final result =
-          jsonDecode(resultPtr.toDartString()) as Map<String, dynamic>;
-      _ffiLogResult('RcloneExtractFile', result);
-      return result;
-    } catch (e, st) {
-      _ffiLogError('RcloneExtractFile', e, st);
-      rethrow;
-    } finally {
-      malloc.free(idPtr);
-      malloc.free(filePtr);
-      malloc.free(pwdPtr);
     }
   }
 }

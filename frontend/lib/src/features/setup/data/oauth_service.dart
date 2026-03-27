@@ -68,15 +68,13 @@ class OAuthService {
     return '${value.substring(0, visible)}...';
   }
 
-  String redirectUriForProvider(
-    String provider, {
-    int? loopbackPort,
-  }) {
+  String redirectUriForProvider(String provider, {int? loopbackPort}) {
     switch (provider) {
       case 'google':
         if (loopbackPort == null) {
           throw ArgumentError(
-              'Google OAuth requires a loopback port for the redirect URI');
+            'Google OAuth requires a loopback port for the redirect URI',
+          );
         }
         final redirectUri = Uri(
           scheme: 'http',
@@ -87,8 +85,10 @@ class OAuthService {
         _log('Resolved redirect URI for google: $redirectUri');
         return redirectUri;
       case 'onedrive':
-        _log('Resolved redirect URI for onedrive: '
-            '${OAuthConstants.nativeRedirectUri}');
+        _log(
+          'Resolved redirect URI for onedrive: '
+          '${OAuthConstants.nativeRedirectUri}',
+        );
         return OAuthConstants.nativeRedirectUri;
       default:
         throw ArgumentError('Unknown OAuth provider: $provider');
@@ -102,19 +102,22 @@ class OAuthService {
   /// Returns the URL to open in the system browser plus the PKCE verifier and
   /// random state token that must be held in memory until Step 2.
   ({String url, String state, String pkceVerifier, String redirectUri})
-      buildAuthUrl(
-    String provider, {
-    int? loopbackPort,
-  }) {
+  buildAuthUrl(String provider, {int? loopbackPort}) {
     final pkce = PkceChallenge.generate();
-    final stateBytes =
-        List<int>.generate(16, (_) => Random.secure().nextInt(256));
+    final stateBytes = List<int>.generate(
+      16,
+      (_) => Random.secure().nextInt(256),
+    );
     final state = base64Url.encode(stateBytes).replaceAll('=', '');
-    final redirectUri =
-        redirectUriForProvider(provider, loopbackPort: loopbackPort);
+    final redirectUri = redirectUriForProvider(
+      provider,
+      loopbackPort: loopbackPort,
+    );
 
-    _log('Building auth URL for provider=$provider '
-      'redirectUri=$redirectUri state=${_mask(state)}');
+    _log(
+      'Building auth URL for provider=$provider '
+      'redirectUri=$redirectUri state=${_mask(state)}',
+    );
 
     late String authEndpoint;
     late String clientId;
@@ -135,7 +138,8 @@ class OAuthService {
         scopes = OAuthConstants.oneDriveScopes;
       default:
         throw ArgumentError(
-            'Unknown OAuth provider (Cloudflare R2 uses the API-token flow): $provider');
+          'Unknown OAuth provider (Cloudflare R2 uses the API-token flow): $provider',
+        );
     }
 
     final params = <String, String>{
@@ -149,9 +153,10 @@ class OAuthService {
       ...extraParams,
     };
 
-    final url =
-        Uri.parse(authEndpoint).replace(queryParameters: params).toString();
-  _log('Built auth URL for provider=$provider endpoint=$authEndpoint');
+    final url = Uri.parse(
+      authEndpoint,
+    ).replace(queryParameters: params).toString();
+    _log('Built auth URL for provider=$provider endpoint=$authEndpoint');
     return (
       url: url,
       state: state,
@@ -186,13 +191,16 @@ class OAuthService {
         clientId = OAuthConstants.oneDriveClientId;
       default:
         throw ArgumentError(
-            'Unknown OAuth provider (Cloudflare R2 uses the API-token flow): $provider');
+          'Unknown OAuth provider (Cloudflare R2 uses the API-token flow): $provider',
+        );
     }
 
-      _log('Exchanging code for provider=$provider '
-        'redirectUri=$redirectUri code=${_mask(code)} '
-        'verifier=${_mask(pkceVerifier)} clientId=${_mask(clientId)} '
-        'hasClientSecret=${clientSecret?.isNotEmpty == true}');
+    _log(
+      'Exchanging code for provider=$provider '
+      'redirectUri=$redirectUri code=${_mask(code)} '
+      'verifier=${_mask(pkceVerifier)} clientId=${_mask(clientId)} '
+      'hasClientSecret=${clientSecret?.isNotEmpty == true}',
+    );
 
     final response = await http
         .post(
@@ -211,28 +219,36 @@ class OAuthService {
         .timeout(
           const Duration(seconds: 30),
           onTimeout: () => throw TimeoutException(
-              'Token exchange timed out after 30 seconds'),
+            'Token exchange timed out after 30 seconds',
+          ),
         );
 
-    _log('Token endpoint response for provider=$provider '
-        'status=${response.statusCode} body=${response.body}');
+    _log(
+      'Token endpoint response for provider=$provider '
+      'status=${response.statusCode} body=${response.body}',
+    );
 
     if (response.statusCode != 200) {
-      throw Exception('Token exchange failed (${response.statusCode}): '
-          '${response.body}');
+      throw Exception(
+        'Token exchange failed (${response.statusCode}): '
+        '${response.body}',
+      );
     }
 
     final data = jsonDecode(response.body) as Map<String, dynamic>;
 
     DateTime? expiresAt;
     if (data['expires_in'] is int) {
-      expiresAt =
-          DateTime.now().add(Duration(seconds: data['expires_in'] as int));
+      expiresAt = DateTime.now().add(
+        Duration(seconds: data['expires_in'] as int),
+      );
     }
 
-    _log('Token exchange succeeded for provider=$provider '
+    _log(
+      'Token exchange succeeded for provider=$provider '
       'hasRefresh=${(data['refresh_token'] as String?)?.isNotEmpty == true} '
-      'expiresAt=$expiresAt');
+      'expiresAt=$expiresAt',
+    );
 
     return OAuthTokens(
       accessToken: data['access_token'] as String,
@@ -246,7 +262,8 @@ class OAuthService {
   // --------------------------------------------------------------------------
 
   Future<({String driveId, String driveType})> fetchOneDriveInfo(
-      String accessToken) async {
+    String accessToken,
+  ) async {
     final response = await http
         .get(
           Uri.parse('https://graph.microsoft.com/v1.0/me/drive'),
@@ -255,13 +272,15 @@ class OAuthService {
         .timeout(
           const Duration(seconds: 30),
           onTimeout: () => throw TimeoutException(
-              'OneDrive info fetch timed out after 30 seconds'),
+            'OneDrive info fetch timed out after 30 seconds',
+          ),
         );
 
     if (response.statusCode != 200) {
       throw Exception(
-          'Failed to fetch OneDrive info (${response.statusCode}): '
-          '${response.body}');
+        'Failed to fetch OneDrive info (${response.statusCode}): '
+        '${response.body}',
+      );
     }
 
     final data = jsonDecode(response.body) as Map<String, dynamic>;
@@ -278,7 +297,8 @@ class OAuthService {
   /// Returns a flat list of (accountId, bucketName) tuples across all accounts
   /// the API token can access.
   Future<List<({String accountId, String bucketName})>> listR2Buckets(
-      String apiToken) async {
+    String apiToken,
+  ) async {
     final accountsResp = await http
         .get(
           Uri.parse('https://api.cloudflare.com/client/v4/accounts'),
@@ -287,19 +307,19 @@ class OAuthService {
         .timeout(
           const Duration(seconds: 30),
           onTimeout: () => throw TimeoutException(
-              'Cloudflare accounts list timed out after 30 seconds'),
+            'Cloudflare accounts list timed out after 30 seconds',
+          ),
         );
 
     if (accountsResp.statusCode != 200) {
       throw Exception(
-          'Failed to list CF accounts (${accountsResp.statusCode}): '
-          '${accountsResp.body}');
+        'Failed to list CF accounts (${accountsResp.statusCode}): '
+        '${accountsResp.body}',
+      );
     }
 
-    final accountsData =
-        jsonDecode(accountsResp.body) as Map<String, dynamic>;
-    final accounts =
-        (accountsData['result'] as List<dynamic>?) ?? const [];
+    final accountsData = jsonDecode(accountsResp.body) as Map<String, dynamic>;
+    final accounts = (accountsData['result'] as List<dynamic>?) ?? const [];
 
     if (accounts.isEmpty) {
       throw Exception('No Cloudflare accounts accessible with this token');
@@ -312,21 +332,22 @@ class OAuthService {
       final bucketsResp = await http
           .get(
             Uri.parse(
-                'https://api.cloudflare.com/client/v4/accounts/$accountId/r2/buckets'),
+              'https://api.cloudflare.com/client/v4/accounts/$accountId/r2/buckets',
+            ),
             headers: {'Authorization': 'Bearer $apiToken'},
           )
           .timeout(
             const Duration(seconds: 30),
             onTimeout: () => throw TimeoutException(
-                'R2 buckets list timed out after 30 seconds'),
+              'R2 buckets list timed out after 30 seconds',
+            ),
           );
 
       if (bucketsResp.statusCode == 200) {
         final bucketsData =
             jsonDecode(bucketsResp.body) as Map<String, dynamic>;
         final buckets =
-            (bucketsData['result']?['buckets'] as List<dynamic>?) ??
-                const [];
+            (bucketsData['result']?['buckets'] as List<dynamic>?) ?? const [];
         for (final bucket in buckets) {
           results.add((
             accountId: accountId,
@@ -347,12 +368,8 @@ class OAuthService {
   // These credentials are valid for [durationSeconds] seconds (default 1 day).
   // --------------------------------------------------------------------------
 
-  Future<
-      ({
-        String accessKeyId,
-        String secretAccessKey,
-        String? sessionToken,
-      })> createR2Credentials({
+  Future<({String accessKeyId, String secretAccessKey, String? sessionToken})>
+  createR2Credentials({
     required String apiToken,
     required String accountId,
     required String bucketName,
@@ -361,7 +378,8 @@ class OAuthService {
     final response = await http
         .post(
           Uri.parse(
-              '${OAuthConstants.cloudflareApiBase}/accounts/$accountId/storage/r2/temporary_credentials'),
+            '${OAuthConstants.cloudflareApiBase}/accounts/$accountId/storage/r2/temporary_credentials',
+          ),
           headers: {
             'Authorization': 'Bearer $apiToken',
             'Content-Type': 'application/json',
@@ -376,13 +394,15 @@ class OAuthService {
         .timeout(
           const Duration(seconds: 30),
           onTimeout: () => throw TimeoutException(
-              'R2 credential creation timed out after 30 seconds'),
+            'R2 credential creation timed out after 30 seconds',
+          ),
         );
 
     if (response.statusCode != 200) {
       throw Exception(
-          'Failed to create R2 credentials (${response.statusCode}): '
-          '${response.body}');
+        'Failed to create R2 credentials (${response.statusCode}): '
+        '${response.body}',
+      );
     }
 
     final data = jsonDecode(response.body) as Map<String, dynamic>;
@@ -419,22 +439,24 @@ class OAuthService {
         .timeout(
           const Duration(seconds: 20),
           onTimeout: () => throw TimeoutException(
-              'Google Drive folder list timed out after 20 seconds'),
+            'Google Drive folder list timed out after 20 seconds',
+          ),
         );
 
     if (response.statusCode != 200) {
       // Non-fatal — return empty list; user can still choose root
-      _log('listGoogleDriveFolders returned ${response.statusCode}: ${response.body}');
+      _log(
+        'listGoogleDriveFolders returned ${response.statusCode}: ${response.body}',
+      );
       return [];
     }
 
     final data = jsonDecode(response.body) as Map<String, dynamic>;
     final files = (data['files'] as List<dynamic>?) ?? [];
     return files
-        .map((f) => CloudFolder(
-              id: f['id'] as String,
-              name: f['name'] as String,
-            ))
+        .map(
+          (f) => CloudFolder(id: f['id'] as String, name: f['name'] as String),
+        )
         .toList();
   }
 
@@ -446,29 +468,114 @@ class OAuthService {
   /// Requires the `Files.ReadWrite` scope (already requested).
   Future<List<CloudFolder>> listOneDriveFolders(String accessToken) async {
     final uri = Uri.parse(
-        'https://graph.microsoft.com/v1.0/me/drive/root/children'
-        '?\$filter=folder ne null&\$select=id,name&\$top=50&\$orderby=name');
+      'https://graph.microsoft.com/v1.0/me/drive/root/children'
+      '?\$filter=folder ne null&\$select=id,name&\$top=50&\$orderby=name',
+    );
     final response = await http
         .get(uri, headers: {'Authorization': 'Bearer $accessToken'})
         .timeout(
           const Duration(seconds: 20),
           onTimeout: () => throw TimeoutException(
-              'OneDrive folder list timed out after 20 seconds'),
+            'OneDrive folder list timed out after 20 seconds',
+          ),
         );
 
     if (response.statusCode != 200) {
-      _log('listOneDriveFolders returned ${response.statusCode}: ${response.body}');
+      _log(
+        'listOneDriveFolders returned ${response.statusCode}: ${response.body}',
+      );
       return [];
     }
 
     final data = jsonDecode(response.body) as Map<String, dynamic>;
     final items = (data['value'] as List<dynamic>?) ?? [];
     return items
-        .map((f) => CloudFolder(
-              id: f['id'] as String,
-              name: f['name'] as String,
-            ))
+        .map(
+          (f) => CloudFolder(id: f['id'] as String, name: f['name'] as String),
+        )
         .toList();
+  }
+
+  Future<CloudFolder> createGoogleDriveFolder(
+    String accessToken,
+    String name, {
+    String? parentId,
+  }) async {
+    final response = await http
+        .post(
+          Uri.parse('https://www.googleapis.com/drive/v3/files'),
+          headers: {
+            'Authorization': 'Bearer $accessToken',
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode({
+            'name': name,
+            'mimeType': 'application/vnd.google-apps.folder',
+            if (parentId != null && parentId.trim().isNotEmpty)
+              'parents': [parentId],
+          }),
+        )
+        .timeout(
+          const Duration(seconds: 20),
+          onTimeout: () => throw TimeoutException(
+            'Google Drive folder creation timed out after 20 seconds',
+          ),
+        );
+
+    if (response.statusCode != 200) {
+      throw Exception(
+        'Failed to create Google Drive folder (${response.statusCode}): '
+        '${response.body}',
+      );
+    }
+
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    return CloudFolder(
+      id: data['id'] as String,
+      name: (data['name'] as String?) ?? name,
+    );
+  }
+
+  Future<CloudFolder> createOneDriveFolder(
+    String accessToken,
+    String name, {
+    String? parentId,
+  }) async {
+    final endpoint = parentId != null && parentId.trim().isNotEmpty
+        ? 'https://graph.microsoft.com/v1.0/me/drive/items/$parentId/children'
+        : 'https://graph.microsoft.com/v1.0/me/drive/root/children';
+    final response = await http
+        .post(
+          Uri.parse(endpoint),
+          headers: {
+            'Authorization': 'Bearer $accessToken',
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode({
+            'name': name,
+            'folder': <String, dynamic>{},
+            '@microsoft.graph.conflictBehavior': 'rename',
+          }),
+        )
+        .timeout(
+          const Duration(seconds: 20),
+          onTimeout: () => throw TimeoutException(
+            'OneDrive folder creation timed out after 20 seconds',
+          ),
+        );
+
+    if (response.statusCode != 201 && response.statusCode != 200) {
+      throw Exception(
+        'Failed to create OneDrive folder (${response.statusCode}): '
+        '${response.body}',
+      );
+    }
+
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    return CloudFolder(
+      id: data['id'] as String,
+      name: (data['name'] as String?) ?? name,
+    );
   }
 
   // --------------------------------------------------------------------------
@@ -479,11 +586,11 @@ class OAuthService {
   Map<String, String> buildRcloneConfig({
     required String provider,
     required OAuthTokens tokens,
-    String? driveId,        // OneDrive
-    String? driveType,      // OneDrive
-    String? r2AccessKey,    // R2
-    String? r2SecretKey,    // R2
-    String? r2AccountId,    // R2
+    String? driveId, // OneDrive
+    String? driveType, // OneDrive
+    String? r2AccessKey, // R2
+    String? r2SecretKey, // R2
+    String? r2AccountId, // R2
     String? r2SessionToken, // R2 (temporary credentials only)
   }) {
     switch (provider) {

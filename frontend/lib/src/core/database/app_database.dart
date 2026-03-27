@@ -16,8 +16,7 @@ class Repositories extends Table {
   TextColumn get rcloneConfig => text().nullable()();
   TextColumn get type => text().withDefault(const Constant('local'))();
   TextColumn get remoteName => text().withDefault(const Constant(''))();
-  TextColumn get defaultCompression =>
-      text().withDefault(const Constant(''))();
+  TextColumn get defaultCompression => text().withDefault(const Constant(''))();
 
   @override
   Set<Column<Object>> get primaryKey => {id};
@@ -43,12 +42,49 @@ class SyncSessions extends Table {
   Set<Column<Object>> get primaryKey => {id};
 }
 
-@DriftDatabase(tables: [Repositories, AppPreferences, SyncSessions])
+class RepositorySnapshotRecords extends Table {
+  @override
+  String get tableName => 'repository_snapshot_caches';
+
+  TextColumn get repositoryId => text()();
+  TextColumn get snapshotIdsFingerprint => text()();
+  TextColumn get summariesJson => text()();
+  TextColumn get statsJson => text()();
+  IntColumn get lastFetchedAt => integer()();
+  IntColumn get lastValidatedAt => integer()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {repositoryId};
+}
+
+class SnapshotDirectoryRecords extends Table {
+  @override
+  String get tableName => 'snapshot_directory_caches';
+
+  TextColumn get repositoryId => text()();
+  TextColumn get snapshotId => text()();
+  TextColumn get path => text()();
+  TextColumn get entriesJson => text()();
+  IntColumn get lastFetchedAt => integer()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {repositoryId, snapshotId, path};
+}
+
+@DriftDatabase(
+  tables: [
+    Repositories,
+    AppPreferences,
+    SyncSessions,
+    RepositorySnapshotRecords,
+    SnapshotDirectoryRecords,
+  ],
+)
 class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(_openConnection());
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -60,22 +96,41 @@ class AppDatabase extends _$AppDatabase {
     },
     onUpgrade: (migrator, from, to) async {
       if (from < 2) {
-        await customStatement('''
-          CREATE TABLE IF NOT EXISTS sync_sessions (
-            id INTEGER NOT NULL PRIMARY KEY,
-            server_url TEXT NOT NULL,
-            token TEXT,
-            user_id TEXT,
-            email TEXT,
-            expires_at INTEGER
-          )
-        ''');
+        await migrator.createTable(syncSessions);
         await customStatement(
           "INSERT OR IGNORE INTO sync_sessions (id, server_url) VALUES (1, 'http://localhost:8080')",
         );
       }
+      if (from < 3) {
+        final repositoryColumns = await _getColumnNames('repositories');
+
+        if (!repositoryColumns.contains('rclone_config')) {
+          await migrator.addColumn(repositories, repositories.rcloneConfig);
+        }
+        if (!repositoryColumns.contains('type')) {
+          await migrator.addColumn(repositories, repositories.type);
+        }
+        if (!repositoryColumns.contains('remote_name')) {
+          await migrator.addColumn(repositories, repositories.remoteName);
+        }
+        if (!repositoryColumns.contains('default_compression')) {
+          await migrator.addColumn(
+            repositories,
+            repositories.defaultCompression,
+          );
+        }
+      }
+      if (from < 4) {
+        await migrator.createTable(repositorySnapshotRecords);
+        await migrator.createTable(snapshotDirectoryRecords);
+      }
     },
   );
+
+  Future<Set<String>> _getColumnNames(String tableName) async {
+    final rows = await customSelect('PRAGMA table_info("$tableName")').get();
+    return rows.map((row) => row.data['name']).whereType<String>().toSet();
+  }
 }
 
 QueryExecutor _openConnection() {

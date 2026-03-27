@@ -1,15 +1,24 @@
+import 'dart:async';
 import 'dart:collection';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:open_file/open_file.dart';
 
 import '../../../core/ffi/repository.dart';
+import '../../dashboard/data/repository_metadata_cache_service.dart';
+import '../../dashboard/domain/repository_config.dart';
 
 enum SnapshotBrowserViewType { list, compact, grid }
 
 enum SnapshotBrowserSortOption { nameAsc, nameDesc, sizeAsc, sizeDesc }
+
+void _snapshotBrowserLog(String message) {
+  if (!kDebugMode) return;
+  debugPrint('[SnapshotBrowser] $message');
+}
 
 /// Browses the contents of a single restic snapshot stored in an rclone
 /// backend.  The tree is navigated lazily — each directory is fetched on
@@ -18,12 +27,14 @@ class SnapshotBrowserScreen extends ConsumerStatefulWidget {
   final String snapshotID;
   final String password;
   final String snapshotLabel; // short human-readable id for the AppBar
+  final RepositoryConfig repository;
 
   const SnapshotBrowserScreen({
     super.key,
     required this.snapshotID,
     required this.password,
     required this.snapshotLabel,
+    required this.repository,
   });
 
   @override
@@ -32,25 +43,39 @@ class SnapshotBrowserScreen extends ConsumerStatefulWidget {
 }
 
 class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
-  static const _maxParallelFolderPrefetches = 4;
+  late final FFIRepository _ffiRepository;
+  late final RepositoryMetadataStore _dataStore;
+  bool _disposed = false;
+  Future<void>? _connectFuture;
+  String? _connectKey;
 
-  // Stack of directory paths; '/' is the root.
   final List<String> _pathStack = ['/'];
+  final LinkedHashMap<String, List<Map<String, dynamic>>> _loadedEntriesByPath =
+      LinkedHashMap();
+  final Map<String, Future<List<Map<String, dynamic>>>> _inFlightLoads = {};
+  final Map<String, Object> _loadErrors = {};
+  final Set<String> _loadingPaths = {};
+  final Set<String> _extracting = {};
 
-  // Cache: snapshot|path -> entries (avoids re-fetching on back navigation).
-  final Map<String, Future<List<Map<String, dynamic>>>> _cache = {};
-  final Map<String, List<Map<String, dynamic>>> _resolvedEntries = {};
-  final Set<String> _prefetchInFlight = {};
-  final Set<String> _folderSkeletons = {};
-  final ListQueue<({String key, String path})> _prefetchQueue = ListQueue();
-  int _activePrefetches = 0;
+  SnapshotBrowserViewType _viewType = SnapshotBrowserViewType.list;
+  SnapshotBrowserSortOption _sortOption = SnapshotBrowserSortOption.nameAsc;
 
   String get _currentPath => _pathStack.last;
 
-  // Tracks which file is being extracted so we can show a per-tile spinner.
-  final Set<String> _extracting = {};
-  SnapshotBrowserViewType _viewType = SnapshotBrowserViewType.list;
-  SnapshotBrowserSortOption _sortOption = SnapshotBrowserSortOption.nameAsc;
+  @override
+  void initState() {
+    super.initState();
+    _ffiRepository = ref.read(ffiRepositoryProvider);
+    _dataStore = ref.read(repositoryMetadataStoreProvider);
+    _loadDirectory('/');
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _loadingPaths.clear();
+    super.dispose();
+  }
 
   @override
   void didUpdateWidget(covariant SnapshotBrowserScreen oldWidget) {
@@ -60,6 +85,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       _pathStack
         ..clear()
         ..add('/');
+      _loadDirectory('/');
     }
   }
 
@@ -85,184 +111,230 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
 
   void _invalidateSnapshotCache(String snapshotID) {
     final prefix = '$snapshotID|';
-    _cache.removeWhere((key, _) => key.startsWith(prefix));
-    _resolvedEntries.removeWhere((key, _) => key.startsWith(prefix));
-    _prefetchInFlight.removeWhere((key) => key.startsWith(prefix));
-    _folderSkeletons.removeWhere((key) => key.startsWith(prefix));
-    _prefetchQueue.removeWhere((item) => item.key.startsWith(prefix));
+    _loadedEntriesByPath.removeWhere((key, _) => key.startsWith(prefix));
+    _inFlightLoads.removeWhere((key, _) => key.startsWith(prefix));
+    _loadErrors.removeWhere((key, _) => key.startsWith(prefix));
+    _loadingPaths.removeWhere((key) => key.startsWith(prefix));
   }
 
   void _invalidateCurrentPathCache() {
     final normalized = _normalizePath(_currentPath);
     final prefix = '$normalized/';
-    _cache.removeWhere((key, _) {
-      if (!key.startsWith('${widget.snapshotID}|')) {
+    final snapshotPrefix = '${widget.snapshotID}|';
+
+    bool matchesCurrentSubtree(String key) {
+      if (!key.startsWith(snapshotPrefix)) {
         return false;
       }
-      final path = key.substring(widget.snapshotID.length + 1);
+      final path = key.substring(snapshotPrefix.length);
       return path == normalized || path.startsWith(prefix);
-    });
-    _resolvedEntries.removeWhere((key, _) {
-      if (!key.startsWith('${widget.snapshotID}|')) {
-        return false;
-      }
-      final path = key.substring(widget.snapshotID.length + 1);
-      return path == normalized || path.startsWith(prefix);
-    });
-    _prefetchInFlight.removeWhere((key) {
-      if (!key.startsWith('${widget.snapshotID}|')) {
-        return false;
-      }
-      final path = key.substring(widget.snapshotID.length + 1);
-      return path == normalized || path.startsWith(prefix);
-    });
-    _folderSkeletons.removeWhere((key) {
-      if (!key.startsWith('${widget.snapshotID}|')) {
-        return false;
-      }
-      final path = key.substring(widget.snapshotID.length + 1);
-      return path == normalized || path.startsWith(prefix);
-    });
-    _prefetchQueue.removeWhere((item) {
-      if (!item.key.startsWith('${widget.snapshotID}|')) {
-        return false;
-      }
-      final path = item.key.substring(widget.snapshotID.length + 1);
-      return path == normalized || path.startsWith(prefix);
-    });
+    }
+
+    _loadedEntriesByPath.removeWhere((key, _) => matchesCurrentSubtree(key));
+    _inFlightLoads.removeWhere((key, _) => matchesCurrentSubtree(key));
+    _loadErrors.removeWhere((key, _) => matchesCurrentSubtree(key));
+    _loadingPaths.removeWhere((key) => matchesCurrentSubtree(key));
   }
 
-  Future<List<Map<String, dynamic>>> _listDir(String path) {
+  List<Map<String, dynamic>>? _getLoadedEntries(String key) {
+    final entries = _loadedEntriesByPath.remove(key);
+    if (entries == null) {
+      return null;
+    }
+    _loadedEntriesByPath[key] = entries;
+    return entries;
+  }
+
+  void _storeLoadedEntries(String key, List<Map<String, dynamic>> entries) {
+    _loadedEntriesByPath.remove(key);
+    _loadedEntriesByPath[key] = entries;
+  }
+
+  Future<List<Map<String, dynamic>>> _loadDirectory(
+    String path, {
+    bool forceRefresh = false,
+  }) {
+    if (_disposed) {
+      return Future.value(const []);
+    }
+
     final normalizedPath = _normalizePath(path);
     final key = _cacheKey(normalizedPath);
-    final cachedEntries = _resolvedEntries[key];
-    if (cachedEntries != null) {
-      return Future.value(cachedEntries);
-    }
-    return _cache.putIfAbsent(
-      key,
-      () => ref
-          .read(ffiRepositoryProvider)
-          .listDir(widget.snapshotID, normalizedPath, widget.password)
-          .then((entries) {
-            _resolvedEntries[key] = entries;
-            _prefetchChildDirs(normalizedPath, entries);
-            return entries;
-          }).catchError((error) {
-            _cache.remove(key);
-            throw error;
-          }),
-    );
-  }
 
-  void _prefetchChildDirs(
-    String parentPath,
-    List<Map<String, dynamic>> entries,
-  ) {
-    var shouldRebuild = false;
-    for (final entry in entries) {
-      if ((entry['type'] as String? ?? '') != 'dir') continue;
-      final name = entry['name'] as String? ?? '';
-      if (name.isEmpty) continue;
-      final childPath = parentPath == '/' ? '/$name' : '$parentPath/$name';
-      final normalizedChildPath = _normalizePath(childPath);
-      final key = _cacheKey(normalizedChildPath);
-      final alreadyQueued = _prefetchQueue.any((item) => item.key == key);
-      if (_cache.containsKey(key) || _prefetchInFlight.contains(key) || alreadyQueued) {
-        continue;
-      }
-      _folderSkeletons.add(key);
-      _prefetchQueue.add((key: key, path: normalizedChildPath));
-      shouldRebuild = true;
+    if (forceRefresh) {
+      _loadedEntriesByPath.remove(key);
+      _inFlightLoads.remove(key);
+      _loadErrors.remove(key);
     }
 
-    _drainPrefetchQueue();
-    if (shouldRebuild && mounted) {
+    final loadedEntries = _getLoadedEntries(key);
+    if (loadedEntries != null) {
+      _snapshotBrowserLog(
+        'loadDirectory loaded path=$normalizedPath entries=${loadedEntries.length}',
+      );
+      return Future.value(loadedEntries);
+    }
+
+    final inFlight = _inFlightLoads[key];
+    if (inFlight != null) {
+      _snapshotBrowserLog(
+        'loadDirectory joined in-flight path=$normalizedPath',
+      );
+      return inFlight;
+    }
+
+    final stopwatch = Stopwatch()..start();
+    _snapshotBrowserLog('loadDirectory start path=$normalizedPath');
+
+    _loadErrors.remove(key);
+    _loadingPaths.add(key);
+    if (mounted) {
       setState(() {});
     }
-  }
 
-  void _drainPrefetchQueue() {
-    while (_activePrefetches < _maxParallelFolderPrefetches &&
-        _prefetchQueue.isNotEmpty) {
-      final next = _prefetchQueue.removeFirst();
-      if (_cache.containsKey(next.key) || _prefetchInFlight.contains(next.key)) {
-        continue;
-      }
+    final future =
+        Future<List<Map<String, dynamic>>>(() async {
+              if (!forceRefresh) {
+                final storedEntries = await _dataStore.readDirectoryEntries(
+                  widget.repository.id,
+                  widget.snapshotID,
+                  normalizedPath,
+                );
+                if (storedEntries != null) {
+                  _snapshotBrowserLog(
+                    'loadDirectory stored-data path=$normalizedPath entries=${storedEntries.length}',
+                  );
+                  return storedEntries;
+                }
+              } else {
+                await _dataStore.removeDirectoryEntries(
+                  widget.repository.id,
+                  widget.snapshotID,
+                  normalizedPath,
+                );
+              }
 
-      _activePrefetches += 1;
-      _prefetchInFlight.add(next.key);
-      final future = ref
-          .read(ffiRepositoryProvider)
-          .listDir(widget.snapshotID, next.path, widget.password)
-          .then((childEntries) {
-            _resolvedEntries[next.key] = childEntries;
-            _prefetchChildDirs(next.path, childEntries);
-            _prefetchInFlight.remove(next.key);
-            _folderSkeletons.remove(next.key);
-            _activePrefetches -= 1;
-            if (mounted) {
-              setState(() {});
-            }
-            _drainPrefetchQueue();
-            return childEntries;
-          }).catchError((error) {
-            _prefetchInFlight.remove(next.key);
-            _folderSkeletons.remove(next.key);
-            _cache.remove(next.key);
-            _activePrefetches -= 1;
-            if (mounted) {
-              setState(() {});
-            }
-            _drainPrefetchQueue();
-            throw error;
-          });
-      _cache[next.key] = future;
-    }
+              await _ensureConnected();
+              final entries = await _ffiRepository.listDir(
+                widget.snapshotID,
+                normalizedPath,
+                widget.password,
+              );
+              await _dataStore.writeDirectoryEntries(
+                widget.repository.id,
+                widget.snapshotID,
+                normalizedPath,
+                entries,
+              );
+              return entries;
+            })
+            .then((entries) {
+              if (_disposed) {
+                return const <Map<String, dynamic>>[];
+              }
+              _storeLoadedEntries(key, entries);
+              _loadingPaths.remove(key);
+              _loadErrors.remove(key);
+              _snapshotBrowserLog(
+                'loadDirectory done path=$normalizedPath entries=${entries.length} elapsed=${stopwatch.elapsedMilliseconds}ms',
+              );
+              if (mounted) {
+                setState(() {});
+              }
+              return entries;
+            })
+            .catchError((error) {
+              _loadErrors[key] = error;
+              _loadingPaths.remove(key);
+              _snapshotBrowserLog(
+                'loadDirectory failed path=$normalizedPath elapsed=${stopwatch.elapsedMilliseconds}ms error=$error',
+              );
+              if (mounted) {
+                setState(() {});
+              }
+              throw error;
+            })
+            .whenComplete(() {
+              _inFlightLoads.remove(key);
+            });
+
+    _inFlightLoads[key] = future;
+    return future;
   }
 
   bool _isFolderLoading(String fullPath) {
-    return _folderSkeletons.contains(_cacheKey(fullPath));
+    return _loadingPaths.contains(_cacheKey(fullPath));
   }
 
-  Future<void> _pushDir(String name) async {
+  void _pushDir(String name) {
     final next = _currentPath == '/' ? '/$name' : '$_currentPath/$name';
-    final nextKey = _cacheKey(next);
-    final cachedEntries = _resolvedEntries[nextKey];
-    if (cachedEntries != null) {
-      _prefetchChildDirs(next, cachedEntries);
-      if (mounted) {
-        setState(() => _pathStack.add(next));
+
+    if (mounted) {
+      setState(() => _pathStack.add(next));
+    }
+
+    _loadDirectory(next).catchError((error) {
+      if (!mounted) {
+        return const <Map<String, dynamic>>[];
       }
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Failed to open folder: $error')));
+      return const <Map<String, dynamic>>[];
+    });
+  }
+
+  void _jumpToPath(String path) {
+    final normalizedPath = _normalizePath(path);
+    if (_currentPath == normalizedPath) {
       return;
     }
 
-    try {
-      await _listDir(next);
-      if (!mounted) return;
-      setState(() => _pathStack.add(next));
-    } on Exception catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed to open folder: $error')),
-      );
+    final nextStack = <String>['/'];
+    if (normalizedPath != '/') {
+      var current = '';
+      for (final segment
+          in normalizedPath.split('/').where((s) => s.isNotEmpty)) {
+        current += '/$segment';
+        nextStack.add(current);
+      }
     }
+
+    if (mounted) {
+      setState(() {
+        _pathStack
+          ..clear()
+          ..addAll(nextStack);
+      });
+    }
+    _loadDirectory(
+      normalizedPath,
+    ).catchError((_) => const <Map<String, dynamic>>[]);
   }
 
   bool _onPop() {
     if (_pathStack.length > 1) {
+      final parentPath = _pathStack[_pathStack.length - 2];
       setState(() => _pathStack.removeLast());
+      _loadDirectory(
+        parentPath,
+      ).catchError((_) => const <Map<String, dynamic>>[]);
       return false;
     }
     return true;
   }
 
   Future<void> _openFile(String name, String fullPath) async {
+    if (_disposed) return;
     setState(() => _extracting.add(fullPath));
     try {
-      final localPath = await ref
-          .read(ffiRepositoryProvider)
-          .extractFile(widget.snapshotID, fullPath, widget.password);
+      await _ensureConnected();
+      if (_disposed) return;
+      final localPath = await _ffiRepository.extractFile(
+        widget.snapshotID,
+        fullPath,
+        widget.password,
+      );
 
       if (!mounted) return;
 
@@ -283,7 +355,9 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         context,
       ).showSnackBar(SnackBar(content: Text('Failed to extract file: $error')));
     } finally {
-      if (mounted) setState(() => _extracting.remove(fullPath));
+      if (mounted) {
+        setState(() => _extracting.remove(fullPath));
+      }
     }
   }
 
@@ -298,6 +372,95 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       'heic',
       'svg',
     }.contains(ext);
+  }
+
+  Future<void> _ensureConnected() {
+    if (_disposed) {
+      return Future.value();
+    }
+
+    final repository = widget.repository;
+    final effectiveRemote = repository.remoteName.isNotEmpty
+        ? repository.remoteName
+        : (repository.type == 'local' ? '' : repository.type);
+    final normalizedRemote = effectiveRemote.trim();
+    final normalizedPath = repository.path.trim();
+    if (_ffiRepository.isConnectedTo(normalizedRemote, normalizedPath)) {
+      _snapshotBrowserLog(
+        'ensureConnected cache-hit remote=$normalizedRemote path=$normalizedPath',
+      );
+      return Future.value();
+    }
+
+    final connectionKey = '$normalizedRemote|$normalizedPath';
+    final inFlight = _connectFuture;
+    if (inFlight != null && _connectKey == connectionKey) {
+      _snapshotBrowserLog(
+        'ensureConnected joined in-flight remote=$normalizedRemote path=$normalizedPath',
+      );
+      return inFlight;
+    }
+
+    final stopwatch = Stopwatch()..start();
+    _snapshotBrowserLog(
+      'ensureConnected start remote=$normalizedRemote path=$normalizedPath',
+    );
+    late final Future<void> future;
+    future = _ffiRepository
+        .connectWithStoredConfig(
+          effectiveRemote,
+          repository.path,
+          serializedRemoteConfig: repository.rcloneConfig,
+        )
+        .then((_) {
+          _snapshotBrowserLog(
+            'ensureConnected done remote=$normalizedRemote path=$normalizedPath elapsed=${stopwatch.elapsedMilliseconds}ms',
+          );
+        })
+        .whenComplete(() {
+          if (identical(_connectFuture, future)) {
+            _connectFuture = null;
+            _connectKey = null;
+          }
+        });
+    _connectFuture = future;
+    _connectKey = connectionKey;
+    return future;
+  }
+
+  bool _isPathLoading(String path) {
+    return _loadingPaths.contains(_cacheKey(path));
+  }
+
+  Widget _buildCurrentDirectoryBody(ColorScheme cs, ThemeData theme) {
+    final currentKey = _cacheKey(_currentPath);
+    final loadedEntries = _getLoadedEntries(currentKey);
+    if (loadedEntries != null) {
+      return _buildDirectoryContent(loadedEntries, cs, theme);
+    }
+
+    final error = _loadErrors[currentKey];
+    if (error != null) {
+      return _buildDirectoryError(error, cs, theme);
+    }
+
+    if (!_isPathLoading(_currentPath)) {
+      _loadDirectory(
+        _currentPath,
+      ).catchError((_) => const <Map<String, dynamic>>[]);
+    }
+    return _buildDirectorySkeleton(cs);
+  }
+
+  void _retryCurrentPath() {
+    _invalidateCurrentPathCache();
+    _loadDirectory(
+      _currentPath,
+      forceRefresh: true,
+    ).catchError((_) => const <Map<String, dynamic>>[]);
+    if (mounted) {
+      setState(() {});
+    }
   }
 
   Future<void> _showImagePreview(String localPath, String name) async {
@@ -503,9 +666,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                   _PathSegment(
                     label: '/',
                     onTap: _pathStack.length > 1
-                        ? () => setState(
-                            () => _pathStack.removeRange(1, _pathStack.length),
-                          )
+                        ? () => _jumpToPath('/')
                         : null,
                   ),
                   for (var index = 0; index < segments.length; index++) ...[
@@ -521,14 +682,9 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                       label: segments[index],
                       onTap: index == segments.length - 1
                           ? null
-                          : () {
-                              setState(() {
-                                _pathStack.removeRange(
-                                  index + 2,
-                                  _pathStack.length,
-                                );
-                              });
-                            },
+                          : () => _jumpToPath(
+                              '/${segments.take(index + 1).join('/')}',
+                            ),
                     ),
                   ],
                 ],
@@ -634,17 +790,17 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         ),
         title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
         subtitle: isFolderLoading
-          ? const _TileSkeletonLines(compact: true)
-          : type == 'dir'
-          ? const Text('Folder')
-          : Text(_fmtSize(entry['size'])),
+            ? const _TileSkeletonLines(compact: true)
+            : type == 'dir'
+            ? const Text('Folder')
+            : Text(_fmtSize(entry['size'])),
         trailing: type == 'dir'
-          ? isFolderLoading
-            ? const _TileTrailingSkeleton()
-            : Icon(
-              Icons.chevron_right_rounded,
-              color: cs.onSurface.withValues(alpha: 0.35),
-              )
+            ? isFolderLoading
+                  ? const _TileTrailingSkeleton()
+                  : Icon(
+                      Icons.chevron_right_rounded,
+                      color: cs.onSurface.withValues(alpha: 0.35),
+                    )
             : Text(
                 _fmtSize(entry['size']),
                 style: TextStyle(
@@ -724,9 +880,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
               else
                 Text(
                   type == 'dir' ? 'Folder' : _fmtSize(entry['size']),
-                  style: TextStyle(
-                    color: cs.onSurface.withValues(alpha: 0.65),
-                  ),
+                  style: TextStyle(color: cs.onSurface.withValues(alpha: 0.65)),
                 ),
             ],
           ),
@@ -735,51 +889,46 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     );
   }
 
+  Widget _buildDirectoryError(Object error, ColorScheme cs, ThemeData theme) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.error_outline_rounded, size: 32, color: cs.error),
+            const SizedBox(height: 10),
+            Text(
+              'Unable to load this folder',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '$error',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: cs.onSurface.withValues(alpha: 0.62),
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 12),
+            TextButton.icon(
+              onPressed: _retryCurrentPath,
+              icon: const Icon(Icons.refresh_rounded),
+              label: const Text('Retry'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildDirectoryContent(
-    AsyncSnapshot<List<Map<String, dynamic>>> snapshot,
+    List<Map<String, dynamic>> entries,
     ColorScheme cs,
     ThemeData theme,
   ) {
-    if (snapshot.connectionState == ConnectionState.waiting) {
-      return _buildDirectorySkeleton(cs);
-    }
-
-    if (snapshot.hasError) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.error_outline_rounded, size: 32, color: cs.error),
-              const SizedBox(height: 10),
-              Text(
-                'Unable to load this folder',
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                '${snapshot.error}',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: cs.onSurface.withValues(alpha: 0.62),
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 12),
-              TextButton.icon(
-                onPressed: () => setState(_invalidateCurrentPathCache),
-                icon: const Icon(Icons.refresh_rounded),
-                label: const Text('Retry'),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    final entries = snapshot.data ?? [];
     if (entries.isEmpty) {
       return Center(
         child: Column(
@@ -895,8 +1044,6 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final theme = Theme.of(context);
-    final currentKey = _cacheKey(_currentPath);
-    final cachedEntries = _resolvedEntries[currentKey];
     return PopScope(
       canPop: _pathStack.length <= 1,
       onPopInvokedWithResult: (didPop, _) {
@@ -931,47 +1078,13 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                 )
               : null,
         ),
-        body: cachedEntries != null
-            ? Column(
-                children: [
-                  _buildPathRow(cs, theme),
-                  Expanded(
-                    child: _buildResolvedDirectoryContent(
-                      cachedEntries,
-                      cs,
-                      theme,
-                    ),
-                  ),
-                ],
-              )
-            : FutureBuilder<List<Map<String, dynamic>>>(
-                future: _listDir(_currentPath),
-                builder: (context, snapshot) {
-                  return Column(
-                    children: [
-                      _buildPathRow(cs, theme),
-                      Expanded(
-                        child: _buildDirectoryContent(snapshot, cs, theme),
-                      ),
-                    ],
-                  );
-                },
-              ),
+        body: Column(
+          children: [
+            _buildPathRow(cs, theme),
+            Expanded(child: _buildCurrentDirectoryBody(cs, theme)),
+          ],
+        ),
       ),
-    );
-  }
-}
-
-extension on _SnapshotBrowserScreenState {
-  Widget _buildResolvedDirectoryContent(
-    List<Map<String, dynamic>> entries,
-    ColorScheme cs,
-    ThemeData theme,
-  ) {
-    return _buildDirectoryContent(
-      AsyncSnapshot.withData(ConnectionState.done, entries),
-      cs,
-      theme,
     );
   }
 }
