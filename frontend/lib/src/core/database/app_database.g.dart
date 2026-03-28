@@ -1205,7 +1205,7 @@ class $RepositorySnapshotRecordsTable extends RepositorySnapshotRecords
   String get aliasedName => _alias ?? actualTableName;
   @override
   String get actualTableName => $name;
-  static const String $name = 'repository_snapshot_caches';
+  static const String $name = 'repository_snapshot_store';
   @override
   VerificationContext validateIntegrity(
     Insertable<RepositorySnapshotRecord> instance, {
@@ -1653,7 +1653,7 @@ class $SnapshotDirectoryRecordsTable extends SnapshotDirectoryRecords
   String get aliasedName => _alias ?? actualTableName;
   @override
   String get actualTableName => $name;
-  static const String $name = 'snapshot_directory_caches';
+  static const String $name = 'snapshot_directory_store';
   @override
   VerificationContext validateIntegrity(
     Insertable<SnapshotDirectoryRecord> instance, {
@@ -1972,6 +1972,621 @@ class SnapshotDirectoryRecordsCompanion
   }
 }
 
+class $RepositoryStatsRecordsTable extends RepositoryStatsRecords
+    with TableInfo<$RepositoryStatsRecordsTable, RepositoryStatsRecord> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $RepositoryStatsRecordsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _repositoryIdMeta = const VerificationMeta(
+    'repositoryId',
+  );
+  @override
+  late final GeneratedColumn<String> repositoryId = GeneratedColumn<String>(
+    'repository_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _totalSizeBytesMeta = const VerificationMeta(
+    'totalSizeBytes',
+  );
+  @override
+  late final GeneratedColumn<int> totalSizeBytes = GeneratedColumn<int>(
+    'total_size_bytes',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _totalFileCountMeta = const VerificationMeta(
+    'totalFileCount',
+  );
+  @override
+  late final GeneratedColumn<int> totalFileCount = GeneratedColumn<int>(
+    'total_file_count',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _totalBlobCountMeta = const VerificationMeta(
+    'totalBlobCount',
+  );
+  @override
+  late final GeneratedColumn<int> totalBlobCount = GeneratedColumn<int>(
+    'total_blob_count',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _snapshotsCountMeta = const VerificationMeta(
+    'snapshotsCount',
+  );
+  @override
+  late final GeneratedColumn<int> snapshotsCount = GeneratedColumn<int>(
+    'snapshots_count',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _totalUncompressedSizeBytesMeta =
+      const VerificationMeta('totalUncompressedSizeBytes');
+  @override
+  late final GeneratedColumn<int> totalUncompressedSizeBytes =
+      GeneratedColumn<int>(
+        'total_uncompressed_size_bytes',
+        aliasedName,
+        false,
+        type: DriftSqlType.int,
+        requiredDuringInsert: false,
+        defaultValue: const Constant(0),
+      );
+  static const VerificationMeta _compressionSpaceSavingMeta =
+      const VerificationMeta('compressionSpaceSaving');
+  @override
+  late final GeneratedColumn<double> compressionSpaceSaving =
+      GeneratedColumn<double>(
+        'compression_space_saving',
+        aliasedName,
+        false,
+        type: DriftSqlType.double,
+        requiredDuringInsert: false,
+        defaultValue: const Constant(0.0),
+      );
+  static const VerificationMeta _compressionRatioMeta = const VerificationMeta(
+    'compressionRatio',
+  );
+  @override
+  late final GeneratedColumn<double> compressionRatio = GeneratedColumn<double>(
+    'compression_ratio',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0.0),
+  );
+  static const VerificationMeta _fetchedAtMeta = const VerificationMeta(
+    'fetchedAt',
+  );
+  @override
+  late final GeneratedColumn<int> fetchedAt = GeneratedColumn<int>(
+    'fetched_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    repositoryId,
+    totalSizeBytes,
+    totalFileCount,
+    totalBlobCount,
+    snapshotsCount,
+    totalUncompressedSizeBytes,
+    compressionSpaceSaving,
+    compressionRatio,
+    fetchedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'repository_stats_store';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<RepositoryStatsRecord> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('repository_id')) {
+      context.handle(
+        _repositoryIdMeta,
+        repositoryId.isAcceptableOrUnknown(
+          data['repository_id']!,
+          _repositoryIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_repositoryIdMeta);
+    }
+    if (data.containsKey('total_size_bytes')) {
+      context.handle(
+        _totalSizeBytesMeta,
+        totalSizeBytes.isAcceptableOrUnknown(
+          data['total_size_bytes']!,
+          _totalSizeBytesMeta,
+        ),
+      );
+    }
+    if (data.containsKey('total_file_count')) {
+      context.handle(
+        _totalFileCountMeta,
+        totalFileCount.isAcceptableOrUnknown(
+          data['total_file_count']!,
+          _totalFileCountMeta,
+        ),
+      );
+    }
+    if (data.containsKey('total_blob_count')) {
+      context.handle(
+        _totalBlobCountMeta,
+        totalBlobCount.isAcceptableOrUnknown(
+          data['total_blob_count']!,
+          _totalBlobCountMeta,
+        ),
+      );
+    }
+    if (data.containsKey('snapshots_count')) {
+      context.handle(
+        _snapshotsCountMeta,
+        snapshotsCount.isAcceptableOrUnknown(
+          data['snapshots_count']!,
+          _snapshotsCountMeta,
+        ),
+      );
+    }
+    if (data.containsKey('total_uncompressed_size_bytes')) {
+      context.handle(
+        _totalUncompressedSizeBytesMeta,
+        totalUncompressedSizeBytes.isAcceptableOrUnknown(
+          data['total_uncompressed_size_bytes']!,
+          _totalUncompressedSizeBytesMeta,
+        ),
+      );
+    }
+    if (data.containsKey('compression_space_saving')) {
+      context.handle(
+        _compressionSpaceSavingMeta,
+        compressionSpaceSaving.isAcceptableOrUnknown(
+          data['compression_space_saving']!,
+          _compressionSpaceSavingMeta,
+        ),
+      );
+    }
+    if (data.containsKey('compression_ratio')) {
+      context.handle(
+        _compressionRatioMeta,
+        compressionRatio.isAcceptableOrUnknown(
+          data['compression_ratio']!,
+          _compressionRatioMeta,
+        ),
+      );
+    }
+    if (data.containsKey('fetched_at')) {
+      context.handle(
+        _fetchedAtMeta,
+        fetchedAt.isAcceptableOrUnknown(data['fetched_at']!, _fetchedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_fetchedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {repositoryId};
+  @override
+  RepositoryStatsRecord map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return RepositoryStatsRecord(
+      repositoryId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}repository_id'],
+      )!,
+      totalSizeBytes: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}total_size_bytes'],
+      )!,
+      totalFileCount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}total_file_count'],
+      )!,
+      totalBlobCount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}total_blob_count'],
+      )!,
+      snapshotsCount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}snapshots_count'],
+      )!,
+      totalUncompressedSizeBytes: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}total_uncompressed_size_bytes'],
+      )!,
+      compressionSpaceSaving: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}compression_space_saving'],
+      )!,
+      compressionRatio: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}compression_ratio'],
+      )!,
+      fetchedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}fetched_at'],
+      )!,
+    );
+  }
+
+  @override
+  $RepositoryStatsRecordsTable createAlias(String alias) {
+    return $RepositoryStatsRecordsTable(attachedDatabase, alias);
+  }
+}
+
+class RepositoryStatsRecord extends DataClass
+    implements Insertable<RepositoryStatsRecord> {
+  final String repositoryId;
+  final int totalSizeBytes;
+  final int totalFileCount;
+  final int totalBlobCount;
+  final int snapshotsCount;
+  final int totalUncompressedSizeBytes;
+  final double compressionSpaceSaving;
+  final double compressionRatio;
+  final int fetchedAt;
+  const RepositoryStatsRecord({
+    required this.repositoryId,
+    required this.totalSizeBytes,
+    required this.totalFileCount,
+    required this.totalBlobCount,
+    required this.snapshotsCount,
+    required this.totalUncompressedSizeBytes,
+    required this.compressionSpaceSaving,
+    required this.compressionRatio,
+    required this.fetchedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['repository_id'] = Variable<String>(repositoryId);
+    map['total_size_bytes'] = Variable<int>(totalSizeBytes);
+    map['total_file_count'] = Variable<int>(totalFileCount);
+    map['total_blob_count'] = Variable<int>(totalBlobCount);
+    map['snapshots_count'] = Variable<int>(snapshotsCount);
+    map['total_uncompressed_size_bytes'] = Variable<int>(
+      totalUncompressedSizeBytes,
+    );
+    map['compression_space_saving'] = Variable<double>(compressionSpaceSaving);
+    map['compression_ratio'] = Variable<double>(compressionRatio);
+    map['fetched_at'] = Variable<int>(fetchedAt);
+    return map;
+  }
+
+  RepositoryStatsRecordsCompanion toCompanion(bool nullToAbsent) {
+    return RepositoryStatsRecordsCompanion(
+      repositoryId: Value(repositoryId),
+      totalSizeBytes: Value(totalSizeBytes),
+      totalFileCount: Value(totalFileCount),
+      totalBlobCount: Value(totalBlobCount),
+      snapshotsCount: Value(snapshotsCount),
+      totalUncompressedSizeBytes: Value(totalUncompressedSizeBytes),
+      compressionSpaceSaving: Value(compressionSpaceSaving),
+      compressionRatio: Value(compressionRatio),
+      fetchedAt: Value(fetchedAt),
+    );
+  }
+
+  factory RepositoryStatsRecord.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return RepositoryStatsRecord(
+      repositoryId: serializer.fromJson<String>(json['repositoryId']),
+      totalSizeBytes: serializer.fromJson<int>(json['totalSizeBytes']),
+      totalFileCount: serializer.fromJson<int>(json['totalFileCount']),
+      totalBlobCount: serializer.fromJson<int>(json['totalBlobCount']),
+      snapshotsCount: serializer.fromJson<int>(json['snapshotsCount']),
+      totalUncompressedSizeBytes: serializer.fromJson<int>(
+        json['totalUncompressedSizeBytes'],
+      ),
+      compressionSpaceSaving: serializer.fromJson<double>(
+        json['compressionSpaceSaving'],
+      ),
+      compressionRatio: serializer.fromJson<double>(json['compressionRatio']),
+      fetchedAt: serializer.fromJson<int>(json['fetchedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'repositoryId': serializer.toJson<String>(repositoryId),
+      'totalSizeBytes': serializer.toJson<int>(totalSizeBytes),
+      'totalFileCount': serializer.toJson<int>(totalFileCount),
+      'totalBlobCount': serializer.toJson<int>(totalBlobCount),
+      'snapshotsCount': serializer.toJson<int>(snapshotsCount),
+      'totalUncompressedSizeBytes': serializer.toJson<int>(
+        totalUncompressedSizeBytes,
+      ),
+      'compressionSpaceSaving': serializer.toJson<double>(
+        compressionSpaceSaving,
+      ),
+      'compressionRatio': serializer.toJson<double>(compressionRatio),
+      'fetchedAt': serializer.toJson<int>(fetchedAt),
+    };
+  }
+
+  RepositoryStatsRecord copyWith({
+    String? repositoryId,
+    int? totalSizeBytes,
+    int? totalFileCount,
+    int? totalBlobCount,
+    int? snapshotsCount,
+    int? totalUncompressedSizeBytes,
+    double? compressionSpaceSaving,
+    double? compressionRatio,
+    int? fetchedAt,
+  }) => RepositoryStatsRecord(
+    repositoryId: repositoryId ?? this.repositoryId,
+    totalSizeBytes: totalSizeBytes ?? this.totalSizeBytes,
+    totalFileCount: totalFileCount ?? this.totalFileCount,
+    totalBlobCount: totalBlobCount ?? this.totalBlobCount,
+    snapshotsCount: snapshotsCount ?? this.snapshotsCount,
+    totalUncompressedSizeBytes:
+        totalUncompressedSizeBytes ?? this.totalUncompressedSizeBytes,
+    compressionSpaceSaving:
+        compressionSpaceSaving ?? this.compressionSpaceSaving,
+    compressionRatio: compressionRatio ?? this.compressionRatio,
+    fetchedAt: fetchedAt ?? this.fetchedAt,
+  );
+  RepositoryStatsRecord copyWithCompanion(
+    RepositoryStatsRecordsCompanion data,
+  ) {
+    return RepositoryStatsRecord(
+      repositoryId: data.repositoryId.present
+          ? data.repositoryId.value
+          : this.repositoryId,
+      totalSizeBytes: data.totalSizeBytes.present
+          ? data.totalSizeBytes.value
+          : this.totalSizeBytes,
+      totalFileCount: data.totalFileCount.present
+          ? data.totalFileCount.value
+          : this.totalFileCount,
+      totalBlobCount: data.totalBlobCount.present
+          ? data.totalBlobCount.value
+          : this.totalBlobCount,
+      snapshotsCount: data.snapshotsCount.present
+          ? data.snapshotsCount.value
+          : this.snapshotsCount,
+      totalUncompressedSizeBytes: data.totalUncompressedSizeBytes.present
+          ? data.totalUncompressedSizeBytes.value
+          : this.totalUncompressedSizeBytes,
+      compressionSpaceSaving: data.compressionSpaceSaving.present
+          ? data.compressionSpaceSaving.value
+          : this.compressionSpaceSaving,
+      compressionRatio: data.compressionRatio.present
+          ? data.compressionRatio.value
+          : this.compressionRatio,
+      fetchedAt: data.fetchedAt.present ? data.fetchedAt.value : this.fetchedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RepositoryStatsRecord(')
+          ..write('repositoryId: $repositoryId, ')
+          ..write('totalSizeBytes: $totalSizeBytes, ')
+          ..write('totalFileCount: $totalFileCount, ')
+          ..write('totalBlobCount: $totalBlobCount, ')
+          ..write('snapshotsCount: $snapshotsCount, ')
+          ..write('totalUncompressedSizeBytes: $totalUncompressedSizeBytes, ')
+          ..write('compressionSpaceSaving: $compressionSpaceSaving, ')
+          ..write('compressionRatio: $compressionRatio, ')
+          ..write('fetchedAt: $fetchedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    repositoryId,
+    totalSizeBytes,
+    totalFileCount,
+    totalBlobCount,
+    snapshotsCount,
+    totalUncompressedSizeBytes,
+    compressionSpaceSaving,
+    compressionRatio,
+    fetchedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is RepositoryStatsRecord &&
+          other.repositoryId == this.repositoryId &&
+          other.totalSizeBytes == this.totalSizeBytes &&
+          other.totalFileCount == this.totalFileCount &&
+          other.totalBlobCount == this.totalBlobCount &&
+          other.snapshotsCount == this.snapshotsCount &&
+          other.totalUncompressedSizeBytes == this.totalUncompressedSizeBytes &&
+          other.compressionSpaceSaving == this.compressionSpaceSaving &&
+          other.compressionRatio == this.compressionRatio &&
+          other.fetchedAt == this.fetchedAt);
+}
+
+class RepositoryStatsRecordsCompanion
+    extends UpdateCompanion<RepositoryStatsRecord> {
+  final Value<String> repositoryId;
+  final Value<int> totalSizeBytes;
+  final Value<int> totalFileCount;
+  final Value<int> totalBlobCount;
+  final Value<int> snapshotsCount;
+  final Value<int> totalUncompressedSizeBytes;
+  final Value<double> compressionSpaceSaving;
+  final Value<double> compressionRatio;
+  final Value<int> fetchedAt;
+  final Value<int> rowid;
+  const RepositoryStatsRecordsCompanion({
+    this.repositoryId = const Value.absent(),
+    this.totalSizeBytes = const Value.absent(),
+    this.totalFileCount = const Value.absent(),
+    this.totalBlobCount = const Value.absent(),
+    this.snapshotsCount = const Value.absent(),
+    this.totalUncompressedSizeBytes = const Value.absent(),
+    this.compressionSpaceSaving = const Value.absent(),
+    this.compressionRatio = const Value.absent(),
+    this.fetchedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  RepositoryStatsRecordsCompanion.insert({
+    required String repositoryId,
+    this.totalSizeBytes = const Value.absent(),
+    this.totalFileCount = const Value.absent(),
+    this.totalBlobCount = const Value.absent(),
+    this.snapshotsCount = const Value.absent(),
+    this.totalUncompressedSizeBytes = const Value.absent(),
+    this.compressionSpaceSaving = const Value.absent(),
+    this.compressionRatio = const Value.absent(),
+    required int fetchedAt,
+    this.rowid = const Value.absent(),
+  }) : repositoryId = Value(repositoryId),
+       fetchedAt = Value(fetchedAt);
+  static Insertable<RepositoryStatsRecord> custom({
+    Expression<String>? repositoryId,
+    Expression<int>? totalSizeBytes,
+    Expression<int>? totalFileCount,
+    Expression<int>? totalBlobCount,
+    Expression<int>? snapshotsCount,
+    Expression<int>? totalUncompressedSizeBytes,
+    Expression<double>? compressionSpaceSaving,
+    Expression<double>? compressionRatio,
+    Expression<int>? fetchedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (repositoryId != null) 'repository_id': repositoryId,
+      if (totalSizeBytes != null) 'total_size_bytes': totalSizeBytes,
+      if (totalFileCount != null) 'total_file_count': totalFileCount,
+      if (totalBlobCount != null) 'total_blob_count': totalBlobCount,
+      if (snapshotsCount != null) 'snapshots_count': snapshotsCount,
+      if (totalUncompressedSizeBytes != null)
+        'total_uncompressed_size_bytes': totalUncompressedSizeBytes,
+      if (compressionSpaceSaving != null)
+        'compression_space_saving': compressionSpaceSaving,
+      if (compressionRatio != null) 'compression_ratio': compressionRatio,
+      if (fetchedAt != null) 'fetched_at': fetchedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  RepositoryStatsRecordsCompanion copyWith({
+    Value<String>? repositoryId,
+    Value<int>? totalSizeBytes,
+    Value<int>? totalFileCount,
+    Value<int>? totalBlobCount,
+    Value<int>? snapshotsCount,
+    Value<int>? totalUncompressedSizeBytes,
+    Value<double>? compressionSpaceSaving,
+    Value<double>? compressionRatio,
+    Value<int>? fetchedAt,
+    Value<int>? rowid,
+  }) {
+    return RepositoryStatsRecordsCompanion(
+      repositoryId: repositoryId ?? this.repositoryId,
+      totalSizeBytes: totalSizeBytes ?? this.totalSizeBytes,
+      totalFileCount: totalFileCount ?? this.totalFileCount,
+      totalBlobCount: totalBlobCount ?? this.totalBlobCount,
+      snapshotsCount: snapshotsCount ?? this.snapshotsCount,
+      totalUncompressedSizeBytes:
+          totalUncompressedSizeBytes ?? this.totalUncompressedSizeBytes,
+      compressionSpaceSaving:
+          compressionSpaceSaving ?? this.compressionSpaceSaving,
+      compressionRatio: compressionRatio ?? this.compressionRatio,
+      fetchedAt: fetchedAt ?? this.fetchedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (repositoryId.present) {
+      map['repository_id'] = Variable<String>(repositoryId.value);
+    }
+    if (totalSizeBytes.present) {
+      map['total_size_bytes'] = Variable<int>(totalSizeBytes.value);
+    }
+    if (totalFileCount.present) {
+      map['total_file_count'] = Variable<int>(totalFileCount.value);
+    }
+    if (totalBlobCount.present) {
+      map['total_blob_count'] = Variable<int>(totalBlobCount.value);
+    }
+    if (snapshotsCount.present) {
+      map['snapshots_count'] = Variable<int>(snapshotsCount.value);
+    }
+    if (totalUncompressedSizeBytes.present) {
+      map['total_uncompressed_size_bytes'] = Variable<int>(
+        totalUncompressedSizeBytes.value,
+      );
+    }
+    if (compressionSpaceSaving.present) {
+      map['compression_space_saving'] = Variable<double>(
+        compressionSpaceSaving.value,
+      );
+    }
+    if (compressionRatio.present) {
+      map['compression_ratio'] = Variable<double>(compressionRatio.value);
+    }
+    if (fetchedAt.present) {
+      map['fetched_at'] = Variable<int>(fetchedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RepositoryStatsRecordsCompanion(')
+          ..write('repositoryId: $repositoryId, ')
+          ..write('totalSizeBytes: $totalSizeBytes, ')
+          ..write('totalFileCount: $totalFileCount, ')
+          ..write('totalBlobCount: $totalBlobCount, ')
+          ..write('snapshotsCount: $snapshotsCount, ')
+          ..write('totalUncompressedSizeBytes: $totalUncompressedSizeBytes, ')
+          ..write('compressionSpaceSaving: $compressionSpaceSaving, ')
+          ..write('compressionRatio: $compressionRatio, ')
+          ..write('fetchedAt: $fetchedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -1982,6 +2597,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
       $RepositorySnapshotRecordsTable(this);
   late final $SnapshotDirectoryRecordsTable snapshotDirectoryRecords =
       $SnapshotDirectoryRecordsTable(this);
+  late final $RepositoryStatsRecordsTable repositoryStatsRecords =
+      $RepositoryStatsRecordsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -1992,6 +2609,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     syncSessions,
     repositorySnapshotRecords,
     snapshotDirectoryRecords,
+    repositoryStatsRecords,
   ];
 }
 
@@ -3088,6 +3706,317 @@ typedef $$SnapshotDirectoryRecordsTableProcessedTableManager =
       SnapshotDirectoryRecord,
       PrefetchHooks Function()
     >;
+typedef $$RepositoryStatsRecordsTableCreateCompanionBuilder =
+    RepositoryStatsRecordsCompanion Function({
+      required String repositoryId,
+      Value<int> totalSizeBytes,
+      Value<int> totalFileCount,
+      Value<int> totalBlobCount,
+      Value<int> snapshotsCount,
+      Value<int> totalUncompressedSizeBytes,
+      Value<double> compressionSpaceSaving,
+      Value<double> compressionRatio,
+      required int fetchedAt,
+      Value<int> rowid,
+    });
+typedef $$RepositoryStatsRecordsTableUpdateCompanionBuilder =
+    RepositoryStatsRecordsCompanion Function({
+      Value<String> repositoryId,
+      Value<int> totalSizeBytes,
+      Value<int> totalFileCount,
+      Value<int> totalBlobCount,
+      Value<int> snapshotsCount,
+      Value<int> totalUncompressedSizeBytes,
+      Value<double> compressionSpaceSaving,
+      Value<double> compressionRatio,
+      Value<int> fetchedAt,
+      Value<int> rowid,
+    });
+
+class $$RepositoryStatsRecordsTableFilterComposer
+    extends Composer<_$AppDatabase, $RepositoryStatsRecordsTable> {
+  $$RepositoryStatsRecordsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get repositoryId => $composableBuilder(
+    column: $table.repositoryId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get totalSizeBytes => $composableBuilder(
+    column: $table.totalSizeBytes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get totalFileCount => $composableBuilder(
+    column: $table.totalFileCount,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get totalBlobCount => $composableBuilder(
+    column: $table.totalBlobCount,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get snapshotsCount => $composableBuilder(
+    column: $table.snapshotsCount,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get totalUncompressedSizeBytes => $composableBuilder(
+    column: $table.totalUncompressedSizeBytes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get compressionSpaceSaving => $composableBuilder(
+    column: $table.compressionSpaceSaving,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get compressionRatio => $composableBuilder(
+    column: $table.compressionRatio,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get fetchedAt => $composableBuilder(
+    column: $table.fetchedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$RepositoryStatsRecordsTableOrderingComposer
+    extends Composer<_$AppDatabase, $RepositoryStatsRecordsTable> {
+  $$RepositoryStatsRecordsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get repositoryId => $composableBuilder(
+    column: $table.repositoryId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get totalSizeBytes => $composableBuilder(
+    column: $table.totalSizeBytes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get totalFileCount => $composableBuilder(
+    column: $table.totalFileCount,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get totalBlobCount => $composableBuilder(
+    column: $table.totalBlobCount,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get snapshotsCount => $composableBuilder(
+    column: $table.snapshotsCount,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get totalUncompressedSizeBytes => $composableBuilder(
+    column: $table.totalUncompressedSizeBytes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get compressionSpaceSaving => $composableBuilder(
+    column: $table.compressionSpaceSaving,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get compressionRatio => $composableBuilder(
+    column: $table.compressionRatio,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get fetchedAt => $composableBuilder(
+    column: $table.fetchedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$RepositoryStatsRecordsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $RepositoryStatsRecordsTable> {
+  $$RepositoryStatsRecordsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get repositoryId => $composableBuilder(
+    column: $table.repositoryId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get totalSizeBytes => $composableBuilder(
+    column: $table.totalSizeBytes,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get totalFileCount => $composableBuilder(
+    column: $table.totalFileCount,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get totalBlobCount => $composableBuilder(
+    column: $table.totalBlobCount,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get snapshotsCount => $composableBuilder(
+    column: $table.snapshotsCount,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get totalUncompressedSizeBytes => $composableBuilder(
+    column: $table.totalUncompressedSizeBytes,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<double> get compressionSpaceSaving => $composableBuilder(
+    column: $table.compressionSpaceSaving,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<double> get compressionRatio => $composableBuilder(
+    column: $table.compressionRatio,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get fetchedAt =>
+      $composableBuilder(column: $table.fetchedAt, builder: (column) => column);
+}
+
+class $$RepositoryStatsRecordsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $RepositoryStatsRecordsTable,
+          RepositoryStatsRecord,
+          $$RepositoryStatsRecordsTableFilterComposer,
+          $$RepositoryStatsRecordsTableOrderingComposer,
+          $$RepositoryStatsRecordsTableAnnotationComposer,
+          $$RepositoryStatsRecordsTableCreateCompanionBuilder,
+          $$RepositoryStatsRecordsTableUpdateCompanionBuilder,
+          (
+            RepositoryStatsRecord,
+            BaseReferences<
+              _$AppDatabase,
+              $RepositoryStatsRecordsTable,
+              RepositoryStatsRecord
+            >,
+          ),
+          RepositoryStatsRecord,
+          PrefetchHooks Function()
+        > {
+  $$RepositoryStatsRecordsTableTableManager(
+    _$AppDatabase db,
+    $RepositoryStatsRecordsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$RepositoryStatsRecordsTableFilterComposer(
+                $db: db,
+                $table: table,
+              ),
+          createOrderingComposer: () =>
+              $$RepositoryStatsRecordsTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$RepositoryStatsRecordsTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> repositoryId = const Value.absent(),
+                Value<int> totalSizeBytes = const Value.absent(),
+                Value<int> totalFileCount = const Value.absent(),
+                Value<int> totalBlobCount = const Value.absent(),
+                Value<int> snapshotsCount = const Value.absent(),
+                Value<int> totalUncompressedSizeBytes = const Value.absent(),
+                Value<double> compressionSpaceSaving = const Value.absent(),
+                Value<double> compressionRatio = const Value.absent(),
+                Value<int> fetchedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => RepositoryStatsRecordsCompanion(
+                repositoryId: repositoryId,
+                totalSizeBytes: totalSizeBytes,
+                totalFileCount: totalFileCount,
+                totalBlobCount: totalBlobCount,
+                snapshotsCount: snapshotsCount,
+                totalUncompressedSizeBytes: totalUncompressedSizeBytes,
+                compressionSpaceSaving: compressionSpaceSaving,
+                compressionRatio: compressionRatio,
+                fetchedAt: fetchedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String repositoryId,
+                Value<int> totalSizeBytes = const Value.absent(),
+                Value<int> totalFileCount = const Value.absent(),
+                Value<int> totalBlobCount = const Value.absent(),
+                Value<int> snapshotsCount = const Value.absent(),
+                Value<int> totalUncompressedSizeBytes = const Value.absent(),
+                Value<double> compressionSpaceSaving = const Value.absent(),
+                Value<double> compressionRatio = const Value.absent(),
+                required int fetchedAt,
+                Value<int> rowid = const Value.absent(),
+              }) => RepositoryStatsRecordsCompanion.insert(
+                repositoryId: repositoryId,
+                totalSizeBytes: totalSizeBytes,
+                totalFileCount: totalFileCount,
+                totalBlobCount: totalBlobCount,
+                snapshotsCount: snapshotsCount,
+                totalUncompressedSizeBytes: totalUncompressedSizeBytes,
+                compressionSpaceSaving: compressionSpaceSaving,
+                compressionRatio: compressionRatio,
+                fetchedAt: fetchedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$RepositoryStatsRecordsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $RepositoryStatsRecordsTable,
+      RepositoryStatsRecord,
+      $$RepositoryStatsRecordsTableFilterComposer,
+      $$RepositoryStatsRecordsTableOrderingComposer,
+      $$RepositoryStatsRecordsTableAnnotationComposer,
+      $$RepositoryStatsRecordsTableCreateCompanionBuilder,
+      $$RepositoryStatsRecordsTableUpdateCompanionBuilder,
+      (
+        RepositoryStatsRecord,
+        BaseReferences<
+          _$AppDatabase,
+          $RepositoryStatsRecordsTable,
+          RepositoryStatsRecord
+        >,
+      ),
+      RepositoryStatsRecord,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -3107,5 +4036,10 @@ class $AppDatabaseManager {
       $$SnapshotDirectoryRecordsTableTableManager(
         _db,
         _db.snapshotDirectoryRecords,
+      );
+  $$RepositoryStatsRecordsTableTableManager get repositoryStatsRecords =>
+      $$RepositoryStatsRecordsTableTableManager(
+        _db,
+        _db.repositoryStatsRecords,
       );
 }

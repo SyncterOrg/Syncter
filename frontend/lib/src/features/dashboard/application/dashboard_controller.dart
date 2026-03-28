@@ -84,7 +84,6 @@ Future<DashboardStats> dashboardStats(Ref ref) async {
 
   return DashboardStats(
     totalSnapshots: snapshots.length,
-    totalSizeGB: 0, // Actual size requires repo stats from backend
     daysSinceLastBackup: daysSinceLastBackup,
   );
 }

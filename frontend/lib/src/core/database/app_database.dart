@@ -44,7 +44,7 @@ class SyncSessions extends Table {
 
 class RepositorySnapshotRecords extends Table {
   @override
-  String get tableName => 'repository_snapshot_caches';
+  String get tableName => 'repository_snapshot_store';
 
   TextColumn get repositoryId => text()();
   TextColumn get snapshotIdsFingerprint => text()();
@@ -59,7 +59,7 @@ class RepositorySnapshotRecords extends Table {
 
 class SnapshotDirectoryRecords extends Table {
   @override
-  String get tableName => 'snapshot_directory_caches';
+  String get tableName => 'snapshot_directory_store';
 
   TextColumn get repositoryId => text()();
   TextColumn get snapshotId => text()();
@@ -71,6 +71,34 @@ class SnapshotDirectoryRecords extends Table {
   Set<Column<Object>> get primaryKey => {repositoryId, snapshotId, path};
 }
 
+class RepositoryStatsRecords extends Table {
+  @override
+  String get tableName => 'repository_stats_store';
+
+  TextColumn get repositoryId => text()();
+  // Packed (deduplicated) storage size in bytes.
+  IntColumn get totalSizeBytes => integer().withDefault(const Constant(0))();
+  // Number of files in the latest snapshot.
+  IntColumn get totalFileCount => integer().withDefault(const Constant(0))();
+  // Number of pack blobs on disk.
+  IntColumn get totalBlobCount => integer().withDefault(const Constant(0))();
+  // Total number of snapshots.
+  IntColumn get snapshotsCount => integer().withDefault(const Constant(0))();
+  // Approximate uncompressed data added across all snapshots.
+  IntColumn get totalUncompressedSizeBytes =>
+      integer().withDefault(const Constant(0))();
+  // Compression space saving percentage (0 if unavailable).
+  RealColumn get compressionSpaceSaving =>
+      real().withDefault(const Constant(0.0))();
+  // Compression ratio (0 if unavailable).
+  RealColumn get compressionRatio => real().withDefault(const Constant(0.0))();
+  // When these stats were last computed from Go FFI.
+  IntColumn get fetchedAt => integer()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {repositoryId};
+}
+
 @DriftDatabase(
   tables: [
     Repositories,
@@ -78,13 +106,14 @@ class SnapshotDirectoryRecords extends Table {
     SyncSessions,
     RepositorySnapshotRecords,
     SnapshotDirectoryRecords,
+    RepositoryStatsRecords,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(_openConnection());
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -124,11 +153,43 @@ class AppDatabase extends _$AppDatabase {
         await migrator.createTable(repositorySnapshotRecords);
         await migrator.createTable(snapshotDirectoryRecords);
       }
+      if (from < 5) {
+        await migrator.createTable(repositoryStatsRecords);
+      }
+      if (from < 6) {
+        // Rename tables from the old *_cache(s) names to *_store.
+        // Only needed when the old names were created by an earlier migration
+        // run; fresh upgrades from v1-v3 will have the tables under the new
+        // names already (migrator.createTable uses the current tableName).
+        final tableNames = await _getTableNames();
+        if (tableNames.contains('repository_snapshot_caches')) {
+          await customStatement(
+            'ALTER TABLE repository_snapshot_caches RENAME TO repository_snapshot_store',
+          );
+        }
+        if (tableNames.contains('snapshot_directory_caches')) {
+          await customStatement(
+            'ALTER TABLE snapshot_directory_caches RENAME TO snapshot_directory_store',
+          );
+        }
+        if (tableNames.contains('repository_stats_cache')) {
+          await customStatement(
+            'ALTER TABLE repository_stats_cache RENAME TO repository_stats_store',
+          );
+        }
+      }
     },
   );
 
   Future<Set<String>> _getColumnNames(String tableName) async {
     final rows = await customSelect('PRAGMA table_info("$tableName")').get();
+    return rows.map((row) => row.data['name']).whereType<String>().toSet();
+  }
+
+  Future<Set<String>> _getTableNames() async {
+    final rows = await customSelect(
+      "SELECT name FROM sqlite_master WHERE type='table'",
+    ).get();
     return rows.map((row) => row.data['name']).whereType<String>().toSet();
   }
 }

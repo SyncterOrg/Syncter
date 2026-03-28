@@ -65,8 +65,9 @@ class RepositoryMetadataStore {
 
     return DashboardStats(
       totalSnapshots: summaries.length,
-      totalSizeGB: 0,
+      totalSizeBytes: 0,
       daysSinceLastBackup: daysSinceLastBackup,
+      statsLoaded: false,
     );
   }
 
@@ -103,10 +104,18 @@ class RepositoryMetadataStore {
         stats: DashboardStats(
           totalSnapshots:
               (rawStats['totalSnapshots'] as num?)?.toInt() ?? summaries.length,
-          totalSizeGB: (rawStats['totalSizeGB'] as num?)?.toDouble() ?? 0,
+          totalSizeBytes:
+              (rawStats['totalSizeBytes'] as num?)?.toInt() ?? 0,
           daysSinceLastBackup:
               (rawStats['daysSinceLastBackup'] as num?)?.toInt() ??
               buildStats(summaries).daysSinceLastBackup,
+          totalFileCount:
+              (rawStats['totalFileCount'] as num?)?.toInt() ?? 0,
+          compressionSpaceSaving:
+              (rawStats['compressionSpaceSaving'] as num?)?.toDouble() ?? 0.0,
+          compressionRatio:
+              (rawStats['compressionRatio'] as num?)?.toDouble() ?? 0.0,
+          statsLoaded: (rawStats['totalSizeBytes'] as num? ?? 0) > 0,
         ),
         lastFetchedAt: DateTime.fromMillisecondsSinceEpoch(row.lastFetchedAt),
         lastValidatedAt: DateTime.fromMillisecondsSinceEpoch(
@@ -127,9 +136,7 @@ class RepositoryMetadataStore {
     String repositoryId,
   ) {
     return getRepositorySnapshotData(repositoryId);
-  }
-
-  Future<void> upsertRepositorySnapshotData(
+  }  Future<void> upsertRepositorySnapshotData(
     String repositoryId,
     List<String> snapshotIds,
     List<SnapshotSummary> summaries,
@@ -137,6 +144,16 @@ class RepositoryMetadataStore {
     final fingerprint = snapshotIdsFingerprint(snapshotIds);
     final stats = buildStats(summaries);
     final now = DateTime.now().millisecondsSinceEpoch;
+
+    // Preserve any real stats that were previously loaded from Go FFI.
+    final existing = await getRepositorySnapshotData(repositoryId);
+    final mergedStats = (existing != null && existing.stats.statsLoaded)
+        ? existing.stats.copyWith(
+            totalSnapshots: stats.totalSnapshots,
+            daysSinceLastBackup: stats.daysSinceLastBackup,
+          )
+        : stats;
+
     await _database
         .into(_database.repositorySnapshotRecords)
         .insertOnConflictUpdate(
@@ -147,9 +164,12 @@ class RepositoryMetadataStore {
               summaries.map((summary) => summary.toJson()).toList(),
             ),
             statsJson: jsonEncode({
-              'totalSnapshots': stats.totalSnapshots,
-              'totalSizeGB': stats.totalSizeGB,
-              'daysSinceLastBackup': stats.daysSinceLastBackup,
+              'totalSnapshots': mergedStats.totalSnapshots,
+              'totalSizeBytes': mergedStats.totalSizeBytes,
+              'daysSinceLastBackup': mergedStats.daysSinceLastBackup,
+              'totalFileCount': mergedStats.totalFileCount,
+              'compressionSpaceSaving': mergedStats.compressionSpaceSaving,
+              'compressionRatio': mergedStats.compressionRatio,
             }),
             lastFetchedAt: now,
             lastValidatedAt: now,
@@ -164,6 +184,72 @@ class RepositoryMetadataStore {
     List<SnapshotSummary> summaries,
   ) {
     return upsertRepositorySnapshotData(repositoryId, snapshotIds, summaries);
+  }
+
+  /// Appends a single new snapshot to the store without a full re-fetch.
+  ///
+  /// Called right after a successful backup while the FFI connection is still
+  /// open. The store is the source of truth — we mutate it in-place so the
+  /// next provider reload sees the updated fingerprint and returns from the
+  /// store without any additional network calls.
+  Future<void> appendSnapshotToStore(
+    String repositoryId,
+    String newSnapshotId,
+    SnapshotSummary newSummary,
+  ) async {
+    final existing = await getRepositorySnapshotData(repositoryId);
+    final now = DateTime.now().millisecondsSinceEpoch;
+
+    final updatedSummaries = <SnapshotSummary>[newSummary];
+    final existingIds = <String>[];
+
+    if (existing != null) {
+      updatedSummaries.addAll(existing.summaries);
+      try {
+        final ids =
+            (jsonDecode(existing.snapshotIdsFingerprint) as List)
+                .whereType<String>()
+                .toList();
+        existingIds.addAll(ids);
+      } catch (_) {}
+    }
+
+    if (!existingIds.contains(newSnapshotId)) {
+      existingIds.add(newSnapshotId);
+    }
+
+    updatedSummaries.sort((a, b) => b.time.compareTo(a.time));
+    final fingerprint = snapshotIdsFingerprint(existingIds);
+
+    // Preserve real stats but update snapshot count and recency.
+    final mergedStats = (existing != null && existing.stats.statsLoaded)
+        ? existing.stats.copyWith(
+            totalSnapshots: updatedSummaries.length,
+            daysSinceLastBackup: 0,
+          )
+        : buildStats(updatedSummaries);
+
+    await _database
+        .into(_database.repositorySnapshotRecords)
+        .insertOnConflictUpdate(
+          RepositorySnapshotRecordsCompanion.insert(
+            repositoryId: repositoryId,
+            snapshotIdsFingerprint: fingerprint,
+            summariesJson: jsonEncode(
+              updatedSummaries.map((s) => s.toJson()).toList(),
+            ),
+            statsJson: jsonEncode({
+              'totalSnapshots': mergedStats.totalSnapshots,
+              'totalSizeBytes': mergedStats.totalSizeBytes,
+              'daysSinceLastBackup': mergedStats.daysSinceLastBackup,
+              'totalFileCount': mergedStats.totalFileCount,
+              'compressionSpaceSaving': mergedStats.compressionSpaceSaving,
+              'compressionRatio': mergedStats.compressionRatio,
+            }),
+            lastFetchedAt: now,
+            lastValidatedAt: now,
+          ),
+        );
   }
 
   Future<void> markRepositorySnapshotDataCurrent(String repositoryId) async {
@@ -325,7 +411,154 @@ class RepositoryMetadataStore {
         .replaceAll('%', r'\%')
         .replaceAll('_', r'\_');
   }
-}
 
-@Deprecated('Use RepositoryMetadataStore instead.')
-typedef RepositoryMetadataCacheService = RepositoryMetadataStore;
+  // ---------------------------------------------------------------------------
+  // Repository-level stats (separate from snapshot summaries)
+  // ---------------------------------------------------------------------------
+
+  /// Returns cached repository stats, or null if not yet computed.
+  Future<DashboardStats?> getRepositoryStats(String repositoryId) async {
+    final row =
+        await (_database.select(_database.repositoryStatsRecords)
+              ..where((t) => t.repositoryId.equals(repositoryId)))
+            .getSingleOrNull();
+    if (row == null) return null;
+    return DashboardStats(
+      // Snapshot count will be merged by the caller.
+      totalSnapshots: 0,
+      totalSizeBytes: row.totalSizeBytes,
+      daysSinceLastBackup: -1,
+      totalFileCount: row.totalFileCount,
+      compressionSpaceSaving: row.compressionSpaceSaving,
+      compressionRatio: row.compressionRatio,
+      statsLoaded: true,
+    );
+  }
+
+  /// Persists stats returned from [RcloneGetRepoStats] to SQLite.
+  Future<void> upsertRepositoryStats(
+    String repositoryId,
+    Map<String, dynamic> statsData,
+  ) async {
+    final totalSizeBytes =
+        (statsData['total_size_bytes'] as num?)?.toInt() ?? 0;
+    final totalFileCount =
+        (statsData['total_file_count'] as num?)?.toInt() ?? 0;
+    final totalBlobCount =
+        (statsData['total_blob_count'] as num?)?.toInt() ?? 0;
+    final snapshotsCount =
+        (statsData['snapshots_count'] as num?)?.toInt() ?? 0;
+    final totalUncompressedSizeBytes =
+        (statsData['total_uncompressed_size_bytes'] as num?)?.toInt() ?? 0;
+    final compressionSpaceSaving =
+        (statsData['compression_space_saving'] as num?)?.toDouble() ?? 0.0;
+    final compressionRatio =
+        (statsData['compression_ratio'] as num?)?.toDouble() ?? 0.0;
+    final now = DateTime.now().millisecondsSinceEpoch;
+
+    await _database
+        .into(_database.repositoryStatsRecords)
+        .insertOnConflictUpdate(
+          RepositoryStatsRecordsCompanion.insert(
+            repositoryId: repositoryId,
+            totalSizeBytes: drift.Value(totalSizeBytes),
+            totalFileCount: drift.Value(totalFileCount),
+            totalBlobCount: drift.Value(totalBlobCount),
+            snapshotsCount: drift.Value(snapshotsCount),
+            totalUncompressedSizeBytes: drift.Value(totalUncompressedSizeBytes),
+            compressionSpaceSaving: drift.Value(compressionSpaceSaving),
+            compressionRatio: drift.Value(compressionRatio),
+            fetchedAt: now,
+          ),
+        );
+
+    // Also update the statsJson in the snapshot summary record so both are
+    // consistent and callers reading snapshot data see real stats.
+    await _updateSnapshotRecordStats(
+      repositoryId,
+      totalSizeBytes: totalSizeBytes,
+      totalFileCount: totalFileCount,
+      compressionSpaceSaving: compressionSpaceSaving,
+      compressionRatio: compressionRatio,
+    );
+  }
+
+  /// Removes stored stats for a repository (e.g. on prune/forget operations).
+  Future<void> removeRepositoryStats(String repositoryId) async {
+    await (_database.delete(_database.repositoryStatsRecords)
+          ..where((t) => t.repositoryId.equals(repositoryId)))
+        .go();
+  }
+
+  /// Updates the stats store in-place after a successful backup so the
+  /// provider can return the updated values without a full FFI recomputation.
+  ///
+  /// [dataAddedBytes] is the packed-size delta returned by the backup result.
+  /// The snapshot count is incremented by 1. If no stats row exists yet the
+  /// call is a no-op; the full stats will be computed on first load.
+  Future<void> incrementStatsAfterBackup(
+    String repositoryId, {
+    required int dataAddedBytes,
+  }) async {
+    final row =
+        await (_database.select(_database.repositoryStatsRecords)
+              ..where((t) => t.repositoryId.equals(repositoryId)))
+            .getSingleOrNull();
+    if (row == null) return;
+
+    final newTotalSize = row.totalSizeBytes + dataAddedBytes;
+    final newSnapshotCount = row.snapshotsCount + 1;
+    final now = DateTime.now().millisecondsSinceEpoch;
+
+    await (_database.update(_database.repositoryStatsRecords)
+          ..where((t) => t.repositoryId.equals(repositoryId)))
+        .write(
+          RepositoryStatsRecordsCompanion(
+            totalSizeBytes: drift.Value(newTotalSize),
+            snapshotsCount: drift.Value(newSnapshotCount),
+            fetchedAt: drift.Value(now),
+          ),
+        );
+
+    // Keep the snapshot record's statsJson in sync.
+    await _updateSnapshotRecordStats(
+      repositoryId,
+      totalSizeBytes: newTotalSize,
+      totalFileCount: row.totalFileCount,
+      compressionSpaceSaving: row.compressionSpaceSaving,
+      compressionRatio: row.compressionRatio,
+    );
+  }
+
+  /// Patches the statsJson field inside the snapshot summary record so it
+  /// includes real storage stats without requiring a full snapshot refresh.
+  Future<void> _updateSnapshotRecordStats(
+    String repositoryId, {
+    required int totalSizeBytes,
+    required int totalFileCount,
+    required double compressionSpaceSaving,
+    required double compressionRatio,
+  }) async {
+    final row =
+        await (_database.select(_database.repositorySnapshotRecords)
+              ..where((t) => t.repositoryId.equals(repositoryId)))
+            .getSingleOrNull();
+    if (row == null) return;
+
+    try {
+      final existing =
+          Map<String, dynamic>.from(jsonDecode(row.statsJson) as Map);
+      existing['totalSizeBytes'] = totalSizeBytes;
+      existing['totalFileCount'] = totalFileCount;
+      existing['compressionSpaceSaving'] = compressionSpaceSaving;
+      existing['compressionRatio'] = compressionRatio;
+      await (_database.update(_database.repositorySnapshotRecords)
+            ..where((t) => t.repositoryId.equals(repositoryId)))
+          .write(
+            RepositorySnapshotRecordsCompanion(
+              statsJson: drift.Value(jsonEncode(existing)),
+            ),
+          );
+    } catch (_) {}
+  }
+}

@@ -556,6 +556,113 @@ class FFIRepository {
     _require(result, 'extractFile');
     return (result['data'] as Map<String, dynamic>)['local_path'] as String;
   }
+
+  // ========================================================================
+  // NEW: Diff, Forget, Rewrite, Extract with progress
+  // ========================================================================
+
+  /// Computes the diff between two snapshots. Returns a map with `changes`
+  /// (list of `{path, modifier}`) and `stats` (`{changed_files, added, removed}`).
+  Future<Map<String, dynamic>> diffSnapshots({
+    required String snapshotId1,
+    required String snapshotId2,
+    required String password,
+  }) async {
+    final result = await FFIBridge.diffSnapshots(
+      snapshotId1: snapshotId1,
+      snapshotId2: snapshotId2,
+      password: password,
+    );
+    _require(result, 'diffSnapshots');
+    return result['data'] as Map<String, dynamic>;
+  }
+
+  /// Forget (delete) specific snapshots by their IDs.
+  Future<List<String>> forgetSnapshots({
+    required List<String> snapshotIds,
+    required String password,
+  }) async {
+    final result = await FFIBridge.forgetSnapshots(
+      snapshotIds: snapshotIds,
+      password: password,
+    );
+    _require(result, 'forgetSnapshots');
+    final data = result['data'] as Map<String, dynamic>;
+    return List<String>.from(data['forgotten'] ?? []);
+  }
+
+  /// Forget snapshots according to a retention policy.
+  /// Returns `{groups, removed, dry_run}`.
+  Future<Map<String, dynamic>> forgetByPolicy({
+    required String password,
+    required Map<String, dynamic> policy,
+    Map<String, bool>? groupBy,
+    bool dryRun = false,
+  }) async {
+    final result = await FFIBridge.forgetByPolicy(
+      password: password,
+      policy: policy,
+      groupBy: groupBy,
+      dryRun: dryRun,
+    );
+    _require(result, 'forgetByPolicy');
+    return result['data'] as Map<String, dynamic>;
+  }
+
+  /// Rewrite a snapshot by excluding the given paths. Returns `{new_snapshot_id,
+  /// excluded_paths, snapshot_size: {file_count, file_size}}`.
+  Future<Map<String, dynamic>> rewriteSnapshot({
+    required String snapshotId,
+    required List<String> excludePaths,
+    required String password,
+  }) async {
+    final result = await FFIBridge.rewriteSnapshot(
+      snapshotId: snapshotId,
+      excludePaths: excludePaths,
+      password: password,
+    );
+    _require(result, 'rewriteSnapshot');
+    return result['data'] as Map<String, dynamic>;
+  }
+
+  /// Extract a single file with progress tracking (restorer-based).
+  Future<String> extractFileWithProgress({
+    required String snapshotId,
+    required String filePath,
+    required String password,
+  }) async {
+    final result = await FFIBridge.extractFileWithProgress(
+      snapshotId: snapshotId,
+      filePath: filePath,
+      password: password,
+    );
+    _require(result, 'extractFileWithProgress');
+    return (result['data'] as Map<String, dynamic>)['local_path'] as String;
+  }
+
+  /// Poll the current extract/restore progress.
+  Future<Map<String, dynamic>> getExtractProgress() async {
+    final result = await FFIBridge.getExtractProgress();
+    _require(result, 'getExtractProgress');
+    return result['data'] as Map<String, dynamic>;
+  }
+
+  /// Extract multiple files/folders to a destination path.
+  Future<Map<String, dynamic>> extractSelection({
+    required String snapshotId,
+    required List<String> paths,
+    required String password,
+    String? destPath,
+  }) async {
+    final result = await FFIBridge.extractSelection(
+      snapshotId: snapshotId,
+      paths: paths,
+      password: password,
+      destPath: destPath,
+    );
+    _require(result, 'extractSelection');
+    return result['data'] as Map<String, dynamic>;
+  }
 }
 
 @Riverpod(keepAlive: true)

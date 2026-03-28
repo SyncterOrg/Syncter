@@ -98,4 +98,4 @@ final class DashboardStatsProvider
   }
 }
 
-String _$dashboardStatsHash() => r'fa4c6943db17aa3257e2f2dbc94baf62f73aefba';
+String _$dashboardStatsHash() => r'20b431c9670577e7c200a243668007fcb692411c';

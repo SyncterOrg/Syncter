@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
@@ -8,6 +9,7 @@ import '../../../core/notifications/local_notification_service.dart';
 import '../../dashboard/application/repository_browser_controller.dart';
 import '../../dashboard/data/repository_metadata_cache_service.dart';
 import '../../dashboard/domain/repository_config.dart';
+import '../../dashboard/domain/snapshot_summary.dart';
 
 enum BackupQueueJobStatus { queued, connecting, archiving, succeeded, failed }
 
@@ -276,10 +278,75 @@ class BackupQueueController extends Notifier<BackupQueueState> {
         success: true,
       );
 
-      await ref
-          .read(repositoryMetadataStoreProvider)
-          .removeRepositorySnapshotData(repoConfig.id);
+      final snapshotId = data['snapshot_id'] as String?;
+      final store = ref.read(repositoryMetadataStoreProvider);
+
+      if (snapshotId != null &&
+          snapshotId.isNotEmpty &&
+          !finishedJob.snapshotSkipped) {
+        // Fetch only the new snapshot's summary while the connection is still
+        // open, then append it to the store so the next provider reload sees
+        // the correct fingerprint and returns from the store with zero
+        // additional network summary fetches.
+        try {
+          final rawEntries = await repo.getSnapshotSummariesBatch(
+            [snapshotId],
+            repoConfig.password,
+          );
+          if (rawEntries.isNotEmpty) {
+            final newSummary = SnapshotSummary.fromJson(rawEntries.first);
+            await store.appendSnapshotToStore(
+              repoConfig.id,
+              snapshotId,
+              newSummary,
+            );
+          }
+        } on Exception catch (e) {
+          debugPrint('[BackupQueue] appendSnapshotToStore failed: $e');
+          // Fallback: drop stored data so the next load re-fetches cleanly.
+          await store.removeRepositorySnapshotData(repoConfig.id);
+        }
+
+        // Store the full directory tree metadata for every path in the snapshot
+        // so the browser can navigate any directory instantly without FFI calls.
+        // tree_by_path is a map of path → List<{name,type,size,mtime}>.
+        // Only metadata is stored — no file content.
+        final rawTreeByPath = data['tree_by_path'];
+        if (rawTreeByPath is Map) {
+          final entriesByPath = <String, List<Map<String, dynamic>>>{};
+          for (final entry in rawTreeByPath.entries) {
+            final path = entry.key as String?;
+            final list = entry.value;
+            if (path == null || list is! List) continue;
+            final entries = list.whereType<Map<String, dynamic>>().toList();
+            if (entries.isNotEmpty) {
+              entriesByPath[path] = entries;
+            }
+          }
+          if (entriesByPath.isNotEmpty) {
+            await store.writeDirectoryEntriesBatch(
+              repoConfig.id,
+              snapshotId,
+              entriesByPath,
+            );
+            debugPrint(
+              '[BackupQueue] stored tree: ${entriesByPath.length} paths for snapshot $snapshotId',
+            );
+          }
+        }
+
+        // Increment stats in-place so the stats provider returns immediately
+        // from the store without triggering a full FFI recomputation.
+        final dataAdded = (data['data_added'] as num?)?.toInt() ?? 0;
+        await store.incrementStatsAfterBackup(
+          repoConfig.id,
+          dataAddedBytes: dataAdded,
+        );
+      }
+
       ref.invalidate(repositoriesProvider);
+      // Invalidating these providers will re-run them; they now read from the
+      // updated store and skip the expensive network summary / stats fetches.
       ref.invalidate(repositorySnapshotsProvider);
       ref.invalidate(repositoryStatsProvider);
     } on FfiException catch (error) {

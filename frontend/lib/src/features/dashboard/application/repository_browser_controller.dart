@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/ffi/bridge.dart';
 import '../../../core/ffi/repository.dart';
 import '../data/repository_metadata_cache_service.dart';
 import '../data/repository_config_service.dart';
@@ -124,27 +125,63 @@ final repositorySnapshotsProvider = FutureProvider.family<List<SnapshotSummary>,
 });
 
 final repositoryStatsProvider =
-    FutureProvider.family<DashboardStats, RepositoryConfig>((
-      ref,
-      repository,
-    ) async {
-      final snapshots = await ref.watch(
-        repositorySnapshotsProvider(repository).future,
+    FutureProvider.family<DashboardStats, RepositoryConfig>((ref, repository) async {
+  final store = ref.read(repositoryMetadataStoreProvider);
+  final snapshots = await ref.watch(
+    repositorySnapshotsProvider(repository).future,
+  );
+
+  var daysSinceLastBackup = -1;
+  if (snapshots.isNotEmpty) {
+    daysSinceLastBackup = DateTime.now()
+        .difference(snapshots.first.time)
+        .inDays;
+  }
+
+  // Try the cached stats first — if already computed, return immediately.
+  final cachedStats = await store.getRepositoryStats(repository.id);
+  if (cachedStats != null && cachedStats.statsLoaded) {
+    return cachedStats.copyWith(
+      totalSnapshots: snapshots.length,
+      daysSinceLastBackup: daysSinceLastBackup,
+    );
+  }
+
+  // Cache miss — fetch from FFI (slow, traverses entire repository).
+  try {
+    final raw = await FFIBridge.getRepoStats(repository.password);
+    if (raw['error'] == null) {
+      await store.upsertRepositoryStats(repository.id, raw);
+      final totalSizeBytes = (raw['total_size_bytes'] as num?)?.toInt() ?? 0;
+      final totalFileCount = (raw['total_file_count'] as num?)?.toInt() ?? 0;
+      final compressionSpaceSaving =
+          (raw['compression_space_saving'] as num?)?.toDouble() ?? 0.0;
+      final compressionRatio =
+          (raw['compression_ratio'] as num?)?.toDouble() ?? 0.0;
+      debugPrint(
+        '[RepositoryStats] fetched totalSizeBytes=$totalSizeBytes '
+        'totalFileCount=$totalFileCount repo=${repository.name}',
       );
-
-      var daysSinceLastBackup = -1;
-      if (snapshots.isNotEmpty) {
-        daysSinceLastBackup = DateTime.now()
-            .difference(snapshots.first.time)
-            .inDays;
-      }
-
       return DashboardStats(
         totalSnapshots: snapshots.length,
-        totalSizeGB: 0,
+        totalSizeBytes: totalSizeBytes,
         daysSinceLastBackup: daysSinceLastBackup,
+        totalFileCount: totalFileCount,
+        compressionSpaceSaving: compressionSpaceSaving,
+        compressionRatio: compressionRatio,
+        statsLoaded: true,
       );
-    });
+    }
+  } on Exception catch (e) {
+    debugPrint('[RepositoryStats] FFI error: $e');
+  }
+
+  // FFI failed — return minimal stats without storage info.
+  return DashboardStats(
+    totalSnapshots: snapshots.length,
+    daysSinceLastBackup: daysSinceLastBackup,
+  );
+});
 
 String effectiveRemoteForRepository(RepositoryConfig repository) {
   return _effectiveRemote(repository);

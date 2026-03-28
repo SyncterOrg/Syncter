@@ -16,6 +16,7 @@ var (
 	cachedRepo            *client_adapter.Repository
 	cachedRepoPwd         string
 	cachedRepoCompression string
+	cachedKeyHint         string
 	repoStateMu           sync.RWMutex
 
 	errRepositoryNotInitialized = errors.New("repository not initialized")

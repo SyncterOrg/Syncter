@@ -1,0 +1,266 @@
+// GENERATED CODE - DO NOT MODIFY BY HAND
+
+part of 'snapshot_version_controller.dart';
+
+// **************************************************************************
+// RiverpodGenerator
+// **************************************************************************
+
+// GENERATED CODE - DO NOT MODIFY BY HAND
+// ignore_for_file: type=lint, type=warning
+/// Watches [repositorySnapshotsProvider] and groups snapshots by host+paths.
+
+@ProviderFor(repositoryGroupedSnapshots)
+const repositoryGroupedSnapshotsProvider = RepositoryGroupedSnapshotsFamily._();
+
+/// Watches [repositorySnapshotsProvider] and groups snapshots by host+paths.
+
+final class RepositoryGroupedSnapshotsProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<List<SnapshotGroup>>,
+          List<SnapshotGroup>,
+          FutureOr<List<SnapshotGroup>>
+        >
+    with
+        $FutureModifier<List<SnapshotGroup>>,
+        $FutureProvider<List<SnapshotGroup>> {
+  /// Watches [repositorySnapshotsProvider] and groups snapshots by host+paths.
+  const RepositoryGroupedSnapshotsProvider._({
+    required RepositoryGroupedSnapshotsFamily super.from,
+    required RepositoryConfig super.argument,
+  }) : super(
+         retry: null,
+         name: r'repositoryGroupedSnapshotsProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$repositoryGroupedSnapshotsHash();
+
+  @override
+  String toString() {
+    return r'repositoryGroupedSnapshotsProvider'
+        ''
+        '($argument)';
+  }
+
+  @$internal
+  @override
+  $FutureProviderElement<List<SnapshotGroup>> $createElement(
+    $ProviderPointer pointer,
+  ) => $FutureProviderElement(pointer);
+
+  @override
+  FutureOr<List<SnapshotGroup>> create(Ref ref) {
+    final argument = this.argument as RepositoryConfig;
+    return repositoryGroupedSnapshots(ref, argument);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is RepositoryGroupedSnapshotsProvider &&
+        other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$repositoryGroupedSnapshotsHash() =>
+    r'eabf14da3c217565574dc922dfda850c74732286';
+
+/// Watches [repositorySnapshotsProvider] and groups snapshots by host+paths.
+
+final class RepositoryGroupedSnapshotsFamily extends $Family
+    with
+        $FunctionalFamilyOverride<
+          FutureOr<List<SnapshotGroup>>,
+          RepositoryConfig
+        > {
+  const RepositoryGroupedSnapshotsFamily._()
+    : super(
+        retry: null,
+        name: r'repositoryGroupedSnapshotsProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  /// Watches [repositorySnapshotsProvider] and groups snapshots by host+paths.
+
+  RepositoryGroupedSnapshotsProvider call(RepositoryConfig repository) =>
+      RepositoryGroupedSnapshotsProvider._(argument: repository, from: this);
+
+  @override
+  String toString() => r'repositoryGroupedSnapshotsProvider';
+}
+
+/// Computes the diff between two snapshot versions.
+
+@ProviderFor(snapshotDiff)
+const snapshotDiffProvider = SnapshotDiffFamily._();
+
+/// Computes the diff between two snapshot versions.
+
+final class SnapshotDiffProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<DiffResult>,
+          DiffResult,
+          FutureOr<DiffResult>
+        >
+    with $FutureModifier<DiffResult>, $FutureProvider<DiffResult> {
+  /// Computes the diff between two snapshot versions.
+  const SnapshotDiffProvider._({
+    required SnapshotDiffFamily super.from,
+    required ({String snapshotId1, String snapshotId2, String password})
+    super.argument,
+  }) : super(
+         retry: null,
+         name: r'snapshotDiffProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$snapshotDiffHash();
+
+  @override
+  String toString() {
+    return r'snapshotDiffProvider'
+        ''
+        '$argument';
+  }
+
+  @$internal
+  @override
+  $FutureProviderElement<DiffResult> $createElement($ProviderPointer pointer) =>
+      $FutureProviderElement(pointer);
+
+  @override
+  FutureOr<DiffResult> create(Ref ref) {
+    final argument =
+        this.argument
+            as ({String snapshotId1, String snapshotId2, String password});
+    return snapshotDiff(
+      ref,
+      snapshotId1: argument.snapshotId1,
+      snapshotId2: argument.snapshotId2,
+      password: argument.password,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is SnapshotDiffProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$snapshotDiffHash() => r'e3a6f1d2945a70bc89661bb91893d3ae10400401';
+
+/// Computes the diff between two snapshot versions.
+
+final class SnapshotDiffFamily extends $Family
+    with
+        $FunctionalFamilyOverride<
+          FutureOr<DiffResult>,
+          ({String snapshotId1, String snapshotId2, String password})
+        > {
+  const SnapshotDiffFamily._()
+    : super(
+        retry: null,
+        name: r'snapshotDiffProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  /// Computes the diff between two snapshot versions.
+
+  SnapshotDiffProvider call({
+    required String snapshotId1,
+    required String snapshotId2,
+    required String password,
+  }) => SnapshotDiffProvider._(
+    argument: (
+      snapshotId1: snapshotId1,
+      snapshotId2: snapshotId2,
+      password: password,
+    ),
+    from: this,
+  );
+
+  @override
+  String toString() => r'snapshotDiffProvider';
+}
+
+/// Controller for extract/restore progress polling.
+
+@ProviderFor(ExtractProgressController)
+const extractProgressControllerProvider = ExtractProgressControllerProvider._();
+
+/// Controller for extract/restore progress polling.
+final class ExtractProgressControllerProvider
+    extends $NotifierProvider<ExtractProgressController, ExtractProgress> {
+  /// Controller for extract/restore progress polling.
+  const ExtractProgressControllerProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'extractProgressControllerProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$extractProgressControllerHash();
+
+  @$internal
+  @override
+  ExtractProgressController create() => ExtractProgressController();
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(ExtractProgress value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<ExtractProgress>(value),
+    );
+  }
+}
+
+String _$extractProgressControllerHash() =>
+    r'399a6ac052625fcd03556f6919246f5b478b1964';
+
+/// Controller for extract/restore progress polling.
+
+abstract class _$ExtractProgressController extends $Notifier<ExtractProgress> {
+  ExtractProgress build();
+  @$mustCallSuper
+  @override
+  void runBuild() {
+    final created = build();
+    final ref = this.ref as $Ref<ExtractProgress, ExtractProgress>;
+    final element =
+        ref.element
+            as $ClassProviderElement<
+              AnyNotifier<ExtractProgress, ExtractProgress>,
+              ExtractProgress,
+              Object?,
+              Object?
+            >;
+    element.handleValue(ref, created);
+  }
+}

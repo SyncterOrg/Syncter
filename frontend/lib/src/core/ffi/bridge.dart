@@ -205,6 +205,43 @@ typedef RcloneGetSnapshotSummariesBatchFunc =
 typedef RcloneGetSnapshotSummariesBatch =
     Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
 
+typedef RcloneGetRepoStatsFunc =
+    Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
+typedef RcloneGetRepoStats = Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
+
+// --- New FFI exports: diff, forget, rewrite, extract ---
+typedef RcloneDiffSnapshotsFunc =
+    Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
+typedef RcloneDiffSnapshots = Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
+
+typedef RcloneForgetSnapshotsFunc =
+    Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
+typedef RcloneForgetSnapshotsDart =
+    Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
+
+typedef RcloneForgetByPolicyFunc =
+    Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
+typedef RcloneForgetByPolicyDart =
+    Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
+
+typedef RcloneRewriteSnapshotFunc =
+    Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
+typedef RcloneRewriteSnapshotDart =
+    Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
+
+typedef RcloneExtractFileWithProgressFunc =
+    Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
+typedef RcloneExtractFileWithProgressDart =
+    Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
+
+typedef RcloneGetExtractProgressFunc = Pointer<Utf8> Function();
+typedef RcloneGetExtractProgressDart = Pointer<Utf8> Function();
+
+typedef RcloneExtractSelectionFunc =
+    Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
+typedef RcloneExtractSelectionDart =
+    Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
+
 Map<String, dynamic> _decodeJsonResponse(Pointer<Utf8> resultPtr) {
   return jsonDecode(resultPtr.toDartString()) as Map<String, dynamic>;
 }
@@ -251,6 +288,139 @@ Map<String, dynamic> _runGetSnapshotSummariesBatchInBackground(
   final inputPtr = inputJson.toNativeUtf8();
   try {
     return _decodeJsonResponse(getSnapshotSummariesBatch(inputPtr));
+  } finally {
+    malloc.free(inputPtr);
+  }
+}
+
+Map<String, dynamic> _runExtractFileInBackground(Map<String, String> args) {
+  final lib = loadLibrary();
+  final extractFile = lib
+      .lookup<NativeFunction<RcloneExtractFileFunc>>('RcloneExtractFile')
+      .asFunction<RcloneExtractFile>();
+  final idPtr = args['snapshotID']!.toNativeUtf8();
+  final pathPtr = args['filePath']!.toNativeUtf8();
+  final pwdPtr = args['password']!.toNativeUtf8();
+  try {
+    return _decodeJsonResponse(extractFile(idPtr, pathPtr, pwdPtr));
+  } finally {
+    malloc.free(idPtr);
+    malloc.free(pathPtr);
+    malloc.free(pwdPtr);
+  }
+}
+
+Map<String, dynamic> _runGetRepoStatsInBackground(String inputJson) {
+  final lib = loadLibrary();
+  final fn = lib
+      .lookup<NativeFunction<RcloneGetRepoStatsFunc>>('RcloneGetRepoStats')
+      .asFunction<RcloneGetRepoStats>();
+  final inputPtr = inputJson.toNativeUtf8();
+  try {
+    return _decodeJsonResponse(fn(inputPtr));
+  } finally {
+    malloc.free(inputPtr);
+  }
+}
+
+Map<String, dynamic> _runPrepareRepositoryInBackground(String password) {
+  final lib = loadLibrary();
+  final fn = lib
+      .lookup<NativeFunction<RclonePrepareRepositoryFunc>>(
+        'RclonePrepareRepository',
+      )
+      .asFunction<RclonePrepareRepository>();
+  final pwdPtr = password.toNativeUtf8();
+  try {
+    return _decodeJsonResponse(fn(pwdPtr));
+  } finally {
+    malloc.free(pwdPtr);
+  }
+}
+
+// --- Background isolate runners for new FFI exports ---
+
+Map<String, dynamic> _runDiffSnapshotsInBackground(String inputJson) {
+  final lib = loadLibrary();
+  final fn = lib
+      .lookup<NativeFunction<RcloneDiffSnapshotsFunc>>('RcloneDiffSnapshots')
+      .asFunction<RcloneDiffSnapshots>();
+  final inputPtr = inputJson.toNativeUtf8();
+  try {
+    return _decodeJsonResponse(fn(inputPtr));
+  } finally {
+    malloc.free(inputPtr);
+  }
+}
+
+Map<String, dynamic> _runForgetSnapshotsInBackground(String inputJson) {
+  final lib = loadLibrary();
+  final fn = lib
+      .lookup<NativeFunction<RcloneForgetSnapshotsFunc>>(
+        'RcloneForgetSnapshots',
+      )
+      .asFunction<RcloneForgetSnapshotsDart>();
+  final inputPtr = inputJson.toNativeUtf8();
+  try {
+    return _decodeJsonResponse(fn(inputPtr));
+  } finally {
+    malloc.free(inputPtr);
+  }
+}
+
+Map<String, dynamic> _runForgetByPolicyInBackground(String inputJson) {
+  final lib = loadLibrary();
+  final fn = lib
+      .lookup<NativeFunction<RcloneForgetByPolicyFunc>>('RcloneForgetByPolicy')
+      .asFunction<RcloneForgetByPolicyDart>();
+  final inputPtr = inputJson.toNativeUtf8();
+  try {
+    return _decodeJsonResponse(fn(inputPtr));
+  } finally {
+    malloc.free(inputPtr);
+  }
+}
+
+Map<String, dynamic> _runRewriteSnapshotInBackground(String inputJson) {
+  final lib = loadLibrary();
+  final fn = lib
+      .lookup<NativeFunction<RcloneRewriteSnapshotFunc>>(
+        'RcloneRewriteSnapshot',
+      )
+      .asFunction<RcloneRewriteSnapshotDart>();
+  final inputPtr = inputJson.toNativeUtf8();
+  try {
+    return _decodeJsonResponse(fn(inputPtr));
+  } finally {
+    malloc.free(inputPtr);
+  }
+}
+
+Map<String, dynamic> _runExtractFileWithProgressInBackground(String inputJson) {
+  final lib = loadLibrary();
+  final fn = lib
+      .lookup<NativeFunction<RcloneExtractFileWithProgressFunc>>(
+        'RcloneExtractFileWithProgress',
+      )
+      .asFunction<RcloneExtractFileWithProgressDart>();
+  final inputPtr = inputJson.toNativeUtf8();
+  try {
+    return _decodeJsonResponse(fn(inputPtr));
+  } finally {
+    malloc.free(inputPtr);
+  }
+}
+
+Map<String, dynamic> _runExtractSelectionInBackground(String inputJson) {
+  final lib = loadLibrary();
+  final fn = lib
+      .lookup<NativeFunction<RcloneExtractSelectionFunc>>(
+        'RcloneExtractSelection',
+      )
+      .asFunction<RcloneExtractSelectionDart>();
+  final inputPtr = inputJson.toNativeUtf8();
+  try {
+    return _decodeJsonResponse(fn(inputPtr));
   } finally {
     malloc.free(inputPtr);
   }
@@ -319,15 +489,189 @@ class FFIBridge {
       )
       .asFunction<RcloneICloudSubmit2FA_N>();
 
-  static final RcloneExtractFile _rcloneExtractFile = _lib
-      .lookup<NativeFunction<RcloneExtractFileFunc>>('RcloneExtractFile')
-      .asFunction<RcloneExtractFile>();
-
-  static final RclonePrepareRepository _rclonePrepareRepository = _lib
-      .lookup<NativeFunction<RclonePrepareRepositoryFunc>>(
-        'RclonePrepareRepository',
+  // Lookup for getExtractProgress (lightweight, direct call)
+  static final RcloneGetExtractProgressDart _rcloneGetExtractProgress = _lib
+      .lookup<NativeFunction<RcloneGetExtractProgressFunc>>(
+        'RcloneGetExtractProgress',
       )
-      .asFunction<RclonePrepareRepository>();
+      .asFunction<RcloneGetExtractProgressDart>();
+
+  // --- New static methods ---
+
+  static Future<Map<String, dynamic>> diffSnapshots({
+    required String snapshotId1,
+    required String snapshotId2,
+    required String password,
+  }) async {
+    final stopwatch = Stopwatch()..start();
+    _ffiLogCall('RcloneDiffSnapshots', {
+      'snapshot_id_1': snapshotId1,
+      'snapshot_id_2': snapshotId2,
+      'password': '***',
+    });
+    final requestJson = jsonEncode({
+      'snapshot_id_1': snapshotId1,
+      'snapshot_id_2': snapshotId2,
+      'password': password,
+    });
+    try {
+      final result =
+          await compute(_runDiffSnapshotsInBackground, requestJson);
+      _ffiLogResult('RcloneDiffSnapshots', result, stopwatch);
+      return result;
+    } catch (e, st) {
+      _ffiLogError('RcloneDiffSnapshots', e, st, stopwatch);
+      rethrow;
+    }
+  }
+
+  static Future<Map<String, dynamic>> forgetSnapshots({
+    required List<String> snapshotIds,
+    required String password,
+  }) async {
+    final stopwatch = Stopwatch()..start();
+    _ffiLogCall('RcloneForgetSnapshots', {
+      'count': snapshotIds.length,
+      'password': '***',
+    });
+    final requestJson = jsonEncode({
+      'snapshot_ids': snapshotIds,
+      'password': password,
+    });
+    try {
+      final result =
+          await compute(_runForgetSnapshotsInBackground, requestJson);
+      _ffiLogResult('RcloneForgetSnapshots', result, stopwatch);
+      return result;
+    } catch (e, st) {
+      _ffiLogError('RcloneForgetSnapshots', e, st, stopwatch);
+      rethrow;
+    }
+  }
+
+  static Future<Map<String, dynamic>> forgetByPolicy({
+    required String password,
+    required Map<String, dynamic> policy,
+    Map<String, bool>? groupBy,
+    bool dryRun = false,
+  }) async {
+    final stopwatch = Stopwatch()..start();
+    _ffiLogCall('RcloneForgetByPolicy', {
+      'policy': policy,
+      'dry_run': dryRun,
+      'password': '***',
+    });
+    final requestJson = jsonEncode({
+      'password': password,
+      'policy': policy,
+      'group_by': groupBy ?? {'host': true, 'path': true, 'tag': false},
+      'dry_run': dryRun,
+    });
+    try {
+      final result =
+          await compute(_runForgetByPolicyInBackground, requestJson);
+      _ffiLogResult('RcloneForgetByPolicy', result, stopwatch);
+      return result;
+    } catch (e, st) {
+      _ffiLogError('RcloneForgetByPolicy', e, st, stopwatch);
+      rethrow;
+    }
+  }
+
+  static Future<Map<String, dynamic>> rewriteSnapshot({
+    required String snapshotId,
+    required List<String> excludePaths,
+    required String password,
+  }) async {
+    final stopwatch = Stopwatch()..start();
+    _ffiLogCall('RcloneRewriteSnapshot', {
+      'snapshot_id': snapshotId,
+      'exclude_count': excludePaths.length,
+      'password': '***',
+    });
+    final requestJson = jsonEncode({
+      'snapshot_id': snapshotId,
+      'exclude_paths': excludePaths,
+      'password': password,
+    });
+    try {
+      final result =
+          await compute(_runRewriteSnapshotInBackground, requestJson);
+      _ffiLogResult('RcloneRewriteSnapshot', result, stopwatch);
+      return result;
+    } catch (e, st) {
+      _ffiLogError('RcloneRewriteSnapshot', e, st, stopwatch);
+      rethrow;
+    }
+  }
+
+  static Future<Map<String, dynamic>> extractFileWithProgress({
+    required String snapshotId,
+    required String filePath,
+    required String password,
+  }) async {
+    final stopwatch = Stopwatch()..start();
+    _ffiLogCall('RcloneExtractFileWithProgress', {
+      'snapshotID': snapshotId,
+      'file': filePath,
+      'password': '***',
+    });
+    final requestJson = jsonEncode({
+      'snapshot_id': snapshotId,
+      'file_path': filePath,
+      'password': password,
+    });
+    try {
+      final result = await compute(
+        _runExtractFileWithProgressInBackground,
+        requestJson,
+      );
+      _ffiLogResult('RcloneExtractFileWithProgress', result, stopwatch);
+      return result;
+    } catch (e, st) {
+      _ffiLogError('RcloneExtractFileWithProgress', e, st, stopwatch);
+      rethrow;
+    }
+  }
+
+  static Future<Map<String, dynamic>> getExtractProgress() async {
+    try {
+      final resultPtr = _rcloneGetExtractProgress();
+      return _decodeJsonResponse(resultPtr);
+    } catch (e, st) {
+      _ffiLogError('RcloneGetExtractProgress', e, st);
+      rethrow;
+    }
+  }
+
+  static Future<Map<String, dynamic>> extractSelection({
+    required String snapshotId,
+    required List<String> paths,
+    required String password,
+    String? destPath,
+  }) async {
+    final stopwatch = Stopwatch()..start();
+    _ffiLogCall('RcloneExtractSelection', {
+      'snapshotID': snapshotId,
+      'pathCount': paths.length,
+      'password': '***',
+    });
+    final requestJson = jsonEncode({
+      'snapshot_id': snapshotId,
+      'paths': paths,
+      'password': password,
+      if (destPath != null) 'dest_path': destPath,
+    });
+    try {
+      final result =
+          await compute(_runExtractSelectionInBackground, requestJson);
+      _ffiLogResult('RcloneExtractSelection', result, stopwatch);
+      return result;
+    } catch (e, st) {
+      _ffiLogError('RcloneExtractSelection', e, st, stopwatch);
+      rethrow;
+    }
+  }
 
   static Future<Map<String, dynamic>> connect(
     String remote,
@@ -369,17 +713,28 @@ class FFIBridge {
   static Future<Map<String, dynamic>> prepareRepository(String password) async {
     final stopwatch = Stopwatch()..start();
     _ffiLogCall('RclonePrepareRepository', {'password': '***'});
-    final pwdPtr = password.toNativeUtf8();
     try {
-      final resultPtr = _rclonePrepareRepository(pwdPtr);
-      final result = _decodeJsonResponse(resultPtr);
+      final result =
+          await compute(_runPrepareRepositoryInBackground, password);
       _ffiLogResult('RclonePrepareRepository', result, stopwatch);
       return result;
     } catch (e, st) {
       _ffiLogError('RclonePrepareRepository', e, st, stopwatch);
       rethrow;
-    } finally {
-      malloc.free(pwdPtr);
+    }
+  }
+
+  static Future<Map<String, dynamic>> getRepoStats(String password) async {
+    final stopwatch = Stopwatch()..start();
+    _ffiLogCall('RcloneGetRepoStats', {'password': '***'});
+    final requestJson = jsonEncode({'password': password});
+    try {
+      final result = await compute(_runGetRepoStatsInBackground, requestJson);
+      _ffiLogResult('RcloneGetRepoStats', result, stopwatch);
+      return result;
+    } catch (e, st) {
+      _ffiLogError('RcloneGetRepoStats', e, st, stopwatch);
+      rethrow;
     }
   }
 
@@ -609,26 +964,23 @@ class FFIBridge {
     String filePath,
     String password,
   ) async {
+    final stopwatch = Stopwatch()..start();
     _ffiLogCall('RcloneExtractFile', {
       'snapshotID': snapshotID,
       'file': filePath,
       'password': '***',
     });
-    final idPtr = snapshotID.toNativeUtf8();
-    final pathPtr = filePath.toNativeUtf8();
-    final pwdPtr = password.toNativeUtf8();
     try {
-      final resultPtr = _rcloneExtractFile(idPtr, pathPtr, pwdPtr);
-      final result = _decodeJsonResponse(resultPtr);
-      _ffiLogResult('RcloneExtractFile', result);
+      final result = await compute(_runExtractFileInBackground, {
+        'snapshotID': snapshotID,
+        'filePath': filePath,
+        'password': password,
+      });
+      _ffiLogResult('RcloneExtractFile', result, stopwatch);
       return result;
     } catch (e, st) {
       _ffiLogError('RcloneExtractFile', e, st);
       rethrow;
-    } finally {
-      malloc.free(idPtr);
-      malloc.free(pathPtr);
-      malloc.free(pwdPtr);
     }
   }
 

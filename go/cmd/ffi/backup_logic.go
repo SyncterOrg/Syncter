@@ -378,12 +378,33 @@ func runBackup(req backupRequest) *C.char {
 	if sn.Summary != nil {
 		backupData["size"] = sn.Summary.TotalBytesProcessed
 		backupData["files"] = sn.Summary.TotalFilesProcessed
+		backupData["data_added"] = sn.Summary.DataAdded
 		mutateBackupProgress(func(progress *backupProgressState) {
 			progress.TotalFiles = uint64(sn.Summary.TotalFilesProcessed)
 			progress.TotalBytes = sn.Summary.TotalBytesProcessed
 			progress.FilesDone = uint64(sn.Summary.TotalFilesProcessed)
 			progress.BytesDone = sn.Summary.TotalBytesProcessed
 		})
+	}
+
+	// Walk the entire snapshot tree and collect metadata (name/type/size/mtime)
+	// for every directory. File content blobs are never loaded.
+	// The result is a flat map of path → []entry that Flutter stores in SQLite
+	// so the browser can navigate any directory instantly without FFI calls.
+	if sn.Tree != nil {
+		treeByPath := make(map[string][]snapshotBrowserEntry)
+		walkSnapshotTree(ctx, repo, *sn.Tree, "/", treeByPath)
+		dirCount := 0
+		for _, entries := range treeByPath {
+			for _, e := range entries {
+				if e.Type == "dir" {
+					dirCount++
+					break
+				}
+			}
+		}
+		fmt.Fprintf(os.Stderr, "[DEBUG RcloneBackup] tree walk: paths=%d\n", len(treeByPath))
+		backupData["tree_by_path"] = treeByPath
 	}
 
 	warningMu.Lock()

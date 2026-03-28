@@ -5,12 +5,14 @@ import '../application/repository_browser_controller.dart';
 import '../data/repository_metadata_cache_service.dart';
 import '../data/repository_config_service.dart';
 import '../domain/repository_config.dart';
+import '../domain/snapshot_group.dart';
 import '../domain/snapshot_summary.dart';
 import '../../backup/presentation/backup_queue_panel.dart';
 import '../../backup/presentation/backup_screen.dart';
 import '../../restore/presentation/restore_screen.dart';
 import '../../settings/presentation/repository_settings_screen.dart';
 import '../../snapshot_browser/presentation/snapshot_browser_screen.dart';
+import 'version_history_screen.dart';
 
 class RepositoryDetailScreen extends ConsumerWidget {
   final RepositoryConfig repository;
@@ -149,12 +151,13 @@ class RepositoryDetailScreen extends ConsumerWidget {
                   ];
                 }
 
+                final groups = SnapshotGroup.groupSnapshots(snapshots);
                 return [
                   SliverList.builder(
-                    itemCount: snapshots.length,
-                    itemBuilder: (context, index) => _SnapshotTile(
+                    itemCount: groups.length,
+                    itemBuilder: (context, index) => _SnapshotGroupTile(
                       repository: repository,
-                      snapshot: snapshots[index],
+                      group: groups[index],
                     ),
                   ),
                 ];
@@ -332,18 +335,18 @@ class _EmptySnapshotState extends StatelessWidget {
   }
 }
 
-class _SnapshotTile extends ConsumerWidget {
+class _SnapshotGroupTile extends StatelessWidget {
   final RepositoryConfig repository;
-  final SnapshotSummary snapshot;
+  final SnapshotGroup group;
 
-  const _SnapshotTile({required this.repository, required this.snapshot});
+  const _SnapshotGroupTile({required this.repository, required this.group});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final shortId = snapshot.id.length >= 8
-        ? snapshot.id.substring(0, 8)
-        : snapshot.id;
+    final latest = group.latest;
+    final shortId =
+        latest.id.length >= 8 ? latest.id.substring(0, 8) : latest.id;
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
@@ -357,16 +360,29 @@ class _SnapshotTile extends ConsumerWidget {
         ),
         child: InkWell(
           borderRadius: BorderRadius.circular(18),
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (_) => SnapshotBrowserScreen(
-                snapshotID: snapshot.id,
-                password: repository.password,
-                snapshotLabel: shortId,
-                repository: repository,
-              ),
-            ),
-          ),
+          onTap: () {
+            if (group.versionCount == 1) {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => SnapshotBrowserScreen(
+                    snapshotID: latest.id,
+                    password: repository.password,
+                    snapshotLabel: shortId,
+                    repository: repository,
+                  ),
+                ),
+              );
+            } else {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => VersionHistoryScreen(
+                    repository: repository,
+                    group: group,
+                  ),
+                ),
+              );
+            }
+          },
           child: ListTile(
             contentPadding: const EdgeInsets.symmetric(
               horizontal: 16,
@@ -375,30 +391,35 @@ class _SnapshotTile extends ConsumerWidget {
             leading: CircleAvatar(
               backgroundColor: colorScheme.primaryContainer,
               child: Icon(
-                Icons.inventory_2_rounded,
+                group.versionCount > 1
+                    ? Icons.layers_rounded
+                    : Icons.inventory_2_rounded,
                 color: colorScheme.onPrimaryContainer,
               ),
             ),
             title: Text(
-              snapshot.paths.isNotEmpty ? snapshot.paths.first : snapshot.id,
+              group.displayLabel,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
             subtitle: Text(
-              '${snapshot.hostname} • ${_formatSnapshotTime(snapshot.time)}',
+              '${group.hostname} • ${_formatSnapshotTime(latest.time)}'
+              '${group.versionCount > 1 ? ' • ${group.versionCount} versions' : ''}',
             ),
-            trailing: IconButton(
-              tooltip: 'Details',
-              icon: const Icon(Icons.info_outline_rounded),
-              onPressed: () => showModalBottomSheet<void>(
-                context: context,
-                isScrollControlled: true,
-                builder: (_) => _SnapshotDetailSheet(
-                  repository: repository,
-                  snapshot: snapshot,
-                ),
-              ),
-            ),
+            trailing: group.versionCount > 1
+                ? Chip(
+                    label: Text('${group.versionCount}'),
+                    visualDensity: VisualDensity.compact,
+                    side: BorderSide.none,
+                    backgroundColor:
+                        colorScheme.primaryContainer.withValues(alpha: 0.6),
+                    labelStyle: TextStyle(
+                      color: colorScheme.onPrimaryContainer,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 12,
+                    ),
+                  )
+                : null,
           ),
         ),
       ),

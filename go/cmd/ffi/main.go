@@ -6,6 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/backend"
@@ -74,7 +77,19 @@ func RcloneConnect(remoteName *C.char, path *C.char) *C.char {
 	cachedRepo = nil
 	cachedRepoPwd = ""
 	cachedRepoCompression = ""
+	cachedKeyHint = ""
 	repoStateMu.Unlock()
+
+	// Clear snapshot/tree/extract caches — they belong to the old backend.
+	snapshotCacheMu.Lock()
+	snapshotCache = map[string]*client_adapter.Snapshot{}
+	snapshotCacheMu.Unlock()
+	treeCacheMu.Lock()
+	treeCache = map[client_adapter.ID]*client_adapter.Tree{}
+	treeCacheMu.Unlock()
+	extractedFileMu.Lock()
+	extractedFileCache = map[string]string{}
+	extractedFileMu.Unlock()
 	fmt.Fprintf(os.Stderr, "[DEBUG RcloneConnect] OK: backend set, remote=%q path=%q\n", effectiveRemote, rPath)
 	debugElapsed(startedAt, "RcloneConnect", "remote=%q path=%q reused=false", effectiveRemote, rPath)
 
@@ -152,7 +167,7 @@ func RcloneGetSnapshot(snapshotID *C.char, password *C.char) *C.char {
 			fmt.Sprintf("invalid snapshot ID: %v", err), "INVALID_ID")
 	}
 
-	sn, err := client_adapter.LoadSnapshot(ctx, repo, parsedID)
+	sn, err := getOrLoadSnapshot(ctx, repo, id, parsedID)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "[DEBUG RcloneGetSnapshot] LoadSnapshot ERROR: %v\n", err)
 		return encodeResponse(false, nil,
@@ -245,7 +260,7 @@ func RcloneRestore(snapshotID *C.char, destPath *C.char, password *C.char) *C.ch
 	}
 	fmt.Fprintf(os.Stderr, "[DEBUG RcloneRestore] ParseID OK: %s\n", id.String())
 
-	sn, err := client_adapter.LoadSnapshot(ctx, repo, id)
+	sn, err := getOrLoadSnapshot(ctx, repo, sID, id)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "[DEBUG RcloneRestore] LoadSnapshot ERROR: %v\n", err)
 		return encodeResponse(false, nil, fmt.Sprintf("failed to load snapshot: %v", err), "LOAD_ERROR")
@@ -284,7 +299,20 @@ func RcloneDisconnect() *C.char {
 	cachedRepo = nil
 	cachedRepoPwd = ""
 	cachedRepoCompression = ""
+	cachedKeyHint = ""
 	repoStateMu.Unlock()
+
+	// Clear snapshot/tree/extract caches — they belong to the old backend.
+	snapshotCacheMu.Lock()
+	snapshotCache = map[string]*client_adapter.Snapshot{}
+	snapshotCacheMu.Unlock()
+	treeCacheMu.Lock()
+	treeCache = map[client_adapter.ID]*client_adapter.Tree{}
+	treeCacheMu.Unlock()
+	extractedFileMu.Lock()
+	extractedFileCache = map[string]string{}
+	extractedFileMu.Unlock()
+
 	fmt.Fprintf(os.Stderr, "[DEBUG RcloneDisconnect] backend cleared\n")
 	return encodeResponse(true, nil, "", "")
 }
@@ -359,6 +387,7 @@ func RcloneInit(remoteName *C.char, path *C.char, password *C.char) *C.char {
 	cachedRepo = nil
 	cachedRepoPwd = ""
 	cachedRepoCompression = ""
+	cachedKeyHint = ""
 	repoStateMu.Unlock()
 
 	return encodeResponse(true, map[string]string{
@@ -369,6 +398,54 @@ func RcloneInit(remoteName *C.char, path *C.char, password *C.char) *C.char {
 
 // Note: ResticCheck is exported from check.go with full implementation.
 // The duplicate RcloneCheck that was here has been removed.
+
+// ============================================================================
+// REPOSITORY STATS EXPORT
+// ============================================================================
+
+// RcloneGetRepoStats computes repository-level statistics (restore-size mode):
+// total restore size, total file count, total blob count, snapshot count, and
+// compression info. The result is DB-cacheable on the Flutter side.
+// Input JSON: {password: string}
+// Returns: {total_size_bytes, total_file_count, total_blob_count, snapshots_count,
+//
+//	total_uncompressed_size_bytes, compression_space_saving,
+//	compression_ratio}
+//
+//export RcloneGetRepoStats
+func RcloneGetRepoStats(inputJSON *C.char) *C.char {
+	startedAt := time.Now()
+	raw := C.GoString(inputJSON)
+	ctx := context.Background()
+
+	var req struct {
+		Password string `json:"password"`
+	}
+	if err := json.Unmarshal([]byte(raw), &req); err != nil {
+		return encodeResponse(false, nil, fmt.Sprintf("invalid input: %v", err), "INVALID_INPUT")
+	}
+
+	repo, err := initRepo(ctx, req.Password)
+	if err != nil {
+		return encodeResticError(err, err.Error(), "REPO_ERROR")
+	}
+
+	stats, err := computeRepoStats(ctx, repo)
+	if err != nil {
+		return encodeResponse(false, nil, fmt.Sprintf("stats failed: %v", err), "STATS_ERROR")
+	}
+
+	debugElapsed(startedAt, "RcloneGetRepoStats", "snapshots=%d files=%d size=%d", stats.SnapshotsCount, stats.TotalFileCount, stats.TotalSize)
+	return encodeResponse(true, map[string]interface{}{
+		"total_size_bytes":              stats.TotalSize,
+		"total_file_count":              stats.TotalFileCount,
+		"total_blob_count":              stats.TotalBlobCount,
+		"snapshots_count":               stats.SnapshotsCount,
+		"total_uncompressed_size_bytes": stats.TotalUncompressedSize,
+		"compression_space_saving":      stats.CompressionSpaceSaving,
+		"compression_ratio":             stats.CompressionRatio,
+	}, "", "")
+}
 
 // ============================================================================
 // SNAPSHOT BROWSER EXPORTS
@@ -419,6 +496,12 @@ func RcloneExtractFile(snapshotID *C.char, filePath *C.char, password *C.char) *
 	fPath := C.GoString(filePath)
 	pwd := C.GoString(password)
 	ctx := context.Background()
+
+	// Fast path: return previously extracted file if it still exists on disk.
+	if cached, ok := lookupExtractedFile(sID, fPath); ok {
+		fmt.Fprintf(os.Stderr, "[DEBUG RcloneExtractFile] cache hit: %s\n", cached)
+		return encodeResponse(true, map[string]string{"local_path": cached}, "", "")
+	}
 
 	repo, err := initRepo(ctx, pwd)
 	if err != nil {
@@ -472,18 +555,230 @@ func RcloneExtractFile(snapshotID *C.char, filePath *C.char, password *C.char) *
 	}
 	defer f.Close()
 
-	// Reassemble blobs
-	for _, blobID := range node.Content {
-		blob, err := repo.LoadBlob(ctx, client_adapter.DataBlob, blobID, nil)
+	// Reassemble blobs — load in parallel for files with multiple chunks.
+	blobCount := len(node.Content)
+	if blobCount == 0 {
+		// Empty file — nothing to write.
+	} else if blobCount == 1 {
+		blob, err := repo.LoadBlob(ctx, client_adapter.DataBlob, node.Content[0], nil)
 		if err != nil {
-			return encodeResponse(false, nil, fmt.Sprintf("load blob %s: %v", blobID, err), "BLOB_ERROR")
+			return encodeResponse(false, nil, fmt.Sprintf("load blob %s: %v", node.Content[0], err), "BLOB_ERROR")
 		}
 		if _, err := f.Write(blob); err != nil {
 			return encodeResponse(false, nil, fmt.Sprintf("write: %v", err), "IO_ERROR")
 		}
+	} else {
+		type blobResult struct {
+			data []byte
+			err  error
+		}
+		results := make([]blobResult, blobCount)
+		var wg sync.WaitGroup
+		conns := int(repo.Connections())
+		if conns < 1 {
+			conns = 8
+		}
+		sem := make(chan struct{}, conns)
+
+		for i, blobID := range node.Content {
+			wg.Add(1)
+			go func(idx int, id client_adapter.ID) {
+				defer wg.Done()
+				sem <- struct{}{}
+				defer func() { <-sem }()
+				data, err := repo.LoadBlob(ctx, client_adapter.DataBlob, id, nil)
+				results[idx] = blobResult{data: data, err: err}
+			}(i, blobID)
+		}
+		wg.Wait()
+
+		for i, r := range results {
+			if r.err != nil {
+				return encodeResponse(false, nil, fmt.Sprintf("load blob %s: %v", node.Content[i], r.err), "BLOB_ERROR")
+			}
+			if _, err := f.Write(r.data); err != nil {
+				return encodeResponse(false, nil, fmt.Sprintf("write: %v", err), "IO_ERROR")
+			}
+		}
 	}
-	fmt.Fprintf(os.Stderr, "[DEBUG RcloneExtractFile] OK: %s\n", outPath)
+	fmt.Fprintf(os.Stderr, "[DEBUG RcloneExtractFile] OK: blobs=%d path=%s\n", blobCount, outPath)
+	storeExtractedFile(sID, fPath, outPath)
 	return encodeResponse(true, map[string]string{"local_path": outPath}, "", "")
+}
+
+// ============================================================================
+// RESTORE / EXTRACT WITH PROGRESS
+// ============================================================================
+
+//export RcloneExtractFileWithProgress
+func RcloneExtractFileWithProgress(inputJSON *C.char) *C.char {
+	var req struct {
+		SnapshotID string `json:"snapshot_id"`
+		FilePath   string `json:"file_path"`
+		Password   string `json:"password"`
+	}
+	if err := json.Unmarshal([]byte(C.GoString(inputJSON)), &req); err != nil {
+		return encodeResponse(false, nil, fmt.Sprintf("json: %v", err), "INVALID_INPUT")
+	}
+
+	ctx := context.Background()
+	sID := req.SnapshotID
+	fPath := req.FilePath
+
+	// Fast path: cache hit
+	if cached, ok := lookupExtractedFile(sID, fPath); ok {
+		return encodeResponse(true, map[string]string{"local_path": cached}, "", "")
+	}
+
+	repo, err := initRepo(ctx, req.Password)
+	if err != nil {
+		return encodeResticError(err, err.Error(), "REPO_ERROR")
+	}
+
+	parsedID, err := client_adapter.ParseID(sID)
+	if err != nil {
+		return encodeResponse(false, nil, fmt.Sprintf("invalid id: %v", err), "INVALID_ID")
+	}
+	sn, err := getOrLoadSnapshot(ctx, repo, sID, parsedID)
+	if err != nil {
+		return encodeResponse(false, nil, fmt.Sprintf("load snapshot: %v", err), "LOAD_ERROR")
+	}
+
+	// Create temp dir for restore
+	tmpDir, err := os.MkdirTemp("", "restic-extract-progress-*")
+	if err != nil {
+		return encodeResponse(false, nil, fmt.Sprintf("mktemp: %v", err), "IO_ERROR")
+	}
+
+	// Normalise path for SelectFilter (restorer uses paths without leading /)
+	filterPath := strings.TrimPrefix(filepath.Clean(fPath), "/")
+
+	// Set up progress tracking
+	resetExtractProgress()
+	prog := client_adapter.NewRestoreProgress(&extractProgressPrinter{}, 250*time.Millisecond)
+
+	res := client_adapter.NewRestorer(repo, sn, client_adapter.RestoreOptions{
+		Progress: prog,
+	})
+	res.SelectFilter = func(item string, isDir bool) (bool, bool) {
+		item = strings.TrimPrefix(item, "/")
+		if item == filterPath {
+			return true, false
+		}
+		if isDir && strings.HasPrefix(filterPath, item+"/") {
+			return false, true // ancestor directory, don't restore it but look inside
+		}
+		return false, false
+	}
+	res.Error = func(_ string, err error) error { return err }
+
+	_, err = res.RestoreTo(ctx, tmpDir)
+	if err != nil {
+		return encodeResponse(false, nil, fmt.Sprintf("restore: %v", err), "RESTORE_ERROR")
+	}
+
+	outPath := filepath.Join(tmpDir, fPath)
+	storeExtractedFile(sID, fPath, outPath)
+	return encodeResponse(true, map[string]string{"local_path": outPath}, "", "")
+}
+
+//export RcloneGetExtractProgress
+func RcloneGetExtractProgress() *C.char {
+	extractProgressMu.Lock()
+	state := struct {
+		Active        bool   `json:"active"`
+		FilesFinished uint64 `json:"files_finished"`
+		FilesTotal    uint64 `json:"files_total"`
+		BytesWritten  uint64 `json:"bytes_written"`
+		BytesTotal    uint64 `json:"bytes_total"`
+	}{
+		Active:        extractProgressState.Active,
+		FilesFinished: extractProgressState.FilesFinished,
+		FilesTotal:    extractProgressState.FilesTotal,
+		BytesWritten:  extractProgressState.BytesWritten,
+		BytesTotal:    extractProgressState.BytesTotal,
+	}
+	extractProgressMu.Unlock()
+	return encodeResponse(true, state, "", "")
+}
+
+//export RcloneExtractSelection
+func RcloneExtractSelection(inputJSON *C.char) *C.char {
+	var req struct {
+		SnapshotID string   `json:"snapshot_id"`
+		Paths      []string `json:"paths"`
+		DestPath   string   `json:"dest_path"`
+		Password   string   `json:"password"`
+	}
+	if err := json.Unmarshal([]byte(C.GoString(inputJSON)), &req); err != nil {
+		return encodeResponse(false, nil, fmt.Sprintf("json: %v", err), "INVALID_INPUT")
+	}
+
+	ctx := context.Background()
+
+	repo, err := initRepo(ctx, req.Password)
+	if err != nil {
+		return encodeResticError(err, err.Error(), "REPO_ERROR")
+	}
+
+	parsedID, err := client_adapter.ParseID(req.SnapshotID)
+	if err != nil {
+		return encodeResponse(false, nil, fmt.Sprintf("invalid id: %v", err), "INVALID_ID")
+	}
+	sn, err := getOrLoadSnapshot(ctx, repo, req.SnapshotID, parsedID)
+	if err != nil {
+		return encodeResponse(false, nil, fmt.Sprintf("load snapshot: %v", err), "LOAD_ERROR")
+	}
+
+	// Build a set of selected paths and their ancestor directories.
+	selectedSet := make(map[string]bool, len(req.Paths))
+	ancestorSet := make(map[string]bool)
+	for _, p := range req.Paths {
+		clean := strings.TrimPrefix(filepath.Clean(p), "/")
+		selectedSet[clean] = true
+		// Add all parent dirs as ancestors
+		dir := filepath.Dir(clean)
+		for dir != "." && dir != "" {
+			ancestorSet[dir] = true
+			dir = filepath.Dir(dir)
+		}
+	}
+
+	resetExtractProgress()
+	prog := client_adapter.NewRestoreProgress(&extractProgressPrinter{}, 250*time.Millisecond)
+
+	res := client_adapter.NewRestorer(repo, sn, client_adapter.RestoreOptions{
+		Progress: prog,
+	})
+	res.SelectFilter = func(item string, isDir bool) (bool, bool) {
+		item = strings.TrimPrefix(item, "/")
+		if selectedSet[item] {
+			return true, isDir // selected: restore it, and if dir recurse into it
+		}
+		if isDir && ancestorSet[item] {
+			return false, true // ancestor: don't restore dir itself, but look inside
+		}
+		return false, false
+	}
+	res.Error = func(_ string, err error) error { return err }
+
+	destPath := req.DestPath
+	if destPath == "" {
+		destPath, err = os.MkdirTemp("", "restic-selection-*")
+		if err != nil {
+			return encodeResponse(false, nil, fmt.Sprintf("mktemp: %v", err), "IO_ERROR")
+		}
+	}
+
+	fileCount, err := res.RestoreTo(ctx, destPath)
+	if err != nil {
+		return encodeResponse(false, nil, fmt.Sprintf("restore: %v", err), "RESTORE_ERROR")
+	}
+
+	return encodeResponse(true, map[string]interface{}{
+		"dest_path":  destPath,
+		"file_count": fileCount,
+	}, "", "")
 }
 
 // loadTreeAtPath navigates the restic tree hierarchy to the given absolute path.
