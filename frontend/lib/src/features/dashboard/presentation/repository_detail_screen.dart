@@ -345,13 +345,39 @@ class _SnapshotGroupTile extends StatelessWidget {
 
   const _SnapshotGroupTile({required this.repository, required this.group});
 
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+  void _openLatestSnapshot(BuildContext context) {
     final latest = group.latest;
     final shortId = latest.id.length >= 8
         ? latest.id.substring(0, 8)
         : latest.id;
+
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => SnapshotBrowserScreen(
+          snapshotID: latest.id,
+          password: repository.password,
+          snapshotLabel: shortId,
+          repository: repository,
+        ),
+      ),
+    );
+  }
+
+  void _openVersionHistory(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => VersionHistoryScreen(
+          repository: repository,
+          group: group,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final latest = group.latest;
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
@@ -365,29 +391,7 @@ class _SnapshotGroupTile extends StatelessWidget {
         ),
         child: InkWell(
           borderRadius: BorderRadius.circular(18),
-          onTap: () {
-            if (group.versionCount == 1) {
-              Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => SnapshotBrowserScreen(
-                    snapshotID: latest.id,
-                    password: repository.password,
-                    snapshotLabel: shortId,
-                    repository: repository,
-                  ),
-                ),
-              );
-            } else {
-              Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => VersionHistoryScreen(
-                    repository: repository,
-                    group: group,
-                  ),
-                ),
-              );
-            }
-          },
+          onTap: () => _openLatestSnapshot(context),
           child: ListTile(
             contentPadding: const EdgeInsets.symmetric(
               horizontal: 16,
@@ -412,18 +416,44 @@ class _SnapshotGroupTile extends StatelessWidget {
               '${group.versionCount > 1 ? ' • ${group.versionCount} versions' : ''}',
             ),
             trailing: group.versionCount > 1
-                ? Chip(
-                    label: Text('${group.versionCount}'),
-                    visualDensity: VisualDensity.compact,
-                    side: BorderSide.none,
-                    backgroundColor: colorScheme.primary.withValues(
-                      alpha: 0.14,
-                    ),
-                    labelStyle: TextStyle(
-                      color: colorScheme.primary,
-                      fontWeight: FontWeight.w600,
-                      fontSize: 12,
-                    ),
+                ? Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Chip(
+                        label: Text('${group.versionCount}'),
+                        visualDensity: VisualDensity.compact,
+                        side: BorderSide.none,
+                        backgroundColor: colorScheme.primary.withValues(
+                          alpha: 0.14,
+                        ),
+                        labelStyle: TextStyle(
+                          color: colorScheme.primary,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 12,
+                        ),
+                      ),
+                      PopupMenuButton<_SnapshotGroupMenuAction>(
+                        tooltip: 'Snapshot actions',
+                        onSelected: (action) {
+                          if (action == _SnapshotGroupMenuAction.versionHistory) {
+                            _openVersionHistory(context);
+                          }
+                        },
+                        itemBuilder: (context) => const [
+                          PopupMenuItem<_SnapshotGroupMenuAction>(
+                            value: _SnapshotGroupMenuAction.versionHistory,
+                            child: Row(
+                              children: [
+                                Icon(Icons.compare_arrows_rounded),
+                                SizedBox(width: 12),
+                                Text('Version history'),
+                              ],
+                            ),
+                          ),
+                        ],
+                        icon: const Icon(Icons.more_vert_rounded),
+                      ),
+                    ],
                   )
                 : null,
           ),
@@ -440,6 +470,8 @@ class _SnapshotGroupTile extends StatelessWidget {
     return '${time.year}-${time.month.toString().padLeft(2, '0')}-${time.day.toString().padLeft(2, '0')}';
   }
 }
+
+enum _SnapshotGroupMenuAction { versionHistory }
 
 // ignore: unused_element
 class _SnapshotDetailSheet extends StatelessWidget {

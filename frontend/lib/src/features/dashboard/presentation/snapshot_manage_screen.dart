@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/ffi/repository.dart';
 import '../../../core/theme/app_theme.dart';
 import '../application/repository_browser_controller.dart';
+import '../data/repository_metadata_cache_service.dart';
 import '../domain/repository_config.dart';
 import '../domain/snapshot_group.dart';
 import '../domain/snapshot_summary.dart';
@@ -46,6 +47,13 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
 
   String get _password => widget.repository.password;
 
+  Future<void> _invalidateRepositoryStats() async {
+    await ref
+        .read(repositoryMetadataStoreProvider)
+        .removeRepositoryStats(widget.repository.id);
+    ref.invalidate(repositoryStatsProvider(widget.repository));
+  }
+
   // ── Forget selected ───────────────────────────────────────────────────
 
   Future<void> _forgetSelected() async {
@@ -82,6 +90,7 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
         snapshotIds: _selectedIds.toList(),
         password: _password,
       );
+      await _invalidateRepositoryStats();
       if (!mounted) return;
       setState(() {
         _versions.removeWhere((v) => _selectedIds.contains(v.id));
@@ -136,6 +145,8 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
           ),
         );
       } else {
+        await _invalidateRepositoryStats();
+        if (!mounted) return;
         ref.invalidate(repositorySnapshotsProvider(widget.repository));
         ScaffoldMessenger.of(
           context,
@@ -209,6 +220,7 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
         excludePaths: paths,
         password: _password,
       );
+      await _invalidateRepositoryStats();
       if (!mounted) return;
       final newId = result['new_snapshot_id'] as String? ?? '?';
       ref.invalidate(repositorySnapshotsProvider(widget.repository));

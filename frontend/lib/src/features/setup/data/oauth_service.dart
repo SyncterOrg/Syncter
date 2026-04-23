@@ -133,14 +133,12 @@ class OAuthService {
   }
 
   String? providerForRcloneConfig(Map<String, String> config) {
-    switch (config['type']?.trim()) {
-      case 'drive':
-        return 'google';
-      case 'onedrive':
-        return 'onedrive';
-      default:
-        return null;
-    }
+    return switch (config['type']?.trim()) {
+      'drive' => 'google',
+      'onedrive' => 'onedrive',
+      'dropbox' => 'dropbox',
+      _ => null,
+    };
   }
 
   bool canSilentlyRefreshRcloneConfig(Map<String, String> config) {
@@ -219,30 +217,31 @@ class OAuthService {
   }
 
   String redirectUriForProvider(String provider, {int? loopbackPort}) {
-    switch (provider) {
-      case 'google':
-        if (loopbackPort == null) {
-          throw ArgumentError(
-            'Google OAuth requires a loopback port for the redirect URI',
-          );
-        }
-        final redirectUri = Uri(
-          scheme: 'http',
-          host: OAuthConstants.localhostCallbackHost,
-          port: loopbackPort,
-          path: OAuthConstants.localhostCallbackPath,
-        ).toString();
-        _log('Resolved redirect URI for google: $redirectUri');
-        return redirectUri;
-      case 'onedrive':
-        _log(
-          'Resolved redirect URI for onedrive: '
-          '${OAuthConstants.nativeRedirectUri}',
+    if (provider == 'google' || provider == 'dropbox') {
+      if (loopbackPort == null) {
+        throw ArgumentError(
+          '$provider OAuth requires a loopback port for the redirect URI',
         );
-        return OAuthConstants.nativeRedirectUri;
-      default:
-        throw ArgumentError('Unknown OAuth provider: $provider');
+      }
+      final redirectUri = Uri(
+        scheme: 'http',
+        host: OAuthConstants.localhostCallbackHost,
+        port: loopbackPort,
+        path: OAuthConstants.localhostCallbackPath,
+      ).toString();
+      _log('Resolved redirect URI for $provider: $redirectUri');
+      return redirectUri;
     }
+
+    if (provider == 'onedrive') {
+      _log(
+        'Resolved redirect URI for onedrive: '
+        '${OAuthConstants.nativeRedirectUri}',
+      );
+      return OAuthConstants.nativeRedirectUri;
+    }
+
+    throw ArgumentError('Unknown OAuth provider: $provider');
   }
 
   // --------------------------------------------------------------------------
@@ -274,22 +273,33 @@ class OAuthService {
     late String scopes;
     final extraParams = <String, String>{};
 
-    switch (provider) {
-      case 'google':
-        authEndpoint = OAuthConstants.googleAuthEndpoint;
-        clientId = OAuthConstants.googleClientId;
-        scopes = OAuthConstants.googleScopes;
-        // Force refresh_token in first response and consent prompt.
-        extraParams['access_type'] = 'offline';
-        extraParams['prompt'] = 'consent';
-      case 'onedrive':
-        authEndpoint = OAuthConstants.oneDriveAuthEndpoint;
-        clientId = OAuthConstants.oneDriveClientId;
-        scopes = OAuthConstants.oneDriveScopes;
-      default:
-        throw ArgumentError(
-          'Unknown OAuth provider (Cloudflare R2 uses the API-token flow): $provider',
-        );
+    if (provider == 'google') {
+      authEndpoint = OAuthConstants.googleAuthEndpoint;
+      clientId = OAuthConstants.googleClientId;
+      scopes = OAuthConstants.googleScopes;
+      extraParams['access_type'] = 'offline';
+      extraParams['prompt'] = 'consent';
+    } else if (provider == 'onedrive') {
+      authEndpoint = OAuthConstants.oneDriveAuthEndpoint;
+      clientId = OAuthConstants.oneDriveClientId;
+      scopes = OAuthConstants.oneDriveScopes;
+    } else if (provider == 'dropbox') {
+      authEndpoint = OAuthConstants.dropboxAuthEndpoint;
+      clientId = OAuthConstants.dropboxClientId;
+      scopes = OAuthConstants.dropboxScopes;
+      extraParams['token_access_type'] = 'offline';
+      extraParams['include_granted_scopes'] = 'user';
+    } else {
+      throw ArgumentError(
+        'Unknown OAuth provider (Cloudflare R2 uses the API-token flow): $provider',
+      );
+    }
+
+    if (provider == 'dropbox' &&
+        (clientId.isEmpty || clientId.startsWith('YOUR_'))) {
+      throw ArgumentError(
+        'Dropbox OAuth is not configured. Set DROPBOX_CLIENT_ID in frontend/.env.',
+      );
     }
 
     final params = <String, String>{
@@ -331,18 +341,23 @@ class OAuthService {
     late String clientId;
     String? clientSecret;
 
-    switch (provider) {
-      case 'google':
-        tokenEndpoint = OAuthConstants.googleTokenEndpoint;
-        clientId = OAuthConstants.googleClientId;
-        clientSecret = OAuthConstants.googleClientSecret;
-      case 'onedrive':
-        tokenEndpoint = OAuthConstants.oneDriveTokenEndpoint;
-        clientId = OAuthConstants.oneDriveClientId;
-      default:
-        throw ArgumentError(
-          'Unknown OAuth provider (Cloudflare R2 uses the API-token flow): $provider',
-        );
+    if (provider == 'google') {
+      tokenEndpoint = OAuthConstants.googleTokenEndpoint;
+      clientId = OAuthConstants.googleClientId;
+      clientSecret = OAuthConstants.googleClientSecret;
+    } else if (provider == 'onedrive') {
+      tokenEndpoint = OAuthConstants.oneDriveTokenEndpoint;
+      clientId = OAuthConstants.oneDriveClientId;
+    } else if (provider == 'dropbox') {
+      tokenEndpoint = OAuthConstants.dropboxTokenEndpoint;
+      clientId = OAuthConstants.dropboxClientId;
+      clientSecret = OAuthConstants.dropboxClientSecret.isEmpty
+          ? null
+          : OAuthConstants.dropboxClientSecret;
+    } else {
+      throw ArgumentError(
+        'Unknown OAuth provider (Cloudflare R2 uses the API-token flow): $provider',
+      );
     }
 
     _log(
@@ -409,16 +424,21 @@ class OAuthService {
     late String clientId;
     String? clientSecret;
 
-    switch (provider) {
-      case 'google':
-        tokenEndpoint = OAuthConstants.googleTokenEndpoint;
-        clientId = OAuthConstants.googleClientId;
-        clientSecret = OAuthConstants.googleClientSecret;
-      case 'onedrive':
-        tokenEndpoint = OAuthConstants.oneDriveTokenEndpoint;
-        clientId = OAuthConstants.oneDriveClientId;
-      default:
-        throw ArgumentError('Silent refresh is not supported for: $provider');
+    if (provider == 'google') {
+      tokenEndpoint = OAuthConstants.googleTokenEndpoint;
+      clientId = OAuthConstants.googleClientId;
+      clientSecret = OAuthConstants.googleClientSecret;
+    } else if (provider == 'onedrive') {
+      tokenEndpoint = OAuthConstants.oneDriveTokenEndpoint;
+      clientId = OAuthConstants.oneDriveClientId;
+    } else if (provider == 'dropbox') {
+      tokenEndpoint = OAuthConstants.dropboxTokenEndpoint;
+      clientId = OAuthConstants.dropboxClientId;
+      clientSecret = OAuthConstants.dropboxClientSecret.isEmpty
+          ? null
+          : OAuthConstants.dropboxClientSecret;
+    } else {
+      throw ArgumentError('Silent refresh is not supported for: $provider');
     }
 
     _log(
@@ -759,6 +779,80 @@ class OAuthService {
         .toList();
   }
 
+  String _joinDropboxPath(String? parentPath, String childName) {
+    final trimmedChild = childName.trim();
+    final trimmedParent = parentPath?.trim() ?? '';
+    if (trimmedParent.isEmpty || trimmedParent == '/') {
+      return '/$trimmedChild';
+    }
+
+    final withLeadingSlash = trimmedParent.startsWith('/')
+        ? trimmedParent
+        : '/$trimmedParent';
+    final normalizedParent = withLeadingSlash.endsWith('/')
+        ? withLeadingSlash.substring(0, withLeadingSlash.length - 1)
+        : withLeadingSlash;
+    return '$normalizedParent/$trimmedChild';
+  }
+
+  Future<List<CloudFolder>> listDropboxFolders(String accessToken) async {
+    final response = await http
+        .post(
+          Uri.parse('https://api.dropboxapi.com/2/files/list_folder'),
+          headers: {
+            'Authorization': 'Bearer $accessToken',
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode({
+            'path': '',
+            'recursive': false,
+            'include_deleted': false,
+            'include_has_explicit_shared_members': false,
+            'include_mounted_folders': true,
+            'include_non_downloadable_files': true,
+          }),
+        )
+        .timeout(
+          const Duration(seconds: 20),
+          onTimeout: () => throw TimeoutException(
+            'Dropbox folder list timed out after 20 seconds',
+          ),
+        );
+
+    if (response.statusCode != 200) {
+      if (_isUnauthorizedStatus(response.statusCode)) {
+        throw OAuthApiException(
+          'Dropbox rejected the access token (${response.statusCode}): ${response.body}',
+          authRejected: true,
+        );
+      }
+      _log(
+        'listDropboxFolders returned ${response.statusCode}: ${response.body}',
+      );
+      return [];
+    }
+
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    final entries = (data['entries'] as List<dynamic>?) ?? const [];
+    final folders = entries
+        .where((entry) => (entry as Map<String, dynamic>)['.tag'] == 'folder')
+        .map((entry) {
+          final folder = entry as Map<String, dynamic>;
+          final name = (folder['name'] as String?)?.trim() ?? 'Untitled';
+          final path = (folder['path_display'] as String?)?.trim();
+          return CloudFolder(
+            id: path?.isNotEmpty == true ? path! : '/$name',
+            name: name,
+          );
+        })
+        .toList()
+      ..sort(
+        (left, right) =>
+            left.name.toLowerCase().compareTo(right.name.toLowerCase()),
+      );
+    return folders;
+  }
+
   Future<CloudFolder> createGoogleDriveFolder(
     String accessToken,
     String name, {
@@ -853,6 +947,54 @@ class OAuthService {
     );
   }
 
+  Future<CloudFolder> createDropboxFolder(
+    String accessToken,
+    String name, {
+    String? parentPath,
+  }) async {
+    final targetPath = _joinDropboxPath(parentPath, name);
+    final response = await http
+        .post(
+          Uri.parse('https://api.dropboxapi.com/2/files/create_folder_v2'),
+          headers: {
+            'Authorization': 'Bearer $accessToken',
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode({
+            'path': targetPath,
+            'autorename': false,
+          }),
+        )
+        .timeout(
+          const Duration(seconds: 20),
+          onTimeout: () => throw TimeoutException(
+            'Dropbox folder creation timed out after 20 seconds',
+          ),
+        );
+
+    if (response.statusCode != 200) {
+      if (_isUnauthorizedStatus(response.statusCode)) {
+        throw OAuthApiException(
+          'Dropbox rejected the access token (${response.statusCode}): ${response.body}',
+          authRejected: true,
+        );
+      }
+      throw Exception(
+        'Failed to create Dropbox folder (${response.statusCode}): ${response.body}',
+      );
+    }
+
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    final metadata = (data['metadata'] as Map<String, dynamic>?) ?? const {};
+    final pathDisplay = (metadata['path_display'] as String?)?.trim();
+    return CloudFolder(
+      id: pathDisplay?.isNotEmpty == true ? pathDisplay! : targetPath,
+      name: (metadata['name'] as String?)?.trim().isNotEmpty == true
+          ? metadata['name'] as String
+          : name,
+    );
+  }
+
   // --------------------------------------------------------------------------
   // Build the rclone config map to pass to FFI RcloneRegisterRemote
   // --------------------------------------------------------------------------
@@ -868,51 +1010,56 @@ class OAuthService {
     String? r2AccountId, // R2
     String? r2SessionToken, // R2 (temporary credentials only)
   }) {
-    switch (provider) {
-      case 'google':
-        final tokenJson = jsonEncode({
-          'access_token': tokens.accessToken,
-          'token_type': 'Bearer',
-          'refresh_token': tokens.refreshToken ?? '',
-          'expiry': tokens.expiresAt?.toUtc().toIso8601String() ?? '',
-        });
-        return {
-          'type': 'drive',
-          'client_id': OAuthConstants.googleClientId,
-          'client_secret': OAuthConstants.googleClientSecret,
-          'scope': 'drive',
-          'token': tokenJson,
-        };
+    final tokenJson = jsonEncode({
+      'access_token': tokens.accessToken,
+      'token_type': 'Bearer',
+      'refresh_token': tokens.refreshToken ?? '',
+      'expiry': tokens.expiresAt?.toUtc().toIso8601String() ?? '',
+    });
 
-      case 'onedrive':
-        final tokenJson = jsonEncode({
-          'access_token': tokens.accessToken,
-          'token_type': 'Bearer',
-          'refresh_token': tokens.refreshToken ?? '',
-          'expiry': tokens.expiresAt?.toUtc().toIso8601String() ?? '',
-        });
-        return {
-          'type': 'onedrive',
-          'client_id': OAuthConstants.oneDriveClientId,
-          'token': tokenJson,
-          if (driveId != null) 'drive_id': driveId,
-          if (driveType != null) 'drive_type': driveType,
-        };
-
-      case 'cloudflare':
-        return {
-          'type': 's3',
-          'provider': 'Cloudflare',
-          'access_key_id': r2AccessKey ?? '',
-          'secret_access_key': r2SecretKey ?? '',
-          'endpoint': 'https://$r2AccountId.r2.cloudflarestorage.com',
-          if (r2SessionToken != null && r2SessionToken.isNotEmpty)
-            'session_token': r2SessionToken,
-        };
-
-      default:
-        throw ArgumentError('Unknown OAuth provider: $provider');
+    if (provider == 'google') {
+      return {
+        'type': 'drive',
+        'client_id': OAuthConstants.googleClientId,
+        'client_secret': OAuthConstants.googleClientSecret,
+        'scope': 'drive',
+        'token': tokenJson,
+      };
     }
+
+    if (provider == 'onedrive') {
+      return {
+        'type': 'onedrive',
+        'client_id': OAuthConstants.oneDriveClientId,
+        'token': tokenJson,
+        if (driveId != null) 'drive_id': driveId,
+        if (driveType != null) 'drive_type': driveType,
+      };
+    }
+
+    if (provider == 'dropbox') {
+      return {
+        'type': 'dropbox',
+        'client_id': OAuthConstants.dropboxClientId,
+        if (OAuthConstants.dropboxClientSecret.isNotEmpty)
+          'client_secret': OAuthConstants.dropboxClientSecret,
+        'token': tokenJson,
+      };
+    }
+
+    if (provider == 'cloudflare') {
+      return {
+        'type': 's3',
+        'provider': 'Cloudflare',
+        'access_key_id': r2AccessKey ?? '',
+        'secret_access_key': r2SecretKey ?? '',
+        'endpoint': 'https://$r2AccountId.r2.cloudflarestorage.com',
+        if (r2SessionToken != null && r2SessionToken.isNotEmpty)
+          'session_token': r2SessionToken,
+      };
+    }
+
+    throw ArgumentError('Unknown OAuth provider: $provider');
   }
 }
 

@@ -2,6 +2,14 @@
 
 A new Flutter project.
 
+## Environment
+
+OAuth credentials are loaded from `frontend/.env` at app startup.
+
+1. Copy `frontend/.env.example` to `frontend/.env`.
+2. Fill in the provider credentials you want to use.
+3. Run `flutter pub get` before launching the app.
+
 ## Getting Started
 
 This project is a starting point for a Flutter application.

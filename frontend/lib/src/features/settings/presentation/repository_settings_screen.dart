@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/ffi/repository.dart';
 import '../../dashboard/application/repository_browser_controller.dart';
+import '../../dashboard/data/repository_metadata_cache_service.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../data/backup_defaults_service.dart';
@@ -339,6 +340,10 @@ class _RepositorySettingsScreenState
           );
 
       await ref.read(ffiRepositoryProvider).prune(repository.password, '5');
+      await ref
+          .read(repositoryMetadataStoreProvider)
+          .removeRepositoryStats(repository.id);
+      ref.invalidate(repositoryStatsProvider(repository));
       setState(() {
         _isPruning = false;
         _pruneResult = 'Prune completed successfully';

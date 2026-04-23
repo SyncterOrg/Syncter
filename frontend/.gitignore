@@ -32,6 +32,10 @@ migrate_working_dir/
 .pub/
 /build/
 /coverage/
+.env
+.env.*
+!.env.example
+client_secret_*.apps.googleusercontent.com.json
 
 # Symbolication related
 app.*.symbols

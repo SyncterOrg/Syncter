@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -196,21 +197,21 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
               ),
               const SizedBox(height: 10),
               _ProviderCard(
+                icon: Icons.inventory_2_rounded,
+                iconColor: const Color(0xFF0061FF),
+                gradientColors: const [Color(0xFF0061FF), Color(0xFF3A8DFF)],
+                title: 'Dropbox',
+                subtitle: 'Sign in with your Dropbox account',
+                onConnect: () => _showProviderSheet(context, ref, 'dropbox'),
+              ),
+              const SizedBox(height: 10),
+              _ProviderCard(
                 icon: Icons.storage_rounded,
                 iconColor: const Color(0xFFF6821F),
                 gradientColors: const [Color(0xFFF6821F), Color(0xFFFF6B35)],
                 title: 'Cloudflare R2',
                 subtitle: 'S3-compatible object storage',
                 onConnect: () => _showProviderSheet(context, ref, 'cloudflare'),
-              ),
-              const SizedBox(height: 10),
-              _ProviderCard(
-                icon: Icons.cloud_circle_outlined,
-                iconColor: const Color(0xFF5AC8FA), // iOS Blue
-                gradientColors: const [Color(0xFF8E8E93), Color(0xFF5AC8FA)],
-                title: 'iCloud Drive',
-                subtitle: 'Connect via Apple ID (Requires 2FA)',
-                onConnect: () => _showProviderSheet(context, ref, 'icloud'),
               ),
             ]),
           ),
@@ -223,7 +224,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
             child: _SectionLabel(
               icon: Icons.tune_rounded,
               label: 'Manual Setup',
-              description: 'Local path, S3, Backblaze B2',
+              description: 'Local path, S3, B2, SFTP, SMB, WebDAV',
             ),
           ),
         ),
@@ -594,10 +595,18 @@ class _ManualFormState extends State<_ManualForm> {
   final _passwordCtrl = TextEditingController();
   final _confirmPasswordCtrl = TextEditingController();
   final _remoteCtrl = TextEditingController();
+  final _hostCtrl = TextEditingController();
+  final _portCtrl = TextEditingController();
+  final _userCtrl = TextEditingController();
+  final _backendPasswordCtrl = TextEditingController();
+  final _domainCtrl = TextEditingController();
+  final _urlCtrl = TextEditingController();
   String _repoType = 'local';
+  String _webdavVendor = 'other';
   bool _isLoading = false;
   bool _obscurePwd = true;
   bool _obscureConfirmPwd = true;
+  bool _obscureBackendPwd = true;
   bool _rememberPassword = true;
 
   @override
@@ -606,7 +615,128 @@ class _ManualFormState extends State<_ManualForm> {
     _passwordCtrl.dispose();
     _confirmPasswordCtrl.dispose();
     _remoteCtrl.dispose();
+    _hostCtrl.dispose();
+    _portCtrl.dispose();
+    _userCtrl.dispose();
+    _backendPasswordCtrl.dispose();
+    _domainCtrl.dispose();
+    _urlCtrl.dispose();
     super.dispose();
+  }
+
+  void _setRepoType(String value) {
+    setState(() {
+      _repoType = value;
+      if (value == 'sftp' && _portCtrl.text.trim().isEmpty) {
+        _portCtrl.text = '22';
+      } else if (value == 'smb' && _portCtrl.text.trim().isEmpty) {
+        _portCtrl.text = '445';
+      }
+      if (value != 'webdav') {
+        _webdavVendor = 'other';
+      }
+    });
+  }
+
+  String get _pathLabel {
+    if (_repoType == 'local') return 'Local Path';
+    if (_repoType == 'sftp') return 'Remote Path';
+    if (_repoType == 'smb') return 'Share / Path';
+    if (_repoType == 'webdav') return 'Remote Folder';
+    return 'Bucket / Path';
+  }
+
+  String get _pathHint {
+    if (_repoType == 'local') return '/home/user/backups';
+    if (_repoType == 'sftp') return '/srv/backups/restic';
+    if (_repoType == 'smb') return 'teamshare/restic-backups';
+    if (_repoType == 'webdav') return 'restic-backups';
+    return 'mybucket/restic-backups';
+  }
+
+  String? get _pathHelper {
+    if (_repoType == 'sftp') {
+      return 'Use an absolute path or a path relative to the SSH user\'s home directory.';
+    }
+    if (_repoType == 'smb') {
+      return 'Start with the SMB share name, for example teamshare/restic-backups.';
+    }
+    if (_repoType == 'webdav') {
+      return 'Folder path inside the WebDAV endpoint URL.';
+    }
+    if (_repoType == 's3' || _repoType == 'b2') {
+      return 'Bucket name followed by an optional folder path.';
+    }
+    return null;
+  }
+
+  String _normalizedPort(String fallback) {
+    final parsed = int.tryParse(_portCtrl.text.trim());
+    return (parsed ?? int.parse(fallback)).toString();
+  }
+
+  String? _validateBackendFields() {
+    if (_repoType == 'sftp' || _repoType == 'smb') {
+      if (_hostCtrl.text.trim().isEmpty ||
+          _userCtrl.text.trim().isEmpty ||
+          _backendPasswordCtrl.text.isEmpty) {
+        return _repoType == 'sftp'
+            ? 'Host, username, and connection password are required for SFTP'
+            : 'Host, username, and connection password are required for SMB';
+      }
+    }
+
+    if (_repoType == 'webdav') {
+      if (_urlCtrl.text.trim().isEmpty ||
+          _userCtrl.text.trim().isEmpty ||
+          _backendPasswordCtrl.text.isEmpty) {
+        return 'URL, username, and connection password are required for WebDAV';
+      }
+    }
+
+    return null;
+  }
+
+  Map<String, String>? _buildInlineRcloneConfig() {
+    if (_repoType == 'sftp') {
+      return {
+        'type': 'sftp',
+        'host': _hostCtrl.text.trim(),
+        'user': _userCtrl.text.trim(),
+        'port': _normalizedPort('22'),
+        'pass': _backendPasswordCtrl.text,
+        'shell_type': 'none',
+        'disable_hashcheck': 'true',
+      };
+    }
+
+    if (_repoType == 'smb') {
+      return {
+        'type': 'smb',
+        'host': _hostCtrl.text.trim(),
+        'user': _userCtrl.text.trim(),
+        'port': _normalizedPort('445'),
+        'pass': _backendPasswordCtrl.text,
+        if (_domainCtrl.text.trim().isNotEmpty) 'domain': _domainCtrl.text.trim(),
+      };
+    }
+
+    if (_repoType == 'webdav') {
+      return {
+        'type': 'webdav',
+        'url': _urlCtrl.text.trim(),
+        'vendor': _webdavVendor,
+        'user': _userCtrl.text.trim(),
+        'pass': _backendPasswordCtrl.text,
+      };
+    }
+
+    return null;
+  }
+
+  String _repositoryName(String effectiveRemote, String path) {
+    final segments = path.split('/').where((segment) => segment.isNotEmpty).toList();
+    return segments.isNotEmpty ? segments.last : effectiveRemote;
   }
 
   @override
@@ -656,31 +786,33 @@ class _ManualFormState extends State<_ManualForm> {
           ),
           const SizedBox(height: 16),
 
-          // Storage type
-          SegmentedButton<String>(
-            style: SegmentedButton.styleFrom(
-              selectedBackgroundColor: accentColor.withValues(alpha: 0.12),
-              selectedForegroundColor: accentColor,
+          DropdownButtonFormField<String>(
+            initialValue: _repoType,
+            isExpanded: true,
+            decoration: InputDecoration(
+              labelText: 'Storage backend',
+              prefixIcon: const Icon(Icons.storage_rounded),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+              filled: true,
+              fillColor: cs.surface,
             ),
-            segments: const [
-              ButtonSegment(
-                value: 'local',
-                label: Text('Local'),
-                icon: Icon(Icons.folder_outlined, size: 16),
-              ),
-              ButtonSegment(
-                value: 's3',
-                label: Text('S3'),
-                icon: Icon(Icons.cloud_outlined, size: 16),
-              ),
-              ButtonSegment(
-                value: 'b2',
-                label: Text('B2'),
-                icon: Icon(Icons.cloud_circle_outlined, size: 16),
-              ),
+            items: const [
+              DropdownMenuItem(value: 'local', child: Text('Local filesystem')),
+              DropdownMenuItem(value: 's3', child: Text('S3 / compatible object storage')),
+              DropdownMenuItem(value: 'b2', child: Text('Backblaze B2')),
+              DropdownMenuItem(value: 'sftp', child: Text('SFTP')),
+              DropdownMenuItem(value: 'smb', child: Text('SMB / CIFS')),
+              DropdownMenuItem(value: 'webdav', child: Text('WebDAV')),
             ],
-            selected: {_repoType},
-            onSelectionChanged: (s) => setState(() => _repoType = s.first),
+            onChanged: _isLoading
+                ? null
+                : (value) {
+                    if (value != null) {
+                      _setRepoType(value);
+                    }
+                  },
           ),
           const SizedBox(height: 14),
 
@@ -695,17 +827,153 @@ class _ManualFormState extends State<_ManualForm> {
             const SizedBox(height: 10),
           ],
 
-          // Path
+          if (_repoType == 'sftp' || _repoType == 'smb') ...[
+            Row(
+              children: [
+                Expanded(
+                  flex: 3,
+                  child: _field(
+                    ctrl: _hostCtrl,
+                    label: _repoType == 'sftp' ? 'SSH Host' : 'SMB Host',
+                    hint: 'example.com',
+                    icon: Icons.router_rounded,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _field(
+                    ctrl: _portCtrl,
+                    label: 'Port',
+                    hint: _repoType == 'sftp' ? '22' : '445',
+                    icon: Icons.pin_outlined,
+                    keyboardType: TextInputType.number,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: _field(
+                    ctrl: _userCtrl,
+                    label: _repoType == 'sftp' ? 'SSH Username' : 'SMB Username',
+                    hint: 'backup-user',
+                    icon: Icons.person_outline_rounded,
+                  ),
+                ),
+                if (_repoType == 'smb') ...[
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _field(
+                      ctrl: _domainCtrl,
+                      label: 'Domain',
+                      hint: 'WORKGROUP',
+                      icon: Icons.domain_rounded,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 10),
+            _field(
+              ctrl: _backendPasswordCtrl,
+              label: 'Connection Password',
+              hint: 'Password used by the remote server',
+              icon: Icons.key_rounded,
+              obscure: _obscureBackendPwd,
+              suffixIcon: IconButton(
+                icon: Icon(
+                  _obscureBackendPwd
+                      ? Icons.visibility_outlined
+                      : Icons.visibility_off_outlined,
+                ),
+                onPressed: () =>
+                    setState(() => _obscureBackendPwd = !_obscureBackendPwd),
+              ),
+              helper: _repoType == 'sftp'
+                  ? 'Configured for password authentication with shell access disabled.'
+                  : 'Use the account password for the target SMB share.',
+            ),
+            const SizedBox(height: 10),
+          ],
+
+          if (_repoType == 'webdav') ...[
+            _field(
+              ctrl: _urlCtrl,
+              label: 'WebDAV URL',
+              hint: 'https://example.com/remote.php/webdav/',
+              icon: Icons.link_rounded,
+              keyboardType: TextInputType.url,
+            ),
+            const SizedBox(height: 10),
+            DropdownButtonFormField<String>(
+              initialValue: _webdavVendor,
+              isExpanded: true,
+              decoration: InputDecoration(
+                labelText: 'WebDAV vendor',
+                prefixIcon: const Icon(Icons.public_rounded),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                filled: true,
+                fillColor: cs.surface,
+              ),
+              items: const [
+                DropdownMenuItem(value: 'other', child: Text('Other / generic')),
+                DropdownMenuItem(value: 'nextcloud', child: Text('Nextcloud')),
+                DropdownMenuItem(value: 'owncloud', child: Text('ownCloud')),
+                DropdownMenuItem(value: 'fastmail', child: Text('Fastmail Files')),
+                DropdownMenuItem(value: 'sharepoint', child: Text('SharePoint Online')),
+                DropdownMenuItem(value: 'sharepoint-ntlm', child: Text('SharePoint NTLM')),
+                DropdownMenuItem(value: 'rclone', child: Text('rclone WebDAV server')),
+              ],
+              onChanged: _isLoading
+                  ? null
+                  : (value) {
+                      if (value != null) {
+                        setState(() => _webdavVendor = value);
+                      }
+                    },
+            ),
+            const SizedBox(height: 10),
+            _field(
+              ctrl: _userCtrl,
+              label: 'WebDAV Username',
+              hint: _webdavVendor == 'sharepoint-ntlm'
+                  ? 'DOMAIN\\username'
+                  : 'username',
+              icon: Icons.person_outline_rounded,
+            ),
+            const SizedBox(height: 10),
+            _field(
+              ctrl: _backendPasswordCtrl,
+              label: 'WebDAV Password',
+              hint: 'Password for the WebDAV account',
+              icon: Icons.key_rounded,
+              obscure: _obscureBackendPwd,
+              suffixIcon: IconButton(
+                icon: Icon(
+                  _obscureBackendPwd
+                      ? Icons.visibility_outlined
+                      : Icons.visibility_off_outlined,
+                ),
+                onPressed: () =>
+                    setState(() => _obscureBackendPwd = !_obscureBackendPwd),
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
+
           _field(
             ctrl: _pathCtrl,
-            label: _repoType == 'local' ? 'Local Path' : 'Bucket / Path',
-            hint: _repoType == 'local'
-                ? '/home/user/backups'
-                : 'mybucket/restic-backups',
+            label: _pathLabel,
+            hint: _pathHint,
             icon: _repoType == 'local'
                 ? Icons.folder_open_rounded
                 : Icons.dns_rounded,
             onPickFolder: _repoType == 'local' ? _pickRepoFolder : null,
+            helper: _pathHelper,
           ),
 
           // Creation note for local path (create mode)
@@ -910,6 +1178,10 @@ class _ManualFormState extends State<_ManualForm> {
     required String hint,
     required IconData icon,
     VoidCallback? onPickFolder,
+    String? helper,
+    bool obscure = false,
+    TextInputType? keyboardType,
+    Widget? suffixIcon,
   }) {
     final cs = Theme.of(context).colorScheme;
     if (onPickFolder != null) {
@@ -949,7 +1221,7 @@ class _ManualFormState extends State<_ManualForm> {
             decoration: InputDecoration(
               labelText: '$label (manual path)',
               hintText: hint,
-              helperText:
+              helperText: helper ??
                   'Tap the picker above to choose a folder, or type a path here.',
               prefixIcon: const Icon(Icons.edit_location_alt_rounded),
               border: OutlineInputBorder(
@@ -965,10 +1237,14 @@ class _ManualFormState extends State<_ManualForm> {
 
     return TextField(
       controller: ctrl,
+      obscureText: obscure,
+      keyboardType: keyboardType,
       decoration: InputDecoration(
         labelText: label,
         hintText: hint,
+        helperText: helper,
         prefixIcon: Icon(icon),
+        suffixIcon: suffixIcon,
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
         filled: true,
         fillColor: cs.surface,
@@ -1020,27 +1296,46 @@ class _ManualFormState extends State<_ManualForm> {
       return;
     }
 
+    final backendValidationError = _validateBackendFields();
+    if (backendValidationError != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(backendValidationError)),
+      );
+      return;
+    }
+
     setState(() => _isLoading = true);
 
     try {
+      final repository = widget.ref.read(ffiRepositoryProvider);
       final effectiveRemote = _repoType == 'local' ? 'local' : remoteName;
+      final inlineConfig = _buildInlineRcloneConfig();
+
+      if (inlineConfig != null) {
+        await repository.registerRemote(effectiveRemote, inlineConfig);
+      }
 
       if (widget.isCreate) {
-        await widget.ref
-            .read(ffiRepositoryProvider)
-            .initRepository(effectiveRemote, path, password);
+        await repository.initRepository(effectiveRemote, path, password);
       } else {
-        await widget.ref
-            .read(ffiRepositoryProvider)
-            .connect(effectiveRemote, path);
-        await widget.ref.read(ffiRepositoryProvider).check(password);
+        if (inlineConfig != null) {
+          await repository.connectWithStoredConfig(
+            effectiveRemote,
+            path,
+            serializedRemoteConfig: jsonEncode(inlineConfig),
+          );
+        } else {
+          await repository.connect(effectiveRemote, path);
+        }
+        await repository.check(password);
       }
 
       final repo = RepositoryConfig(
         id: const Uuid().v4(),
-        name: path.split('/').last,
+        name: _repositoryName(effectiveRemote, path),
         path: path,
         password: (widget.isCreate || _rememberPassword) ? password : '',
+        rcloneConfig: inlineConfig == null ? null : jsonEncode(inlineConfig),
         type: _repoType,
         remoteName: effectiveRemote,
       );
@@ -1113,7 +1408,6 @@ class _ProviderSheetState extends State<_ProviderSheet> {
   // Cloudflare: bucket path
   final _pathCtrl = TextEditingController(text: 'restic-backups');
   final _cfApiTokenCtrl = TextEditingController();
-  final _repoPasswordCtrl = TextEditingController();
 
   bool _isLoading = false;
 
@@ -1122,20 +1416,18 @@ class _ProviderSheetState extends State<_ProviderSheet> {
     _passwordCtrl.dispose();
     _pathCtrl.dispose();
     _cfApiTokenCtrl.dispose();
-    _repoPasswordCtrl.dispose();
     super.dispose();
   }
 
   bool get _isOAuthProvider =>
-      widget.provider == 'google' || widget.provider == 'onedrive';
-
-  bool get _isICloud => widget.provider == 'icloud';
+      widget.provider == 'google' ||
+      widget.provider == 'onedrive' ||
+      widget.provider == 'dropbox';
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final appTheme = context.appTheme;
 
     return Padding(
       padding: EdgeInsets.only(
@@ -1192,7 +1484,7 @@ class _ProviderSheetState extends State<_ProviderSheet> {
                     Expanded(
                       child: Text(
                         'After signing in, you\'ll pick a folder in your '
-                        '${widget.provider == 'google' ? 'Google Drive' : 'OneDrive'}. '
+                        '${widget.provider == 'google' ? 'Google Drive' : widget.provider == 'onedrive' ? 'OneDrive' : 'Dropbox'}. '
                         'A new sub-folder named after your repository will be '
                         'created there automatically.',
                         style: TextStyle(
@@ -1200,58 +1492,6 @@ class _ProviderSheetState extends State<_ProviderSheet> {
                           color: cs.onSurface.withValues(alpha: 0.75),
                         ),
                       ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-            ],
-
-            // ── iCloud Specific Warning Banner ──
-            if (_isICloud) ...[
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: appTheme.dangerSurface,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: appTheme.danger.withValues(alpha: 0.3),
-                    width: 1.5,
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.warning_amber_rounded,
-                          color: appTheme.danger,
-                          size: 18,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          'iCloud Drive Requirements',
-                          style: TextStyle(
-                            color: appTheme.danger,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 13,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    _requirementItem(
-                      cs,
-                      'Use your REAL Apple ID password (NOT an app-specific one). rclone requires it to mimic the official web client.',
-                    ),
-                    _requirementItem(
-                      cs,
-                      'Advanced Data Protection (ADP) must be DISABLED on your Apple account.',
-                    ),
-                    _requirementItem(
-                      cs,
-                      'Settings → Apple ID → iCloud → "Access iCloud Data on the Web" must be ON.',
                     ),
                   ],
                 ),
@@ -1270,15 +1510,13 @@ class _ProviderSheetState extends State<_ProviderSheet> {
               const SizedBox(height: 12),
             ],
 
-            // Repo name (OAuth) or bucket/path (Cloudflare/iCloud)
-            if (_isOAuthProvider || _isICloud)
+            if (_isOAuthProvider)
               _field(
                 _pathCtrl,
                 'Repository folder name',
                 hint: 'restic-backups',
-                helper: _isICloud
-                    ? 'A folder with this name will be created at the root level of your iCloud Drive'
-                    : 'A folder with this name will be created inside the location you choose after sign-in',
+                helper:
+                    'A folder with this name will be created inside the location you choose after sign-in',
               )
             else
               _field(
@@ -1290,38 +1528,10 @@ class _ProviderSheetState extends State<_ProviderSheet> {
               ),
             const SizedBox(height: 12),
 
-            if (_isICloud) ...[
-              _field(
-                _cfApiTokenCtrl, // resusing this for Apple ID for simplicity in _ProviderSheetState
-                'Apple ID Email',
-                hint: 'user@icloud.com',
-                helper: 'The primary email address for your Apple ID',
-              ),
-              const SizedBox(height: 12),
-              _field(
-                _passwordCtrl, // Apple ID password
-                'Apple ID Password',
-                obscure: true,
-                helper:
-                    'Your real Apple ID password is required. It is encrypted locally.',
-              ),
-              const SizedBox(height: 12),
-              // We'll need another field for restic encryption password if it's iCloud
-              Text(
-                'Repository Encryption',
-                style: theme.textTheme.labelMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                  color: cs.primary,
-                ),
-              ),
-              const SizedBox(height: 8),
-            ],
-
             _field(
-              _isICloud ? _repoPasswordCtrl : _passwordCtrl,
+              _passwordCtrl,
               'Encryption password',
               obscure: true,
-              hint: _isICloud ? 'Choose a password for your backup' : null,
               helper:
                   'Choose a strong password — required to access your backup',
             ),
@@ -1347,9 +1557,7 @@ class _ProviderSheetState extends State<_ProviderSheet> {
                   : Text(
                       widget.isCloudflareGuided
                           ? 'Fetch Buckets'
-                          : _isOAuthProvider
-                          ? 'Sign in & choose folder'
-                          : 'Continue to authorization',
+                        : 'Sign in & choose folder',
                     ),
             ),
             const SizedBox(height: 24),
@@ -1385,48 +1593,19 @@ class _ProviderSheetState extends State<_ProviderSheet> {
         return 'Connect Google Drive';
       case 'onedrive':
         return 'Connect Microsoft OneDrive';
+      case 'dropbox':
+        return 'Connect Dropbox';
       case 'cloudflare':
         return 'Connect Cloudflare R2';
-      case 'icloud':
-        return 'Initialise iCloud Drive';
       default:
         return 'Connect Cloud Storage';
     }
   }
 
-  Widget _requirementItem(ColorScheme cs, String text) {
-    final appTheme = context.appTheme;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(
-            Icons.check_circle_outline_rounded,
-            size: 14,
-            color: appTheme.warning.withValues(alpha: 0.8),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              text,
-              style: TextStyle(
-                fontSize: 11,
-                height: 1.3,
-                color: cs.onSurface.withValues(alpha: 0.7),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   Future<void> _onConnect() async {
     final path = _pathCtrl.text.trim();
-    final cloudPassword = _passwordCtrl.text.trim();
-    final appleId = _cfApiTokenCtrl.text.trim();
-    final repoPassword = _repoPasswordCtrl.text.trim();
+    final encryptionPassword = _passwordCtrl.text.trim();
+    final apiToken = _cfApiTokenCtrl.text.trim();
 
     if (path.isEmpty) {
       ScaffoldMessenger.of(
@@ -1435,16 +1614,7 @@ class _ProviderSheetState extends State<_ProviderSheet> {
       return;
     }
 
-    if (_isICloud) {
-      if (appleId.isEmpty || cloudPassword.isEmpty || repoPassword.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Apple ID, Password and Repo Password are required'),
-          ),
-        );
-        return;
-      }
-    } else if (cloudPassword.isEmpty) {
+    if (encryptionPassword.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Password and path / name are required')),
       );
@@ -1452,7 +1622,7 @@ class _ProviderSheetState extends State<_ProviderSheet> {
     }
 
     if (widget.isCloudflareGuided) {
-      if (appleId.isEmpty) {
+      if (apiToken.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Cloudflare API Token is required')),
         );
@@ -1467,21 +1637,14 @@ class _ProviderSheetState extends State<_ProviderSheet> {
 
     if (widget.isCloudflareGuided) {
       await notifier.startCloudflareGuided(
-        apiToken: appleId,
-        password: cloudPassword,
+        apiToken: apiToken,
+        password: encryptionPassword,
         path: path,
-      );
-    } else if (_isICloud) {
-      await notifier.startICloudGuided(
-        appleId: appleId,
-        password: cloudPassword,
-        repoName: path,
-        repoPassword: repoPassword,
       );
     } else {
       await notifier.startOAuth(
         provider: widget.provider,
-        password: cloudPassword,
+        password: encryptionPassword,
         // for OAuth providers `path` is the repo name; folder parent chosen later
         path: path,
       );
@@ -1516,8 +1679,6 @@ class _OAuthOverlay extends ConsumerWidget {
                   const _BucketPicker()
                 else if (status.step == OAuthStep.selectFolder)
                   const _FolderPicker()
-                else if (status.step == OAuthStep.waiting2fa)
-                  const _TwoFAInput()
                 else if (status.step == OAuthStep.done)
                   _doneContent(context, cs, appTheme)
                 else if (status.step == OAuthStep.error || error != null)
@@ -1649,43 +1810,6 @@ class _OAuthOverlay extends ConsumerWidget {
           textAlign: TextAlign.center,
           style: TextStyle(color: cs.onSurface.withValues(alpha: 0.8)),
         ),
-        if (status.provider == 'icloud') ...[
-          const SizedBox(height: 16),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: cs.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(
-                      Icons.help_outline_rounded,
-                      size: 14,
-                      color: cs.primary,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      'Troubleshooting iCloud',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        color: cs.primary,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                _hintItem(cs, 'Ensure ADP is DISABLED on your device.'),
-                _hintItem(cs, 'Use your REAL password (no app-specific).'),
-                _hintItem(cs, 'Enable "Access iCloud Data on the Web".'),
-              ],
-            ),
-          ),
-        ],
         const SizedBox(height: 24),
         FilledButton.icon(
           onPressed: () => ref.read(oAuthControllerProvider.notifier).cancel(),
@@ -1693,30 +1817,6 @@ class _OAuthOverlay extends ConsumerWidget {
           label: const Text('Try Again'),
         ),
       ],
-    );
-  }
-
-  Widget _hintItem(ColorScheme cs, String text) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 2),
-      child: Row(
-        children: [
-          Icon(
-            Icons.arrow_right_rounded,
-            size: 16,
-            color: cs.onSurface.withValues(alpha: 0.4),
-          ),
-          Expanded(
-            child: Text(
-              text,
-              style: TextStyle(
-                fontSize: 11,
-                color: cs.onSurface.withValues(alpha: 0.7),
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }
@@ -1782,16 +1882,6 @@ class _StageTimeline extends StatelessWidget {
         'Create cloud credentials',
         'Build the remote configuration',
         'Connect the cloud backend',
-        'Initialize the encrypted repository',
-        'Save the repository locally',
-      ];
-    }
-
-    if (provider == 'icloud') {
-      return const [
-        'Authenticate with Apple ID',
-        'Verify with Two-Factor code (2FA)',
-        'Connect to iCloud Drive',
         'Initialize the encrypted repository',
         'Save the repository locally',
       ];
@@ -2091,128 +2181,3 @@ class _FolderPickerState extends ConsumerState<_FolderPicker> {
   }
 }
 
-// ── iCloud 2FA Input ─────────────────────────────────────────────────────────
-
-class _TwoFAInput extends StatefulWidget {
-  const _TwoFAInput();
-
-  @override
-  State<_TwoFAInput> createState() => _TwoFAInputState();
-}
-
-class _TwoFAInputState extends State<_TwoFAInput> {
-  final _codeCtrl = TextEditingController();
-  bool _submitting = false;
-
-  @override
-  void dispose() {
-    _codeCtrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Consumer(
-      builder: (context, ref, child) {
-        final status = ref.watch(oAuthControllerProvider).value!;
-        final cs = Theme.of(context).colorScheme;
-
-        return Column(
-          children: [
-            Icon(
-              Icons.security_rounded,
-              size: 48,
-              color: context.appTheme.info,
-            ),
-            const SizedBox(height: 16),
-            const Text(
-              'Enter Verification Code',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              status.detail,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 13,
-                height: 1.4,
-                color: cs.onSurface.withValues(alpha: 0.65),
-              ),
-            ),
-            const SizedBox(height: 24),
-            TextField(
-              controller: _codeCtrl,
-              keyboardType: TextInputType.number,
-              textAlign: TextAlign.center,
-              maxLength: 6,
-              style: const TextStyle(
-                fontSize: 24,
-                fontWeight: FontWeight.bold,
-                letterSpacing: 8,
-              ),
-              decoration: InputDecoration(
-                counterText: '',
-                hintText: '000000',
-                hintStyle: TextStyle(color: cs.outlineVariant),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              onChanged: (value) {
-                if (value.length == 6 && !_submitting) {
-                  _submit(ref);
-                }
-              },
-            ),
-            const SizedBox(height: 24),
-            Row(
-              children: [
-                Expanded(
-                  child: TextButton(
-                    onPressed: () =>
-                        ref.read(oAuthControllerProvider.notifier).cancel(),
-                    child: const Text('Cancel'),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: FilledButton(
-                    onPressed: _submitting ? null : () => _submit(ref),
-                    child: _submitting
-                        ? const SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : const Text('Verify'),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  Future<void> _submit(WidgetRef ref) async {
-    final code = _codeCtrl.text.trim();
-    if (code.length != 6) return;
-
-    if (!mounted) return;
-    setState(() => _submitting = true);
-
-    try {
-      await ref.read(oAuthControllerProvider.notifier).submit2FA(code);
-    } catch (_) {
-      // Errors are handled by the stream listener in SetupScreen
-    } finally {
-      if (mounted) {
-        setState(() => _submitting = false);
-      }
-    }
-  }
-}

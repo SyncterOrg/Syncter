@@ -31,8 +31,7 @@ enum OAuthStep {
   fetchingCloudMetadata,
   creatingRemoteConfig,
   selectBucket,
-  selectFolder, // choose Drive/OneDrive parent folder
-  waiting2fa, // iCloud: waiting for the 2FA code from the user
+  selectFolder,
   registeringRemote,
   initializingRepository,
   savingRepository,
@@ -73,7 +72,7 @@ class OAuthProgressState {
       actionError = null;
 }
 
-// A folder entry returned by Drive / OneDrive
+// A folder entry returned by a cloud provider picker.
 class CloudFolder {
   final String id;
   final String name;
@@ -110,7 +109,10 @@ class OAuthController extends _$OAuthController {
 
     final service = ref.read(oAuthServiceProvider);
     final refreshToken = tokens.refreshToken?.trim();
-    final canRefresh = (provider == 'google' || provider == 'onedrive') &&
+    final canRefresh =
+      (provider == 'google' ||
+        provider == 'onedrive' ||
+        provider == 'dropbox') &&
         refreshToken != null &&
         refreshToken.isNotEmpty;
     final needsRefresh = forceRefresh || service.shouldRefreshTokens(tokens);
@@ -176,14 +178,10 @@ class OAuthController extends _$OAuthController {
   _pendingRcloneConfig; // built rclone config, held until folder chosen
   RepositoryConfig? _pendingReconnectRepository;
 
-  // iCloud-specific
-  String? _pendingICloudRemoteName; // remote name registered during iCloudAuth
-  String? _pendingTwoFaMessage; // Apple's 2FA prompt message
-
   // R2 bucket options populated before OAuthStep.selectBucket
   List<({String accountId, String bucketName})> _pendingBuckets = [];
 
-  // Drive/OneDrive folder options populated before OAuthStep.selectFolder
+  // Cloud folder options populated before OAuthStep.selectFolder
   List<CloudFolder> _pendingFolders = [];
 
   @override
@@ -191,171 +189,12 @@ class OAuthController extends _$OAuthController {
       const AsyncData(OAuthProgressState.idle());
 
   // --------------------------------------------------------------------------
-  // Public API: start iCloud guided flow
+  // Public API: start OAuth flow (Google / OneDrive / Dropbox)
   // --------------------------------------------------------------------------
 
-  /// Starts the iCloud Drive one-click flow.
-  /// [repoName] becomes the folder name inside iCloud Drive.
-  Future<void> startICloudGuided({
-    required String appleId,
-    required String password,
-    required String repoName,
-    required String repoPassword,
-  }) async {
-    _log('startICloudGuided appleId=$appleId repoName=$repoName');
-    _reset();
-    _pendingProvider = 'icloud';
-    _pendingPassword = repoPassword;
-    _pendingPath = repoName;
-
-    // ── Show "connecting" state immediately ──────────────────────────────────
-    _setProgress(
-      OAuthStep.connecting,
-      title: 'Connecting to iCloud Drive',
-      detail: 'Signing in to Apple services. This may take a moment.',
-    );
-    await Future.delayed(const Duration(milliseconds: 400));
-
-    _setProgress(
-      OAuthStep.exchangingToken,
-      title: 'Authenticating with Apple',
-      detail:
-          'Verifying your Apple ID credentials. If 2FA is enabled, a '
-          'verification code will be sent to your trusted device.',
-    );
-
-    try {
-      final ffi = ref.read(ffiRepositoryProvider);
-      final remoteName =
-          'icloud_${const Uuid().v4().replaceAll('-', '').substring(0, 8)}';
-
-      final authResult = await ffi.iCloudAuth(
-        remoteName: remoteName,
-        appleId: appleId,
-        password: password,
-      );
-
-      final status = authResult['status'] as String? ?? 'error';
-      _log('iCloudAuth returned status=$status remote=$remoteName');
-
-      if (status == 'complete') {
-        await _completeICloudSetup(remoteName);
-      } else if (status == 'needs_2fa') {
-        final msg =
-            (authResult['message'] as String?) ??
-            'Apple sent a 6-digit verification code to your trusted device.';
-        _pendingTwoFaMessage = msg;
-        _pendingICloudRemoteName = remoteName;
-        _setProgress(
-          OAuthStep.waiting2fa,
-          title: 'Two-Factor Authentication',
-          detail: msg,
-        );
-      } else {
-        throw Exception('Unexpected iCloud auth status: $status');
-      }
-    } catch (e, st) {
-      _log('startICloudGuided failed error=$e');
-      state = AsyncError(e, st);
-    }
+  bool _usesLoopbackCallback(String provider) {
+    return provider == 'google' || provider == 'dropbox';
   }
-
-  // --------------------------------------------------------------------------
-  // Public API: submit iCloud 2FA code
-  // --------------------------------------------------------------------------
-
-  Future<void> submit2FA(String code) async {
-    _log('submit2FA code_len=${code.length}');
-    _setProgress(
-      OAuthStep.exchangingToken,
-      title: 'Verifying code',
-      detail: 'Submitting your 2FA code to Apple for verification.',
-    );
-    try {
-      final ffi = ref.read(ffiRepositoryProvider);
-      await ffi.iCloudSubmit2FA(code);
-      _log('iCloudSubmit2FA succeeded');
-      await _completeICloudSetup(_pendingICloudRemoteName!);
-    } catch (e, st) {
-      _log('submit2FA failed error=$e');
-      state = AsyncError(e, st);
-    }
-  }
-
-  // --------------------------------------------------------------------------
-  // Internal: finish iCloud repo init after successful auth
-  // --------------------------------------------------------------------------
-
-  Future<void> _completeICloudSetup(String remoteName) async {
-    final repoName = _pendingPath ?? 'restic-backups';
-    final password = _pendingPassword!;
-    final provider = _pendingProvider!;
-
-    _setProgress(
-      OAuthStep.fetchingCloudMetadata,
-      title: 'Loading your iCloud folders',
-      detail:
-          'Fetching top-level iCloud Drive folders so you can choose where to create the repository.',
-    );
-
-    // For iCloud the folder list comes from rclone listing the remote itself.
-    // We reuse the Cloud folder picker with root-only option for simplicity;
-    // rclone+iclouddrive lists top-level folders via the normal FS interface.
-    // The config is already on disk from iCloudAuth, so build a minimal map.
-    _pendingRcloneConfig = {
-      'type': 'iclouddrive',
-      // apple_id and password are already in the rclone config file on disk;
-      // we include them here for the in-memory sync mirror only.
-    };
-    _pendingICloudRemoteName = remoteName;
-
-    // For iCloud we skip the visual folder picker and go straight to init
-    // using the repo name as the path. Users can reorganise later.
-    // (A full picker would require listing via the FFI rclone FS which is
-    // possible but adds complexity — tracked as a future enhancement.)
-    _setProgress(
-      OAuthStep.initializingRepository,
-      title: 'Creating encrypted repository',
-      detail: 'Initializing the restic repository in iCloud Drive.',
-    );
-
-    try {
-      final ffi = ref.read(ffiRepositoryProvider);
-      final connectedExistingRepository = await _initializeOrConnectRepository(
-        repository: ffi,
-        remoteName: remoteName,
-        path: repoName,
-        password: password,
-      );
-      await _persistRepositoryConfig(
-        remoteName: remoteName,
-        path: repoName,
-        password: password,
-        rcloneConfig: const {'type': 'iclouddrive'},
-        connectedExistingRepository: connectedExistingRepository,
-        doneTitle: 'iCloud repository ready',
-        doneDetail: connectedExistingRepository
-            ? 'The existing iCloud repository was connected and is ready to use.'
-            : 'Connected to iCloud Drive. The repository is ready to use.',
-        savingDetail:
-            'Storing the configuration so the repository is available on next launch.',
-      );
-      _log('iCloud setup complete remoteName=$remoteName');
-
-      _mirrorToServer(
-        provider: provider,
-        remoteName: remoteName,
-        rcloneConfig: const {'type': 'iclouddrive'},
-      );
-    } catch (e, st) {
-      _log('_completeICloudSetup failed error=$e');
-      state = AsyncError(e, st);
-    }
-  }
-
-  // --------------------------------------------------------------------------
-  // Public API: start OAuth flow (Google / OneDrive / Cloudflare OAuth)
-  // --------------------------------------------------------------------------
 
   Future<void> startOAuth({
     required String provider,
@@ -397,9 +236,9 @@ class OAuthController extends _$OAuthController {
     try {
       final service = ref.read(oAuthServiceProvider);
       int? loopbackPort;
-      if (provider == 'google') {
+      if (_usesLoopbackCallback(provider)) {
         loopbackPort = await _startLoopbackServer();
-        _log('Loopback server started for google on port=$loopbackPort');
+        _log('Loopback server started for $provider on port=$loopbackPort');
       }
 
       final (:url, :state, :pkceVerifier, :redirectUri) = service.buildAuthUrl(
@@ -428,14 +267,14 @@ class OAuthController extends _$OAuthController {
           ? 'Waiting for browser sign-in'
           : 'Waiting for browser re-authorization',
         detail: reconnectRepository == null
-          ? 'Finish authorizing $provider in your browser. This window will update automatically.'
-          : 'Finish re-authorizing $provider in your browser. This window will update automatically.',
+          ? 'Finish authorizing ${_providerDisplayName(provider)} in your browser. This window will update automatically.'
+          : 'Finish re-authorizing ${_providerDisplayName(provider)} in your browser. This window will update automatically.',
       );
-      if (provider != 'google') {
+      if (!_usesLoopbackCallback(provider)) {
         _log('Listening for deep-link callback for provider=$provider');
         _listenForDeepLink();
       } else {
-        _log('Waiting for loopback callback for provider=google');
+        _log('Waiting for loopback callback for provider=$provider');
       }
     } catch (e, st) {
       _log('startOAuth failed for provider=$provider error=$e');
@@ -471,9 +310,9 @@ class OAuthController extends _$OAuthController {
 
     final service = ref.read(oAuthServiceProvider);
     final provider = service.providerForRcloneConfig(existingConfig);
-    if (provider != 'google' && provider != 'onedrive') {
+    if (provider != 'google' && provider != 'onedrive' && provider != 'dropbox') {
       throw Exception(
-        'Reconnect is currently available for Google Drive and OneDrive repositories only.',
+        'Reconnect is currently available for Google Drive, OneDrive, and Dropbox repositories only.',
       );
     }
 
@@ -648,6 +487,12 @@ class OAuthController extends _$OAuthController {
         ),
         'onedrive' => await _runWithPendingCloudSession(
           (accessToken) => service.createOneDriveFolder(
+            accessToken,
+            normalizedName,
+          ),
+        ),
+        'dropbox' => await _runWithPendingCloudSession(
+          (accessToken) => service.createDropboxFolder(
             accessToken,
             normalizedName,
           ),
@@ -863,85 +708,112 @@ class OAuthController extends _$OAuthController {
 
       final reconnectRepository = _pendingReconnectRepository;
 
-      switch (_pendingProvider) {
-        case 'google':
-          if (reconnectRepository != null) {
-            final reconnectConfig = service.withTokensOnRcloneConfig(
-              _pendingRcloneConfig ??
-                  service.buildRcloneConfig(
-                    provider: 'google',
-                    tokens: tokens,
-                  ),
-              tokens,
-            );
-            await _completeReconnect(reconnectConfig);
-            return;
-          }
-          _log('Building Google rclone config');
-          _setProgress(
-            OAuthStep.creatingRemoteConfig,
-            title: 'Preparing Google Drive connection',
-            detail: 'Building the local connection profile for Google Drive.',
+      if (_pendingProvider == 'google') {
+        if (reconnectRepository != null) {
+          final reconnectConfig = service.withTokensOnRcloneConfig(
+            _pendingRcloneConfig ??
+                service.buildRcloneConfig(
+                  provider: 'google',
+                  tokens: tokens,
+                ),
+            tokens,
           );
-          final config = service.buildRcloneConfig(
-            provider: 'google',
-            tokens: tokens,
-          );
-          // Store config then fetch folders for user to pick
-          await _fetchFoldersAndPrompt(config, tokens.accessToken);
-
-        case 'onedrive':
-          if (reconnectRepository != null) {
-            var reconnectConfig = service.withTokensOnRcloneConfig(
-              _pendingRcloneConfig ??
-                  service.buildRcloneConfig(
-                    provider: 'onedrive',
-                    tokens: tokens,
-                  ),
-              tokens,
-            );
-            if ((reconnectConfig['drive_id']?.trim().isEmpty ?? true) ||
-                (reconnectConfig['drive_type']?.trim().isEmpty ?? true)) {
-              final driveInfo = await service.fetchOneDriveInfo(
-                tokens.accessToken,
-              );
-              reconnectConfig = {
-                ...reconnectConfig,
-                if (reconnectConfig['drive_id']?.trim().isNotEmpty != true)
-                  'drive_id': driveInfo.driveId,
-                if (reconnectConfig['drive_type']?.trim().isNotEmpty != true)
-                  'drive_type': driveInfo.driveType,
-              };
-            }
-            await _completeReconnect(reconnectConfig);
-            return;
-          }
-          _log('Fetching OneDrive drive metadata');
-          _setProgress(
-            OAuthStep.fetchingCloudMetadata,
-            title: 'Reading OneDrive details',
-            detail:
-                'Loading drive metadata required to finish the OneDrive connection.',
-          );
-          final driveInfo = await service.fetchOneDriveInfo(tokens.accessToken);
-          _setProgress(
-            OAuthStep.creatingRemoteConfig,
-            title: 'Preparing OneDrive connection',
-            detail: 'Building the local connection profile for OneDrive.',
-          );
-          final config = service.buildRcloneConfig(
-            provider: 'onedrive',
-            tokens: tokens,
-            driveId: driveInfo.driveId,
-            driveType: driveInfo.driveType,
-          );
-          await _fetchFoldersAndPrompt(config, tokens.accessToken);
-
-        default:
-          throw StateError(
-            'Unexpected provider in OAuth callback: $_pendingProvider',
-          );
+          await _completeReconnect(reconnectConfig);
+          return;
+        }
+        _log('Building Google rclone config');
+        _setProgress(
+          OAuthStep.creatingRemoteConfig,
+          title: 'Preparing Google Drive connection',
+          detail: 'Building the local connection profile for Google Drive.',
+        );
+        final config = service.buildRcloneConfig(
+          provider: 'google',
+          tokens: tokens,
+        );
+        await _fetchFoldersAndPrompt(config, tokens.accessToken);
+        return;
       }
+
+      if (_pendingProvider == 'onedrive') {
+        if (reconnectRepository != null) {
+          var reconnectConfig = service.withTokensOnRcloneConfig(
+            _pendingRcloneConfig ??
+                service.buildRcloneConfig(
+                  provider: 'onedrive',
+                  tokens: tokens,
+                ),
+            tokens,
+          );
+          if ((reconnectConfig['drive_id']?.trim().isEmpty ?? true) ||
+              (reconnectConfig['drive_type']?.trim().isEmpty ?? true)) {
+            final driveInfo = await service.fetchOneDriveInfo(
+              tokens.accessToken,
+            );
+            reconnectConfig = {
+              ...reconnectConfig,
+              if (reconnectConfig['drive_id']?.trim().isNotEmpty != true)
+                'drive_id': driveInfo.driveId,
+              if (reconnectConfig['drive_type']?.trim().isNotEmpty != true)
+                'drive_type': driveInfo.driveType,
+            };
+          }
+          await _completeReconnect(reconnectConfig);
+          return;
+        }
+        _log('Fetching OneDrive drive metadata');
+        _setProgress(
+          OAuthStep.fetchingCloudMetadata,
+          title: 'Reading OneDrive details',
+          detail:
+              'Loading drive metadata required to finish the OneDrive connection.',
+        );
+        final driveInfo = await service.fetchOneDriveInfo(tokens.accessToken);
+        _setProgress(
+          OAuthStep.creatingRemoteConfig,
+          title: 'Preparing OneDrive connection',
+          detail: 'Building the local connection profile for OneDrive.',
+        );
+        final config = service.buildRcloneConfig(
+          provider: 'onedrive',
+          tokens: tokens,
+          driveId: driveInfo.driveId,
+          driveType: driveInfo.driveType,
+        );
+        await _fetchFoldersAndPrompt(config, tokens.accessToken);
+        return;
+      }
+
+      if (_pendingProvider == 'dropbox') {
+        if (reconnectRepository != null) {
+          final reconnectConfig = service.withTokensOnRcloneConfig(
+            _pendingRcloneConfig ??
+                service.buildRcloneConfig(
+                  provider: 'dropbox',
+                  tokens: tokens,
+                ),
+            tokens,
+          );
+          await _completeReconnect(reconnectConfig);
+          return;
+        }
+        _log('Building Dropbox rclone config');
+        _setProgress(
+          OAuthStep.creatingRemoteConfig,
+          title: 'Preparing Dropbox connection',
+          detail: 'Building the local connection profile for Dropbox.',
+        );
+        final config = service.buildRcloneConfig(
+          provider: 'dropbox',
+          tokens: tokens,
+        );
+        await _fetchFoldersAndPrompt(config, tokens.accessToken);
+        return;
+      }
+
+      throw StateError(
+        'Unexpected provider in OAuth callback: $_pendingProvider',
+      );
     } catch (e, st) {
       _log('Token exchange flow failed provider=$_pendingProvider error=$e');
       state = AsyncError(e, st);
@@ -977,6 +849,10 @@ class OAuthController extends _$OAuthController {
       } else if (provider == 'onedrive') {
         folders = await _runWithPendingCloudSession(
           service.listOneDriveFolders,
+        );
+      } else if (provider == 'dropbox') {
+        folders = await _runWithPendingCloudSession(
+          service.listDropboxFolders,
         );
       } else {
         folders = [];
@@ -1202,30 +1078,20 @@ class OAuthController extends _$OAuthController {
   List<({String accountId, String bucketName})> get pendingBuckets =>
       List.unmodifiable(_pendingBuckets);
 
-  /// Folders fetched from Google Drive / OneDrive for the picker.
+  /// Folders fetched from the active OAuth-backed cloud provider.
   List<CloudFolder> get pendingFolders => List.unmodifiable(_pendingFolders);
 
   /// The repo name the user typed (used as the folder name to create).
   String get pendingRepoName => _pendingPath ?? 'restic-backups';
 
-  /// Message from Apple explaining the 2FA requirement (iCloud only).
-  String get pendingTwoFaMessage =>
-      _pendingTwoFaMessage ??
-      'Check your trusted Apple device for a 6-digit code.';
-
   String _providerDisplayName(String provider) {
-    switch (provider) {
-      case 'google':
-        return 'Google Drive';
-      case 'onedrive':
-        return 'OneDrive';
-      case 'cloudflare':
-        return 'Cloudflare R2';
-      case 'icloud':
-        return 'iCloud Drive';
-      default:
-        return provider;
-    }
+    return switch (provider) {
+      'google' => 'Google Drive',
+      'onedrive' => 'OneDrive',
+      'dropbox' => 'Dropbox',
+      'cloudflare' => 'Cloudflare R2',
+      _ => provider,
+    };
   }
 
   void _reset() {
@@ -1245,8 +1111,6 @@ class OAuthController extends _$OAuthController {
     _pendingFolders = [];
     _pendingRcloneConfig = null;
     _pendingReconnectRepository = null;
-    _pendingICloudRemoteName = null;
-    _pendingTwoFaMessage = null;
   }
 
   void _setProgress(
@@ -1438,11 +1302,9 @@ class OAuthController extends _$OAuthController {
         return 2;
       case OAuthStep.receivingCallback:
       case OAuthStep.exchangingToken:
-        return provider == 'icloud' ? 2 : 3;
-      case OAuthStep.waiting2fa:
         return 3;
       case OAuthStep.fetchingCloudMetadata:
-        return provider == 'icloud' ? 3 : 4;
+        return 4;
       case OAuthStep.creatingRemoteConfig:
       case OAuthStep.selectBucket:
         return provider == 'cloudflare' ? 4 : 5;
@@ -1452,11 +1314,9 @@ class OAuthController extends _$OAuthController {
         return 7;
       case OAuthStep.initializingRepository:
         if (provider == 'cloudflare') return 6;
-        if (provider == 'icloud') return 4;
         return 8;
       case OAuthStep.savingRepository:
         if (provider == 'cloudflare') return 7;
-        if (provider == 'icloud') return 5;
         return 9;
       case OAuthStep.finalizing:
       case OAuthStep.done:
@@ -1468,7 +1328,6 @@ class OAuthController extends _$OAuthController {
 
   int _totalStagesFor(String provider) {
     if (provider == 'cloudflare') return 7;
-    if (provider == 'icloud') return 5;
     return 9; // includes selectFolder step
   }
 }
