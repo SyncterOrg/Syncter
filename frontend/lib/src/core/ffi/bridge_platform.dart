@@ -1,0 +1,1 @@
+export 'bridge.dart' if (dart.library.js_interop) 'bridge_wasm.dart';

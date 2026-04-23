@@ -1,10 +1,7 @@
-import 'dart:io';
-
 import 'package:drift/drift.dart';
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
+
+import 'app_database_connection.dart';
 
 part 'app_database.g.dart';
 
@@ -233,12 +230,7 @@ class AppDatabase extends _$AppDatabase {
 }
 
 QueryExecutor _openConnection() {
-  return LazyDatabase(() async {
-    final directory = await getApplicationSupportDirectory();
-    await directory.create(recursive: true);
-    final file = File(p.join(directory.path, 'restic_client.sqlite'));
-    return NativeDatabase.createInBackground(file);
-  });
+  return openAppDatabaseConnection();
 }
 
 final appDatabaseProvider = Provider<AppDatabase>((ref) {

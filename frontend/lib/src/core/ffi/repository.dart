@@ -5,7 +5,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../features/dashboard/data/repository_config_service.dart';
 import '../../features/setup/data/oauth_service.dart';
-import 'bridge.dart';
+import 'bridge_platform.dart';
 
 part 'repository.g.dart';
 

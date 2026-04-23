@@ -8,6 +8,7 @@
 #   ./build_ffi.sh android      # build Android arm64-v8a + x86_64 .so
 #   ./build_ffi.sh macos        # build macOS .dylib only
 #   ./build_ffi.sh windows      # build Windows .dll only
+#   ./build_ffi.sh web          # build Go wasm module for Flutter web
 
 set -euo pipefail
 
@@ -15,6 +16,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GO_DIR="$SCRIPT_DIR/go"
 FRONTEND_DIR="$SCRIPT_DIR/frontend"
 FFI_PKG="./cmd/ffi/"
+WASM_PKG="./cmd/wasm"
 
 # ── Colour helpers ─────────────────────────────────────────────────────────────
 GREEN='\033[0;32m'; YELLOW='\033[1;33m'; RED='\033[0;31m'; NC='\033[0m'
@@ -132,6 +134,27 @@ build_windows() {
   fi
 }
 
+# ── Web / Wasm ────────────────────────────────────────────────────────────────
+build_web() {
+  info "Building web wasm module …"
+  local wasm_out="$FRONTEND_DIR/web/restic_client_ffi.wasm"
+  local wasm_exec_src
+  wasm_exec_src="$(cd "$GO_DIR" && go env GOROOT)/lib/wasm/wasm_exec.js"
+
+  if [ ! -f "$wasm_exec_src" ]; then
+    error "Could not find wasm_exec.js at $wasm_exec_src"
+    return 1
+  fi
+
+  (cd "$GO_DIR" && \
+    GOOS=js GOARCH=wasm CGO_ENABLED=0 \
+    go build -o "$wasm_out" $WASM_PKG)
+  info "  Built: $wasm_out"
+
+  cp "$wasm_exec_src" "$FRONTEND_DIR/web/wasm_exec.js"
+  info "  Copied → $FRONTEND_DIR/web/wasm_exec.js"
+}
+
 # ── Regenerate C header ────────────────────────────────────────────────────────
 update_header() {
   # The .h is regenerated alongside the first platform's .so/.dylib.
@@ -151,11 +174,13 @@ case "$TARGET" in
   macos)    build_macos;   update_header ;;
   android)  build_android; update_header ;;
   windows)  build_windows; update_header ;;
+  web)      build_web ;;
   all)
     build_linux
     command -v lipo &>/dev/null && build_macos || warn "Skipping macOS (lipo not available)"
     build_windows || warn "Skipping Windows (mingw not available)"
     build_android || warn "Skipping Android (NDK not configured)"
+    build_web || warn "Skipping web wasm build"
     update_header
     ;;
   auto)
@@ -167,7 +192,7 @@ case "$TARGET" in
     esac
     ;;
   *)
-    error "Unknown target '$TARGET'. Use: linux | macos | android | windows | all | auto"
+    error "Unknown target '$TARGET'. Use: linux | macos | android | windows | web | all | auto"
     exit 1
     ;;
 esac

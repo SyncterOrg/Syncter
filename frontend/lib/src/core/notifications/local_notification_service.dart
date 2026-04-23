@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,11 +19,19 @@ class LocalNotificationService {
 
   bool _initialized = false;
 
-  bool get _isSupported =>
-      !kIsWeb && (Platform.isAndroid || Platform.isIOS || Platform.isMacOS);
+  bool get _isSupported {
+    if (kIsWeb) return false;
+
+    final platform = defaultTargetPlatform;
+    return platform == TargetPlatform.android ||
+        platform == TargetPlatform.iOS ||
+        platform == TargetPlatform.macOS;
+  }
 
   Future<void> ensureInitialized() async {
     if (_initialized || !_isSupported) return;
+
+    final platform = defaultTargetPlatform;
 
     const initializationSettings = InitializationSettings(
       android: AndroidInitializationSettings('@mipmap/ic_launcher'),
@@ -35,7 +41,7 @@ class LocalNotificationService {
 
     await _plugin.initialize(initializationSettings);
 
-    if (Platform.isAndroid) {
+    if (platform == TargetPlatform.android) {
       final androidPlugin = _plugin
           .resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin
@@ -51,7 +57,7 @@ class LocalNotificationService {
       await androidPlugin?.requestNotificationsPermission();
     }
 
-    if (Platform.isIOS) {
+    if (platform == TargetPlatform.iOS) {
       await _plugin
           .resolvePlatformSpecificImplementation<
             IOSFlutterLocalNotificationsPlugin
@@ -59,7 +65,7 @@ class LocalNotificationService {
           ?.requestPermissions(alert: true, badge: false, sound: false);
     }
 
-    if (Platform.isMacOS) {
+    if (platform == TargetPlatform.macOS) {
       await _plugin
           .resolvePlatformSpecificImplementation<
             MacOSFlutterLocalNotificationsPlugin

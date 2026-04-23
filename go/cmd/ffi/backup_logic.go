@@ -1,8 +1,9 @@
+//go:build !js
+
 package main
 
-import "C"
-
 import (
+	"C"
 	"context"
 	"fmt"
 	"os"

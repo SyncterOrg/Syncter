@@ -1,0 +1,26 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:open_file/open_file.dart';
+
+Future<String?> openExtractedFile(String localPath) async {
+  final result = await OpenFile.open(localPath);
+  if (result.type == ResultType.done) {
+    return null;
+  }
+  return result.message;
+}
+
+Widget buildExtractedImagePreview(String localPath) {
+  return Image.file(
+    File(localPath),
+    fit: BoxFit.contain,
+    errorBuilder: (context, error, stackTrace) => Padding(
+      padding: const EdgeInsets.all(24),
+      child: Text(
+        'Could not render image: $error',
+        style: const TextStyle(color: Colors.white),
+      ),
+    ),
+  );
+}

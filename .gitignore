@@ -2,6 +2,7 @@
 go/ffi
 go/main
 go/server
+go/wasm
 go/*.so
 go/*.dylib
 go/*.a
@@ -22,6 +23,10 @@ frontend/.packages
 frontend/.pub-cache/
 frontend/.pub/
 frontend/pubspec.lock
+frontend/web/restic_client_ffi.wasm
+frontend/web/wasm_exec.js
+frontend/web/drift_worker.dart.js.deps
+frontend/web/drift_worker.dart.js.map
 # Keep pubspec.yaml, lib/, test/, android/, ios/, linux/ source
 
 # Android build artifacts

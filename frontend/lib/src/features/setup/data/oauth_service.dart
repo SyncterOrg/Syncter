@@ -216,7 +216,16 @@ class OAuthService {
     };
   }
 
-  String redirectUriForProvider(String provider, {int? loopbackPort}) {
+  String redirectUriForProvider(
+    String provider, {
+    int? loopbackPort,
+    String? redirectUriOverride,
+  }) {
+    if (redirectUriOverride != null && redirectUriOverride.trim().isNotEmpty) {
+      _log('Resolved redirect URI for $provider from override: $redirectUriOverride');
+      return redirectUriOverride;
+    }
+
     if (provider == 'google' || provider == 'dropbox') {
       if (loopbackPort == null) {
         throw ArgumentError(
@@ -251,7 +260,11 @@ class OAuthService {
   /// Returns the URL to open in the system browser plus the PKCE verifier and
   /// random state token that must be held in memory until Step 2.
   ({String url, String state, String pkceVerifier, String redirectUri})
-  buildAuthUrl(String provider, {int? loopbackPort}) {
+  buildAuthUrl(
+    String provider, {
+    int? loopbackPort,
+    String? redirectUriOverride,
+  }) {
     final pkce = PkceChallenge.generate();
     final stateBytes = List<int>.generate(
       16,
@@ -261,6 +274,7 @@ class OAuthService {
     final redirectUri = redirectUriForProvider(
       provider,
       loopbackPort: loopbackPort,
+      redirectUriOverride: redirectUriOverride,
     );
 
     _log(

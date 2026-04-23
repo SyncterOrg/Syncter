@@ -7,9 +7,6 @@ import (
 	"time"
 
 	"github.com/rclone/rclone/fs"
-
-	// Must import all backends to register them
-	_ "github.com/rclone/rclone/backend/all"
 )
 
 // RcloneFS wraps rclone's fs.Fs with context management

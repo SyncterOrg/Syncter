@@ -1,3 +1,5 @@
+//go:build !js
+
 package main
 
 import (
@@ -17,6 +19,8 @@ import (
 	// Public Adapter Import
 	"github.com/restic/restic/pkg/client_adapter"
 )
+
+func main() {}
 
 // ============================================================================
 // RCLONE BACKEND EXPORTS
@@ -997,6 +1001,3 @@ func RcloneExtractSelection(inputJSON *C.char) *C.char {
 		"file_count": fileCount,
 	}, "", "")
 }
-
-// loadTreeAtPath navigates the restic tree hierarchy to the given absolute path.
-func main() {}

@@ -1,14 +1,13 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:open_file/open_file.dart';
 
 import '../../../core/ffi/repository.dart';
+import '../../../core/platform/extracted_file_actions.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/transfer_formatters.dart';
 import '../../dashboard/application/snapshot_version_controller.dart';
@@ -580,10 +579,10 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       if (_isImage(ext)) {
         await _showImagePreview(localPath, name);
       } else {
-        final result = await OpenFile.open(localPath);
-        if (result.type != ResultType.done && mounted) {
+        final errorMessage = await openExtractedFile(localPath);
+        if (errorMessage != null && mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Cannot open file: ${result.message}')),
+            SnackBar(content: Text('Cannot open file: $errorMessage')),
           );
         }
       }
@@ -910,17 +909,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
             ),
             Flexible(
               child: InteractiveViewer(
-                child: Image.file(
-                  File(localPath),
-                  fit: BoxFit.contain,
-                  errorBuilder: (context, error, stackTrace) => Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Text(
-                      'Could not render image: $error',
-                      style: const TextStyle(color: Colors.white),
-                    ),
-                  ),
-                ),
+                child: buildExtractedImagePreview(localPath),
               ),
             ),
             const SizedBox(height: 12),

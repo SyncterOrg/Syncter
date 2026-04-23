@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/ffi/bridge.dart';
+import '../../../core/ffi/bridge_platform.dart';
 import '../../../core/ffi/repository.dart';
 import '../data/repository_metadata_cache_service.dart';
 import '../data/repository_config_service.dart';

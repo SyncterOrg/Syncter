@@ -116,7 +116,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
       body: Stack(
         children: [
           _buildBody(context),
-          if (step != OAuthStep.idle)
+          if (step != OAuthStep.idle || oauthState.hasError)
             _OAuthOverlay(status: status, error: oauthState.error),
         ],
       ),

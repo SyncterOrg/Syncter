@@ -1,11 +1,11 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:drift/drift.dart' as drift;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../core/database/app_database.dart';
+import '../../../core/platform/local_repository_cleanup.dart';
 import '../domain/repository_config.dart';
 
 part 'repository_config_service.g.dart';
@@ -48,10 +48,7 @@ class RepositoryConfigService {
     );
     // Delete on-disk directory for local repos
     if (repo.type == 'local') {
-      final dir = Directory(repo.path);
-      if (await dir.exists()) {
-        await dir.delete(recursive: true);
-      }
+      await deleteLocalRepositoryPath(repo.path);
     }
     final updated = current.where((r) => r.id != id).toList();
     await _save(updated);
