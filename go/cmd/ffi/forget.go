@@ -45,7 +45,7 @@ func RcloneForgetSnapshots(inputJSON *C.char) *C.char {
 
 		// Invalidate snapshot cache entry
 		snapshotCacheMu.Lock()
-		delete(snapshotCache, sID)
+		delete(snapshotCache, snapshotCacheEntryKey(currentRepoGeneration(), sID))
 		snapshotCacheMu.Unlock()
 
 		forgotten = append(forgotten, sID)
@@ -150,7 +150,7 @@ func RcloneForgetByPolicy(inputJSON *C.char) *C.char {
 				}
 				// Invalidate cache
 				snapshotCacheMu.Lock()
-				delete(snapshotCache, sn.ID().String())
+				delete(snapshotCache, snapshotCacheEntryKey(currentRepoGeneration(), sn.ID().String()))
 				snapshotCacheMu.Unlock()
 			}
 		}

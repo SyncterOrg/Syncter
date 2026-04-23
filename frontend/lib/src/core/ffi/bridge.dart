@@ -609,18 +609,24 @@ class FFIBridge {
     required String snapshotId,
     required String filePath,
     required String password,
+    String? parentTreeId,
   }) async {
     final stopwatch = Stopwatch()..start();
-    _ffiLogCall('RcloneExtractFileWithProgress', {
-      'snapshotID': snapshotId,
-      'file': filePath,
-      'password': '***',
-    });
-    final requestJson = jsonEncode({
+    final request = {
       'snapshot_id': snapshotId,
       'file_path': filePath,
       'password': password,
+      if (parentTreeId != null && parentTreeId.trim().isNotEmpty)
+        'parent_tree_id': parentTreeId,
+    };
+    _ffiLogCall('RcloneExtractFileWithProgress', {
+      'snapshotID': snapshotId,
+      'file': filePath,
+      if (parentTreeId != null && parentTreeId.trim().isNotEmpty)
+        'parentTreeID': parentTreeId,
+      'password': '***',
     });
+    final requestJson = jsonEncode(request);
     try {
       final result = await compute(
         _runExtractFileWithProgressInBackground,

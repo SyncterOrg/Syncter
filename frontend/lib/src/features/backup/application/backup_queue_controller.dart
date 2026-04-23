@@ -309,18 +309,29 @@ class BackupQueueController extends Notifier<BackupQueueState> {
 
         // Store the full directory tree metadata for every path in the snapshot
         // so the browser can navigate any directory instantly without FFI calls.
-        // tree_by_path is a map of path → List<{name,type,size,mtime}>.
+        // tree_by_path is a map of path → {tree_id, entries}. This lets Drift
+        // store empty directories and reuse immutable tree payloads across
+        // snapshots instead of rewriting per-path JSON blobs everywhere.
         // Only metadata is stored — no file content.
         final rawTreeByPath = data['tree_by_path'];
         if (rawTreeByPath is Map) {
-          final entriesByPath = <String, List<Map<String, dynamic>>>{};
+          final entriesByPath = <String, StoredDirectoryEntries>{};
           for (final entry in rawTreeByPath.entries) {
             final path = entry.key as String?;
-            final list = entry.value;
-            if (path == null || list is! List) continue;
-            final entries = list.whereType<Map<String, dynamic>>().toList();
-            if (entries.isNotEmpty) {
-              entriesByPath[path] = entries;
+            final rawDirectory = entry.value;
+            if (path == null || rawDirectory is! Map) continue;
+
+            final treeId = (rawDirectory['tree_id'] as String?)?.trim() ?? '';
+            final rawEntries = rawDirectory['entries'];
+            final entries =
+                (rawEntries as List? ?? const [])
+                    .map((value) => Map<String, dynamic>.from(value as Map))
+                    .toList();
+            if (treeId.isNotEmpty) {
+              entriesByPath[path] = StoredDirectoryEntries(
+                treeId: treeId,
+                entries: entries,
+              );
             }
           }
           if (entriesByPath.isNotEmpty) {

@@ -43,6 +43,18 @@ class StoredRepositorySnapshotData {
 @Deprecated('Use StoredRepositorySnapshotData instead.')
 typedef CachedRepositorySnapshotBundle = StoredRepositorySnapshotData;
 
+const _emptyDirectoryEntriesJson = '[]';
+
+class StoredDirectoryEntries {
+  final String treeId;
+  final List<Map<String, dynamic>> entries;
+
+  const StoredDirectoryEntries({
+    required this.treeId,
+    required this.entries,
+  });
+}
+
 class RepositoryMetadataStore {
   final AppDatabase _database;
 
@@ -289,10 +301,29 @@ class RepositoryMetadataStore {
     }
 
     try {
-      final decoded = jsonDecode(row.entriesJson) as List<dynamic>;
-      return decoded
-          .map((entry) => Map<String, dynamic>.from(entry as Map))
-          .toList();
+      final normalizedTreeId = row.treeId?.trim();
+      if (normalizedTreeId != null && normalizedTreeId.isNotEmpty) {
+        final treeRow =
+            await (_database.select(_database.snapshotDirectoryTrees)
+                  ..where((table) => table.repositoryId.equals(repositoryId))
+                  ..where((table) => table.treeId.equals(normalizedTreeId)))
+                .getSingleOrNull();
+        if (treeRow == null) {
+          debugPrint(
+            '[RepositoryMetadataStore] missing directory tree repo=$repositoryId snapshot=$snapshotId path=$normalizedPath tree=$normalizedTreeId',
+          );
+          await removeDirectoryEntries(
+            repositoryId,
+            snapshotId,
+            normalizedPath,
+            includeDescendants: false,
+          );
+          return null;
+        }
+        return _decodeDirectoryEntriesJson(treeRow.entriesJson);
+      }
+
+      return _decodeDirectoryEntriesJson(row.entriesJson);
     } catch (error) {
       debugPrint(
         '[RepositoryMetadataStore] drop invalid directory data repo=$repositoryId snapshot=$snapshotId path=$normalizedPath error=$error',
@@ -312,26 +343,50 @@ class RepositoryMetadataStore {
     String snapshotId,
     String path,
     List<Map<String, dynamic>> entries,
+    {
+    String? treeId,
+  }
   ) async {
     final normalizedPath = _normalizePath(path);
     final now = DateTime.now().millisecondsSinceEpoch;
-    await _database
-        .into(_database.snapshotDirectoryRecords)
-        .insertOnConflictUpdate(
-          SnapshotDirectoryRecordsCompanion.insert(
+    final resolvedTreeId = _resolveTreeId(treeId, entries);
+    await _database.batch((batch) {
+      if (resolvedTreeId != null) {
+        batch.insert(
+          _database.snapshotDirectoryTrees,
+          SnapshotDirectoryTreesCompanion.insert(
             repositoryId: repositoryId,
-            snapshotId: snapshotId,
-            path: normalizedPath,
+            treeId: resolvedTreeId,
             entriesJson: jsonEncode(entries),
             lastFetchedAt: now,
           ),
+          mode: drift.InsertMode.insertOrIgnore,
         );
+      }
+
+      batch.insert(
+        _database.snapshotDirectoryRecords,
+        SnapshotDirectoryRecordsCompanion.insert(
+          repositoryId: repositoryId,
+          snapshotId: snapshotId,
+          path: normalizedPath,
+          treeId: resolvedTreeId == null
+              ? const drift.Value.absent()
+              : drift.Value(resolvedTreeId),
+          entriesJson: resolvedTreeId == null
+              ? jsonEncode(entries)
+              : _emptyDirectoryEntriesJson,
+          lastFetchedAt: now,
+        ),
+        mode: drift.InsertMode.insertOrReplace,
+      );
+    });
   }
 
   Future<void> writeDirectoryEntriesBatch(
     String repositoryId,
     String snapshotId,
-    Map<String, List<Map<String, dynamic>>> entriesByPath,
+    Map<String, StoredDirectoryEntries> entriesByPath,
   ) async {
     if (entriesByPath.isEmpty) {
       return;
@@ -340,13 +395,30 @@ class RepositoryMetadataStore {
     final now = DateTime.now().millisecondsSinceEpoch;
     await _database.batch((batch) {
       for (final entry in entriesByPath.entries) {
+        final normalizedTreeId = entry.value.treeId.trim();
+        if (normalizedTreeId.isEmpty) {
+          continue;
+        }
+
+        batch.insert(
+          _database.snapshotDirectoryTrees,
+          SnapshotDirectoryTreesCompanion.insert(
+            repositoryId: repositoryId,
+            treeId: normalizedTreeId,
+            entriesJson: jsonEncode(entry.value.entries),
+            lastFetchedAt: now,
+          ),
+          mode: drift.InsertMode.insertOrIgnore,
+        );
+
         batch.insert(
           _database.snapshotDirectoryRecords,
           SnapshotDirectoryRecordsCompanion.insert(
             repositoryId: repositoryId,
             snapshotId: snapshotId,
             path: _normalizePath(entry.key),
-            entriesJson: jsonEncode(entry.value),
+            treeId: drift.Value(normalizedTreeId),
+            entriesJson: _emptyDirectoryEntriesJson,
             lastFetchedAt: now,
           ),
           mode: drift.InsertMode.insertOrReplace,
@@ -362,6 +434,12 @@ class RepositoryMetadataStore {
     bool includeDescendants = true,
   }) async {
     final normalizedPath = _normalizePath(path);
+    final removedTreeIds = await _collectDirectoryTreeIdsForPathRemoval(
+      repositoryId,
+      snapshotId,
+      normalizedPath,
+      includeDescendants: includeDescendants,
+    );
     await (_database.delete(_database.snapshotDirectoryRecords)
           ..where((table) => table.repositoryId.equals(repositoryId))
           ..where((table) => table.snapshotId.equals(snapshotId))
@@ -375,6 +453,7 @@ class RepositoryMetadataStore {
                 : table.path.equals(normalizedPath),
           ))
         .go();
+                    await _deleteUnreferencedDirectoryTrees(repositoryId, removedTreeIds);
   }
 
   Future<void> pruneSnapshotDirectoryEntries(
@@ -386,6 +465,10 @@ class RepositoryMetadataStore {
             .map((id) => id.trim())
             .where((id) => id.isNotEmpty)
             .toSet();
+    final removedTreeIds = await _collectDirectoryTreeIdsForSnapshotPrune(
+      repositoryId,
+      ids,
+    );
     await (_database.delete(_database.snapshotDirectoryRecords)
           ..where((table) => table.repositoryId.equals(repositoryId))
           ..where(
@@ -394,6 +477,122 @@ class RepositoryMetadataStore {
                 : table.snapshotId.isNotIn(ids),
           ))
         .go();
+    await _deleteUnreferencedDirectoryTrees(repositoryId, removedTreeIds);
+  }
+
+  Future<Set<String>> _collectDirectoryTreeIdsForPathRemoval(
+    String repositoryId,
+    String snapshotId,
+    String normalizedPath, {
+    required bool includeDescendants,
+  }) async {
+    final rows =
+        await (_database.select(_database.snapshotDirectoryRecords)
+              ..where((table) => table.repositoryId.equals(repositoryId))
+              ..where((table) => table.snapshotId.equals(snapshotId))
+              ..where(
+                (table) => includeDescendants
+                    ? table.path.equals(normalizedPath) |
+                          table.path.like(
+                            '${_escapeLike(normalizedPath)}/%',
+                            escapeChar: '\\',
+                          )
+                    : table.path.equals(normalizedPath),
+              ))
+            .get();
+
+    return rows
+        .map((row) => row.treeId?.trim())
+        .whereType<String>()
+        .where((treeId) => treeId.isNotEmpty)
+        .toSet();
+  }
+
+  Future<Set<String>> _collectDirectoryTreeIdsForSnapshotPrune(
+    String repositoryId,
+    Set<String> activeSnapshotIds,
+  ) async {
+    final rows =
+        await (_database.select(_database.snapshotDirectoryRecords)
+              ..where((table) => table.repositoryId.equals(repositoryId))
+              ..where(
+                (table) => activeSnapshotIds.isEmpty
+                    ? const drift.Constant(true)
+                    : table.snapshotId.isNotIn(activeSnapshotIds),
+              ))
+            .get();
+
+    return rows
+        .map((row) => row.treeId?.trim())
+        .whereType<String>()
+        .where((treeId) => treeId.isNotEmpty)
+        .toSet();
+  }
+
+  Future<void> _deleteUnreferencedDirectoryTrees(
+    String repositoryId,
+    Set<String> candidateTreeIds,
+  ) async {
+    if (candidateTreeIds.isEmpty) {
+      return;
+    }
+
+    final referencedRows =
+        await (_database.selectOnly(_database.snapshotDirectoryRecords)
+              ..addColumns([_database.snapshotDirectoryRecords.treeId])
+              ..where(
+                _database.snapshotDirectoryRecords.repositoryId.equals(
+                  repositoryId,
+                ),
+              )
+              ..where(
+                _database.snapshotDirectoryRecords.treeId.isIn(candidateTreeIds),
+              ))
+            .get();
+
+    final referencedTreeIds = referencedRows
+        .map(
+          (row) => row.read(_database.snapshotDirectoryRecords.treeId)?.trim(),
+        )
+        .whereType<String>()
+        .where((treeId) => treeId.isNotEmpty)
+        .toSet();
+
+    final orphanedTreeIds = candidateTreeIds.difference(referencedTreeIds);
+    if (orphanedTreeIds.isEmpty) {
+      return;
+    }
+
+    await (_database.delete(_database.snapshotDirectoryTrees)
+          ..where((table) => table.repositoryId.equals(repositoryId))
+          ..where((table) => table.treeId.isIn(orphanedTreeIds)))
+        .go();
+  }
+
+  String? _resolveTreeId(
+    String? explicitTreeId,
+    List<Map<String, dynamic>> entries,
+  ) {
+    final normalizedExplicit = explicitTreeId?.trim();
+    if (normalizedExplicit != null && normalizedExplicit.isNotEmpty) {
+      return normalizedExplicit;
+    }
+
+    for (final entry in entries) {
+      final parentTreeId = (entry['_parent_tree_id'] as String?)?.trim();
+      if (parentTreeId != null && parentTreeId.isNotEmpty) {
+        return parentTreeId;
+      }
+    }
+
+    return null;
+  }
+
+  List<Map<String, dynamic>> _decodeDirectoryEntriesJson(String rawJson) {
+    final decoded = jsonDecode(rawJson) as List<dynamic>;
+    return decoded
+        .map((entry) => Map<String, dynamic>.from(entry as Map))
+        .toList();
   }
 
   String _normalizePath(String path) {

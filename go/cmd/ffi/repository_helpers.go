@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/restic/restic/pkg/client_adapter"
+	"golang.org/x/sync/singleflight"
 )
 
 // extractedFileMu guards extractedFileCache.
@@ -23,17 +24,36 @@ var extractedFileMu sync.Mutex
 // If the file still exists on disk, we return it immediately.
 var extractedFileCache = map[string]string{}
 
+type snapshotCacheKey struct {
+	generation uint64
+	snapshotID string
+}
+
 // snapshotCacheMu guards snapshotCache.
 var snapshotCacheMu sync.RWMutex
 
-// snapshotCache maps snapshotID → loaded *Snapshot to avoid repeated network fetches.
-var snapshotCache = map[string]*client_adapter.Snapshot{}
+// snapshotCache maps backend generation + snapshot ID → loaded *Snapshot.
+var snapshotCache = map[snapshotCacheKey]*client_adapter.Snapshot{}
+
+// snapshotLoadGroup deduplicates concurrent loads for the same snapshot.
+var snapshotLoadGroup singleflight.Group
+
+type treeCacheKey struct {
+	generation uint64
+	treeID     client_adapter.ID
+}
 
 // treeCacheMu guards treeCache.
 var treeCacheMu sync.RWMutex
 
-// treeCache maps tree ID hex → loaded *Tree to avoid repeated network fetches.
-var treeCache = map[client_adapter.ID]*client_adapter.Tree{}
+// treeCache maps backend generation + tree ID → loaded *Tree.
+var treeCache = map[treeCacheKey]*client_adapter.Tree{}
+
+// treeLoadGroup deduplicates concurrent loads for the same tree.
+var treeLoadGroup singleflight.Group
+
+// repoInitGroup deduplicates concurrent cold repo opens.
+var repoInitGroup singleflight.Group
 
 // ============================================================================
 // EXTRACT PROGRESS STATE
@@ -140,6 +160,33 @@ func debugElapsed(start time.Time, label string, format string, args ...interfac
 		time.Since(start).Milliseconds(),
 		detail,
 	)
+}
+
+func currentRepoGeneration() uint64 {
+	repoStateMu.RLock()
+	generation := repoGeneration
+	repoStateMu.RUnlock()
+	return generation
+}
+
+func repoInitSingleflightKey(generation uint64, pwd, compression string) string {
+	return fmt.Sprintf("%d|%s|%s", generation, pwd, compression)
+}
+
+func snapshotCacheEntryKey(generation uint64, snapshotID string) snapshotCacheKey {
+	return snapshotCacheKey{generation: generation, snapshotID: snapshotID}
+}
+
+func snapshotLoadSingleflightKey(generation uint64, snapshotID string) string {
+	return fmt.Sprintf("%d|%s", generation, snapshotID)
+}
+
+func treeCacheEntryKey(generation uint64, treeID client_adapter.ID) treeCacheKey {
+	return treeCacheKey{generation: generation, treeID: treeID}
+}
+
+func treeLoadSingleflightKey(generation uint64, treeID client_adapter.ID) string {
+	return fmt.Sprintf("%d|%s", generation, treeID.String())
 }
 
 // repoStatsResult holds computed repository statistics.
@@ -267,6 +314,7 @@ func initRepoWithOptions(ctx context.Context, pwd string, opts client_adapter.Op
 	cachedRepoRef := cachedRepo
 	cachedRepoPwdRef := cachedRepoPwd
 	cachedRepoCompressionRef := cachedRepoCompression
+	generation := repoGeneration
 	repoStateMu.RUnlock()
 
 	fmt.Fprintf(os.Stderr, "[DEBUG initRepo] called: pwd_len=%d, has_backend=%v, cached=%v\n", len(pwd), backendRef != nil, cachedRepoRef != nil)
@@ -282,82 +330,104 @@ func initRepoWithOptions(ctx context.Context, pwd string, opts client_adapter.Op
 		return cachedRepoRef, nil
 	}
 
-	// Read cached key hint for fast re-open.
-	keyHint := ""
-	repoStateMu.RLock()
-	keyHint = cachedKeyHint
-	repoStateMu.RUnlock()
+	value, err, shared := repoInitGroup.Do(repoInitSingleflightKey(generation, pwd, compressionKey), func() (interface{}, error) {
+		repoStateMu.RLock()
+		backendRef := currentRcloneBackend
+		cachedRepoRef := cachedRepo
+		cachedRepoPwdRef := cachedRepoPwd
+		cachedRepoCompressionRef := cachedRepoCompression
+		keyHint := cachedKeyHint
+		currentGeneration := repoGeneration
+		repoStateMu.RUnlock()
 
-	fmt.Fprintf(os.Stderr, "[DEBUG initRepo] backend remote=%q basePath=%q\n",
-		backendRef.Remote(), backendRef.BasePath())
+		if currentGeneration != generation {
+			return nil, fmt.Errorf("repository connection changed during initialization")
+		}
+		if backendRef == nil {
+			return nil, fmt.Errorf("no backend connected")
+		}
+		if cachedRepoRef != nil && cachedRepoPwdRef == pwd && cachedRepoCompressionRef == compressionKey {
+			return cachedRepoRef, nil
+		}
 
-	repo, err := client_adapter.NewRepository(backendRef, opts)
+		fmt.Fprintf(os.Stderr, "[DEBUG initRepo] backend remote=%q basePath=%q\n",
+			backendRef.Remote(), backendRef.BasePath())
+
+		repo, err := client_adapter.NewRepository(backendRef, opts)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "[DEBUG initRepo] NewRepository ERROR: %v\n", err)
+			return nil, fmt.Errorf("failed to create repo: %w", err)
+		}
+		fmt.Fprintf(os.Stderr, "[DEBUG initRepo] NewRepository: OK\n")
+		debugElapsed(startedAt, "initRepo.NewRepository", "compression=%q", compressionKey)
+
+		// If we have a key hint from a previous successful open, skip the
+		// expensive key-listing step and go straight to SearchKey with the hint.
+		if keyHint != "" {
+			fmt.Fprintf(os.Stderr, "[DEBUG initRepo] trying fast path with keyHint=%q\n", keyHint[:8])
+			searchKeyStartedAt := time.Now()
+			if err := repo.SearchKey(ctx, pwd, 1, keyHint); err == nil {
+				fmt.Fprintf(os.Stderr, "[DEBUG initRepo] SearchKey (hint) OK\n")
+				debugElapsed(searchKeyStartedAt, "initRepo.SearchKey", "hint=true")
+				goto indexLoad
+			}
+			fmt.Fprintf(os.Stderr, "[DEBUG initRepo] SearchKey (hint) failed, falling back\n")
+		}
+
+		{
+			keyListStartedAt := time.Now()
+			keyCount := 0
+			if err := backendRef.List(ctx, client_adapter.KeyFile, func(_ client_adapter.FileInfo) error {
+				keyCount++
+				return nil
+			}); err != nil {
+				fmt.Fprintf(os.Stderr, "[DEBUG initRepo] key file list ERROR: %v\n", err)
+				return nil, fmt.Errorf("failed to inspect repository keys: %w", err)
+			}
+			fmt.Fprintf(os.Stderr, "[DEBUG initRepo] key file count=%d\n", keyCount)
+			debugElapsed(keyListStartedAt, "initRepo.ListKeys", "count=%d", keyCount)
+			if keyCount == 0 {
+				return nil, fmt.Errorf("%w: no key files found — run Setup → Create first", errRepositoryNotInitialized)
+			}
+
+			searchKeyStartedAt := time.Now()
+			if err := repo.SearchKey(ctx, pwd, 10, ""); err != nil {
+				fmt.Fprintf(os.Stderr, "[DEBUG initRepo] SearchKey ERROR: %v\n", err)
+				return nil, fmt.Errorf("invalid password: %w", err)
+			}
+			fmt.Fprintf(os.Stderr, "[DEBUG initRepo] SearchKey: OK (password accepted)\n")
+			debugElapsed(searchKeyStartedAt, "initRepo.SearchKey", "hint=false")
+		}
+
+	indexLoad:
+
+		loadIndexStartedAt := time.Now()
+		if err := repo.LoadIndex(ctx, nil); err != nil {
+			fmt.Fprintf(os.Stderr, "[DEBUG initRepo] LoadIndex ERROR: %v\n", err)
+			return nil, fmt.Errorf("failed to load index: %w", err)
+		}
+		fmt.Fprintf(os.Stderr, "[DEBUG initRepo] LoadIndex: OK\n")
+		debugElapsed(loadIndexStartedAt, "initRepo.LoadIndex", "")
+
+		// Store the resolved key ID so subsequent opens can skip key listing.
+		newKeyHint := client_adapter.RepositoryKeyID(repo).String()
+
+		repoStateMu.Lock()
+		if repoGeneration == generation && currentRcloneBackend == backendRef {
+			cachedRepo = repo
+			cachedRepoPwd = pwd
+			cachedRepoCompression = compressionKey
+			cachedKeyHint = newKeyHint
+		}
+		repoStateMu.Unlock()
+		return repo, nil
+	})
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "[DEBUG initRepo] NewRepository ERROR: %v\n", err)
-		return nil, fmt.Errorf("failed to create repo: %w", err)
-	}
-	fmt.Fprintf(os.Stderr, "[DEBUG initRepo] NewRepository: OK\n")
-	debugElapsed(startedAt, "initRepo.NewRepository", "compression=%q", compressionKey)
-
-	// If we have a key hint from a previous successful open, skip the
-	// expensive key-listing step and go straight to SearchKey with the hint.
-	if keyHint != "" {
-		fmt.Fprintf(os.Stderr, "[DEBUG initRepo] trying fast path with keyHint=%q\n", keyHint[:8])
-		searchKeyStartedAt := time.Now()
-		if err := repo.SearchKey(ctx, pwd, 1, keyHint); err == nil {
-			fmt.Fprintf(os.Stderr, "[DEBUG initRepo] SearchKey (hint) OK\n")
-			debugElapsed(searchKeyStartedAt, "initRepo.SearchKey", "hint=true")
-			goto indexLoad
-		}
-		fmt.Fprintf(os.Stderr, "[DEBUG initRepo] SearchKey (hint) failed, falling back\n")
+		return nil, err
 	}
 
-	{
-		keyListStartedAt := time.Now()
-		keyCount := 0
-		if err := backendRef.List(ctx, client_adapter.KeyFile, func(_ client_adapter.FileInfo) error {
-			keyCount++
-			return nil
-		}); err != nil {
-			fmt.Fprintf(os.Stderr, "[DEBUG initRepo] key file list ERROR: %v\n", err)
-			return nil, fmt.Errorf("failed to inspect repository keys: %w", err)
-		}
-		fmt.Fprintf(os.Stderr, "[DEBUG initRepo] key file count=%d\n", keyCount)
-		debugElapsed(keyListStartedAt, "initRepo.ListKeys", "count=%d", keyCount)
-		if keyCount == 0 {
-			return nil, fmt.Errorf("%w: no key files found — run Setup → Create first", errRepositoryNotInitialized)
-		}
-
-		searchKeyStartedAt := time.Now()
-		if err := repo.SearchKey(ctx, pwd, 10, ""); err != nil {
-			fmt.Fprintf(os.Stderr, "[DEBUG initRepo] SearchKey ERROR: %v\n", err)
-			return nil, fmt.Errorf("invalid password: %w", err)
-		}
-		fmt.Fprintf(os.Stderr, "[DEBUG initRepo] SearchKey: OK (password accepted)\n")
-		debugElapsed(searchKeyStartedAt, "initRepo.SearchKey", "hint=false")
-	}
-
-indexLoad:
-
-	loadIndexStartedAt := time.Now()
-	if err := repo.LoadIndex(ctx, nil); err != nil {
-		fmt.Fprintf(os.Stderr, "[DEBUG initRepo] LoadIndex ERROR: %v\n", err)
-		return nil, fmt.Errorf("failed to load index: %w", err)
-	}
-	fmt.Fprintf(os.Stderr, "[DEBUG initRepo] LoadIndex: OK\n")
-	debugElapsed(loadIndexStartedAt, "initRepo.LoadIndex", "")
-
-	// Store the resolved key ID so subsequent opens can skip key listing.
-	newKeyHint := client_adapter.RepositoryKeyID(repo).String()
-
-	repoStateMu.Lock()
-	cachedRepo = repo
-	cachedRepoPwd = pwd
-	cachedRepoCompression = compressionKey
-	cachedKeyHint = newKeyHint
-	repoStateMu.Unlock()
-	debugElapsed(startedAt, "initRepo", "cached=false compression=%q keyHint=%q", compressionKey, newKeyHint[:8])
-	return repo, nil
+	debugElapsed(startedAt, "initRepo", "cached=false compression=%q shared=%v", compressionKey, shared)
+	return value.(*client_adapter.Repository), nil
 }
 
 func snapshotSummaryData(snapshotID string, sn *client_adapter.Snapshot) map[string]interface{} {
@@ -461,46 +531,85 @@ func getOrLoadSnapshot(
 	snapshotID string,
 	parsedID client_adapter.ID,
 ) (*client_adapter.Snapshot, error) {
+	generation := currentRepoGeneration()
+	cacheKey := snapshotCacheEntryKey(generation, snapshotID)
+
 	// Check cache first.
 	snapshotCacheMu.RLock()
-	if sn, ok := snapshotCache[snapshotID]; ok {
+	if sn, ok := snapshotCache[cacheKey]; ok {
 		snapshotCacheMu.RUnlock()
 		fmt.Fprintf(os.Stderr, "[DEBUG loadSnapshot] cache hit snapshot=%s\n", snapshotID)
 		return sn, nil
 	}
 	snapshotCacheMu.RUnlock()
 
-	startedAt := time.Now()
-	snapshot, err := client_adapter.LoadSnapshot(ctx, repo, parsedID)
+	value, err, _ := snapshotLoadGroup.Do(snapshotLoadSingleflightKey(generation, snapshotID), func() (interface{}, error) {
+		snapshotCacheMu.RLock()
+		if sn, ok := snapshotCache[cacheKey]; ok {
+			snapshotCacheMu.RUnlock()
+			fmt.Fprintf(os.Stderr, "[DEBUG loadSnapshot] cache hit snapshot=%s\n", snapshotID)
+			return sn, nil
+		}
+		snapshotCacheMu.RUnlock()
+
+		startedAt := time.Now()
+		snapshot, err := client_adapter.LoadSnapshot(ctx, repo, parsedID)
+		if err != nil {
+			return nil, err
+		}
+		debugElapsed(startedAt, "loadSnapshot", "snapshot=%s", snapshotID)
+
+		if currentRepoGeneration() == generation {
+			snapshotCacheMu.Lock()
+			snapshotCache[cacheKey] = snapshot
+			snapshotCacheMu.Unlock()
+		}
+		return snapshot, nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	debugElapsed(startedAt, "loadSnapshot", "snapshot=%s", snapshotID)
 
-	snapshotCacheMu.Lock()
-	snapshotCache[snapshotID] = snapshot
-	snapshotCacheMu.Unlock()
-	return snapshot, nil
+	return value.(*client_adapter.Snapshot), nil
 }
 
 // cachedLoadTree loads a tree by ID, returning a cached copy if available.
 func cachedLoadTree(ctx context.Context, repo *client_adapter.Repository, id client_adapter.ID) (*client_adapter.Tree, error) {
+	generation := currentRepoGeneration()
+	cacheKey := treeCacheEntryKey(generation, id)
+
 	treeCacheMu.RLock()
-	if t, ok := treeCache[id]; ok {
+	if t, ok := treeCache[cacheKey]; ok {
 		treeCacheMu.RUnlock()
 		return t, nil
 	}
 	treeCacheMu.RUnlock()
 
-	t, err := client_adapter.LoadTree(ctx, repo, id)
+	value, err, _ := treeLoadGroup.Do(treeLoadSingleflightKey(generation, id), func() (interface{}, error) {
+		treeCacheMu.RLock()
+		if t, ok := treeCache[cacheKey]; ok {
+			treeCacheMu.RUnlock()
+			return t, nil
+		}
+		treeCacheMu.RUnlock()
+
+		t, err := client_adapter.LoadTree(ctx, repo, id)
+		if err != nil {
+			return nil, err
+		}
+
+		if currentRepoGeneration() == generation {
+			treeCacheMu.Lock()
+			treeCache[cacheKey] = t
+			treeCacheMu.Unlock()
+		}
+		return t, nil
+	})
 	if err != nil {
 		return nil, err
 	}
 
-	treeCacheMu.Lock()
-	treeCache[id] = t
-	treeCacheMu.Unlock()
-	return t, nil
+	return value.(*client_adapter.Tree), nil
 }
 
 func loadTreeAtPath(
@@ -547,31 +656,50 @@ func loadTreeAtPath(
 }
 
 type snapshotBrowserEntry struct {
-	Name  string `json:"name"`
-	Type  string `json:"type"`
-	Size  uint64 `json:"size"`
-	Mtime string `json:"mtime"`
+	Name         string `json:"name"`
+	Type         string `json:"type"`
+	Size         uint64 `json:"size"`
+	Mtime        string `json:"mtime"`
+	ParentTreeID string `json:"_parent_tree_id,omitempty"`
+	SubtreeID    string `json:"_subtree_id,omitempty"`
 }
 
-func entriesForTree(tree *client_adapter.Tree) []snapshotBrowserEntry {
+type snapshotBrowserDirectoryData struct {
+	TreeID  string                 `json:"tree_id"`
+	Entries []snapshotBrowserEntry `json:"entries"`
+}
+
+func directoryDataForTree(treeID client_adapter.ID, tree *client_adapter.Tree) snapshotBrowserDirectoryData {
+	data := snapshotBrowserDirectoryData{
+		TreeID:  treeID.String(),
+		Entries: []snapshotBrowserEntry{},
+	}
 	if tree == nil || len(tree.Nodes) == 0 {
-		return []snapshotBrowserEntry{}
+		return data
 	}
 
+	parentTreeID := treeID.String()
 	entries := make([]snapshotBrowserEntry, 0, len(tree.Nodes))
 	for _, n := range tree.Nodes {
 		entryType := "file"
 		if n.Type == "dir" {
 			entryType = "dir"
 		}
-		entries = append(entries, snapshotBrowserEntry{
-			Name:  n.Name,
-			Type:  entryType,
-			Size:  n.Size,
-			Mtime: n.ModTime.Format(time.RFC3339),
-		})
+
+		entry := snapshotBrowserEntry{
+			Name:         n.Name,
+			Type:         entryType,
+			Size:         n.Size,
+			Mtime:        n.ModTime.Format(time.RFC3339),
+			ParentTreeID: parentTreeID,
+		}
+		if n.Type == "dir" && n.Subtree != nil {
+			entry.SubtreeID = n.Subtree.String()
+		}
+		entries = append(entries, entry)
 	}
-	return entries
+	data.Entries = entries
+	return data
 }
 
 // walkSnapshotTree loads the entire snapshot tree rooted at treeID in
@@ -582,12 +710,12 @@ func walkSnapshotTree(
 	repo *client_adapter.Repository,
 	treeID client_adapter.ID,
 	currentPath string,
-	result map[string][]snapshotBrowserEntry,
+	result map[string]snapshotBrowserDirectoryData,
 ) {
-	// pathMap tracks treeID → directory path so the process callback
+	// pathMap tracks treeID → directory paths so the process callback
 	// (called from worker goroutines) can determine each tree's path.
 	var pathMu sync.Mutex
-	pathMap := map[client_adapter.ID]string{treeID: currentPath}
+	pathMap := map[client_adapter.ID][]string{treeID: {currentPath}}
 
 	// resultMu guards the shared result map.
 	var resultMu sync.Mutex
@@ -620,10 +748,14 @@ func walkSnapshotTree(
 			}
 
 			pathMu.Lock()
-			thisPath := pathMap[id]
+			paths := append([]string(nil), pathMap[id]...)
 			pathMu.Unlock()
+			if len(paths) == 0 {
+				return nil
+			}
 
 			entries := make([]snapshotBrowserEntry, 0, 64)
+			parentTreeID := id.String()
 
 			for item := range nodes {
 				if item.Error != nil {
@@ -638,26 +770,30 @@ func walkSnapshotTree(
 				if n.Type == "dir" {
 					entryType = "dir"
 				}
-				entries = append(entries, snapshotBrowserEntry{
-					Name:  n.Name,
-					Type:  entryType,
-					Size:  n.Size,
-					Mtime: n.ModTime.Format(time.RFC3339),
-				})
+				entry := snapshotBrowserEntry{
+					Name:         n.Name,
+					Type:         entryType,
+					Size:         n.Size,
+					Mtime:        n.ModTime.Format(time.RFC3339),
+					ParentTreeID: parentTreeID,
+				}
 
 				// Register child directory paths so the workers can
 				// look them up when StreamTrees processes them.
 				if n.Type == "dir" && n.Subtree != nil {
-					var childPath string
-					if thisPath == "/" {
-						childPath = "/" + n.Name
-					} else {
-						childPath = thisPath + "/" + n.Name
-					}
+					entry.SubtreeID = n.Subtree.String()
 					pathMu.Lock()
-					pathMap[*n.Subtree] = childPath
+					for _, parentPath := range paths {
+						childPath := parentPath + "/" + n.Name
+						if parentPath == "/" {
+							childPath = "/" + n.Name
+						}
+						pathMap[*n.Subtree] = append(pathMap[*n.Subtree], childPath)
+					}
 					pathMu.Unlock()
 				}
+
+				entries = append(entries, entry)
 			}
 
 			// Sort: directories first, then by name (case-insensitive).
@@ -668,8 +804,15 @@ func walkSnapshotTree(
 				return strings.ToLower(entries[i].Name) < strings.ToLower(entries[j].Name)
 			})
 
+			directoryData := snapshotBrowserDirectoryData{
+				TreeID:  parentTreeID,
+				Entries: entries,
+			}
+
 			resultMu.Lock()
-			result[thisPath] = entries
+			for _, path := range paths {
+				result[path] = directoryData
+			}
 			resultMu.Unlock()
 			return nil
 		},

@@ -64,6 +64,9 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
   final Map<String, Future<List<Map<String, dynamic>>>> _inFlightLoads = {};
   final Map<String, Object> _loadErrors = {};
   final Set<String> _loadingPaths = {};
+    final Map<String, Future<List<Map<String, dynamic>>>> _metadataRefreshLoads =
+      {};
+  final Set<String> _metadataRefreshPaths = {};
   final Set<String> _extracting = {};
 
   bool _selectMode = false;
@@ -89,6 +92,8 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
   void dispose() {
     _disposed = true;
     _loadingPaths.clear();
+    _metadataRefreshLoads.clear();
+    _metadataRefreshPaths.clear();
     super.dispose();
   }
 
@@ -152,7 +157,9 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     _loadedEntriesByPath.removeWhere((key, _) => key.startsWith(prefix));
     _inFlightLoads.removeWhere((key, _) => key.startsWith(prefix));
     _loadErrors.removeWhere((key, _) => key.startsWith(prefix));
+    _metadataRefreshLoads.removeWhere((key, _) => key.startsWith(prefix));
     _loadingPaths.removeWhere((key) => key.startsWith(prefix));
+    _metadataRefreshPaths.removeWhere((key) => key.startsWith(prefix));
   }
 
   void _invalidateCurrentPathCache() {
@@ -171,7 +178,9 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     _loadedEntriesByPath.removeWhere((key, _) => matchesCurrentSubtree(key));
     _inFlightLoads.removeWhere((key, _) => matchesCurrentSubtree(key));
     _loadErrors.removeWhere((key, _) => matchesCurrentSubtree(key));
+    _metadataRefreshLoads.removeWhere((key, _) => matchesCurrentSubtree(key));
     _loadingPaths.removeWhere((key) => matchesCurrentSubtree(key));
+    _metadataRefreshPaths.removeWhere((key) => matchesCurrentSubtree(key));
   }
 
   List<Map<String, dynamic>>? _getLoadedEntries(String key) {
@@ -186,6 +195,157 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
   void _storeLoadedEntries(String key, List<Map<String, dynamic>> entries) {
     _loadedEntriesByPath.remove(key);
     _loadedEntriesByPath[key] = entries;
+  }
+
+  bool _entriesHaveTreeMetadata(List<Map<String, dynamic>> entries) {
+    for (final entry in entries) {
+      final parentTreeId = (entry['_parent_tree_id'] as String?)?.trim();
+      if (parentTreeId != null && parentTreeId.isNotEmpty) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  String? _extractParentTreeId(Map<String, dynamic> entry) {
+    final parentTreeId = (entry['_parent_tree_id'] as String?)?.trim();
+    if (parentTreeId == null || parentTreeId.isEmpty) {
+      return null;
+    }
+    return parentTreeId;
+  }
+
+  String? _lookupParentTreeIdForEntry(
+    String normalizedPath,
+    Map<String, dynamic> entry,
+  ) {
+    final direct = _extractParentTreeId(entry);
+    if (direct != null) {
+      return direct;
+    }
+
+    final entries = _loadedEntriesByPath[_cacheKey(normalizedPath)];
+    if (entries == null) {
+      return null;
+    }
+
+    final targetName = entry['name'] as String?;
+    if (targetName == null || targetName.isEmpty) {
+      return null;
+    }
+
+    for (final loadedEntry in entries) {
+      if ((loadedEntry['name'] as String?) != targetName) {
+        continue;
+      }
+      return _extractParentTreeId(loadedEntry);
+    }
+
+    return null;
+  }
+
+  Future<String?> _resolveParentTreeIdForEntry(
+    String normalizedPath,
+    Map<String, dynamic> entry,
+  ) async {
+    final existing = _lookupParentTreeIdForEntry(normalizedPath, entry);
+    if (existing != null) {
+      return existing;
+    }
+
+    final key = _cacheKey(normalizedPath);
+    final refresh = _metadataRefreshLoads[key];
+    if (refresh == null) {
+      return null;
+    }
+
+    _snapshotBrowserLog('openFile join metadata-refresh path=$normalizedPath');
+    try {
+      final refreshedEntries = await refresh;
+      final targetName = entry['name'] as String?;
+      if (targetName == null || targetName.isEmpty) {
+        return null;
+      }
+      for (final refreshedEntry in refreshedEntries) {
+        if ((refreshedEntry['name'] as String?) != targetName) {
+          continue;
+        }
+        return _extractParentTreeId(refreshedEntry);
+      }
+    } catch (error) {
+      _snapshotBrowserLog(
+        'openFile metadata-refresh wait failed path=$normalizedPath error=$error',
+      );
+    }
+
+    return null;
+  }
+
+  void _refreshDirectoryMetadataInBackground(
+    String normalizedPath,
+    List<Map<String, dynamic>> entries,
+  ) {
+    if (entries.isEmpty || _entriesHaveTreeMetadata(entries)) {
+      return;
+    }
+
+    final key = _cacheKey(normalizedPath);
+    if (!_metadataRefreshPaths.add(key)) {
+      return;
+    }
+
+    final snapshotId = widget.snapshotID;
+    final repositoryId = _repository.id;
+
+    final refresh = Future<List<Map<String, dynamic>>>(() async {
+      try {
+        await _ensureConnected();
+        if (_disposed || snapshotId != widget.snapshotID) {
+          return const <Map<String, dynamic>>[];
+        }
+
+        final freshDirectory = await _ffiRepository.listDir(
+          snapshotId,
+          normalizedPath,
+          widget.password,
+        );
+        final freshEntries = freshDirectory.entries;
+        if (_disposed || snapshotId != widget.snapshotID) {
+          return freshEntries;
+        }
+
+        await _dataStore.writeDirectoryEntries(
+          repositoryId,
+          snapshotId,
+          normalizedPath,
+          freshEntries,
+          treeId: freshDirectory.treeId,
+        );
+        if (_disposed || snapshotId != widget.snapshotID) {
+          return freshEntries;
+        }
+
+        _storeLoadedEntries(key, freshEntries);
+        _snapshotBrowserLog(
+          'loadDirectory metadata-refresh path=$normalizedPath entries=${freshEntries.length}',
+        );
+        if (mounted && _currentPath == normalizedPath) {
+          setState(() {});
+        }
+        return freshEntries;
+      } catch (error) {
+        _snapshotBrowserLog(
+          'loadDirectory metadata-refresh failed path=$normalizedPath error=$error',
+        );
+        rethrow;
+      } finally {
+        _metadataRefreshPaths.remove(key);
+        _metadataRefreshLoads.remove(key);
+      }
+    });
+
+    _metadataRefreshLoads[key] = refresh;
+    unawaited(refresh.catchError((_) => const <Map<String, dynamic>>[]));
   }
 
   Future<List<Map<String, dynamic>>> _loadDirectory(
@@ -239,6 +399,10 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                   normalizedPath,
                 );
                 if (storedEntries != null) {
+                  _refreshDirectoryMetadataInBackground(
+                    normalizedPath,
+                    storedEntries,
+                  );
                   _snapshotBrowserLog(
                     'loadDirectory stored-data path=$normalizedPath entries=${storedEntries.length}',
                   );
@@ -253,16 +417,18 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
               }
 
               await _ensureConnected();
-              final entries = await _ffiRepository.listDir(
+              final directoryResult = await _ffiRepository.listDir(
                 widget.snapshotID,
                 normalizedPath,
                 widget.password,
               );
+              final entries = directoryResult.entries;
               await _dataStore.writeDirectoryEntries(
                 _repository.id,
                 widget.snapshotID,
                 normalizedPath,
                 entries,
+                treeId: directoryResult.treeId,
               );
               return entries;
             })
@@ -362,7 +528,11 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     return true;
   }
 
-  Future<void> _openFile(String name, String fullPath) async {
+  Future<void> _openFile(
+    String name,
+    String fullPath,
+    Map<String, dynamic> entry,
+  ) async {
     if (_disposed) return;
     setState(() => _extracting.add(fullPath));
     ref.read(extractProgressControllerProvider.notifier).startPolling();
@@ -392,10 +562,15 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         dismissDialog();
         return;
       }
+      final parentTreeId = await _resolveParentTreeIdForEntry(
+        _currentPath,
+        entry,
+      );
       final localPath = await _ffiRepository.extractFileWithProgress(
         snapshotId: widget.snapshotID,
         filePath: fullPath,
         password: widget.password,
+        parentTreeId: parentTreeId,
       );
 
       dismissDialog();
@@ -1090,7 +1265,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                 if (type == 'dir') {
                   _pushDir(name);
                 } else {
-                  _openFile(name, fullPath);
+                  _openFile(name, fullPath, entry);
                 }
               },
         onLongPress: isExtracting || type == 'dir'
@@ -1136,7 +1311,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                 if (type == 'dir') {
                   _pushDir(name);
                 } else {
-                  _openFile(name, fullPath);
+                  _openFile(name, fullPath, entry);
                 }
               },
         onLongPress: isExtracting || type == 'dir'
@@ -1778,6 +1953,10 @@ class _ExtractingDialog extends ConsumerWidget {
     final theme = Theme.of(context);
     final progress = ref.watch(extractProgressControllerProvider);
     final transferSpeed = ref.watch(extractTransferSpeedProvider);
+    final progressValue =
+        progress.active && progress.bytesTotal > 0
+            ? (progress.fraction >= 1 ? 0.99 : progress.fraction)
+            : null;
     return AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       contentPadding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
@@ -1808,7 +1987,7 @@ class _ExtractingDialog extends ConsumerWidget {
           ),
           const SizedBox(height: 16),
           LinearProgressIndicator(
-            value: progress.bytesTotal > 0 ? progress.fraction : null,
+            value: progressValue,
             minHeight: 8,
             borderRadius: BorderRadius.circular(999),
           ),

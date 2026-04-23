@@ -13,6 +13,7 @@ var (
 	currentRcloneBackend  *backend.RcloneBackend
 	currentBackendRemote  string
 	currentBackendPath    string
+	repoGeneration        uint64
 	cachedRepo            *client_adapter.Repository
 	cachedRepoPwd         string
 	cachedRepoCompression string

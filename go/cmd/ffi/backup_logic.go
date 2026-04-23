@@ -387,16 +387,17 @@ func runBackup(req backupRequest) *C.char {
 		})
 	}
 
-	// Walk the entire snapshot tree and collect metadata (name/type/size/mtime)
-	// for every directory. File content blobs are never loaded.
-	// The result is a flat map of path → []entry that Flutter stores in SQLite
-	// so the browser can navigate any directory instantly without FFI calls.
+	// Walk the entire snapshot tree and collect metadata (tree ID + name/type/
+	// size/mtime) for every directory. File content blobs are never loaded.
+	// The result is a flat map of path → {tree_id, entries} that Flutter stores
+	// in SQLite so the browser can navigate any directory instantly without FFI
+	// calls and reuse immutable tree payloads across snapshots.
 	if sn.Tree != nil {
-		treeByPath := make(map[string][]snapshotBrowserEntry)
+		treeByPath := make(map[string]snapshotBrowserDirectoryData)
 		walkSnapshotTree(ctx, repo, *sn.Tree, "/", treeByPath)
 		dirCount := 0
-		for _, entries := range treeByPath {
-			for _, e := range entries {
+		for _, directoryData := range treeByPath {
+			for _, e := range directoryData.Entries {
 				if e.Type == "dir" {
 					dirCount++
 					break

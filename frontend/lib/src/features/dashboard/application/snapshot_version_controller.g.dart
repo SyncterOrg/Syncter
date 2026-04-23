@@ -242,7 +242,7 @@ final class ExtractProgressControllerProvider
 }
 
 String _$extractProgressControllerHash() =>
-    r'399a6ac052625fcd03556f6919246f5b478b1964';
+    r'f4ca5b701b1f01156a56501f2eff6807fc0a5029';
 
 /// Controller for extract/restore progress polling.
 

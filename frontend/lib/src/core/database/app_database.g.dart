@@ -1619,6 +1619,15 @@ class $SnapshotDirectoryRecordsTable extends SnapshotDirectoryRecords
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _treeIdMeta = const VerificationMeta('treeId');
+  @override
+  late final GeneratedColumn<String> treeId = GeneratedColumn<String>(
+    'tree_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _entriesJsonMeta = const VerificationMeta(
     'entriesJson',
   );
@@ -1646,6 +1655,7 @@ class $SnapshotDirectoryRecordsTable extends SnapshotDirectoryRecords
     repositoryId,
     snapshotId,
     path,
+    treeId,
     entriesJson,
     lastFetchedAt,
   ];
@@ -1687,6 +1697,12 @@ class $SnapshotDirectoryRecordsTable extends SnapshotDirectoryRecords
       );
     } else if (isInserting) {
       context.missing(_pathMeta);
+    }
+    if (data.containsKey('tree_id')) {
+      context.handle(
+        _treeIdMeta,
+        treeId.isAcceptableOrUnknown(data['tree_id']!, _treeIdMeta),
+      );
     }
     if (data.containsKey('entries_json')) {
       context.handle(
@@ -1734,6 +1750,10 @@ class $SnapshotDirectoryRecordsTable extends SnapshotDirectoryRecords
         DriftSqlType.string,
         data['${effectivePrefix}path'],
       )!,
+      treeId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}tree_id'],
+      ),
       entriesJson: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}entries_json'],
@@ -1756,12 +1776,14 @@ class SnapshotDirectoryRecord extends DataClass
   final String repositoryId;
   final String snapshotId;
   final String path;
+  final String? treeId;
   final String entriesJson;
   final int lastFetchedAt;
   const SnapshotDirectoryRecord({
     required this.repositoryId,
     required this.snapshotId,
     required this.path,
+    this.treeId,
     required this.entriesJson,
     required this.lastFetchedAt,
   });
@@ -1771,6 +1793,9 @@ class SnapshotDirectoryRecord extends DataClass
     map['repository_id'] = Variable<String>(repositoryId);
     map['snapshot_id'] = Variable<String>(snapshotId);
     map['path'] = Variable<String>(path);
+    if (!nullToAbsent || treeId != null) {
+      map['tree_id'] = Variable<String>(treeId);
+    }
     map['entries_json'] = Variable<String>(entriesJson);
     map['last_fetched_at'] = Variable<int>(lastFetchedAt);
     return map;
@@ -1781,6 +1806,9 @@ class SnapshotDirectoryRecord extends DataClass
       repositoryId: Value(repositoryId),
       snapshotId: Value(snapshotId),
       path: Value(path),
+      treeId: treeId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(treeId),
       entriesJson: Value(entriesJson),
       lastFetchedAt: Value(lastFetchedAt),
     );
@@ -1795,6 +1823,7 @@ class SnapshotDirectoryRecord extends DataClass
       repositoryId: serializer.fromJson<String>(json['repositoryId']),
       snapshotId: serializer.fromJson<String>(json['snapshotId']),
       path: serializer.fromJson<String>(json['path']),
+      treeId: serializer.fromJson<String?>(json['treeId']),
       entriesJson: serializer.fromJson<String>(json['entriesJson']),
       lastFetchedAt: serializer.fromJson<int>(json['lastFetchedAt']),
     );
@@ -1806,6 +1835,7 @@ class SnapshotDirectoryRecord extends DataClass
       'repositoryId': serializer.toJson<String>(repositoryId),
       'snapshotId': serializer.toJson<String>(snapshotId),
       'path': serializer.toJson<String>(path),
+      'treeId': serializer.toJson<String?>(treeId),
       'entriesJson': serializer.toJson<String>(entriesJson),
       'lastFetchedAt': serializer.toJson<int>(lastFetchedAt),
     };
@@ -1815,12 +1845,14 @@ class SnapshotDirectoryRecord extends DataClass
     String? repositoryId,
     String? snapshotId,
     String? path,
+    Value<String?> treeId = const Value.absent(),
     String? entriesJson,
     int? lastFetchedAt,
   }) => SnapshotDirectoryRecord(
     repositoryId: repositoryId ?? this.repositoryId,
     snapshotId: snapshotId ?? this.snapshotId,
     path: path ?? this.path,
+    treeId: treeId.present ? treeId.value : this.treeId,
     entriesJson: entriesJson ?? this.entriesJson,
     lastFetchedAt: lastFetchedAt ?? this.lastFetchedAt,
   );
@@ -1835,6 +1867,7 @@ class SnapshotDirectoryRecord extends DataClass
           ? data.snapshotId.value
           : this.snapshotId,
       path: data.path.present ? data.path.value : this.path,
+      treeId: data.treeId.present ? data.treeId.value : this.treeId,
       entriesJson: data.entriesJson.present
           ? data.entriesJson.value
           : this.entriesJson,
@@ -1850,6 +1883,7 @@ class SnapshotDirectoryRecord extends DataClass
           ..write('repositoryId: $repositoryId, ')
           ..write('snapshotId: $snapshotId, ')
           ..write('path: $path, ')
+          ..write('treeId: $treeId, ')
           ..write('entriesJson: $entriesJson, ')
           ..write('lastFetchedAt: $lastFetchedAt')
           ..write(')'))
@@ -1857,8 +1891,14 @@ class SnapshotDirectoryRecord extends DataClass
   }
 
   @override
-  int get hashCode =>
-      Object.hash(repositoryId, snapshotId, path, entriesJson, lastFetchedAt);
+  int get hashCode => Object.hash(
+    repositoryId,
+    snapshotId,
+    path,
+    treeId,
+    entriesJson,
+    lastFetchedAt,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -1866,6 +1906,7 @@ class SnapshotDirectoryRecord extends DataClass
           other.repositoryId == this.repositoryId &&
           other.snapshotId == this.snapshotId &&
           other.path == this.path &&
+          other.treeId == this.treeId &&
           other.entriesJson == this.entriesJson &&
           other.lastFetchedAt == this.lastFetchedAt);
 }
@@ -1875,6 +1916,7 @@ class SnapshotDirectoryRecordsCompanion
   final Value<String> repositoryId;
   final Value<String> snapshotId;
   final Value<String> path;
+  final Value<String?> treeId;
   final Value<String> entriesJson;
   final Value<int> lastFetchedAt;
   final Value<int> rowid;
@@ -1882,6 +1924,7 @@ class SnapshotDirectoryRecordsCompanion
     this.repositoryId = const Value.absent(),
     this.snapshotId = const Value.absent(),
     this.path = const Value.absent(),
+    this.treeId = const Value.absent(),
     this.entriesJson = const Value.absent(),
     this.lastFetchedAt = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -1890,6 +1933,7 @@ class SnapshotDirectoryRecordsCompanion
     required String repositoryId,
     required String snapshotId,
     required String path,
+    this.treeId = const Value.absent(),
     required String entriesJson,
     required int lastFetchedAt,
     this.rowid = const Value.absent(),
@@ -1902,6 +1946,7 @@ class SnapshotDirectoryRecordsCompanion
     Expression<String>? repositoryId,
     Expression<String>? snapshotId,
     Expression<String>? path,
+    Expression<String>? treeId,
     Expression<String>? entriesJson,
     Expression<int>? lastFetchedAt,
     Expression<int>? rowid,
@@ -1910,6 +1955,7 @@ class SnapshotDirectoryRecordsCompanion
       if (repositoryId != null) 'repository_id': repositoryId,
       if (snapshotId != null) 'snapshot_id': snapshotId,
       if (path != null) 'path': path,
+      if (treeId != null) 'tree_id': treeId,
       if (entriesJson != null) 'entries_json': entriesJson,
       if (lastFetchedAt != null) 'last_fetched_at': lastFetchedAt,
       if (rowid != null) 'rowid': rowid,
@@ -1920,6 +1966,7 @@ class SnapshotDirectoryRecordsCompanion
     Value<String>? repositoryId,
     Value<String>? snapshotId,
     Value<String>? path,
+    Value<String?>? treeId,
     Value<String>? entriesJson,
     Value<int>? lastFetchedAt,
     Value<int>? rowid,
@@ -1928,6 +1975,7 @@ class SnapshotDirectoryRecordsCompanion
       repositoryId: repositoryId ?? this.repositoryId,
       snapshotId: snapshotId ?? this.snapshotId,
       path: path ?? this.path,
+      treeId: treeId ?? this.treeId,
       entriesJson: entriesJson ?? this.entriesJson,
       lastFetchedAt: lastFetchedAt ?? this.lastFetchedAt,
       rowid: rowid ?? this.rowid,
@@ -1945,6 +1993,9 @@ class SnapshotDirectoryRecordsCompanion
     }
     if (path.present) {
       map['path'] = Variable<String>(path.value);
+    }
+    if (treeId.present) {
+      map['tree_id'] = Variable<String>(treeId.value);
     }
     if (entriesJson.present) {
       map['entries_json'] = Variable<String>(entriesJson.value);
@@ -1964,6 +2015,345 @@ class SnapshotDirectoryRecordsCompanion
           ..write('repositoryId: $repositoryId, ')
           ..write('snapshotId: $snapshotId, ')
           ..write('path: $path, ')
+          ..write('treeId: $treeId, ')
+          ..write('entriesJson: $entriesJson, ')
+          ..write('lastFetchedAt: $lastFetchedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $SnapshotDirectoryTreesTable extends SnapshotDirectoryTrees
+    with TableInfo<$SnapshotDirectoryTreesTable, SnapshotDirectoryTree> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SnapshotDirectoryTreesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _repositoryIdMeta = const VerificationMeta(
+    'repositoryId',
+  );
+  @override
+  late final GeneratedColumn<String> repositoryId = GeneratedColumn<String>(
+    'repository_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _treeIdMeta = const VerificationMeta('treeId');
+  @override
+  late final GeneratedColumn<String> treeId = GeneratedColumn<String>(
+    'tree_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _entriesJsonMeta = const VerificationMeta(
+    'entriesJson',
+  );
+  @override
+  late final GeneratedColumn<String> entriesJson = GeneratedColumn<String>(
+    'entries_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _lastFetchedAtMeta = const VerificationMeta(
+    'lastFetchedAt',
+  );
+  @override
+  late final GeneratedColumn<int> lastFetchedAt = GeneratedColumn<int>(
+    'last_fetched_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    repositoryId,
+    treeId,
+    entriesJson,
+    lastFetchedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'snapshot_directory_tree_store';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SnapshotDirectoryTree> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('repository_id')) {
+      context.handle(
+        _repositoryIdMeta,
+        repositoryId.isAcceptableOrUnknown(
+          data['repository_id']!,
+          _repositoryIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_repositoryIdMeta);
+    }
+    if (data.containsKey('tree_id')) {
+      context.handle(
+        _treeIdMeta,
+        treeId.isAcceptableOrUnknown(data['tree_id']!, _treeIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_treeIdMeta);
+    }
+    if (data.containsKey('entries_json')) {
+      context.handle(
+        _entriesJsonMeta,
+        entriesJson.isAcceptableOrUnknown(
+          data['entries_json']!,
+          _entriesJsonMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_entriesJsonMeta);
+    }
+    if (data.containsKey('last_fetched_at')) {
+      context.handle(
+        _lastFetchedAtMeta,
+        lastFetchedAt.isAcceptableOrUnknown(
+          data['last_fetched_at']!,
+          _lastFetchedAtMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_lastFetchedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {repositoryId, treeId};
+  @override
+  SnapshotDirectoryTree map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SnapshotDirectoryTree(
+      repositoryId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}repository_id'],
+      )!,
+      treeId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}tree_id'],
+      )!,
+      entriesJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}entries_json'],
+      )!,
+      lastFetchedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}last_fetched_at'],
+      )!,
+    );
+  }
+
+  @override
+  $SnapshotDirectoryTreesTable createAlias(String alias) {
+    return $SnapshotDirectoryTreesTable(attachedDatabase, alias);
+  }
+}
+
+class SnapshotDirectoryTree extends DataClass
+    implements Insertable<SnapshotDirectoryTree> {
+  final String repositoryId;
+  final String treeId;
+  final String entriesJson;
+  final int lastFetchedAt;
+  const SnapshotDirectoryTree({
+    required this.repositoryId,
+    required this.treeId,
+    required this.entriesJson,
+    required this.lastFetchedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['repository_id'] = Variable<String>(repositoryId);
+    map['tree_id'] = Variable<String>(treeId);
+    map['entries_json'] = Variable<String>(entriesJson);
+    map['last_fetched_at'] = Variable<int>(lastFetchedAt);
+    return map;
+  }
+
+  SnapshotDirectoryTreesCompanion toCompanion(bool nullToAbsent) {
+    return SnapshotDirectoryTreesCompanion(
+      repositoryId: Value(repositoryId),
+      treeId: Value(treeId),
+      entriesJson: Value(entriesJson),
+      lastFetchedAt: Value(lastFetchedAt),
+    );
+  }
+
+  factory SnapshotDirectoryTree.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SnapshotDirectoryTree(
+      repositoryId: serializer.fromJson<String>(json['repositoryId']),
+      treeId: serializer.fromJson<String>(json['treeId']),
+      entriesJson: serializer.fromJson<String>(json['entriesJson']),
+      lastFetchedAt: serializer.fromJson<int>(json['lastFetchedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'repositoryId': serializer.toJson<String>(repositoryId),
+      'treeId': serializer.toJson<String>(treeId),
+      'entriesJson': serializer.toJson<String>(entriesJson),
+      'lastFetchedAt': serializer.toJson<int>(lastFetchedAt),
+    };
+  }
+
+  SnapshotDirectoryTree copyWith({
+    String? repositoryId,
+    String? treeId,
+    String? entriesJson,
+    int? lastFetchedAt,
+  }) => SnapshotDirectoryTree(
+    repositoryId: repositoryId ?? this.repositoryId,
+    treeId: treeId ?? this.treeId,
+    entriesJson: entriesJson ?? this.entriesJson,
+    lastFetchedAt: lastFetchedAt ?? this.lastFetchedAt,
+  );
+  SnapshotDirectoryTree copyWithCompanion(
+    SnapshotDirectoryTreesCompanion data,
+  ) {
+    return SnapshotDirectoryTree(
+      repositoryId: data.repositoryId.present
+          ? data.repositoryId.value
+          : this.repositoryId,
+      treeId: data.treeId.present ? data.treeId.value : this.treeId,
+      entriesJson: data.entriesJson.present
+          ? data.entriesJson.value
+          : this.entriesJson,
+      lastFetchedAt: data.lastFetchedAt.present
+          ? data.lastFetchedAt.value
+          : this.lastFetchedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SnapshotDirectoryTree(')
+          ..write('repositoryId: $repositoryId, ')
+          ..write('treeId: $treeId, ')
+          ..write('entriesJson: $entriesJson, ')
+          ..write('lastFetchedAt: $lastFetchedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(repositoryId, treeId, entriesJson, lastFetchedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SnapshotDirectoryTree &&
+          other.repositoryId == this.repositoryId &&
+          other.treeId == this.treeId &&
+          other.entriesJson == this.entriesJson &&
+          other.lastFetchedAt == this.lastFetchedAt);
+}
+
+class SnapshotDirectoryTreesCompanion
+    extends UpdateCompanion<SnapshotDirectoryTree> {
+  final Value<String> repositoryId;
+  final Value<String> treeId;
+  final Value<String> entriesJson;
+  final Value<int> lastFetchedAt;
+  final Value<int> rowid;
+  const SnapshotDirectoryTreesCompanion({
+    this.repositoryId = const Value.absent(),
+    this.treeId = const Value.absent(),
+    this.entriesJson = const Value.absent(),
+    this.lastFetchedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SnapshotDirectoryTreesCompanion.insert({
+    required String repositoryId,
+    required String treeId,
+    required String entriesJson,
+    required int lastFetchedAt,
+    this.rowid = const Value.absent(),
+  }) : repositoryId = Value(repositoryId),
+       treeId = Value(treeId),
+       entriesJson = Value(entriesJson),
+       lastFetchedAt = Value(lastFetchedAt);
+  static Insertable<SnapshotDirectoryTree> custom({
+    Expression<String>? repositoryId,
+    Expression<String>? treeId,
+    Expression<String>? entriesJson,
+    Expression<int>? lastFetchedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (repositoryId != null) 'repository_id': repositoryId,
+      if (treeId != null) 'tree_id': treeId,
+      if (entriesJson != null) 'entries_json': entriesJson,
+      if (lastFetchedAt != null) 'last_fetched_at': lastFetchedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SnapshotDirectoryTreesCompanion copyWith({
+    Value<String>? repositoryId,
+    Value<String>? treeId,
+    Value<String>? entriesJson,
+    Value<int>? lastFetchedAt,
+    Value<int>? rowid,
+  }) {
+    return SnapshotDirectoryTreesCompanion(
+      repositoryId: repositoryId ?? this.repositoryId,
+      treeId: treeId ?? this.treeId,
+      entriesJson: entriesJson ?? this.entriesJson,
+      lastFetchedAt: lastFetchedAt ?? this.lastFetchedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (repositoryId.present) {
+      map['repository_id'] = Variable<String>(repositoryId.value);
+    }
+    if (treeId.present) {
+      map['tree_id'] = Variable<String>(treeId.value);
+    }
+    if (entriesJson.present) {
+      map['entries_json'] = Variable<String>(entriesJson.value);
+    }
+    if (lastFetchedAt.present) {
+      map['last_fetched_at'] = Variable<int>(lastFetchedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SnapshotDirectoryTreesCompanion(')
+          ..write('repositoryId: $repositoryId, ')
+          ..write('treeId: $treeId, ')
           ..write('entriesJson: $entriesJson, ')
           ..write('lastFetchedAt: $lastFetchedAt, ')
           ..write('rowid: $rowid')
@@ -2597,6 +2987,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
       $RepositorySnapshotRecordsTable(this);
   late final $SnapshotDirectoryRecordsTable snapshotDirectoryRecords =
       $SnapshotDirectoryRecordsTable(this);
+  late final $SnapshotDirectoryTreesTable snapshotDirectoryTrees =
+      $SnapshotDirectoryTreesTable(this);
   late final $RepositoryStatsRecordsTable repositoryStatsRecords =
       $RepositoryStatsRecordsTable(this);
   @override
@@ -2609,6 +3001,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     syncSessions,
     repositorySnapshotRecords,
     snapshotDirectoryRecords,
+    snapshotDirectoryTrees,
     repositoryStatsRecords,
   ];
 }
@@ -3484,6 +3877,7 @@ typedef $$SnapshotDirectoryRecordsTableCreateCompanionBuilder =
       required String repositoryId,
       required String snapshotId,
       required String path,
+      Value<String?> treeId,
       required String entriesJson,
       required int lastFetchedAt,
       Value<int> rowid,
@@ -3493,6 +3887,7 @@ typedef $$SnapshotDirectoryRecordsTableUpdateCompanionBuilder =
       Value<String> repositoryId,
       Value<String> snapshotId,
       Value<String> path,
+      Value<String?> treeId,
       Value<String> entriesJson,
       Value<int> lastFetchedAt,
       Value<int> rowid,
@@ -3519,6 +3914,11 @@ class $$SnapshotDirectoryRecordsTableFilterComposer
 
   ColumnFilters<String> get path => $composableBuilder(
     column: $table.path,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get treeId => $composableBuilder(
+    column: $table.treeId,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -3557,6 +3957,11 @@ class $$SnapshotDirectoryRecordsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get treeId => $composableBuilder(
+    column: $table.treeId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get entriesJson => $composableBuilder(
     column: $table.entriesJson,
     builder: (column) => ColumnOrderings(column),
@@ -3589,6 +3994,9 @@ class $$SnapshotDirectoryRecordsTableAnnotationComposer
 
   GeneratedColumn<String> get path =>
       $composableBuilder(column: $table.path, builder: (column) => column);
+
+  GeneratedColumn<String> get treeId =>
+      $composableBuilder(column: $table.treeId, builder: (column) => column);
 
   GeneratedColumn<String> get entriesJson => $composableBuilder(
     column: $table.entriesJson,
@@ -3650,6 +4058,7 @@ class $$SnapshotDirectoryRecordsTableTableManager
                 Value<String> repositoryId = const Value.absent(),
                 Value<String> snapshotId = const Value.absent(),
                 Value<String> path = const Value.absent(),
+                Value<String?> treeId = const Value.absent(),
                 Value<String> entriesJson = const Value.absent(),
                 Value<int> lastFetchedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -3657,6 +4066,7 @@ class $$SnapshotDirectoryRecordsTableTableManager
                 repositoryId: repositoryId,
                 snapshotId: snapshotId,
                 path: path,
+                treeId: treeId,
                 entriesJson: entriesJson,
                 lastFetchedAt: lastFetchedAt,
                 rowid: rowid,
@@ -3666,6 +4076,7 @@ class $$SnapshotDirectoryRecordsTableTableManager
                 required String repositoryId,
                 required String snapshotId,
                 required String path,
+                Value<String?> treeId = const Value.absent(),
                 required String entriesJson,
                 required int lastFetchedAt,
                 Value<int> rowid = const Value.absent(),
@@ -3673,6 +4084,7 @@ class $$SnapshotDirectoryRecordsTableTableManager
                 repositoryId: repositoryId,
                 snapshotId: snapshotId,
                 path: path,
+                treeId: treeId,
                 entriesJson: entriesJson,
                 lastFetchedAt: lastFetchedAt,
                 rowid: rowid,
@@ -3704,6 +4116,212 @@ typedef $$SnapshotDirectoryRecordsTableProcessedTableManager =
         >,
       ),
       SnapshotDirectoryRecord,
+      PrefetchHooks Function()
+    >;
+typedef $$SnapshotDirectoryTreesTableCreateCompanionBuilder =
+    SnapshotDirectoryTreesCompanion Function({
+      required String repositoryId,
+      required String treeId,
+      required String entriesJson,
+      required int lastFetchedAt,
+      Value<int> rowid,
+    });
+typedef $$SnapshotDirectoryTreesTableUpdateCompanionBuilder =
+    SnapshotDirectoryTreesCompanion Function({
+      Value<String> repositoryId,
+      Value<String> treeId,
+      Value<String> entriesJson,
+      Value<int> lastFetchedAt,
+      Value<int> rowid,
+    });
+
+class $$SnapshotDirectoryTreesTableFilterComposer
+    extends Composer<_$AppDatabase, $SnapshotDirectoryTreesTable> {
+  $$SnapshotDirectoryTreesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get repositoryId => $composableBuilder(
+    column: $table.repositoryId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get treeId => $composableBuilder(
+    column: $table.treeId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get entriesJson => $composableBuilder(
+    column: $table.entriesJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get lastFetchedAt => $composableBuilder(
+    column: $table.lastFetchedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$SnapshotDirectoryTreesTableOrderingComposer
+    extends Composer<_$AppDatabase, $SnapshotDirectoryTreesTable> {
+  $$SnapshotDirectoryTreesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get repositoryId => $composableBuilder(
+    column: $table.repositoryId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get treeId => $composableBuilder(
+    column: $table.treeId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get entriesJson => $composableBuilder(
+    column: $table.entriesJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get lastFetchedAt => $composableBuilder(
+    column: $table.lastFetchedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$SnapshotDirectoryTreesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SnapshotDirectoryTreesTable> {
+  $$SnapshotDirectoryTreesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get repositoryId => $composableBuilder(
+    column: $table.repositoryId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get treeId =>
+      $composableBuilder(column: $table.treeId, builder: (column) => column);
+
+  GeneratedColumn<String> get entriesJson => $composableBuilder(
+    column: $table.entriesJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get lastFetchedAt => $composableBuilder(
+    column: $table.lastFetchedAt,
+    builder: (column) => column,
+  );
+}
+
+class $$SnapshotDirectoryTreesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SnapshotDirectoryTreesTable,
+          SnapshotDirectoryTree,
+          $$SnapshotDirectoryTreesTableFilterComposer,
+          $$SnapshotDirectoryTreesTableOrderingComposer,
+          $$SnapshotDirectoryTreesTableAnnotationComposer,
+          $$SnapshotDirectoryTreesTableCreateCompanionBuilder,
+          $$SnapshotDirectoryTreesTableUpdateCompanionBuilder,
+          (
+            SnapshotDirectoryTree,
+            BaseReferences<
+              _$AppDatabase,
+              $SnapshotDirectoryTreesTable,
+              SnapshotDirectoryTree
+            >,
+          ),
+          SnapshotDirectoryTree,
+          PrefetchHooks Function()
+        > {
+  $$SnapshotDirectoryTreesTableTableManager(
+    _$AppDatabase db,
+    $SnapshotDirectoryTreesTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SnapshotDirectoryTreesTableFilterComposer(
+                $db: db,
+                $table: table,
+              ),
+          createOrderingComposer: () =>
+              $$SnapshotDirectoryTreesTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$SnapshotDirectoryTreesTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> repositoryId = const Value.absent(),
+                Value<String> treeId = const Value.absent(),
+                Value<String> entriesJson = const Value.absent(),
+                Value<int> lastFetchedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SnapshotDirectoryTreesCompanion(
+                repositoryId: repositoryId,
+                treeId: treeId,
+                entriesJson: entriesJson,
+                lastFetchedAt: lastFetchedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String repositoryId,
+                required String treeId,
+                required String entriesJson,
+                required int lastFetchedAt,
+                Value<int> rowid = const Value.absent(),
+              }) => SnapshotDirectoryTreesCompanion.insert(
+                repositoryId: repositoryId,
+                treeId: treeId,
+                entriesJson: entriesJson,
+                lastFetchedAt: lastFetchedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$SnapshotDirectoryTreesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SnapshotDirectoryTreesTable,
+      SnapshotDirectoryTree,
+      $$SnapshotDirectoryTreesTableFilterComposer,
+      $$SnapshotDirectoryTreesTableOrderingComposer,
+      $$SnapshotDirectoryTreesTableAnnotationComposer,
+      $$SnapshotDirectoryTreesTableCreateCompanionBuilder,
+      $$SnapshotDirectoryTreesTableUpdateCompanionBuilder,
+      (
+        SnapshotDirectoryTree,
+        BaseReferences<
+          _$AppDatabase,
+          $SnapshotDirectoryTreesTable,
+          SnapshotDirectoryTree
+        >,
+      ),
+      SnapshotDirectoryTree,
       PrefetchHooks Function()
     >;
 typedef $$RepositoryStatsRecordsTableCreateCompanionBuilder =
@@ -4036,6 +4654,11 @@ class $AppDatabaseManager {
       $$SnapshotDirectoryRecordsTableTableManager(
         _db,
         _db.snapshotDirectoryRecords,
+      );
+  $$SnapshotDirectoryTreesTableTableManager get snapshotDirectoryTrees =>
+      $$SnapshotDirectoryTreesTableTableManager(
+        _db,
+        _db.snapshotDirectoryTrees,
       );
   $$RepositoryStatsRecordsTableTableManager get repositoryStatsRecords =>
       $$RepositoryStatsRecordsTableTableManager(

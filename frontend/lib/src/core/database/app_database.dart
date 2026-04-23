@@ -64,11 +64,25 @@ class SnapshotDirectoryRecords extends Table {
   TextColumn get repositoryId => text()();
   TextColumn get snapshotId => text()();
   TextColumn get path => text()();
+  TextColumn get treeId => text().nullable()();
   TextColumn get entriesJson => text()();
   IntColumn get lastFetchedAt => integer()();
 
   @override
   Set<Column<Object>> get primaryKey => {repositoryId, snapshotId, path};
+}
+
+class SnapshotDirectoryTrees extends Table {
+  @override
+  String get tableName => 'snapshot_directory_tree_store';
+
+  TextColumn get repositoryId => text()();
+  TextColumn get treeId => text()();
+  TextColumn get entriesJson => text()();
+  IntColumn get lastFetchedAt => integer()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {repositoryId, treeId};
 }
 
 class RepositoryStatsRecords extends Table {
@@ -106,6 +120,7 @@ class RepositoryStatsRecords extends Table {
     SyncSessions,
     RepositorySnapshotRecords,
     SnapshotDirectoryRecords,
+    SnapshotDirectoryTrees,
     RepositoryStatsRecords,
   ],
 )
@@ -113,7 +128,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(_openConnection());
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -177,6 +192,29 @@ class AppDatabase extends _$AppDatabase {
             'ALTER TABLE repository_stats_cache RENAME TO repository_stats_store',
           );
         }
+      }
+      if (from < 7) {
+        final tableNames = await _getTableNames();
+        if (!tableNames.contains('snapshot_directory_tree_store')) {
+          await migrator.createTable(snapshotDirectoryTrees);
+        }
+
+        final directoryColumns = await _getColumnNames(
+          'snapshot_directory_store',
+        );
+        if (!directoryColumns.contains('tree_id')) {
+          await migrator.addColumn(
+            snapshotDirectoryRecords,
+            snapshotDirectoryRecords.treeId,
+          );
+        }
+
+        // Rebuild cached metadata under the new path->tree and tree->entries
+        // model. Repository definitions and auth/session data are preserved.
+        await customStatement('DELETE FROM repository_snapshot_store');
+        await customStatement('DELETE FROM snapshot_directory_store');
+        await customStatement('DELETE FROM snapshot_directory_tree_store');
+        await customStatement('DELETE FROM repository_stats_store');
       }
     },
   );

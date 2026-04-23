@@ -321,6 +321,13 @@ void _repoLog(String message) {
   debugPrint('[FFIRepository] $message');
 }
 
+class DirectoryEntriesResult {
+  final String? treeId;
+  final List<Map<String, dynamic>> entries;
+
+  const DirectoryEntriesResult({required this.entries, this.treeId});
+}
+
 class FFIRepository {
   FFIRepository(this._oauthService, this._repositoryConfigService);
 
@@ -328,6 +335,8 @@ class FFIRepository {
   final RepositoryConfigService _repositoryConfigService;
   String? _connectedRemote;
   String? _connectedPath;
+  Future<void>? _prepareFuture;
+  String? _prepareKey;
   final Map<String, String> _registeredRemoteConfigs = {};
   final Map<String, String> _effectiveRemoteConfigs = {};
 
@@ -399,6 +408,8 @@ class FFIRepository {
 
     _connectedRemote = normalizedRemote;
     _connectedPath = normalizedPath;
+    _prepareFuture = null;
+    _prepareKey = null;
     _repoLog(
       'connect remote=$normalizedRemote path=$normalizedPath elapsed=${stopwatch.elapsedMilliseconds}ms',
     );
@@ -559,9 +570,29 @@ class FFIRepository {
 
   Future<void> prepareRepository(String password) async {
     final stopwatch = Stopwatch()..start();
-    final result = await FFIBridge.prepareRepository(password);
-    _require(result, 'prepareRepository');
-    _repoLog('prepareRepository elapsed=${stopwatch.elapsedMilliseconds}ms');
+    final prepareKey =
+        '${_connectedRemote ?? ''}|${_connectedPath ?? ''}|${password.trim()}';
+    final inFlight = _prepareFuture;
+    if (inFlight != null && _prepareKey == prepareKey) {
+      _repoLog('prepareRepository joined in-flight key=$prepareKey');
+      return inFlight;
+    }
+
+    late final Future<void> future;
+    future = (() async {
+      final result = await FFIBridge.prepareRepository(password);
+      _require(result, 'prepareRepository');
+      _repoLog('prepareRepository elapsed=${stopwatch.elapsedMilliseconds}ms');
+    })().whenComplete(() {
+      if (identical(_prepareFuture, future)) {
+        _prepareFuture = null;
+        _prepareKey = null;
+      }
+    });
+
+    _prepareFuture = future;
+    _prepareKey = prepareKey;
+    return future;
   }
 
   Future<List<Map<String, dynamic>>> getSnapshotSummariesBatch(
@@ -645,6 +676,8 @@ class FFIRepository {
     _require(result, 'disconnect');
     _connectedRemote = null;
     _connectedPath = null;
+    _prepareFuture = null;
+    _prepareKey = null;
   }
 
   /// Registers a new rclone remote by writing [config] key-value pairs to the
@@ -692,8 +725,8 @@ class FFIRepository {
   }
 
   /// Lists entries in [browseDir] inside [snapshotID].
-  /// Returns a list of `{name, type, size, mtime}` maps.
-  Future<List<Map<String, dynamic>>> listDir(
+  /// Returns a tree ID plus a list of `{name, type, size, mtime}` maps.
+  Future<DirectoryEntriesResult> listDir(
     String snapshotID,
     String browseDir,
     String password,
@@ -701,10 +734,34 @@ class FFIRepository {
     final stopwatch = Stopwatch()..start();
     final result = await FFIBridge.listDir(snapshotID, browseDir, password);
     _require(result, 'listDir');
+    final data = result['data'];
+    String? treeId;
+    List<Map<String, dynamic>> entries;
+    if (data is Map) {
+      treeId = (data['tree_id'] as String?)?.trim();
+      final rawEntries = data['entries'];
+      entries = List<Map<String, dynamic>>.from(
+        (rawEntries as List? ?? const []).map(
+          (entry) => Map<String, dynamic>.from(entry as Map),
+        ),
+      );
+    } else {
+      entries = List<Map<String, dynamic>>.from(
+        (data as List? ?? const []).map(
+          (entry) => Map<String, dynamic>.from(entry as Map),
+        ),
+      );
+    }
+    if ((treeId == null || treeId.isEmpty) && entries.isNotEmpty) {
+      final inferredTreeId = (entries.first['_parent_tree_id'] as String?)?.trim();
+      if (inferredTreeId != null && inferredTreeId.isNotEmpty) {
+        treeId = inferredTreeId;
+      }
+    }
     _repoLog(
-      'listDir snapshot=$snapshotID dir=$browseDir elapsed=${stopwatch.elapsedMilliseconds}ms',
+      'listDir snapshot=$snapshotID dir=$browseDir elapsed=${stopwatch.elapsedMilliseconds}ms treeId=${treeId ?? ''}',
     );
-    return List<Map<String, dynamic>>.from(result['data'] ?? []);
+    return DirectoryEntriesResult(entries: entries, treeId: treeId);
   }
 
   /// Extracts [filePath] from [snapshotID] to a temp location and returns the
@@ -792,11 +849,13 @@ class FFIRepository {
     required String snapshotId,
     required String filePath,
     required String password,
+    String? parentTreeId,
   }) async {
     final result = await FFIBridge.extractFileWithProgress(
       snapshotId: snapshotId,
       filePath: filePath,
       password: password,
+      parentTreeId: parentTreeId,
     );
     _require(result, 'extractFileWithProgress');
     return (result['data'] as Map<String, dynamic>)['local_path'] as String;

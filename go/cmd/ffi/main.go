@@ -78,6 +78,7 @@ func RcloneConnect(remoteName *C.char, path *C.char) *C.char {
 	currentRcloneBackend = b
 	currentBackendRemote = effectiveRemote
 	currentBackendPath = rPath
+	repoGeneration++
 	cachedRepo = nil
 	cachedRepoPwd = ""
 	cachedRepoCompression = ""
@@ -86,10 +87,10 @@ func RcloneConnect(remoteName *C.char, path *C.char) *C.char {
 
 	// Clear snapshot/tree/extract caches — they belong to the old backend.
 	snapshotCacheMu.Lock()
-	snapshotCache = map[string]*client_adapter.Snapshot{}
+	snapshotCache = map[snapshotCacheKey]*client_adapter.Snapshot{}
 	snapshotCacheMu.Unlock()
 	treeCacheMu.Lock()
-	treeCache = map[client_adapter.ID]*client_adapter.Tree{}
+	treeCache = map[treeCacheKey]*client_adapter.Tree{}
 	treeCacheMu.Unlock()
 	extractedFileMu.Lock()
 	extractedFileCache = map[string]string{}
@@ -305,6 +306,7 @@ func RcloneDisconnect() *C.char {
 	currentRcloneBackend = nil
 	currentBackendRemote = ""
 	currentBackendPath = ""
+	repoGeneration++
 	cachedRepo = nil
 	cachedRepoPwd = ""
 	cachedRepoCompression = ""
@@ -313,10 +315,10 @@ func RcloneDisconnect() *C.char {
 
 	// Clear snapshot/tree/extract caches — they belong to the old backend.
 	snapshotCacheMu.Lock()
-	snapshotCache = map[string]*client_adapter.Snapshot{}
+	snapshotCache = map[snapshotCacheKey]*client_adapter.Snapshot{}
 	snapshotCacheMu.Unlock()
 	treeCacheMu.Lock()
-	treeCache = map[client_adapter.ID]*client_adapter.Tree{}
+	treeCache = map[treeCacheKey]*client_adapter.Tree{}
 	treeCacheMu.Unlock()
 	extractedFileMu.Lock()
 	extractedFileCache = map[string]string{}
@@ -396,11 +398,19 @@ func RcloneInit(remoteName *C.char, path *C.char, password *C.char) *C.char {
 	currentRcloneBackend = b
 	currentBackendRemote = rName
 	currentBackendPath = rPath
+	repoGeneration++
 	cachedRepo = nil
 	cachedRepoPwd = ""
 	cachedRepoCompression = ""
 	cachedKeyHint = ""
 	repoStateMu.Unlock()
+
+	snapshotCacheMu.Lock()
+	snapshotCache = map[snapshotCacheKey]*client_adapter.Snapshot{}
+	snapshotCacheMu.Unlock()
+	treeCacheMu.Lock()
+	treeCache = map[treeCacheKey]*client_adapter.Tree{}
+	treeCacheMu.Unlock()
 
 	return encodeResponse(true, map[string]string{
 		"message": "repository initialized",
@@ -495,12 +505,269 @@ func RcloneListDir(snapshotID *C.char, browseDir *C.char, password *C.char) *C.c
 	if err != nil {
 		return encodeResponse(false, nil, fmt.Sprintf("list dir: %v", err), "TREE_ERROR")
 	}
+
+	requestedTreeID := *sn.Tree
+	if normalizedDir := normalizeBrowsePath(dir); normalizedDir != "/" {
+		parts := splitPath(normalizedDir)
+		currentTreeID := *sn.Tree
+		currentTree, loadErr := cachedLoadTree(ctx, repo, currentTreeID)
+		if loadErr == nil {
+			for _, part := range parts {
+				var next *client_adapter.ID
+				for _, n := range currentTree.Nodes {
+					if n.Name == part && n.Type == "dir" && n.Subtree != nil {
+						next = n.Subtree
+						break
+					}
+				}
+				if next == nil {
+					break
+				}
+				requestedTreeID = *next
+				currentTreeID = *next
+				currentTree, loadErr = cachedLoadTree(ctx, repo, currentTreeID)
+				if loadErr != nil {
+					break
+				}
+			}
+		}
+	}
 	debugElapsed(startedAt, "RcloneListDir", "snapshot=%q dir=%q entries=%d", sID, dir, len(tree.Nodes))
-	return encodeResponse(true, entriesForTree(tree), "", "")
+	return encodeResponse(true, directoryDataForTree(requestedTreeID, tree), "", "")
 }
 
 // RcloneExtractFile extracts a single file from a snapshot to a temp directory
 // and returns its local path so Flutter can open/share it.
+
+type singleFileExtractResult struct {
+	path      string
+	blobCount int
+}
+
+type selectedPackedBlob struct {
+	index int
+	blob  client_adapter.PackedBlob
+}
+
+func setExtractProgressInactive() {
+	extractProgressMu.Lock()
+	extractProgressState.Active = false
+	extractProgressMu.Unlock()
+}
+
+func loadFileContentByPack(
+	ctx context.Context,
+	repo *client_adapter.Repository,
+	contentIDs []client_adapter.ID,
+) ([][]byte, error) {
+	if len(contentIDs) == 0 {
+		return nil, nil
+	}
+
+	selectedByPack := make(map[client_adapter.ID][]selectedPackedBlob)
+	for index, blobID := range contentIDs {
+		candidates := repo.LookupBlob(client_adapter.DataBlob, blobID)
+		if len(candidates) == 0 {
+			return nil, fmt.Errorf("load blob %s: not found in index", blobID)
+		}
+		selected := candidates[0]
+		selectedByPack[selected.PackID] = append(selectedByPack[selected.PackID], selectedPackedBlob{
+			index: index,
+			blob:  selected,
+		})
+	}
+
+	results := make([][]byte, len(contentIDs))
+	var firstErr error
+	var firstErrMu sync.Mutex
+	setFirstErr := func(err error) {
+		if err == nil {
+			return
+		}
+		firstErrMu.Lock()
+		if firstErr == nil {
+			firstErr = err
+		}
+		firstErrMu.Unlock()
+	}
+
+	var wg sync.WaitGroup
+	conns := int(repo.Connections())
+	if conns < 1 {
+		conns = 8
+	}
+	sem := make(chan struct{}, conns)
+
+	for packID, selections := range selectedByPack {
+		wg.Add(1)
+		go func(packID client_adapter.ID, selections []selectedPackedBlob) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+
+			blobs := make([]client_adapter.Blob, 0, len(selections))
+			queueByID := make(map[string][]int, len(selections))
+			for _, selection := range selections {
+				blobs = append(blobs, selection.blob.Blob)
+				key := selection.blob.ID.String()
+				queueByID[key] = append(queueByID[key], selection.index)
+			}
+
+			err := repo.LoadBlobsFromPack(ctx, packID, blobs, func(handle client_adapter.BlobHandle, buf []byte, err error) error {
+				if err != nil {
+					wrapped := fmt.Errorf("load blob %s: %w", handle.ID, err)
+					setFirstErr(wrapped)
+					return wrapped
+				}
+
+				key := handle.ID.String()
+				positions := queueByID[key]
+				if len(positions) == 0 {
+					wrapped := fmt.Errorf("unexpected blob callback for %s", handle.ID)
+					setFirstErr(wrapped)
+					return wrapped
+				}
+
+				index := positions[0]
+				queueByID[key] = positions[1:]
+				results[index] = append([]byte(nil), buf...)
+				return nil
+			})
+			setFirstErr(err)
+		}(packID, selections)
+	}
+
+	wg.Wait()
+	if firstErr != nil {
+		return nil, firstErr
+	}
+
+	for index, data := range results {
+		if data == nil {
+			return nil, fmt.Errorf("missing blob data for %s", contentIDs[index])
+		}
+	}
+
+	return results, nil
+}
+
+func extractSingleFileToTemp(
+	ctx context.Context,
+	repo *client_adapter.Repository,
+	snapshotID string,
+	sn *client_adapter.Snapshot,
+	filePath string,
+	tmpPrefix string,
+	trackProgress bool,
+) (singleFileExtractResult, string, error) {
+	tree, err := loadFileParentTree(ctx, repo, snapshotID, sn.Tree, filePath)
+	if err != nil {
+		return singleFileExtractResult{}, "TREE_ERROR", fmt.Errorf("tree: %w", err)
+	}
+
+	return extractSingleFileFromTree(ctx, repo, snapshotID, filePath, tmpPrefix, trackProgress, tree)
+}
+
+func loadFileParentTree(
+	ctx context.Context,
+	repo *client_adapter.Repository,
+	snapshotID string,
+	treeID *client_adapter.ID,
+	filePath string,
+) (*client_adapter.Tree, error) {
+	dir := filePath[:max(0, lastSlash(filePath))]
+	if dir == "" {
+		dir = "/"
+	}
+
+	return loadTreeAtPath(ctx, repo, snapshotID, treeID, dir)
+}
+
+func extractSingleFileFromTree(
+	ctx context.Context,
+	repo *client_adapter.Repository,
+	snapshotID string,
+	filePath string,
+	tmpPrefix string,
+	trackProgress bool,
+	tree *client_adapter.Tree,
+) (singleFileExtractResult, string, error) {
+	name := filePath[lastSlash(filePath)+1:]
+
+	var node *client_adapter.Node
+	for _, n := range tree.Nodes {
+		if n.Name == name {
+			node = n
+			break
+		}
+	}
+	if node == nil {
+		return singleFileExtractResult{}, "NOT_FOUND", fmt.Errorf("file not found: %s", filePath)
+	}
+	if node.Type != "file" {
+		return singleFileExtractResult{}, "NOT_A_FILE", fmt.Errorf("not a file")
+	}
+
+	tmpDir, err := os.MkdirTemp("", tmpPrefix)
+	if err != nil {
+		return singleFileExtractResult{}, "IO_ERROR", fmt.Errorf("mktemp: %w", err)
+	}
+	outPath := filepath.Join(tmpDir, node.Name)
+	f, err := os.Create(outPath)
+	if err != nil {
+		return singleFileExtractResult{}, "IO_ERROR", fmt.Errorf("create: %w", err)
+	}
+	defer f.Close()
+
+	if trackProgress {
+		updateExtractProgress(0, 1, 0, node.Size)
+	}
+
+	blobCount := len(node.Content)
+	bytesWritten := uint64(0)
+	if blobCount > 0 {
+		chunks, err := loadFileContentByPack(ctx, repo, node.Content)
+		if err != nil {
+			return singleFileExtractResult{}, "BLOB_ERROR", err
+		}
+
+		for _, chunk := range chunks {
+			written, err := f.Write(chunk)
+			if err != nil {
+				return singleFileExtractResult{}, "IO_ERROR", fmt.Errorf("write: %w", err)
+			}
+			bytesWritten += uint64(written)
+			if trackProgress {
+				updateExtractProgress(0, 1, bytesWritten, node.Size)
+			}
+		}
+	}
+
+	if trackProgress {
+		updateExtractProgress(1, 1, bytesWritten, node.Size)
+	}
+
+	storeExtractedFile(snapshotID, filePath, outPath)
+	return singleFileExtractResult{path: outPath, blobCount: blobCount}, "", nil
+}
+
+func extractSingleFileToTempFromParentTree(
+	ctx context.Context,
+	repo *client_adapter.Repository,
+	snapshotID string,
+	filePath string,
+	parentTreeID client_adapter.ID,
+	tmpPrefix string,
+	trackProgress bool,
+) (singleFileExtractResult, string, error) {
+	tree, err := cachedLoadTree(ctx, repo, parentTreeID)
+	if err != nil {
+		return singleFileExtractResult{}, "TREE_ERROR", fmt.Errorf("parent tree: %w", err)
+	}
+
+	return extractSingleFileFromTree(ctx, repo, snapshotID, filePath, tmpPrefix, trackProgress, tree)
+}
+
 //
 //export RcloneExtractFile
 func RcloneExtractFile(snapshotID *C.char, filePath *C.char, password *C.char) *C.char {
@@ -529,93 +796,13 @@ func RcloneExtractFile(snapshotID *C.char, filePath *C.char, password *C.char) *
 		return encodeResponse(false, nil, fmt.Sprintf("load snapshot: %v", err), "LOAD_ERROR")
 	}
 
-	// Navigate to parent dir then find the node
-	dir := fPath[:max(0, lastSlash(fPath))]
-	if dir == "" {
-		dir = "/"
-	}
-	name := fPath[lastSlash(fPath)+1:]
-
-	tree, err := loadTreeAtPath(ctx, repo, sID, sn.Tree, dir)
+	result, code, err := extractSingleFileToTemp(ctx, repo, sID, sn, fPath, "restic-preview-*", false)
 	if err != nil {
-		return encodeResponse(false, nil, fmt.Sprintf("tree: %v", err), "TREE_ERROR")
+		return encodeResponse(false, nil, err.Error(), code)
 	}
 
-	var node *client_adapter.Node
-	for _, n := range tree.Nodes {
-		if n.Name == name {
-			node = n
-			break
-		}
-	}
-	if node == nil {
-		return encodeResponse(false, nil, fmt.Sprintf("file not found: %s", fPath), "NOT_FOUND")
-	}
-	if node.Type != "file" {
-		return encodeResponse(false, nil, "not a file", "NOT_A_FILE")
-	}
-
-	// Write to a temp file
-	tmpDir, err := os.MkdirTemp("", "restic-preview-*")
-	if err != nil {
-		return encodeResponse(false, nil, fmt.Sprintf("mktemp: %v", err), "IO_ERROR")
-	}
-	outPath := tmpDir + "/" + node.Name
-	f, err := os.Create(outPath)
-	if err != nil {
-		return encodeResponse(false, nil, fmt.Sprintf("create: %v", err), "IO_ERROR")
-	}
-	defer f.Close()
-
-	// Reassemble blobs — load in parallel for files with multiple chunks.
-	blobCount := len(node.Content)
-	if blobCount == 0 {
-		// Empty file — nothing to write.
-	} else if blobCount == 1 {
-		blob, err := repo.LoadBlob(ctx, client_adapter.DataBlob, node.Content[0], nil)
-		if err != nil {
-			return encodeResponse(false, nil, fmt.Sprintf("load blob %s: %v", node.Content[0], err), "BLOB_ERROR")
-		}
-		if _, err := f.Write(blob); err != nil {
-			return encodeResponse(false, nil, fmt.Sprintf("write: %v", err), "IO_ERROR")
-		}
-	} else {
-		type blobResult struct {
-			data []byte
-			err  error
-		}
-		results := make([]blobResult, blobCount)
-		var wg sync.WaitGroup
-		conns := int(repo.Connections())
-		if conns < 1 {
-			conns = 8
-		}
-		sem := make(chan struct{}, conns)
-
-		for i, blobID := range node.Content {
-			wg.Add(1)
-			go func(idx int, id client_adapter.ID) {
-				defer wg.Done()
-				sem <- struct{}{}
-				defer func() { <-sem }()
-				data, err := repo.LoadBlob(ctx, client_adapter.DataBlob, id, nil)
-				results[idx] = blobResult{data: data, err: err}
-			}(i, blobID)
-		}
-		wg.Wait()
-
-		for i, r := range results {
-			if r.err != nil {
-				return encodeResponse(false, nil, fmt.Sprintf("load blob %s: %v", node.Content[i], r.err), "BLOB_ERROR")
-			}
-			if _, err := f.Write(r.data); err != nil {
-				return encodeResponse(false, nil, fmt.Sprintf("write: %v", err), "IO_ERROR")
-			}
-		}
-	}
-	fmt.Fprintf(os.Stderr, "[DEBUG RcloneExtractFile] OK: blobs=%d path=%s\n", blobCount, outPath)
-	storeExtractedFile(sID, fPath, outPath)
-	return encodeResponse(true, map[string]string{"local_path": outPath}, "", "")
+	fmt.Fprintf(os.Stderr, "[DEBUG RcloneExtractFile] OK: blobs=%d path=%s\n", result.blobCount, result.path)
+	return encodeResponse(true, map[string]string{"local_path": result.path}, "", "")
 }
 
 // ============================================================================
@@ -624,10 +811,12 @@ func RcloneExtractFile(snapshotID *C.char, filePath *C.char, password *C.char) *
 
 //export RcloneExtractFileWithProgress
 func RcloneExtractFileWithProgress(inputJSON *C.char) *C.char {
+	startedAt := time.Now()
 	var req struct {
-		SnapshotID string `json:"snapshot_id"`
-		FilePath   string `json:"file_path"`
-		Password   string `json:"password"`
+		SnapshotID   string `json:"snapshot_id"`
+		FilePath     string `json:"file_path"`
+		Password     string `json:"password"`
+		ParentTreeID string `json:"parent_tree_id"`
 	}
 	if err := json.Unmarshal([]byte(C.GoString(inputJSON)), &req); err != nil {
 		return encodeResponse(false, nil, fmt.Sprintf("json: %v", err), "INVALID_INPUT")
@@ -639,59 +828,77 @@ func RcloneExtractFileWithProgress(inputJSON *C.char) *C.char {
 
 	// Fast path: cache hit
 	if cached, ok := lookupExtractedFile(sID, fPath); ok {
+		updateExtractProgress(1, 1, 0, 0)
+		setExtractProgressInactive()
 		return encodeResponse(true, map[string]string{"local_path": cached}, "", "")
 	}
 
+	resetExtractProgress()
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {
+		setExtractProgressInactive()
 		return encodeResticError(err, err.Error(), "REPO_ERROR")
+	}
+
+	usedParentTreeHint := false
+	if parentTreeIDText := strings.TrimSpace(req.ParentTreeID); parentTreeIDText != "" {
+		parentTreeID, parseErr := client_adapter.ParseID(parentTreeIDText)
+		if parseErr != nil {
+			fmt.Fprintf(os.Stderr, "[DEBUG RcloneExtractFileWithProgress] ignore invalid parent_tree_id=%q err=%v\n", parentTreeIDText, parseErr)
+		} else {
+			result, code, hintErr := extractSingleFileToTempFromParentTree(
+				ctx,
+				repo,
+				sID,
+				fPath,
+				parentTreeID,
+				"restic-extract-progress-*",
+				true,
+			)
+			if hintErr == nil {
+				usedParentTreeHint = true
+				debugElapsed(startedAt, "RcloneExtractFileWithProgress", "snapshot=%q file=%q blobs=%d parent_tree_hint=true", sID, fPath, result.blobCount)
+				setExtractProgressInactive()
+				return encodeResponse(true, map[string]string{"local_path": result.path}, "", "")
+			}
+
+			if code != "TREE_ERROR" && code != "NOT_FOUND" && code != "NOT_A_FILE" {
+				setExtractProgressInactive()
+				return encodeResponse(false, nil, hintErr.Error(), code)
+			}
+
+			fmt.Fprintf(os.Stderr, "[DEBUG RcloneExtractFileWithProgress] parent tree hint fallback file=%q code=%s err=%v\n", fPath, code, hintErr)
+		}
 	}
 
 	parsedID, err := client_adapter.ParseID(sID)
 	if err != nil {
+		setExtractProgressInactive()
 		return encodeResponse(false, nil, fmt.Sprintf("invalid id: %v", err), "INVALID_ID")
 	}
 	sn, err := getOrLoadSnapshot(ctx, repo, sID, parsedID)
 	if err != nil {
+		setExtractProgressInactive()
 		return encodeResponse(false, nil, fmt.Sprintf("load snapshot: %v", err), "LOAD_ERROR")
 	}
 
-	// Create temp dir for restore
-	tmpDir, err := os.MkdirTemp("", "restic-extract-progress-*")
+	result, code, err := extractSingleFileToTemp(
+		ctx,
+		repo,
+		sID,
+		sn,
+		fPath,
+		"restic-extract-progress-*",
+		true,
+	)
 	if err != nil {
-		return encodeResponse(false, nil, fmt.Sprintf("mktemp: %v", err), "IO_ERROR")
+		setExtractProgressInactive()
+		return encodeResponse(false, nil, err.Error(), code)
 	}
 
-	// Normalise path for SelectFilter (restorer uses paths without leading /)
-	filterPath := strings.TrimPrefix(filepath.Clean(fPath), "/")
-
-	// Set up progress tracking
-	resetExtractProgress()
-	prog := client_adapter.NewRestoreProgress(&extractProgressPrinter{}, 250*time.Millisecond)
-
-	res := client_adapter.NewRestorer(repo, sn, client_adapter.RestoreOptions{
-		Progress: prog,
-	})
-	res.SelectFilter = func(item string, isDir bool) (bool, bool) {
-		item = strings.TrimPrefix(item, "/")
-		if item == filterPath {
-			return true, false
-		}
-		if isDir && strings.HasPrefix(filterPath, item+"/") {
-			return false, true // ancestor directory, don't restore it but look inside
-		}
-		return false, false
-	}
-	res.Error = func(_ string, err error) error { return err }
-
-	_, err = res.RestoreTo(ctx, tmpDir)
-	if err != nil {
-		return encodeResponse(false, nil, fmt.Sprintf("restore: %v", err), "RESTORE_ERROR")
-	}
-
-	outPath := filepath.Join(tmpDir, fPath)
-	storeExtractedFile(sID, fPath, outPath)
-	return encodeResponse(true, map[string]string{"local_path": outPath}, "", "")
+	debugElapsed(startedAt, "RcloneExtractFileWithProgress", "snapshot=%q file=%q blobs=%d parent_tree_hint=%v", sID, fPath, result.blobCount, usedParentTreeHint)
+	setExtractProgressInactive()
+	return encodeResponse(true, map[string]string{"local_path": result.path}, "", "")
 }
 
 //export RcloneGetExtractProgress
@@ -742,13 +949,11 @@ func RcloneExtractSelection(inputJSON *C.char) *C.char {
 		return encodeResponse(false, nil, fmt.Sprintf("load snapshot: %v", err), "LOAD_ERROR")
 	}
 
-	// Build a set of selected paths and their ancestor directories.
 	selectedSet := make(map[string]bool, len(req.Paths))
 	ancestorSet := make(map[string]bool)
 	for _, p := range req.Paths {
 		clean := strings.TrimPrefix(filepath.Clean(p), "/")
 		selectedSet[clean] = true
-		// Add all parent dirs as ancestors
 		dir := filepath.Dir(clean)
 		for dir != "." && dir != "" {
 			ancestorSet[dir] = true
@@ -765,10 +970,10 @@ func RcloneExtractSelection(inputJSON *C.char) *C.char {
 	res.SelectFilter = func(item string, isDir bool) (bool, bool) {
 		item = strings.TrimPrefix(item, "/")
 		if selectedSet[item] {
-			return true, isDir // selected: restore it, and if dir recurse into it
+			return true, isDir
 		}
 		if isDir && ancestorSet[item] {
-			return false, true // ancestor: don't restore dir itself, but look inside
+			return false, true
 		}
 		return false, false
 	}
