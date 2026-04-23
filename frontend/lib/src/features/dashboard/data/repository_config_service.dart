@@ -66,6 +66,29 @@ class RepositoryConfigService {
     return null;
   }
 
+  Future<bool> updateRcloneConfigForLocation({
+    required String remoteName,
+    required String path,
+    required String rcloneConfig,
+  }) async {
+    final current = await getRepositories();
+    final normalizedRemote = remoteName.trim();
+    final normalizedPath = path.trim();
+
+    final existing = current.where((repo) {
+      return repo.remoteName.trim() == normalizedRemote &&
+          repo.path.trim() == normalizedPath;
+    }).firstOrNull;
+
+    if (existing == null) {
+      return false;
+    }
+
+    final updated = existing.copyWith(rcloneConfig: rcloneConfig);
+    await _save(_upsertRepository(current, updated));
+    return true;
+  }
+
   Future<RepositoryConfig?> getSelectedRepository() async {
     final repos = await getRepositories();
     if (repos.isEmpty) return null;

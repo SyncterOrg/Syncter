@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/theme/app_theme.dart';
 import '../application/repository_browser_controller.dart';
 import '../data/repository_metadata_cache_service.dart';
 import '../data/repository_config_service.dart';
@@ -219,22 +220,18 @@ class _RepositoryHero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final appTheme = context.appTheme;
     final isLocal = repository.type == 'local';
 
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            colorScheme.primary.withValues(alpha: 0.16),
-            colorScheme.tertiary.withValues(alpha: 0.08),
-          ],
-        ),
+        gradient: appTheme.heroGradient,
         borderRadius: BorderRadius.circular(24),
         border: Border.all(
-          color: colorScheme.outlineVariant.withValues(alpha: 0.45),
+          color: colorScheme.outlineVariant.withValues(
+            alpha: appTheme.borderOpacity,
+          ),
         ),
       ),
       child: Column(
@@ -246,12 +243,16 @@ class _RepositoryHero extends StatelessWidget {
                 width: 48,
                 height: 48,
                 decoration: BoxDecoration(
-                  color: colorScheme.primaryContainer,
-                  borderRadius: BorderRadius.circular(16),
+                  color: colorScheme.primary.withValues(
+                    alpha: appTheme.iconContainerOpacity,
+                  ),
+                  borderRadius: BorderRadius.circular(
+                    appTheme.iconContainerRadius,
+                  ),
                 ),
                 child: Icon(
                   isLocal ? Icons.storage_rounded : Icons.cloud_done_rounded,
-                  color: colorScheme.onPrimaryContainer,
+                  color: colorScheme.primary,
                 ),
               ),
               const SizedBox(width: 14),
@@ -282,8 +283,8 @@ class _RepositoryHero extends StatelessWidget {
           const SizedBox(height: 16),
           Text(
             repository.path,
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              fontFamily: 'monospace',
+            style: context.codeTextStyle(
+              Theme.of(context).textTheme.bodyMedium,
               color: colorScheme.onSurface.withValues(alpha: 0.82),
             ),
           ),
@@ -301,10 +302,11 @@ class _EmptySnapshotState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final appTheme = context.appTheme;
     return Container(
       padding: const EdgeInsets.all(28),
       decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerLow,
+        color: colorScheme.surfaceContainer,
         borderRadius: BorderRadius.circular(20),
       ),
       child: Column(
@@ -326,7 +328,9 @@ class _EmptySnapshotState extends StatelessWidget {
             'Run a backup for this repository to start browsing history.',
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              color: colorScheme.onSurface.withValues(alpha: 0.62),
+              color: colorScheme.onSurface.withValues(
+                alpha: appTheme.mutedMedium,
+              ),
             ),
           ),
         ],
@@ -345,8 +349,9 @@ class _SnapshotGroupTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final latest = group.latest;
-    final shortId =
-        latest.id.length >= 8 ? latest.id.substring(0, 8) : latest.id;
+    final shortId = latest.id.length >= 8
+        ? latest.id.substring(0, 8)
+        : latest.id;
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
@@ -411,10 +416,11 @@ class _SnapshotGroupTile extends StatelessWidget {
                     label: Text('${group.versionCount}'),
                     visualDensity: VisualDensity.compact,
                     side: BorderSide.none,
-                    backgroundColor:
-                        colorScheme.primaryContainer.withValues(alpha: 0.6),
+                    backgroundColor: colorScheme.primary.withValues(
+                      alpha: 0.14,
+                    ),
                     labelStyle: TextStyle(
-                      color: colorScheme.onPrimaryContainer,
+                      color: colorScheme.primary,
                       fontWeight: FontWeight.w600,
                       fontSize: 12,
                     ),
@@ -435,6 +441,7 @@ class _SnapshotGroupTile extends StatelessWidget {
   }
 }
 
+// ignore: unused_element
 class _SnapshotDetailSheet extends StatelessWidget {
   final RepositoryConfig repository;
   final SnapshotSummary snapshot;
@@ -551,6 +558,7 @@ class _DetailRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final appTheme = context.appTheme;
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Column(
@@ -559,7 +567,9 @@ class _DetailRow extends StatelessWidget {
           Text(
             label,
             style: Theme.of(context).textTheme.labelMedium?.copyWith(
-              color: colorScheme.onSurface.withValues(alpha: 0.58),
+              color: colorScheme.onSurface.withValues(
+                alpha: appTheme.mutedMedium,
+              ),
             ),
           ),
           const SizedBox(height: 2),
@@ -596,7 +606,7 @@ class _SnapshotSkeletonCard extends StatelessWidget {
     return Container(
       height: 82,
       decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerLow,
+        color: colorScheme.surfaceContainer,
         borderRadius: BorderRadius.circular(18),
       ),
       padding: const EdgeInsets.all(16),
@@ -666,7 +676,7 @@ class _StatSkeletonCard extends StatelessWidget {
     return Container(
       height: 124,
       decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerLow,
+        color: colorScheme.surfaceContainer,
         borderRadius: BorderRadius.circular(18),
       ),
     );
@@ -689,6 +699,7 @@ class _StatCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final appTheme = context.appTheme;
     return Expanded(
       child: Container(
         padding: const EdgeInsets.all(16),
@@ -704,8 +715,10 @@ class _StatCard extends StatelessWidget {
               width: 40,
               height: 40,
               decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(12),
+                color: color.withValues(alpha: appTheme.iconContainerOpacity),
+                borderRadius: BorderRadius.circular(
+                  appTheme.iconContainerRadius - 6,
+                ),
               ),
               child: Icon(icon, color: color),
             ),
@@ -732,23 +745,17 @@ class _InlineErrorCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final appTheme = context.appTheme;
     return Card(
-      color: colorScheme.errorContainer,
+      color: appTheme.dangerSurface,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Row(
           children: [
-            Icon(
-              Icons.error_outline_rounded,
-              color: colorScheme.onErrorContainer,
-            ),
+            Icon(Icons.error_outline_rounded, color: appTheme.danger),
             const SizedBox(width: 12),
             Expanded(
-              child: Text(
-                message,
-                style: TextStyle(color: colorScheme.onErrorContainer),
-              ),
+              child: Text(message, style: TextStyle(color: appTheme.danger)),
             ),
           ],
         ),

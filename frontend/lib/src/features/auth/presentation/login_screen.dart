@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../dashboard/presentation/dashboard_screen.dart';
 import '../application/auth_controller.dart';
 
@@ -29,7 +30,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   void _submit() {
     if (_formKey.currentState!.validate()) {
       if (_isSignUp) {
-        ref.read(authControllerProvider.notifier).signUp(
+        ref
+            .read(authControllerProvider.notifier)
+            .signUp(
               _emailController.text,
               _passwordController.text,
               _nameController.text,
@@ -47,6 +50,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final authState = ref.watch(authControllerProvider);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final appTheme = context.appTheme;
 
     // Listen for state changes (e.g. success -> navigate)
     ref.listen(authControllerProvider, (previous, next) {
@@ -61,9 +65,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       if (next is AsyncData && next.value != null) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(_isSignUp
-                ? 'Account created successfully!'
-                : 'Login successful!'),
+            content: Text(
+              _isSignUp ? 'Account created successfully!' : 'Login successful!',
+            ),
           ),
         );
         Navigator.of(context).pushReplacement(
@@ -73,10 +77,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     });
 
     return Scaffold(
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-      ),
+      appBar: AppBar(backgroundColor: Colors.transparent, elevation: 0),
       body: Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24.0),
@@ -93,16 +94,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     width: 72,
                     height: 72,
                     decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [
-                          colorScheme.primary,
-                          colorScheme.tertiary,
-                        ],
-                      ),
+                      gradient: appTheme.heroGradient,
                       borderRadius: BorderRadius.circular(20),
                     ),
-                    child: const Icon(Icons.backup_rounded,
-                        size: 36, color: Colors.white),
+                    child: Icon(
+                      Icons.backup_rounded,
+                      size: 36,
+                      color: colorScheme.onPrimary,
+                    ),
                   ),
                   const SizedBox(height: 24),
 
@@ -119,7 +118,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         ? 'Sign up to sync your settings across devices'
                         : 'Sign in to your account',
                     style: theme.textTheme.bodyMedium?.copyWith(
-                      color: colorScheme.onSurface.withValues(alpha: 0.6),
+                      color: colorScheme.onSurface.withValues(
+                        alpha: appTheme.mutedMedium,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 32),
@@ -137,8 +138,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       ),
                       textInputAction: TextInputAction.next,
                       validator: (value) {
-                        if (_isSignUp &&
-                            (value == null || value.isEmpty)) {
+                        if (_isSignUp && (value == null || value.isEmpty)) {
                           return 'Please enter your name';
                         }
                         return null;
@@ -181,9 +181,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       ),
                       prefixIcon: const Icon(Icons.lock_outline),
                       suffixIcon: IconButton(
-                        icon: Icon(_obscurePassword
-                            ? Icons.visibility_off_outlined
-                            : Icons.visibility_outlined),
+                        icon: Icon(
+                          _obscurePassword
+                              ? Icons.visibility_off_outlined
+                              : Icons.visibility_outlined,
+                        ),
                         onPressed: () {
                           setState(() {
                             _obscurePassword = !_obscurePassword;
@@ -237,8 +239,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             ? 'Already have an account?'
                             : "Don't have an account?",
                         style: TextStyle(
-                          color:
-                              colorScheme.onSurface.withValues(alpha: 0.6),
+                          color: colorScheme.onSurface.withValues(
+                            alpha: appTheme.mutedMedium,
+                          ),
                         ),
                       ),
                       TextButton(

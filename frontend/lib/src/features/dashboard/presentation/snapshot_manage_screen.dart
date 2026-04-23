@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/ffi/repository.dart';
+import '../../../core/theme/app_theme.dart';
 import '../application/repository_browser_controller.dart';
 import '../domain/repository_config.dart';
 import '../domain/snapshot_group.dart';
@@ -87,14 +88,14 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
         _selectedIds.clear();
       });
       ref.invalidate(repositorySnapshotsProvider(widget.repository));
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Snapshots deleted')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Snapshots deleted')));
     } on Exception catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Failed: $e')));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -130,16 +131,19 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
       final removed = result['removed'] as int? ?? 0;
       if (dryRun) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Dry run: $removed snapshot(s) would be removed')),
+          SnackBar(
+            content: Text('Dry run: $removed snapshot(s) would be removed'),
+          ),
         );
       } else {
         ref.invalidate(repositorySnapshotsProvider(widget.repository));
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Removed $removed snapshot(s)')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Removed $removed snapshot(s)')));
         // Refresh local list
-        final snapshotsAsync =
-            await ref.read(repositorySnapshotsProvider(widget.repository).future);
+        final snapshotsAsync = await ref.read(
+          repositorySnapshotsProvider(widget.repository).future,
+        );
         if (mounted) {
           setState(() {
             _versions = SnapshotGroup.groupSnapshots(snapshotsAsync)
@@ -151,9 +155,9 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
       }
     } on Exception catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Failed: $e')));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -209,15 +213,13 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
       final newId = result['new_snapshot_id'] as String? ?? '?';
       ref.invalidate(repositorySnapshotsProvider(widget.repository));
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Rewritten → ${newId.substring(0, 8)}'),
-        ),
+        SnackBar(content: Text('Rewritten → ${newId.substring(0, 8)}')),
       );
     } on Exception catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Rewrite failed: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Rewrite failed: $e')));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -277,8 +279,8 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
                     },
                     title: Text(
                       v.id.substring(0, 8),
-                      style: const TextStyle(
-                        fontFamily: 'monospace',
+                      style: context.codeTextStyle(
+                        theme.textTheme.bodyMedium,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -384,9 +386,7 @@ class _PolicyField extends StatelessWidget {
           decoration: InputDecoration(
             hintText: '0',
             isDense: true,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-            ),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
           ),
           controller: TextEditingController(
             text: value == 0 ? '' : value.toString(),

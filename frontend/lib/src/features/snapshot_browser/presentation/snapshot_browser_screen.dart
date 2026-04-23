@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
@@ -8,9 +9,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:open_file/open_file.dart';
 
 import '../../../core/ffi/repository.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/transfer_formatters.dart';
 import '../../dashboard/application/snapshot_version_controller.dart';
 import '../../dashboard/data/repository_metadata_cache_service.dart';
+import '../../dashboard/domain/extract_progress.dart';
 import '../../dashboard/domain/repository_config.dart';
+import '../../setup/presentation/setup_screen.dart';
 
 enum SnapshotBrowserViewType { list, compact, grid }
 
@@ -46,9 +51,12 @@ class SnapshotBrowserScreen extends ConsumerStatefulWidget {
 class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
   late final FFIRepository _ffiRepository;
   late final RepositoryMetadataStore _dataStore;
+  late RepositoryConfig _repository;
   bool _disposed = false;
   Future<void>? _connectFuture;
   String? _connectKey;
+  bool _reconnectingAuth = false;
+  bool _reconnectDialogVisible = false;
 
   final List<String> _pathStack = ['/'];
   final LinkedHashMap<String, List<Map<String, dynamic>>> _loadedEntriesByPath =
@@ -72,6 +80,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     super.initState();
     _ffiRepository = ref.read(ffiRepositoryProvider);
     _dataStore = ref.read(repositoryMetadataStoreProvider);
+    _repository = widget.repository;
     _loadDirectory('/');
     _warmupRepo();
   }
@@ -86,21 +95,29 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
   /// Fire-and-forget: connects + opens the repo so that the first file
   /// extract doesn't need to cold-start SearchKey + LoadIndex (~9 s).
   void _warmupRepo() {
-    _ensureConnected().then((_) {
-      if (_disposed) return;
-      _ffiRepository.prepareRepository(widget.password).then((_) {
-        _snapshotBrowserLog('warmup: repo prepared');
-      }).catchError((Object e) {
-        _snapshotBrowserLog('warmup: prepareRepository failed: $e');
-      });
-    }).catchError((Object e) {
-      _snapshotBrowserLog('warmup: connect failed: $e');
-    });
+    _ensureConnected()
+        .then((_) {
+          if (_disposed) return;
+          _ffiRepository
+              .prepareRepository(widget.password)
+              .then((_) {
+                _snapshotBrowserLog('warmup: repo prepared');
+              })
+              .catchError((Object e) {
+                _snapshotBrowserLog('warmup: prepareRepository failed: $e');
+              });
+        })
+        .catchError((Object e) {
+          _snapshotBrowserLog('warmup: connect failed: $e');
+        });
   }
 
   @override
   void didUpdateWidget(covariant SnapshotBrowserScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.repository != widget.repository) {
+      _repository = widget.repository;
+    }
     if (oldWidget.snapshotID != widget.snapshotID) {
       _invalidateSnapshotCache(oldWidget.snapshotID);
       _pathStack
@@ -217,7 +234,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         Future<List<Map<String, dynamic>>>(() async {
               if (!forceRefresh) {
                 final storedEntries = await _dataStore.readDirectoryEntries(
-                  widget.repository.id,
+                  _repository.id,
                   widget.snapshotID,
                   normalizedPath,
                 );
@@ -229,7 +246,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                 }
               } else {
                 await _dataStore.removeDirectoryEntries(
-                  widget.repository.id,
+                  _repository.id,
                   widget.snapshotID,
                   normalizedPath,
                 );
@@ -242,7 +259,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                 widget.password,
               );
               await _dataStore.writeDirectoryEntries(
-                widget.repository.id,
+                _repository.id,
                 widget.snapshotID,
                 normalizedPath,
                 entries,
@@ -348,6 +365,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
   Future<void> _openFile(String name, String fullPath) async {
     if (_disposed) return;
     setState(() => _extracting.add(fullPath));
+    ref.read(extractProgressControllerProvider.notifier).startPolling();
 
     // Show a loader dialog while extracting.
     final dialogCompleter = Completer<void>();
@@ -374,10 +392,10 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         dismissDialog();
         return;
       }
-      final localPath = await _ffiRepository.extractFile(
-        widget.snapshotID,
-        fullPath,
-        widget.password,
+      final localPath = await _ffiRepository.extractFileWithProgress(
+        snapshotId: widget.snapshotID,
+        filePath: fullPath,
+        password: widget.password,
       );
 
       dismissDialog();
@@ -401,6 +419,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         context,
       ).showSnackBar(SnackBar(content: Text('Failed to extract file: $error')));
     } finally {
+      ref.read(extractProgressControllerProvider.notifier).stopPolling();
       if (mounted) {
         setState(() => _extracting.remove(fullPath));
       }
@@ -425,7 +444,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       return Future.value();
     }
 
-    final repository = widget.repository;
+    final repository = _repository;
     final effectiveRemote = repository.remoteName.isNotEmpty
         ? repository.remoteName
         : (repository.type == 'local' ? '' : repository.type);
@@ -452,26 +471,140 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       'ensureConnected start remote=$normalizedRemote path=$normalizedPath',
     );
     late final Future<void> future;
-    future = _ffiRepository
-        .connectWithStoredConfig(
+    future = (() async {
+      try {
+        await _ffiRepository.connectWithStoredConfig(
           effectiveRemote,
           repository.path,
           serializedRemoteConfig: repository.rcloneConfig,
-        )
-        .then((_) {
-          _snapshotBrowserLog(
-            'ensureConnected done remote=$normalizedRemote path=$normalizedPath elapsed=${stopwatch.elapsedMilliseconds}ms',
-          );
-        })
-        .whenComplete(() {
-          if (identical(_connectFuture, future)) {
-            _connectFuture = null;
-            _connectKey = null;
-          }
-        });
+        );
+        _snapshotBrowserLog(
+          'ensureConnected done remote=$normalizedRemote path=$normalizedPath elapsed=${stopwatch.elapsedMilliseconds}ms',
+        );
+      } on Object catch (error) {
+        unawaited(_showReconnectDialogIfNeeded(error));
+        rethrow;
+      }
+    })().whenComplete(() {
+      if (identical(_connectFuture, future)) {
+        _connectFuture = null;
+        _connectKey = null;
+      }
+    });
     _connectFuture = future;
     _connectKey = connectionKey;
     return future;
+  }
+
+  Future<void> _showReconnectDialogIfNeeded(Object error) async {
+    final reconnectLabel = _reconnectLabel();
+    if (!mounted ||
+        _disposed ||
+        _reconnectDialogVisible ||
+        _reconnectingAuth ||
+        reconnectLabel == null ||
+        error is! FfiException ||
+        !error.isRemoteAuthExpired) {
+      return;
+    }
+
+    _reconnectDialogVisible = true;
+    try {
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: true,
+        builder: (dialogContext) {
+          return AlertDialog(
+            title: const Text('Reconnect Cloud Account'),
+            content: Text(
+              'Cloud access for this repository has expired. Reconnect the account to keep browsing this snapshot without leaving the current screen.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('Not now'),
+              ),
+              FilledButton.icon(
+                onPressed: () {
+                  Navigator.of(dialogContext).pop();
+                  unawaited(_startReconnectFlow());
+                },
+                icon: const Icon(Icons.link_rounded),
+                label: Text(reconnectLabel),
+              ),
+            ],
+          );
+        },
+      );
+    } finally {
+      _reconnectDialogVisible = false;
+    }
+  }
+
+  String? _reconnectProvider() {
+    final raw = _repository.rcloneConfig?.trim();
+    if (raw == null || raw.isEmpty) {
+      return null;
+    }
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) {
+        return null;
+      }
+      switch ((decoded['type'] as String?)?.trim()) {
+        case 'drive':
+          return 'google';
+        case 'onedrive':
+          return 'onedrive';
+        default:
+          return null;
+      }
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String? _reconnectLabel() {
+    switch (_reconnectProvider()) {
+      case 'google':
+        return 'Reconnect Google Drive';
+      case 'onedrive':
+        return 'Reconnect OneDrive';
+      default:
+        return null;
+    }
+  }
+
+  Future<void> _startReconnectFlow() async {
+    final reconnectProvider = _reconnectProvider();
+    if (reconnectProvider == null || _reconnectingAuth) {
+      return;
+    }
+
+    setState(() => _reconnectingAuth = true);
+    try {
+      final updatedRepository = await Navigator.of(context).push<RepositoryConfig>(
+        MaterialPageRoute(
+          builder: (_) => SetupScreen(
+            reconnectRepository: _repository,
+            reconnectPassword: widget.password,
+          ),
+        ),
+      );
+      if (!mounted || updatedRepository == null) {
+        return;
+      }
+
+      setState(() {
+        _repository = updatedRepository;
+      });
+      _invalidateCurrentPathCache();
+      await _loadDirectory(_currentPath, forceRefresh: true);
+    } finally {
+      if (mounted) {
+        setState(() => _reconnectingAuth = false);
+      }
+    }
   }
 
   bool _isPathLoading(String path) {
@@ -542,8 +675,9 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         final name = e['name'] as String? ?? '';
         final type = e['type'] as String? ?? '';
         if (type != 'dir') {
-          final fullPath =
-              _currentPath == '/' ? '/$name' : '$_currentPath/$name';
+          final fullPath = _currentPath == '/'
+              ? '/$name'
+              : '$_currentPath/$name';
           _selectedPaths.add(fullPath);
         }
       }
@@ -553,11 +687,12 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
   Future<void> _extractSelected() async {
     if (_selectedPaths.isEmpty) return;
     setState(() => _extractingSelection = true);
+    final progressController = ref.read(extractProgressControllerProvider.notifier);
     try {
       await _ensureConnected();
       if (_disposed) return;
       // Start polling progress
-      ref.read(extractProgressControllerProvider.notifier).startPolling();
+      progressController.startPolling();
       await _ffiRepository.extractSelection(
         snapshotId: widget.snapshotID,
         paths: _selectedPaths.toList(),
@@ -565,17 +700,16 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Extracted ${_selectedPaths.length} file(s)'),
-        ),
+        SnackBar(content: Text('Extracted ${_selectedPaths.length} file(s)')),
       );
       _exitSelectMode();
     } on Exception catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Extract failed: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Extract failed: $e')));
     } finally {
+      progressController.stopPolling();
       if (mounted) setState(() => _extractingSelection = false);
     }
   }
@@ -656,17 +790,21 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     return Icons.insert_drive_file_rounded;
   }
 
-  Color _colorFor(Map<String, dynamic> entry, ColorScheme cs) {
+  Color _colorFor(
+    Map<String, dynamic> entry,
+    ColorScheme cs,
+    AppThemeTokens appTheme,
+  ) {
     final type = entry['type'] as String? ?? '';
     if (type == 'dir') return cs.primary;
     final name = entry['name'] as String? ?? '';
     if (!name.contains('.')) return cs.onSurface;
     final ext = name.split('.').last.toLowerCase();
-    if (_isImage(ext)) return Colors.green;
+    if (_isImage(ext)) return appTheme.success;
     if (const {'mp4', 'mov', 'mkv', 'avi', 'webm'}.contains(ext)) {
-      return Colors.purple;
+      return cs.tertiary;
     }
-    if (const {'pdf'}.contains(ext)) return Colors.red;
+    if (const {'pdf'}.contains(ext)) return appTheme.danger;
     return cs.onSurface.withValues(alpha: 0.7);
   }
 
@@ -877,7 +1015,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     final type = entry['type'] as String? ?? 'file';
     final fullPath = _currentPath == '/' ? '/$name' : '$_currentPath/$name';
     final icon = _iconFor(entry);
-    final color = _colorFor(entry, cs);
+    final color = _colorFor(entry, cs, context.appTheme);
     final isExtracting = _extracting.contains(fullPath);
     final isFolderLoading = type == 'dir' && _isFolderLoading(fullPath);
     final isSelected = _selectMode && _selectedPaths.contains(fullPath);
@@ -941,20 +1079,20 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         onTap: isExtracting
             ? null
             : _selectMode
-                ? () {
-                    if (isFile) {
-                      _toggleSelect(fullPath);
-                    } else {
-                      _pushDir(name);
-                    }
-                  }
-                : () {
-                    if (type == 'dir') {
-                      _pushDir(name);
-                    } else {
-                      _openFile(name, fullPath);
-                    }
-                  },
+            ? () {
+                if (isFile) {
+                  _toggleSelect(fullPath);
+                } else {
+                  _pushDir(name);
+                }
+              }
+            : () {
+                if (type == 'dir') {
+                  _pushDir(name);
+                } else {
+                  _openFile(name, fullPath);
+                }
+              },
         onLongPress: isExtracting || type == 'dir'
             ? null
             : () {
@@ -971,7 +1109,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     final type = entry['type'] as String? ?? 'file';
     final fullPath = _currentPath == '/' ? '/$name' : '$_currentPath/$name';
     final icon = _iconFor(entry);
-    final color = _colorFor(entry, cs);
+    final color = _colorFor(entry, cs, context.appTheme);
     final isExtracting = _extracting.contains(fullPath);
     final isFolderLoading = type == 'dir' && _isFolderLoading(fullPath);
     final isSelected = _selectMode && _selectedPaths.contains(fullPath);
@@ -987,20 +1125,20 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         onTap: isExtracting
             ? null
             : _selectMode
-                ? () {
-                    if (isFile) {
-                      _toggleSelect(fullPath);
-                    } else {
-                      _pushDir(name);
-                    }
-                  }
-                : () {
-                    if (type == 'dir') {
-                      _pushDir(name);
-                    } else {
-                      _openFile(name, fullPath);
-                    }
-                  },
+            ? () {
+                if (isFile) {
+                  _toggleSelect(fullPath);
+                } else {
+                  _pushDir(name);
+                }
+              }
+            : () {
+                if (type == 'dir') {
+                  _pushDir(name);
+                } else {
+                  _openFile(name, fullPath);
+                }
+              },
         onLongPress: isExtracting || type == 'dir'
             ? null
             : () {
@@ -1046,7 +1184,8 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                     Text(
                       type == 'dir' ? 'Folder' : _fmtSize(entry['size']),
                       style: TextStyle(
-                          color: cs.onSurface.withValues(alpha: 0.65)),
+                        color: cs.onSurface.withValues(alpha: 0.65),
+                      ),
                     ),
                 ],
               ),
@@ -1070,6 +1209,8 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
   }
 
   Widget _buildDirectoryError(Object error, ColorScheme cs, ThemeData theme) {
+    final canReconnect =
+        error is FfiException && error.isRemoteAuthExpired && _reconnectLabel() != null;
     return Center(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -1093,6 +1234,23 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 12),
+            if (canReconnect)
+              FilledButton.icon(
+                onPressed: _reconnectingAuth ? null : _startReconnectFlow,
+                icon: _reconnectingAuth
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.link_rounded),
+                label: Text(
+                  _reconnectingAuth
+                      ? 'Reconnecting...'
+                      : _reconnectLabel()!,
+                ),
+              ),
+            const SizedBox(height: 8),
             TextButton.icon(
               onPressed: _retryCurrentPath,
               icon: const Icon(Icons.refresh_rounded),
@@ -1224,6 +1382,8 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final theme = Theme.of(context);
+    final extractProgress = ref.watch(extractProgressControllerProvider);
+    final extractTransferSpeed = ref.watch(extractTransferSpeedProvider);
 
     // Gather current entries for "select all"
     final currentEntries = _loadedEntriesByPath[_currentPath];
@@ -1274,11 +1434,11 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                   onPressed: _exitSelectMode,
                 )
               : _pathStack.length > 1
-                  ? IconButton(
-                      icon: const Icon(Icons.arrow_back_rounded),
-                      onPressed: _onPop,
-                    )
-                  : null,
+              ? IconButton(
+                  icon: const Icon(Icons.arrow_back_rounded),
+                  onPressed: _onPop,
+                )
+              : null,
           actions: _selectMode
               ? [
                   if (currentEntries != null)
@@ -1298,35 +1458,61 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                   ),
                   decoration: BoxDecoration(
                     color: cs.surfaceContainerHighest,
-                    border: Border(
-                      top: BorderSide(color: cs.outlineVariant),
-                    ),
+                    border: Border(top: BorderSide(color: cs.outlineVariant)),
                   ),
-                  child: Row(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Expanded(
-                        child: Text(
-                          '${_selectedPaths.length} file(s)',
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            fontWeight: FontWeight.w600,
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${_selectedPaths.length} file(s)',
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          FilledButton.icon(
+                            onPressed: _extractingSelection
+                                ? null
+                                : _extractSelected,
+                            icon: _extractingSelection
+                                ? const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(Icons.download_rounded, size: 18),
+                            label: Text(
+                              _extractingSelection ? 'Extracting…' : 'Download',
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (_extractingSelection) ...[
+                        const SizedBox(height: 10),
+                        LinearProgressIndicator(
+                          value: extractProgress.bytesTotal > 0
+                              ? extractProgress.fraction
+                              : null,
+                          minHeight: 8,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          _buildExtractProgressSummary(
+                            extractProgress,
+                            extractTransferSpeed,
+                          ),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: cs.onSurface.withValues(alpha: 0.72),
                           ),
                         ),
-                      ),
-                      FilledButton.icon(
-                        onPressed:
-                            _extractingSelection ? null : _extractSelected,
-                        icon: _extractingSelection
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Icon(Icons.download_rounded, size: 18),
-                        label: Text(
-                            _extractingSelection ? 'Extracting…' : 'Download'),
-                      ),
+                      ],
                     ],
                   ),
                 ),
@@ -1341,6 +1527,31 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       ),
     );
   }
+}
+
+String _buildExtractProgressSummary(
+  ExtractProgress progress,
+  double transferSpeed,
+) {
+  final parts = <String>[];
+  if (progress.bytesTotal > 0) {
+    parts.add('${TransferFormatters.formatPercent(progress.fraction)} complete');
+    parts.add(
+      '${TransferFormatters.formatBytes(progress.bytesWritten)} / ${TransferFormatters.formatBytes(progress.bytesTotal)}',
+    );
+  } else if (progress.bytesWritten > 0) {
+    parts.add(TransferFormatters.formatBytes(progress.bytesWritten));
+  }
+  if (progress.filesTotal > 0) {
+    parts.add('${progress.filesFinished}/${progress.filesTotal} files');
+  }
+  if (transferSpeed > 0) {
+    parts.add(TransferFormatters.formatRate(transferSpeed));
+  }
+  if (parts.isEmpty) {
+    return 'Preparing download...';
+  }
+  return parts.join(' • ');
 }
 
 class _TileSkeletonLines extends StatelessWidget {
@@ -1557,13 +1768,16 @@ class _PathSegment extends StatelessWidget {
   }
 }
 
-class _ExtractingDialog extends StatelessWidget {
+class _ExtractingDialog extends ConsumerWidget {
   final String fileName;
   const _ExtractingDialog({required this.fileName});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final cs = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final progress = ref.watch(extractProgressControllerProvider);
+    final transferSpeed = ref.watch(extractTransferSpeedProvider);
     return AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       contentPadding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
@@ -1573,15 +1787,12 @@ class _ExtractingDialog extends StatelessWidget {
           SizedBox(
             width: 40,
             height: 40,
-            child: CircularProgressIndicator(
-              strokeWidth: 3,
-              color: cs.primary,
-            ),
+            child: CircularProgressIndicator(strokeWidth: 3, color: cs.primary),
           ),
           const SizedBox(height: 20),
           Text(
             'Extracting file',
-            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+            style: theme.textTheme.titleMedium?.copyWith(
               fontWeight: FontWeight.w600,
             ),
           ),
@@ -1591,15 +1802,22 @@ class _ExtractingDialog extends StatelessWidget {
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            style: theme.textTheme.bodySmall?.copyWith(
               color: cs.onSurface.withValues(alpha: 0.6),
             ),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 16),
+          LinearProgressIndicator(
+            value: progress.bytesTotal > 0 ? progress.fraction : null,
+            minHeight: 8,
+            borderRadius: BorderRadius.circular(999),
+          ),
+          const SizedBox(height: 10),
           Text(
-            'Downloading from backup...',
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: cs.onSurface.withValues(alpha: 0.45),
+            _buildExtractProgressSummary(progress, transferSpeed),
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: cs.onSurface.withValues(alpha: 0.6),
             ),
           ),
         ],

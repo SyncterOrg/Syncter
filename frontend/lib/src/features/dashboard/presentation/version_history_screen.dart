@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/theme/app_theme.dart';
 import '../domain/repository_config.dart';
 import '../domain/snapshot_group.dart';
 import '../domain/snapshot_summary.dart';
@@ -20,6 +21,7 @@ class VersionHistoryScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final appTheme = context.appTheme;
     final colorScheme = theme.colorScheme;
     final versions = group.versions;
 
@@ -32,10 +34,8 @@ class VersionHistoryScreen extends StatelessWidget {
             icon: const Icon(Icons.delete_sweep_rounded),
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute(
-                builder: (_) => SnapshotManageScreen(
-                  repository: repository,
-                  group: group,
-                ),
+                builder: (_) =>
+                    SnapshotManageScreen(repository: repository, group: group),
               ),
             ),
           ),
@@ -50,15 +50,32 @@ class VersionHistoryScreen extends StatelessWidget {
             child: Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: colorScheme.primaryContainer.withValues(alpha: 0.2),
+                color: colorScheme.primary.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(
-                  color: colorScheme.outlineVariant.withValues(alpha: 0.35),
+                  color: colorScheme.outlineVariant.withValues(
+                    alpha: appTheme.borderOpacity,
+                  ),
                 ),
               ),
               child: Row(
                 children: [
-                  Icon(Icons.layers_rounded, color: colorScheme.primary),
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: colorScheme.primary.withValues(
+                        alpha: appTheme.iconContainerOpacity,
+                      ),
+                      borderRadius: BorderRadius.circular(
+                        appTheme.iconContainerRadius - 4,
+                      ),
+                    ),
+                    child: Icon(
+                      Icons.layers_rounded,
+                      color: colorScheme.primary,
+                    ),
+                  ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
@@ -74,7 +91,9 @@ class VersionHistoryScreen extends StatelessWidget {
                         Text(
                           '${group.hostname} • ${group.paths.join(', ')}',
                           style: theme.textTheme.bodySmall?.copyWith(
-                            color: colorScheme.onSurface.withValues(alpha: 0.62),
+                            color: colorScheme.onSurface.withValues(
+                              alpha: appTheme.mutedMedium,
+                            ),
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -160,8 +179,10 @@ class _VersionTimelineTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final theme = Theme.of(context);
-    final shortId =
-        snapshot.id.length >= 8 ? snapshot.id.substring(0, 8) : snapshot.id;
+    final appTheme = context.appTheme;
+    final shortId = snapshot.id.length >= 8
+        ? snapshot.id.substring(0, 8)
+        : snapshot.id;
 
     return IntrinsicHeight(
       child: Row(
@@ -235,13 +256,15 @@ class _VersionTimelineTile extends StatelessWidget {
                                 vertical: 2,
                               ),
                               decoration: BoxDecoration(
-                                color: colorScheme.primary,
+                                color: colorScheme.primary.withValues(
+                                  alpha: 0.16,
+                                ),
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Text(
                                 'LATEST',
                                 style: theme.textTheme.labelSmall?.copyWith(
-                                  color: colorScheme.onPrimary,
+                                  color: colorScheme.primary,
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
@@ -250,8 +273,8 @@ class _VersionTimelineTile extends StatelessWidget {
                           ],
                           Text(
                             shortId,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              fontFamily: 'monospace',
+                            style: context.codeTextStyle(
+                              theme.textTheme.bodyMedium,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
@@ -259,8 +282,9 @@ class _VersionTimelineTile extends StatelessWidget {
                           Text(
                             _formatTime(snapshot.time),
                             style: theme.textTheme.bodySmall?.copyWith(
-                              color:
-                                  colorScheme.onSurface.withValues(alpha: 0.58),
+                              color: colorScheme.onSurface.withValues(
+                                alpha: appTheme.mutedMedium,
+                              ),
                             ),
                           ),
                         ],
@@ -289,23 +313,21 @@ class _VersionTimelineTile extends StatelessWidget {
                         children: [
                           FilledButton.tonalIcon(
                             onPressed: onBrowse,
-                            icon: const Icon(Icons.folder_open_rounded,
-                                size: 18),
-                            label: const Text('Browse'),
-                            style: FilledButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
+                            icon: const Icon(
+                              Icons.folder_open_rounded,
+                              size: 18,
                             ),
+                            label: const Text('Browse'),
                           ),
                           if (onDiff != null) ...[
                             const SizedBox(width: 8),
                             OutlinedButton.icon(
                               onPressed: onDiff,
-                              icon: const Icon(Icons.compare_arrows_rounded,
-                                  size: 18),
-                              label: const Text('Diff'),
-                              style: OutlinedButton.styleFrom(
-                                visualDensity: VisualDensity.compact,
+                              icon: const Icon(
+                                Icons.compare_arrows_rounded,
+                                size: 18,
                               ),
+                              label: const Text('Diff'),
                             ),
                           ],
                         ],

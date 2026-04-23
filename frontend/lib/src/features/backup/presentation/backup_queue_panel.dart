@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/transfer_formatters.dart';
 import '../application/backup_queue_controller.dart';
 
 class BackupQueuePanel extends ConsumerWidget {
@@ -84,13 +86,15 @@ class _BackupQueueJobTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final appTheme = context.appTheme;
     final cs = theme.colorScheme;
-    final statusColor = _statusColor(cs);
+    final statusColor = _statusColor(cs, appTheme);
     final percent = (job.progress.percentDone * 100).round().clamp(0, 100);
     final hasProgress =
         job.progress.totalBytes > 0 || job.progress.totalFiles > 0;
     final elapsed = _formatElapsed(job.progress.secondsElapsed);
     final detailParts = <String>[];
+    final transferParts = <String>[];
     if (job.progress.phase.isNotEmpty) {
       detailParts.add(job.progress.phase);
     }
@@ -100,6 +104,25 @@ class _BackupQueueJobTile extends StatelessWidget {
     if (job.progress.totalFiles > 0) {
       detailParts.add(
         '${job.progress.filesDone}/${job.progress.totalFiles} files',
+      );
+    }
+    if (job.progress.hasByteProgress) {
+      if (job.progress.totalBytes > 0) {
+        transferParts.add(
+          '${TransferFormatters.formatBytes(job.progress.bytesDone)} / ${TransferFormatters.formatBytes(job.progress.totalBytes)}',
+        );
+      } else {
+        transferParts.add(TransferFormatters.formatBytes(job.progress.bytesDone));
+      }
+    }
+    if (job.progress.bytesPerSecond > 0) {
+      transferParts.add(
+        TransferFormatters.formatRate(job.progress.bytesPerSecond),
+      );
+    }
+    if (job.progress.secondsRemaining > 0) {
+      transferParts.add(
+        'eta ${TransferFormatters.formatDurationSeconds(job.progress.secondsRemaining)}',
       );
     }
     if (elapsed.isNotEmpty) {
@@ -177,6 +200,15 @@ class _BackupQueueJobTile extends StatelessWidget {
                 color: cs.onSurface.withValues(alpha: 0.7),
               ),
             ),
+            if (transferParts.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                transferParts.join(' • '),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: cs.onSurface.withValues(alpha: 0.62),
+                ),
+              ),
+            ],
           ] else ...[
             const SizedBox(height: 8),
             Text(
@@ -191,7 +223,7 @@ class _BackupQueueJobTile extends StatelessWidget {
     );
   }
 
-  Color _statusColor(ColorScheme cs) {
+  Color _statusColor(ColorScheme cs, AppThemeTokens appTheme) {
     switch (job.status) {
       case BackupQueueJobStatus.queued:
         return cs.tertiary;
@@ -199,7 +231,7 @@ class _BackupQueueJobTile extends StatelessWidget {
       case BackupQueueJobStatus.archiving:
         return cs.primary;
       case BackupQueueJobStatus.succeeded:
-        return Colors.green.shade700;
+        return appTheme.success;
       case BackupQueueJobStatus.failed:
         return cs.error;
     }

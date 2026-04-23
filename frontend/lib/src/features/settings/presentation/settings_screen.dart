@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/appearance_settings.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../auth/data/sync_client_service.dart';
 import '../../auth/presentation/login_screen.dart';
@@ -22,6 +24,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final userAsync = ref.watch(authControllerProvider);
     final user = userAsync.value;
     final theme = Theme.of(context);
+    final appearanceAsync = ref.watch(appearanceSettingsControllerProvider);
+    final appearance =
+        appearanceAsync.asData?.value ?? AppearanceSettings.defaults;
+    final selectedPreset = AppThemeCatalog.resolve(appearance.presetId);
+    final appTheme = context.appTheme;
     final colorScheme = theme.colorScheme;
 
     return Scaffold(
@@ -76,21 +83,24 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         vertical: 4,
                       ),
                       decoration: BoxDecoration(
-                        color: Colors.green.withValues(alpha: 0.1),
+                        color: appTheme.successSurface,
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: const Row(
+                      child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Icon(
                             Icons.check_circle,
-                            color: Colors.green,
+                            color: appTheme.success,
                             size: 14,
                           ),
-                          SizedBox(width: 4),
+                          const SizedBox(width: 4),
                           Text(
                             'Connected',
-                            style: TextStyle(color: Colors.green, fontSize: 12),
+                            style: TextStyle(
+                              color: appTheme.success,
+                              fontSize: 12,
+                            ),
                           ),
                         ],
                       ),
@@ -110,6 +120,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
             ),
           ],
+
+          const SizedBox(height: 16),
+
+          _buildSectionHeader(context, 'Appearance', Icons.palette_outlined),
+          _buildAppearanceCard(context, ref, appearance, selectedPreset),
 
           const SizedBox(height: 16),
 
@@ -217,17 +232,99 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   }
                 },
                 icon: const Icon(Icons.logout, color: Colors.red),
-                label: const Text(
-                  'Logout',
-                  style: TextStyle(color: Colors.red),
-                ),
+                label: Text('Logout', style: TextStyle(color: appTheme.danger)),
                 style: OutlinedButton.styleFrom(
-                  side: const BorderSide(color: Colors.red),
+                  side: BorderSide(color: appTheme.danger),
+                  foregroundColor: appTheme.danger,
                 ),
               ),
             ),
           ],
         ],
+      ),
+    );
+  }
+
+  Widget _buildAppearanceCard(
+    BuildContext context,
+    WidgetRef ref,
+    AppearanceSettings appearance,
+    AppThemePreset selectedPreset,
+  ) {
+    final appTheme = context.appTheme;
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return Card(
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  gradient: appTheme.heroGradient,
+                  borderRadius: BorderRadius.circular(
+                    appTheme.iconContainerRadius,
+                  ),
+                ),
+                child: Icon(
+                  Icons.auto_awesome_rounded,
+                  color: colorScheme.onPrimaryContainer,
+                ),
+              ),
+              title: Text(selectedPreset.label),
+              subtitle: Text(
+                '${selectedPreset.description}\n'
+                'Fonts: ${selectedPreset.typography.displayFontFamily} / '
+                '${selectedPreset.typography.bodyFontFamily} / '
+                '${selectedPreset.typography.codeFontFamily}',
+              ),
+            ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: AppThemeCatalog.presets
+                  .map(
+                    (preset) => ChoiceChip(
+                      label: Text(preset.label),
+                      selected: appearance.presetId == preset.id,
+                      onSelected: (_) => ref
+                          .read(appearanceSettingsControllerProvider.notifier)
+                          .updatePreset(preset.id),
+                    ),
+                  )
+                  .toList(),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Theme mode',
+              style: Theme.of(
+                context,
+              ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: ThemeMode.values
+                  .map(
+                    (mode) => ChoiceChip(
+                      label: Text(_themeModeLabel(mode)),
+                      selected: appearance.themeMode == mode,
+                      onSelected: (_) => ref
+                          .read(appearanceSettingsControllerProvider.notifier)
+                          .updateThemeMode(mode),
+                    ),
+                  )
+                  .toList(),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -293,6 +390,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         );
       },
     );
+  }
+
+  String _themeModeLabel(ThemeMode mode) {
+    switch (mode) {
+      case ThemeMode.system:
+        return 'System';
+      case ThemeMode.light:
+        return 'Light';
+      case ThemeMode.dark:
+        return 'Dark';
+    }
   }
 
   void _showSyncServerDialog(BuildContext context, WidgetRef ref) {
@@ -373,20 +481,33 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               title: const Text('Default Backup Compression'),
               content: Column(
                 mainAxisSize: MainAxisSize.min,
-                children: backupCompressionModes
-                    .map(
-                      (mode) => RadioListTile<String>(
-                        value: mode,
-                        groupValue: selected,
-                        title: Text(backupCompressionLabel(mode)),
-                        subtitle: Text(mode),
-                        onChanged: (value) {
-                          if (value == null) return;
-                          setDialogState(() => selected = value);
-                        },
-                      ),
-                    )
-                    .toList(),
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: backupCompressionModes
+                        .map(
+                          (mode) => ChoiceChip(
+                            label: Text(backupCompressionLabel(mode)),
+                            selected: selected == mode,
+                            onSelected: (_) {
+                              setDialogState(() => selected = mode);
+                            },
+                          ),
+                        )
+                        .toList(),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    selected,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(
+                        context,
+                      ).colorScheme.onSurface.withValues(alpha: 0.62),
+                    ),
+                  ),
+                ],
               ),
               actions: [
                 TextButton(

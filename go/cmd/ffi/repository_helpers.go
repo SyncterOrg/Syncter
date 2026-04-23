@@ -719,10 +719,36 @@ func max(a, b int) int {
 	return b
 }
 
+func isRemoteAuthExpiredError(err error) bool {
+	if err == nil {
+		return false
+	}
+
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "invalid_grant") ||
+		strings.Contains(msg, "token expired") ||
+		strings.Contains(msg, "couldn't fetch token") ||
+		strings.Contains(msg, "could not fetch token") ||
+		strings.Contains(msg, "config reconnect")
+}
+
+func remoteAuthExpiredMessage(remoteName string) string {
+	remoteName = strings.TrimSpace(remoteName)
+	if remoteName == "" || remoteName == "local" {
+		return "cloud authentication expired; reconnect the cloud account and try again"
+	}
+	return fmt.Sprintf(
+		"cloud authentication expired for remote %q; reconnect the cloud account and try again",
+		remoteName,
+	)
+}
+
 func resticErrorMetadata(err error, preferredCode string) (string, int) {
 	switch {
 	case err == nil:
 		return preferredCode, client_adapter.ResticExitSuccess
+	case isRemoteAuthExpiredError(err):
+		return "REMOTE_AUTH_EXPIRED", client_adapter.ResticExitFailure
 	case errors.Is(err, errRepositoryNotInitialized):
 		if preferredCode == "" {
 			preferredCode = "NOT_INITIALIZED"

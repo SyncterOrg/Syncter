@@ -2,8 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'core/notifications/local_notification_service.dart';
+import 'core/theme/app_theme.dart';
+import 'core/theme/appearance_settings.dart';
 import 'features/backup/application/backup_queue_controller.dart';
 import 'features/dashboard/presentation/dashboard_screen.dart';
 import 'features/setup/presentation/setup_screen.dart';
@@ -14,25 +15,22 @@ class MyApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final appearanceAsync = ref.watch(appearanceSettingsControllerProvider);
+    final appearance =
+        appearanceAsync.asData?.value ?? AppearanceSettings.defaults;
+    final preset = AppThemeCatalog.resolve(appearance.presetId);
+
     return MaterialApp(
       title: 'Restic Client',
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF2563EB), // Modern Blue
-          brightness: Brightness.light,
-        ),
-        useMaterial3: true,
-        textTheme: GoogleFonts.interTextTheme(),
+      theme: AppThemeBuilder.build(
+        preset: preset,
+        brightness: Brightness.light,
       ),
-      darkTheme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF2563EB),
-          brightness: Brightness.dark,
-        ),
-        useMaterial3: true,
-        textTheme: GoogleFonts.interTextTheme(ThemeData.dark().textTheme),
+      darkTheme: AppThemeBuilder.build(
+        preset: preset,
+        brightness: Brightness.dark,
       ),
-      themeMode: ThemeMode.system,
+      themeMode: appearance.themeMode,
       home: const AppRoot(),
     );
   }

@@ -51,12 +51,36 @@ class OAuthTokens {
   });
 }
 
+class OAuthRefreshException implements Exception {
+  final String message;
+  final bool userInteractionRequired;
+
+  const OAuthRefreshException(
+    this.message, {
+    this.userInteractionRequired = false,
+  });
+
+  @override
+  String toString() => message;
+}
+
+class OAuthApiException implements Exception {
+  final String message;
+  final bool authRejected;
+
+  const OAuthApiException(this.message, {this.authRejected = false});
+
+  @override
+  String toString() => message;
+}
+
 // ============================================================================
 // SERVICE
 // ============================================================================
 
 class OAuthService {
   // No sync-server dependency — all network calls go to provider endpoints.
+  static const Duration silentRefreshThreshold = Duration(minutes: 5);
 
   void _log(String message) {
     debugPrint('[OAuthService] $message');
@@ -66,6 +90,132 @@ class OAuthService {
     if (value.isEmpty) return '<empty>';
     if (value.length <= visible) return value;
     return '${value.substring(0, visible)}...';
+  }
+
+  int? _parseExpiresInSeconds(dynamic raw) {
+    if (raw is int) return raw;
+    if (raw is num) return raw.toInt();
+    if (raw is String) return int.tryParse(raw.trim());
+    return null;
+  }
+
+  DateTime? _expiresAtFromResponse(Map<String, dynamic> data) {
+    final expiresIn = _parseExpiresInSeconds(data['expires_in']);
+    if (expiresIn == null || expiresIn <= 0) {
+      return null;
+    }
+    return DateTime.now().toUtc().add(Duration(seconds: expiresIn));
+  }
+
+  Map<String, dynamic>? _decodeRcloneToken(Map<String, String> config) {
+    final raw = config['token']?.trim();
+    if (raw == null || raw.isEmpty) {
+      return null;
+    }
+
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map<String, dynamic>) {
+      return null;
+    }
+    return decoded;
+  }
+
+  DateTime? _parseTokenExpiry(Map<String, dynamic>? tokenData) {
+    final raw = tokenData?['expiry'];
+    if (raw is! String || raw.trim().isEmpty) {
+      return null;
+    }
+    return DateTime.tryParse(raw.trim())?.toUtc();
+  }
+
+  bool _isUnauthorizedStatus(int statusCode) {
+    return statusCode == 401 || statusCode == 403;
+  }
+
+  String? providerForRcloneConfig(Map<String, String> config) {
+    switch (config['type']?.trim()) {
+      case 'drive':
+        return 'google';
+      case 'onedrive':
+        return 'onedrive';
+      default:
+        return null;
+    }
+  }
+
+  bool canSilentlyRefreshRcloneConfig(Map<String, String> config) {
+    final provider = providerForRcloneConfig(config);
+    if (provider == null) {
+      return false;
+    }
+
+    final refreshToken =
+        (_decodeRcloneToken(config)?['refresh_token'] as String?)?.trim();
+    return refreshToken != null && refreshToken.isNotEmpty;
+  }
+
+  bool shouldRefreshRcloneConfig(
+    Map<String, String> config, {
+    Duration threshold = silentRefreshThreshold,
+  }) {
+    if (!canSilentlyRefreshRcloneConfig(config)) {
+      return false;
+    }
+
+    final expiry = _parseTokenExpiry(_decodeRcloneToken(config));
+    if (expiry == null) {
+      return false;
+    }
+
+    return !expiry.isAfter(DateTime.now().toUtc().add(threshold));
+  }
+
+  bool shouldRefreshTokens(
+    OAuthTokens tokens, {
+    Duration threshold = silentRefreshThreshold,
+  }) {
+    final expiry = tokens.expiresAt?.toUtc();
+    if (expiry == null) {
+      return false;
+    }
+    return !expiry.isAfter(DateTime.now().toUtc().add(threshold));
+  }
+
+  OAuthTokens? tokensFromRcloneConfig(Map<String, String> config) {
+    final tokenData = _decodeRcloneToken(config);
+    final accessToken = (tokenData?['access_token'] as String?)?.trim();
+    if (accessToken == null || accessToken.isEmpty) {
+      return null;
+    }
+    final refreshToken = (tokenData?['refresh_token'] as String?)?.trim();
+    return OAuthTokens(
+      accessToken: accessToken,
+      refreshToken: refreshToken?.isNotEmpty == true ? refreshToken : null,
+      expiresAt: _parseTokenExpiry(tokenData),
+    );
+  }
+
+  Map<String, String> withTokensOnRcloneConfig(
+    Map<String, String> config,
+    OAuthTokens tokens,
+  ) {
+    final tokenData = _decodeRcloneToken(config) ?? <String, dynamic>{};
+    final currentRefreshToken = (tokenData['refresh_token'] as String?)?.trim();
+    final updatedToken = <String, dynamic>{
+      ...tokenData,
+      'access_token': tokens.accessToken,
+      'token_type':
+          (tokenData['token_type'] as String?)?.trim().isNotEmpty == true
+          ? (tokenData['token_type'] as String).trim()
+          : 'Bearer',
+      'refresh_token': tokens.refreshToken ?? currentRefreshToken ?? '',
+      'expiry': tokens.expiresAt?.toUtc().toIso8601String() ?? '',
+    };
+
+    return {
+      ...config,
+      'token': jsonEncode(updatedToken),
+    };
   }
 
   String redirectUriForProvider(String provider, {int? loopbackPort}) {
@@ -236,13 +386,7 @@ class OAuthService {
     }
 
     final data = jsonDecode(response.body) as Map<String, dynamic>;
-
-    DateTime? expiresAt;
-    if (data['expires_in'] is int) {
-      expiresAt = DateTime.now().add(
-        Duration(seconds: data['expires_in'] as int),
-      );
-    }
+    final expiresAt = _expiresAtFromResponse(data);
 
     _log(
       'Token exchange succeeded for provider=$provider '
@@ -255,6 +399,107 @@ class OAuthService {
       refreshToken: data['refresh_token'] as String?,
       expiresAt: expiresAt,
     );
+  }
+
+  Future<OAuthTokens> refreshTokens({
+    required String provider,
+    required String refreshToken,
+  }) async {
+    late String tokenEndpoint;
+    late String clientId;
+    String? clientSecret;
+
+    switch (provider) {
+      case 'google':
+        tokenEndpoint = OAuthConstants.googleTokenEndpoint;
+        clientId = OAuthConstants.googleClientId;
+        clientSecret = OAuthConstants.googleClientSecret;
+      case 'onedrive':
+        tokenEndpoint = OAuthConstants.oneDriveTokenEndpoint;
+        clientId = OAuthConstants.oneDriveClientId;
+      default:
+        throw ArgumentError('Silent refresh is not supported for: $provider');
+    }
+
+    _log(
+      'Refreshing token for provider=$provider '
+      'refresh=${_mask(refreshToken)} clientId=${_mask(clientId)}',
+    );
+
+    final response = await http
+        .post(
+          Uri.parse(tokenEndpoint),
+          headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+          body: {
+            'client_id': clientId,
+            if (clientSecret != null && clientSecret.isNotEmpty)
+              'client_secret': clientSecret,
+            'grant_type': 'refresh_token',
+            'refresh_token': refreshToken,
+          },
+        )
+        .timeout(
+          const Duration(seconds: 30),
+          onTimeout: () => throw TimeoutException(
+            'Token refresh timed out after 30 seconds',
+          ),
+        );
+
+    _log(
+      'Refresh response for provider=$provider '
+      'status=${response.statusCode} body=${response.body}',
+    );
+
+    if (response.statusCode != 200) {
+      final normalizedBody = response.body.toLowerCase();
+      throw OAuthRefreshException(
+        'Token refresh failed (${response.statusCode}): ${response.body}',
+        userInteractionRequired:
+            normalizedBody.contains('invalid_grant') ||
+            normalizedBody.contains('interaction_required') ||
+            normalizedBody.contains('invalid_client') ||
+            normalizedBody.contains('unauthorized_client'),
+      );
+    }
+
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    final expiresAt = _expiresAtFromResponse(data);
+    final nextRefreshToken = (data['refresh_token'] as String?)?.trim();
+
+    return OAuthTokens(
+      accessToken: data['access_token'] as String,
+      refreshToken: nextRefreshToken?.isNotEmpty == true
+          ? nextRefreshToken
+          : refreshToken,
+      expiresAt: expiresAt,
+    );
+  }
+
+  Future<Map<String, String>> refreshRcloneConfig(
+    Map<String, String> config,
+  ) async {
+    final provider = providerForRcloneConfig(config);
+    if (provider == null) {
+      throw const OAuthRefreshException(
+        'Silent refresh is not supported for this remote',
+      );
+    }
+
+    final tokenData = _decodeRcloneToken(config);
+    final refreshToken = (tokenData?['refresh_token'] as String?)?.trim();
+    if (refreshToken == null || refreshToken.isEmpty) {
+      throw const OAuthRefreshException(
+        'No refresh token is available for this remote',
+        userInteractionRequired: true,
+      );
+    }
+
+    final refreshed = await refreshTokens(
+      provider: provider,
+      refreshToken: refreshToken,
+    );
+
+      return withTokensOnRcloneConfig(config, refreshed);
   }
 
   // --------------------------------------------------------------------------
@@ -277,6 +522,12 @@ class OAuthService {
         );
 
     if (response.statusCode != 200) {
+      if (_isUnauthorizedStatus(response.statusCode)) {
+        throw OAuthApiException(
+          'Failed to fetch OneDrive info (${response.statusCode}): ${response.body}',
+          authRejected: true,
+        );
+      }
       throw Exception(
         'Failed to fetch OneDrive info (${response.statusCode}): '
         '${response.body}',
@@ -444,6 +695,12 @@ class OAuthService {
         );
 
     if (response.statusCode != 200) {
+      if (_isUnauthorizedStatus(response.statusCode)) {
+        throw OAuthApiException(
+          'Google Drive rejected the access token (${response.statusCode}): ${response.body}',
+          authRejected: true,
+        );
+      }
       // Non-fatal — return empty list; user can still choose root
       _log(
         'listGoogleDriveFolders returned ${response.statusCode}: ${response.body}',
@@ -481,6 +738,12 @@ class OAuthService {
         );
 
     if (response.statusCode != 200) {
+      if (_isUnauthorizedStatus(response.statusCode)) {
+        throw OAuthApiException(
+          'OneDrive rejected the access token (${response.statusCode}): ${response.body}',
+          authRejected: true,
+        );
+      }
       _log(
         'listOneDriveFolders returned ${response.statusCode}: ${response.body}',
       );
@@ -523,6 +786,12 @@ class OAuthService {
         );
 
     if (response.statusCode != 200) {
+      if (_isUnauthorizedStatus(response.statusCode)) {
+        throw OAuthApiException(
+          'Google Drive rejected the access token (${response.statusCode}): ${response.body}',
+          authRejected: true,
+        );
+      }
       throw Exception(
         'Failed to create Google Drive folder (${response.statusCode}): '
         '${response.body}',
@@ -565,6 +834,12 @@ class OAuthService {
         );
 
     if (response.statusCode != 201 && response.statusCode != 200) {
+      if (_isUnauthorizedStatus(response.statusCode)) {
+        throw OAuthApiException(
+          'OneDrive rejected the access token (${response.statusCode}): ${response.body}',
+          authRejected: true,
+        );
+      }
       throw Exception(
         'Failed to create OneDrive folder (${response.statusCode}): '
         '${response.body}',

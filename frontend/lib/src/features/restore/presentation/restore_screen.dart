@@ -1,7 +1,12 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/utils/transfer_formatters.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../dashboard/application/snapshot_version_controller.dart';
 import '../../dashboard/data/repository_config_service.dart';
+import '../../dashboard/domain/extract_progress.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../application/restore_controller.dart';
 
@@ -66,6 +71,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
 
   Widget _destinationPickerField(bool isLoading) {
     final cs = Theme.of(context).colorScheme;
+    final appTheme = context.appTheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -90,7 +96,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: _destController.text.trim().isEmpty
-                    ? cs.onSurface.withValues(alpha: 0.55)
+                    ? cs.onSurface.withValues(alpha: appTheme.mutedLow)
                     : cs.onSurface,
               ),
             ),
@@ -135,13 +141,21 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
           .setSelectedRepositoryId(repository.id);
       ref.invalidate(availableSnapshotsProvider);
 
-      await ref
-          .read(restoreControllerProvider.notifier)
-          .performRestore(
-            _selectedSnapshotId!,
-            _destController.text,
-            _passwordController.text,
-          );
+      final progressController = ref.read(
+        extractProgressControllerProvider.notifier,
+      );
+      progressController.startPolling();
+      try {
+        await ref
+            .read(restoreControllerProvider.notifier)
+            .performRestore(
+              _selectedSnapshotId!,
+              _destController.text,
+              _passwordController.text,
+            );
+      } finally {
+        progressController.stopPolling();
+      }
 
       if (mounted && ref.read(restoreControllerProvider).hasError == false) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -174,10 +188,13 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(restoreControllerProvider);
+    final progress = ref.watch(extractProgressControllerProvider);
+    final transferSpeed = ref.watch(extractTransferSpeedProvider);
     final isLoading = state.isLoading;
     final snapshotsAsync = ref.watch(availableSnapshotsProvider);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final appTheme = context.appTheme;
 
     ref.listen<AsyncValue>(restoreControllerProvider, (prev, next) {
       if (next.hasError) {
@@ -203,12 +220,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
               Container(
                 padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      colorScheme.tertiary.withValues(alpha: 0.1),
-                      colorScheme.primary.withValues(alpha: 0.05),
-                    ],
-                  ),
+                  gradient: appTheme.heroGradient,
                   borderRadius: BorderRadius.circular(16),
                 ),
                 child: Row(
@@ -236,7 +248,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
                                 : 'Repository: ${_resolvedRepository!.name}',
                             style: TextStyle(
                               color: colorScheme.onSurface.withValues(
-                                alpha: 0.6,
+                                alpha: appTheme.mutedMedium,
                               ),
                               fontSize: 13,
                             ),
@@ -280,12 +292,12 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
                   child: LinearProgressIndicator(),
                 ),
                 error: (err, stack) => Card(
-                  color: colorScheme.errorContainer,
+                  color: appTheme.dangerSurface,
                   child: Padding(
                     padding: const EdgeInsets.all(12),
                     child: Text(
                       'Error loading snapshots: $err',
-                      style: TextStyle(color: colorScheme.onErrorContainer),
+                      style: TextStyle(color: appTheme.danger),
                     ),
                   ),
                 ),
@@ -328,6 +340,14 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
               ),
               const SizedBox(height: 32),
 
+              if (isLoading) ...[
+                _RestoreProgressCard(
+                  progress: progress,
+                  transferSpeed: transferSpeed,
+                ),
+                const SizedBox(height: 20),
+              ],
+
               // Submit
               FilledButton.icon(
                 onPressed: isLoading ? null : _submit,
@@ -352,6 +372,81 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _RestoreProgressCard extends StatelessWidget {
+  final ExtractProgress progress;
+  final double transferSpeed;
+
+  const _RestoreProgressCard({
+    required this.progress,
+    required this.transferSpeed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final summaryParts = <String>[];
+
+    if (progress.bytesTotal > 0) {
+      summaryParts.add(
+        '${TransferFormatters.formatBytes(progress.bytesWritten)} / ${TransferFormatters.formatBytes(progress.bytesTotal)}',
+      );
+    } else if (progress.bytesWritten > 0) {
+      summaryParts.add(TransferFormatters.formatBytes(progress.bytesWritten));
+    }
+    if (progress.filesTotal > 0) {
+      summaryParts.add('${progress.filesFinished}/${progress.filesTotal} files');
+    }
+    if (transferSpeed > 0) {
+      summaryParts.add(TransferFormatters.formatRate(transferSpeed));
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: cs.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Restore Progress',
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            progress.bytesTotal > 0
+                ? '${TransferFormatters.formatPercent(progress.fraction)} complete'
+                : 'Preparing restore...',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: cs.onSurface.withValues(alpha: 0.68),
+            ),
+          ),
+          const SizedBox(height: 12),
+          LinearProgressIndicator(
+            value: progress.bytesTotal > 0 ? progress.fraction : null,
+            minHeight: 8,
+            borderRadius: BorderRadius.circular(999),
+          ),
+          if (summaryParts.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(
+              summaryParts.join(' • '),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: cs.onSurface.withValues(alpha: 0.72),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

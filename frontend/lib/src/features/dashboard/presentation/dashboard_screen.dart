@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/theme/app_theme.dart';
 import '../application/repository_browser_controller.dart';
 import '../data/repository_config_service.dart';
 import '../domain/repository_config.dart';
@@ -21,6 +22,7 @@ class DashboardScreen extends ConsumerWidget {
     );
     final selectedRepositoryId = ref.watch(selectedRepositoryIdProvider);
     final theme = Theme.of(context);
+    final appTheme = context.appTheme;
     final colorScheme = theme.colorScheme;
 
     repositoriesAsync.whenData((repositories) {
@@ -55,23 +57,17 @@ class DashboardScreen extends ConsumerWidget {
             SliverAppBar(
               expandedHeight: 148,
               pinned: true,
-              foregroundColor: Colors.white,
+              foregroundColor: colorScheme.onSurface,
               flexibleSpace: FlexibleSpaceBar(
                 title: Text(
                   'Hello, ${userAsync.value?.name ?? 'User'}!',
-                  style: const TextStyle(
+                  style: theme.textTheme.titleLarge?.copyWith(
                     fontWeight: FontWeight.w700,
-                    color: Colors.white,
+                    color: colorScheme.onSurface,
                   ),
                 ),
                 background: Container(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [colorScheme.primary, colorScheme.tertiary],
-                    ),
-                  ),
+                  decoration: BoxDecoration(gradient: appTheme.heroGradient),
                 ),
               ),
               actions: [
@@ -247,6 +243,7 @@ class _RepositoryCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final appTheme = context.appTheme;
     final colorScheme = theme.colorScheme;
     final isRouteCurrent = ModalRoute.of(context)?.isCurrent ?? true;
     final statsAsync = isSelected && isRouteCurrent
@@ -258,19 +255,23 @@ class _RepositoryCard extends ConsumerWidget {
       duration: const Duration(milliseconds: 180),
       decoration: BoxDecoration(
         color: isSelected
-            ? colorScheme.primaryContainer.withValues(alpha: 0.4)
-            : colorScheme.surface,
+            ? colorScheme.primary.withValues(alpha: 0.14)
+            : colorScheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(24),
         border: Border.all(
           color: isSelected
-              ? colorScheme.primary.withValues(alpha: 0.45)
-              : colorScheme.outlineVariant.withValues(alpha: 0.45),
+              ? colorScheme.primary.withValues(
+                  alpha: appTheme.strongBorderOpacity,
+                )
+              : colorScheme.outlineVariant.withValues(
+                  alpha: appTheme.borderOpacity,
+                ),
         ),
         boxShadow: [
           BoxShadow(
-            color: colorScheme.shadow.withValues(alpha: 0.05),
-            blurRadius: 12,
-            offset: const Offset(0, 6),
+            color: colorScheme.shadow.withValues(alpha: 0.14),
+            blurRadius: 18,
+            offset: const Offset(0, 10),
           ),
         ],
       ),
@@ -289,16 +290,18 @@ class _RepositoryCard extends ConsumerWidget {
                     height: 48,
                     decoration: BoxDecoration(
                       color: isSelected
-                          ? colorScheme.primary
+                          ? colorScheme.primary.withValues(alpha: 0.18)
                           : colorScheme.surfaceContainerHigh,
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: BorderRadius.circular(
+                        appTheme.iconContainerRadius,
+                      ),
                     ),
                     child: Icon(
                       isLocal
                           ? Icons.storage_rounded
                           : Icons.cloud_done_rounded,
                       color: isSelected
-                          ? colorScheme.onPrimary
+                          ? colorScheme.primary
                           : colorScheme.primary,
                     ),
                   ),
@@ -324,13 +327,15 @@ class _RepositoryCard extends ConsumerWidget {
                                   vertical: 6,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: colorScheme.primary,
+                                  color: colorScheme.primary.withValues(
+                                    alpha: 0.16,
+                                  ),
                                   borderRadius: BorderRadius.circular(999),
                                 ),
                                 child: Text(
                                   'Selected',
                                   style: theme.textTheme.labelSmall?.copyWith(
-                                    color: colorScheme.onPrimary,
+                                    color: colorScheme.primary,
                                     fontWeight: FontWeight.w700,
                                   ),
                                 ),
@@ -344,7 +349,7 @@ class _RepositoryCard extends ConsumerWidget {
                               : 'Remote ${repository.type}',
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: colorScheme.onSurface.withValues(
-                              alpha: 0.62,
+                              alpha: appTheme.mutedMedium,
                             ),
                           ),
                         ),
@@ -358,8 +363,8 @@ class _RepositoryCard extends ConsumerWidget {
                 repository.path,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontFamily: 'monospace',
+                style: context.codeTextStyle(
+                  theme.textTheme.bodyMedium,
                   color: colorScheme.onSurface.withValues(alpha: 0.76),
                 ),
               ),
@@ -401,7 +406,7 @@ class _RepositoryCard extends ConsumerWidget {
                   error: (_, _) => Text(
                     'Repository stats unavailable',
                     style: theme.textTheme.bodySmall?.copyWith(
-                      color: colorScheme.error,
+                      color: appTheme.danger,
                     ),
                   ),
                 ),
@@ -444,16 +449,29 @@ class _MetricChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final appTheme = context.appTheme;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerLow,
+        color: colorScheme.surfaceContainer,
         borderRadius: BorderRadius.circular(14),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 16, color: colorScheme.primary),
+          Container(
+            width: 24,
+            height: 24,
+            decoration: BoxDecoration(
+              color: colorScheme.primary.withValues(
+                alpha: appTheme.iconContainerOpacity,
+              ),
+              borderRadius: BorderRadius.circular(
+                appTheme.iconContainerRadius - 6,
+              ),
+            ),
+            child: Icon(icon, size: 14, color: colorScheme.primary),
+          ),
           const SizedBox(width: 8),
           Text(label),
         ],
@@ -504,7 +522,7 @@ class _RepositorySkeletonCard extends StatelessWidget {
     return Container(
       height: 210,
       decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerLow,
+        color: colorScheme.surfaceContainer,
         borderRadius: BorderRadius.circular(24),
       ),
     );
@@ -519,10 +537,11 @@ class _EmptyRepositoryState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final appTheme = context.appTheme;
     return Container(
       padding: const EdgeInsets.all(28),
       decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerLow,
+        color: colorScheme.surfaceContainer,
         borderRadius: BorderRadius.circular(24),
       ),
       child: Column(
@@ -544,7 +563,9 @@ class _EmptyRepositoryState extends StatelessWidget {
             'Add a repository to browse snapshots, run backups, and restore data.',
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              color: colorScheme.onSurface.withValues(alpha: 0.62),
+              color: colorScheme.onSurface.withValues(
+                alpha: appTheme.mutedMedium,
+              ),
             ),
           ),
           const SizedBox(height: 20),

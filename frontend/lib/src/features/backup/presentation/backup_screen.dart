@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/ffi/repository.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../../settings/data/backup_defaults_service.dart';
@@ -445,6 +446,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final theme = Theme.of(context);
+    final appTheme = context.appTheme;
     final isLoading = _submitting;
     final inclusionSummary = _buildInclusionSummary();
     final effectiveExclusions = _buildEffectiveExclusionSummary();
@@ -464,12 +466,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
               Container(
                 padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      cs.primary.withValues(alpha: 0.1),
-                      cs.tertiary.withValues(alpha: 0.05),
-                    ],
-                  ),
+                  gradient: appTheme.heroGradient,
                   borderRadius: BorderRadius.circular(16),
                 ),
                 child: Row(
@@ -492,7 +489,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                                 ? 'Build a backup set with multiple sources, filters, and tags.'
                                 : 'Target repository: ${_resolvedRepository!.name}',
                             style: TextStyle(
-                              color: cs.onSurface.withValues(alpha: 0.6),
+                              color: cs.onSurface.withValues(
+                                alpha: appTheme.mutedMedium,
+                              ),
                               fontSize: 13,
                             ),
                           ),
@@ -1048,13 +1047,16 @@ class _SectionCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final theme = Theme.of(context);
+    final appTheme = context.appTheme;
 
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: cs.surfaceContainerLow,
+        color: cs.surfaceContainer,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: cs.outlineVariant),
+        border: Border.all(
+          color: cs.outlineVariant.withValues(alpha: appTheme.borderOpacity),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1084,9 +1086,10 @@ class _SectionCard extends StatelessWidget {
                     const SizedBox(height: 4),
                     Text(
                       subtitle,
-                      style: TextStyle(
-                        color: cs.onSurface.withValues(alpha: 0.65),
-                        fontSize: 12,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: cs.onSurface.withValues(
+                          alpha: appTheme.mutedMedium,
+                        ),
                       ),
                     ),
                   ],
@@ -1118,9 +1121,12 @@ class _ChipList extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     if (values.isEmpty) {
+      final appTheme = context.appTheme;
       return Text(
         emptyLabel,
-        style: TextStyle(color: cs.onSurface.withValues(alpha: 0.6)),
+        style: TextStyle(
+          color: cs.onSurface.withValues(alpha: appTheme.mutedMedium),
+        ),
       );
     }
 
@@ -1243,6 +1249,7 @@ class _SummaryGroup extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final theme = Theme.of(context);
+    final appTheme = context.appTheme;
     final hasEntries = entries.isNotEmpty;
 
     return Column(
@@ -1267,10 +1274,12 @@ class _SummaryGroup extends StatelessWidget {
                       vertical: 8,
                     ),
                     decoration: BoxDecoration(
-                      color: cs.surfaceContainerHighest,
+                      color: cs.surfaceContainerHigh,
                       borderRadius: BorderRadius.circular(999),
                       border: Border.all(
-                        color: cs.outlineVariant.withValues(alpha: 0.8),
+                        color: cs.outlineVariant.withValues(
+                          alpha: appTheme.strongBorderOpacity,
+                        ),
                       ),
                     ),
                     child: Text(
@@ -1287,7 +1296,7 @@ class _SummaryGroup extends StatelessWidget {
           Text(
             emptyLabel ?? 'Nothing configured.',
             style: theme.textTheme.bodyMedium?.copyWith(
-              color: cs.onSurface.withValues(alpha: 0.62),
+              color: cs.onSurface.withValues(alpha: appTheme.mutedMedium),
             ),
           ),
       ],
@@ -1356,15 +1365,16 @@ class _InfoIconButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final appTheme = context.appTheme;
     return IconButton(
       onPressed: onPressed,
       tooltip: isOpen ? 'Hide info' : 'Show info',
       visualDensity: VisualDensity.compact,
       style: IconButton.styleFrom(
         backgroundColor: isOpen
-            ? cs.secondaryContainer
-            : cs.surfaceContainerHighest,
-        foregroundColor: isOpen ? cs.onSecondaryContainer : cs.primary,
+            ? cs.primary.withValues(alpha: appTheme.iconContainerOpacity)
+            : cs.surfaceContainerHigh,
+        foregroundColor: isOpen ? cs.primary : cs.primary,
       ),
       icon: Icon(
         isOpen ? Icons.info_rounded : Icons.info_outline_rounded,
@@ -1394,14 +1404,15 @@ class _InlineInfoNote extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final appTheme = context.appTheme;
     final background = tone == _InlineInfoTone.warning
-        ? cs.errorContainer.withValues(alpha: 0.65)
+        ? appTheme.warningSurface
         : cs.secondaryContainer.withValues(alpha: compact ? 0.5 : 0.7);
     final borderColor = tone == _InlineInfoTone.warning
-        ? cs.error.withValues(alpha: 0.35)
+        ? appTheme.warning.withValues(alpha: 0.35)
         : cs.secondary.withValues(alpha: 0.25);
     final foreground = tone == _InlineInfoTone.warning
-        ? cs.onErrorContainer
+        ? appTheme.warning
         : cs.onSecondaryContainer;
 
     return Container(
@@ -1421,7 +1432,7 @@ class _InlineInfoNote extends StatelessWidget {
             width: compact ? 28 : 32,
             height: compact ? 28 : 32,
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.4),
+              color: cs.surface.withValues(alpha: 0.45),
               borderRadius: BorderRadius.circular(10),
             ),
             child: Icon(icon, size: compact ? 16 : 18, color: foreground),

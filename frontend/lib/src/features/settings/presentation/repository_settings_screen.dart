@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/theme/app_theme.dart';
 import '../../../core/ffi/repository.dart';
 import '../../dashboard/application/repository_browser_controller.dart';
 import '../../dashboard/data/repository_config_service.dart';
@@ -36,6 +37,7 @@ class _RepositorySettingsScreenState
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final appTheme = context.appTheme;
     final colorScheme = theme.colorScheme;
     final repository = _repository;
     final isLocal = repository.type == 'local';
@@ -88,11 +90,11 @@ class _RepositorySettingsScreenState
                             const SizedBox(height: 4),
                             Text(
                               repository.path,
-                              style: theme.textTheme.bodyMedium?.copyWith(
+                              style: context.codeTextStyle(
+                                theme.textTheme.bodyMedium,
                                 color: colorScheme.onSurface.withValues(
                                   alpha: 0.68,
                                 ),
-                                fontFamily: 'monospace',
                               ),
                             ),
                           ],
@@ -167,8 +169,8 @@ class _RepositorySettingsScreenState
                     color: _healthResult == null
                         ? null
                         : (_healthResult == 'healthy'
-                              ? Colors.green
-                              : Colors.orange),
+                              ? appTheme.success
+                              : appTheme.warning),
                   ),
                   title: const Text('Repository Health Check'),
                   subtitle: Text(
@@ -191,7 +193,7 @@ class _RepositorySettingsScreenState
                 ListTile(
                   leading: Icon(
                     Icons.cleaning_services_outlined,
-                    color: _pruneResult != null ? Colors.green : null,
+                    color: _pruneResult != null ? appTheme.success : null,
                   ),
                   title: const Text('Prune Unused Data'),
                   subtitle: Text(
@@ -405,26 +407,39 @@ class _RepositorySettingsScreenState
               title: const Text('Repository Compression Default'),
               content: Column(
                 mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  RadioListTile<String>(
-                    value: '',
-                    groupValue: selected,
-                    title: const Text('Use global default'),
-                    subtitle: Text(backupCompressionLabel(globalCompression)),
-                    onChanged: (value) {
-                      setDialogState(() => selected = value ?? '');
-                    },
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      ChoiceChip(
+                        label: const Text('Use global default'),
+                        selected: selected.isEmpty,
+                        onSelected: (_) {
+                          setDialogState(() => selected = '');
+                        },
+                      ),
+                      ...backupCompressionModes.map(
+                        (mode) => ChoiceChip(
+                          label: Text(backupCompressionLabel(mode)),
+                          selected: selected == mode,
+                          onSelected: (_) {
+                            setDialogState(() => selected = mode);
+                          },
+                        ),
+                      ),
+                    ],
                   ),
-                  ...backupCompressionModes.map(
-                    (mode) => RadioListTile<String>(
-                      value: mode,
-                      groupValue: selected,
-                      title: Text(backupCompressionLabel(mode)),
-                      subtitle: Text(mode),
-                      onChanged: (value) {
-                        if (value == null) return;
-                        setDialogState(() => selected = value);
-                      },
+                  const SizedBox(height: 12),
+                  Text(
+                    selected.isEmpty
+                        ? 'Using global default: ${backupCompressionLabel(globalCompression)}'
+                        : selected,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(
+                        context,
+                      ).colorScheme.onSurface.withValues(alpha: 0.62),
                     ),
                   ),
                 ],

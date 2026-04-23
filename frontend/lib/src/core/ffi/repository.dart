@@ -2,6 +2,9 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+
+import '../../features/dashboard/data/repository_config_service.dart';
+import '../../features/setup/data/oauth_service.dart';
 import 'bridge.dart';
 
 part 'repository.g.dart';
@@ -182,6 +185,15 @@ class BackupProgress {
     totalBytes: totalBytes ?? this.totalBytes,
     bytesDone: bytesDone ?? this.bytesDone,
   );
+
+  bool get hasByteProgress => totalBytes > 0 || bytesDone > 0;
+
+  bool get hasFileProgress => totalFiles > 0 || filesDone > 0;
+
+  double get bytesPerSecond {
+    if (secondsElapsed <= 0 || bytesDone <= 0) return 0;
+    return bytesDone / secondsElapsed;
+  }
 }
 
 abstract final class ResticExitCode {
@@ -236,6 +248,9 @@ class FfiException implements Exception {
       code == 'INCOMPLETE_SOURCE_DATA' ||
       exitCode == ResticExitCode.incompleteSourceData;
 
+  bool get isRemoteAuthExpired =>
+      code == 'REMOTE_AUTH_EXPIRED' || _looksLikeExpiredRemoteAuth(message);
+
   @override
   String toString() {
     final labels = <String>[];
@@ -252,6 +267,25 @@ int? _parseExitCode(dynamic raw) {
   return null;
 }
 
+bool _looksLikeExpiredRemoteAuth(String? message) {
+  final normalized = message?.trim().toLowerCase();
+  if (normalized == null || normalized.isEmpty) {
+    return false;
+  }
+  return normalized.contains('invalid_grant') ||
+      normalized.contains('token expired') ||
+      normalized.contains("couldn't fetch token") ||
+      normalized.contains('could not fetch token') ||
+      normalized.contains('config reconnect');
+}
+
+String? _normalizedFfiErrorCode(String? code, String? message) {
+  if (code == 'REMOTE_AUTH_EXPIRED' || _looksLikeExpiredRemoteAuth(message)) {
+    return 'REMOTE_AUTH_EXPIRED';
+  }
+  return code;
+}
+
 void _require(Map<String, dynamic> result, String context) {
   final hasExitCode = result.containsKey('exit_code');
   final exitCode = _parseExitCode(result['exit_code']);
@@ -265,8 +299,13 @@ void _require(Map<String, dynamic> result, String context) {
 
   if (result['success'] != true || exitCodeIndicatesFailure) {
     final rawMessage = (result['error'] as String?)?.trim();
-    final code = result['code'] as String?;
-    final message = rawMessage?.isNotEmpty == true
+    final code = _normalizedFfiErrorCode(
+      result['code'] as String?,
+      rawMessage,
+    );
+    final message = code == 'REMOTE_AUTH_EXPIRED'
+        ? 'Cloud authentication expired. Reconnect the cloud account and try again.'
+        : rawMessage?.isNotEmpty == true
         ? rawMessage!
         : hasMalformedExitCode
         ? '$context failed (unexpected restic exit code: ${result['exit_code']})'
@@ -283,9 +322,14 @@ void _repoLog(String message) {
 }
 
 class FFIRepository {
+  FFIRepository(this._oauthService, this._repositoryConfigService);
+
+  final OAuthService _oauthService;
+  final RepositoryConfigService _repositoryConfigService;
   String? _connectedRemote;
   String? _connectedPath;
-  final Map<String, String> _restoredRemoteConfigs = {};
+  final Map<String, String> _registeredRemoteConfigs = {};
+  final Map<String, String> _effectiveRemoteConfigs = {};
 
   bool isConnectedTo(String remote, String path) {
     return _connectedRemote == remote.trim() && _connectedPath == path.trim();
@@ -303,10 +347,20 @@ class FFIRepository {
     final stopwatch = Stopwatch()..start();
     final normalizedRemote = remote.trim();
     final normalizedPath = path.trim();
+    final callerConfig = serializedRemoteConfig?.trim();
+    final cachedConfig = _effectiveRemoteConfigs[normalizedRemote];
+    var effectiveConfig = cachedConfig ?? callerConfig;
+
+    effectiveConfig = await _refreshRemoteConfigIfNeeded(
+      remote: normalizedRemote,
+      path: normalizedPath,
+      serializedRemoteConfig: effectiveConfig,
+      forceRefresh: false,
+    );
 
     await _restoreRemoteConfigIfNeeded(
       normalizedRemote,
-      serializedRemoteConfig,
+      effectiveConfig,
     );
 
     if (isConnectedTo(normalizedRemote, normalizedPath)) {
@@ -316,13 +370,130 @@ class FFIRepository {
       return;
     }
 
-    final result = await FFIBridge.connect(normalizedRemote, normalizedPath);
-    _require(result, 'connect');
+    try {
+      final result = await FFIBridge.connect(normalizedRemote, normalizedPath);
+      _require(result, 'connect');
+    } on FfiException catch (error) {
+      if (!error.isRemoteAuthExpired ||
+          effectiveConfig == null ||
+          effectiveConfig.isEmpty) {
+        rethrow;
+      }
+
+      final refreshedConfig = await _refreshRemoteConfigIfNeeded(
+        remote: normalizedRemote,
+        path: normalizedPath,
+        serializedRemoteConfig: effectiveConfig,
+        forceRefresh: true,
+      );
+
+      if (refreshedConfig == null || refreshedConfig == effectiveConfig) {
+        rethrow;
+      }
+
+      await _restoreRemoteConfigIfNeeded(normalizedRemote, refreshedConfig);
+      final retry = await FFIBridge.connect(normalizedRemote, normalizedPath);
+      _require(retry, 'connect');
+      effectiveConfig = refreshedConfig;
+    }
+
     _connectedRemote = normalizedRemote;
     _connectedPath = normalizedPath;
     _repoLog(
       'connect remote=$normalizedRemote path=$normalizedPath elapsed=${stopwatch.elapsedMilliseconds}ms',
     );
+  }
+
+  Future<String?> _refreshRemoteConfigIfNeeded({
+    required String remote,
+    required String path,
+    required String? serializedRemoteConfig,
+    required bool forceRefresh,
+  }) async {
+    final raw = serializedRemoteConfig?.trim();
+    if (raw == null || raw.isEmpty) {
+      return raw;
+    }
+
+    final config = _decodeSerializedRemoteConfig(raw);
+    if (config == null) {
+      return raw;
+    }
+
+    final shouldRefresh = forceRefresh
+        ? _oauthService.canSilentlyRefreshRcloneConfig(config)
+        : _oauthService.shouldRefreshRcloneConfig(config);
+    if (!shouldRefresh) {
+      _effectiveRemoteConfigs[remote] = raw;
+      return raw;
+    }
+
+    try {
+      final refreshedConfig = await _oauthService.refreshRcloneConfig(config);
+      final refreshedRaw = jsonEncode(refreshedConfig);
+      _effectiveRemoteConfigs[remote] = refreshedRaw;
+      await _persistRefreshedRemoteConfig(
+        remote: remote,
+        path: path,
+        serializedRemoteConfig: refreshedRaw,
+      );
+      _repoLog(
+        'silent refresh applied remote=$remote force=$forceRefresh keys=${refreshedConfig.length}',
+      );
+      return refreshedRaw;
+    } on OAuthRefreshException catch (error) {
+      _repoLog(
+        'silent refresh unavailable remote=$remote force=$forceRefresh requires_ui=${error.userInteractionRequired} error=$error',
+      );
+      if (forceRefresh) {
+        throw const FfiException(
+          'Cloud authentication expired. Reconnect the cloud account and try again.',
+          code: 'REMOTE_AUTH_EXPIRED',
+        );
+      }
+      return raw;
+    } catch (error) {
+      _repoLog(
+        'silent refresh failed remote=$remote force=$forceRefresh error=$error',
+      );
+      if (forceRefresh) {
+        throw const FfiException(
+          'Cloud authentication expired. Reconnect the cloud account and try again.',
+          code: 'REMOTE_AUTH_EXPIRED',
+        );
+      }
+      return raw;
+    }
+  }
+
+  Future<void> _persistRefreshedRemoteConfig({
+    required String remote,
+    required String path,
+    required String serializedRemoteConfig,
+  }) async {
+    final updated = await _repositoryConfigService.updateRcloneConfigForLocation(
+      remoteName: remote,
+      path: path,
+      rcloneConfig: serializedRemoteConfig,
+    );
+    _repoLog('persist refreshed config remote=$remote path=$path updated=$updated');
+  }
+
+  Map<String, String>? _decodeSerializedRemoteConfig(String raw) {
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map<String, dynamic>) {
+      return null;
+    }
+
+    final config = <String, String>{};
+    for (final entry in decoded.entries) {
+      final value = entry.value;
+      if (value == null) {
+        continue;
+      }
+      config[entry.key] = value.toString();
+    }
+    return config.isEmpty ? null : config;
   }
 
   Future<void> _restoreRemoteConfigIfNeeded(
@@ -338,35 +509,23 @@ class FFIRepository {
       return;
     }
 
-    if (_restoredRemoteConfigs[remote] == raw) {
+    _effectiveRemoteConfigs[remote] = raw;
+
+    if (_registeredRemoteConfigs[remote] == raw) {
       _repoLog('registerRemote unchanged remote=$remote');
       return;
     }
 
-    final decoded = jsonDecode(raw);
-    if (decoded is! Map<String, dynamic>) {
+    final config = _decodeSerializedRemoteConfig(raw);
+    if (config == null) {
       throw const FfiException(
         'Stored rclone config is invalid',
         code: 'INVALID_RCLONE_CONFIG',
       );
     }
 
-    final config = <String, String>{};
-    for (final entry in decoded.entries) {
-      final value = entry.value;
-      if (value == null) continue;
-      config[entry.key] = value.toString();
-    }
-
-    if (config.isEmpty) {
-      throw const FfiException(
-        'Stored rclone config is empty',
-        code: 'INVALID_RCLONE_CONFIG',
-      );
-    }
-
     await FFIBridge.registerRemote(remote, config);
-    _restoredRemoteConfigs[remote] = raw;
+    _registeredRemoteConfigs[remote] = raw;
     _repoLog('registerRemote restored remote=$remote keys=${config.length}');
   }
 
@@ -496,6 +655,9 @@ class FFIRepository {
   ) async {
     final result = await FFIBridge.registerRemote(remoteName, config);
     _require(result, 'registerRemote');
+    final serialized = jsonEncode(config);
+    _effectiveRemoteConfigs[remoteName] = serialized;
+    _registeredRemoteConfigs[remoteName] = serialized;
   }
 
   // ── iCloud Drive authentication ────────────────────────────────────────────
@@ -667,5 +829,8 @@ class FFIRepository {
 
 @Riverpod(keepAlive: true)
 FFIRepository ffiRepository(Ref ref) {
-  return FFIRepository();
+  return FFIRepository(
+    ref.watch(oAuthServiceProvider),
+    ref.watch(repositoryConfigServiceProvider),
+  );
 }

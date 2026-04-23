@@ -370,7 +370,7 @@ class RepositoryMetadataStore {
                 ? table.path.equals(normalizedPath) |
                       table.path.like(
                         '${_escapeLike(normalizedPath)}/%',
-                        escapeChar: r'\\',
+                        escapeChar: '\\',
                       )
                 : table.path.equals(normalizedPath),
           ))

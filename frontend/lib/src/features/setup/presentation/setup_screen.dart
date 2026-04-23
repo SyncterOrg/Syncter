@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../dashboard/presentation/dashboard_screen.dart';
 import 'package:uuid/uuid.dart';
 import '../../dashboard/domain/repository_config.dart';
@@ -11,7 +14,14 @@ import '../application/oauth_controller.dart';
 // ── Root screen ───────────────────────────────────────────────────────────────
 
 class SetupScreen extends ConsumerStatefulWidget {
-  const SetupScreen({super.key});
+  final RepositoryConfig? reconnectRepository;
+  final String? reconnectPassword;
+
+  const SetupScreen({
+    super.key,
+    this.reconnectRepository,
+    this.reconnectPassword,
+  });
 
   @override
   ConsumerState<SetupScreen> createState() => _SetupScreenState();
@@ -20,6 +30,32 @@ class SetupScreen extends ConsumerStatefulWidget {
 class _SetupScreenState extends ConsumerState<SetupScreen> {
   String? _activeMode; // null | 'create' | 'connect'
   bool _handledOAuthCompletion = false;
+  bool _startedReconnect = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final reconnectRepository = widget.reconnectRepository;
+    if (reconnectRepository == null) {
+      return;
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _startedReconnect) {
+        return;
+      }
+      _startedReconnect = true;
+      unawaited(
+        ref
+            .read(oAuthControllerProvider.notifier)
+            .startReconnect(
+              repository: reconnectRepository,
+              password:
+                  widget.reconnectPassword ?? reconnectRepository.password,
+            ),
+      );
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -44,6 +80,24 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
           return;
         }
         ref.read(oAuthControllerProvider.notifier).cancel();
+        final reconnectRepository = widget.reconnectRepository;
+        if (reconnectRepository != null) {
+          final repositoryConfigService = ref.read(
+            repositoryConfigServiceProvider,
+          );
+          Future<void>(() async {
+            final updated =
+                await repositoryConfigService.getRepository(
+                  reconnectRepository.id,
+                ) ??
+                reconnectRepository;
+            if (!mounted) {
+              return;
+            }
+            navigator.pop(updated);
+          });
+          return;
+        }
         navigator.pushReplacement(
           MaterialPageRoute(builder: (_) => const DashboardScreen()),
         );
@@ -70,6 +124,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
 
   Widget _buildBody(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final appTheme = context.appTheme;
 
     return CustomScrollView(
       slivers: [
@@ -89,12 +144,12 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
               Container(
                 padding: const EdgeInsets.all(5),
                 decoration: BoxDecoration(
-                  gradient: LinearGradient(colors: [cs.primary, cs.tertiary]),
+                  gradient: appTheme.heroGradient,
                   borderRadius: BorderRadius.circular(7),
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.backup_rounded,
-                  color: Colors.white,
+                  color: cs.onPrimary,
                   size: 16,
                 ),
               ),
@@ -240,17 +295,9 @@ class _HeroHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final appTheme = context.appTheme;
     return Container(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            cs.primary.withValues(alpha: 0.13),
-            cs.tertiary.withValues(alpha: 0.06),
-          ],
-        ),
-      ),
+      decoration: BoxDecoration(gradient: appTheme.heroGradient),
       child: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
@@ -259,11 +306,7 @@ class _HeroHeader extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [cs.primary, cs.tertiary],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
+                  gradient: appTheme.heroGradient,
                   borderRadius: BorderRadius.circular(16),
                   boxShadow: [
                     BoxShadow(
@@ -273,9 +316,9 @@ class _HeroHeader extends StatelessWidget {
                     ),
                   ],
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.backup_rounded,
-                  color: Colors.white,
+                  color: cs.onPrimary,
                   size: 30,
                 ),
               ),
@@ -325,12 +368,13 @@ class _SectionLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final appTheme = context.appTheme;
     return Row(
       children: [
         Container(
           padding: const EdgeInsets.all(7),
           decoration: BoxDecoration(
-            color: cs.primaryContainer,
+            color: cs.primary.withValues(alpha: appTheme.iconContainerOpacity),
             borderRadius: BorderRadius.circular(9),
           ),
           child: Icon(icon, size: 15, color: cs.primary),
@@ -379,8 +423,9 @@ class _ProviderCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final appTheme = context.appTheme;
     return Material(
-      color: cs.surface,
+      color: cs.surfaceContainer,
       borderRadius: BorderRadius.circular(16),
       child: InkWell(
         onTap: onConnect,
@@ -397,14 +442,12 @@ class _ProviderCard extends StatelessWidget {
                 width: 48,
                 height: 48,
                 decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: gradientColors
-                        .map((c) => c.withValues(alpha: 0.14))
-                        .toList(),
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
+                  color: iconColor.withValues(
+                    alpha: appTheme.iconContainerOpacity,
                   ),
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(
+                    appTheme.iconContainerRadius,
+                  ),
                 ),
                 child: Icon(icon, color: iconColor, size: 24),
               ),
@@ -465,15 +508,20 @@ class _ModeCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final appTheme = context.appTheme;
     return AnimatedContainer(
       duration: const Duration(milliseconds: 200),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: isSelected ? iconColor : cs.outlineVariant,
+          color: isSelected
+              ? iconColor
+              : cs.outlineVariant.withValues(alpha: appTheme.borderOpacity),
           width: isSelected ? 2 : 1,
         ),
-        color: isSelected ? iconColor.withValues(alpha: 0.06) : cs.surface,
+        color: isSelected
+            ? iconColor.withValues(alpha: 0.08)
+            : cs.surfaceContainer,
       ),
       child: Material(
         color: Colors.transparent,
@@ -489,8 +537,12 @@ class _ModeCard extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: iconColor.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(10),
+                    color: iconColor.withValues(
+                      alpha: appTheme.iconContainerOpacity,
+                    ),
+                    borderRadius: BorderRadius.circular(
+                      appTheme.iconContainerRadius - 8,
+                    ),
                   ),
                   child: Icon(icon, color: iconColor, size: 22),
                 ),
@@ -560,6 +612,7 @@ class _ManualFormState extends State<_ManualForm> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final appTheme = context.appTheme;
     final accentColor = widget.isCreate ? const Color(0xFF22C55E) : cs.primary;
 
     return Container(
@@ -569,7 +622,7 @@ class _ManualFormState extends State<_ManualForm> {
           color: accentColor.withValues(alpha: 0.35),
           width: 1.5,
         ),
-        color: cs.surfaceContainerLow,
+        color: cs.surfaceContainer,
       ),
       padding: const EdgeInsets.all(20),
       child: Column(
@@ -719,26 +772,22 @@ class _ManualFormState extends State<_ManualForm> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               decoration: BoxDecoration(
-                color: const Color(0xFF22C55E).withValues(alpha: 0.08),
+                color: appTheme.successSurface,
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(
-                  color: const Color(0xFF22C55E).withValues(alpha: 0.3),
+                  color: appTheme.success.withValues(alpha: 0.35),
                 ),
               ),
               child: Row(
                 children: [
-                  const Icon(
-                    Icons.save_rounded,
-                    size: 16,
-                    color: Color(0xFF22C55E),
-                  ),
+                  Icon(Icons.save_rounded, size: 16, color: appTheme.success),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       'Password will be saved securely on this device',
                       style: TextStyle(
                         fontSize: 12,
-                        color: const Color(0xFF22C55E).withValues(alpha: 0.9),
+                        color: appTheme.success.withValues(alpha: 0.9),
                       ),
                     ),
                   ),
@@ -828,10 +877,11 @@ class _ManualFormState extends State<_ManualForm> {
 
   Widget _buildCreationNote(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final appTheme = context.appTheme;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: cs.primaryContainer.withValues(alpha: 0.4),
+        color: appTheme.infoSurface,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: cs.outlineVariant),
       ),
@@ -955,12 +1005,9 @@ class _ManualFormState extends State<_ManualForm> {
         return;
       }
       if (password != confirm) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Passwords do not match'),
-            backgroundColor: Colors.red,
-          ),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Passwords do not match')));
         return;
       }
     }
@@ -1088,6 +1135,7 @@ class _ProviderSheetState extends State<_ProviderSheet> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final appTheme = context.appTheme;
 
     return Padding(
       padding: EdgeInsets.only(
@@ -1128,7 +1176,7 @@ class _ProviderSheetState extends State<_ProviderSheet> {
                   vertical: 10,
                 ),
                 decoration: BoxDecoration(
-                  color: cs.primaryContainer.withValues(alpha: 0.35),
+                  color: cs.primary.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: cs.outlineVariant),
                 ),
@@ -1164,10 +1212,10 @@ class _ProviderSheetState extends State<_ProviderSheet> {
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: cs.errorContainer.withValues(alpha: 0.15),
+                  color: appTheme.dangerSurface,
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
-                    color: cs.error.withValues(alpha: 0.3),
+                    color: appTheme.danger.withValues(alpha: 0.3),
                     width: 1.5,
                   ),
                 ),
@@ -1178,14 +1226,14 @@ class _ProviderSheetState extends State<_ProviderSheet> {
                       children: [
                         Icon(
                           Icons.warning_amber_rounded,
-                          color: cs.error,
+                          color: appTheme.danger,
                           size: 18,
                         ),
                         const SizedBox(width: 8),
                         Text(
                           'iCloud Drive Requirements',
                           style: TextStyle(
-                            color: cs.error,
+                            color: appTheme.danger,
                             fontWeight: FontWeight.bold,
                             fontSize: 13,
                           ),
@@ -1347,6 +1395,7 @@ class _ProviderSheetState extends State<_ProviderSheet> {
   }
 
   Widget _requirementItem(ColorScheme cs, String text) {
+    final appTheme = context.appTheme;
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: Row(
@@ -1355,7 +1404,7 @@ class _ProviderSheetState extends State<_ProviderSheet> {
           Icon(
             Icons.check_circle_outline_rounded,
             size: 14,
-            color: cs.error.withValues(alpha: 0.6),
+            color: appTheme.warning.withValues(alpha: 0.8),
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -1451,6 +1500,7 @@ class _OAuthOverlay extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final cs = Theme.of(context).colorScheme;
+    final appTheme = context.appTheme;
 
     return Container(
       color: cs.surface.withValues(alpha: 0.95),
@@ -1469,9 +1519,9 @@ class _OAuthOverlay extends ConsumerWidget {
                 else if (status.step == OAuthStep.waiting2fa)
                   const _TwoFAInput()
                 else if (status.step == OAuthStep.done)
-                  _doneContent(cs)
+                  _doneContent(context, cs, appTheme)
                 else if (status.step == OAuthStep.error || error != null)
-                  _errorContent(context, ref, cs)
+                  _errorContent(context, ref, cs, appTheme)
                 else
                   _progressContent(ref, cs),
               ],
@@ -1544,10 +1594,14 @@ class _OAuthOverlay extends ConsumerWidget {
     );
   }
 
-  Widget _doneContent(ColorScheme cs) {
+  Widget _doneContent(
+    BuildContext context,
+    ColorScheme cs,
+    AppThemeTokens appTheme,
+  ) {
     return Column(
       children: [
-        const Icon(Icons.check_circle_rounded, color: Colors.green, size: 64),
+        Icon(Icons.check_circle_rounded, color: appTheme.success, size: 64),
         const SizedBox(height: 16),
         Text(
           'Connected!',
@@ -1570,7 +1624,12 @@ class _OAuthOverlay extends ConsumerWidget {
     );
   }
 
-  Widget _errorContent(BuildContext context, WidgetRef ref, ColorScheme cs) {
+  Widget _errorContent(
+    BuildContext context,
+    WidgetRef ref,
+    ColorScheme cs,
+    AppThemeTokens appTheme,
+  ) {
     return Column(
       children: [
         Icon(Icons.error_outline_rounded, color: cs.error, size: 64),
@@ -1762,14 +1821,17 @@ class _BucketPicker extends ConsumerWidget {
     final controller = ref.read(oAuthControllerProvider.notifier);
     final buckets = controller.pendingBuckets;
     final cs = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
 
     return Column(
       children: [
         const Icon(Icons.storage_rounded, size: 48),
         const SizedBox(height: 16),
-        const Text(
+        Text(
           'Select R2 Bucket',
-          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          style: theme.textTheme.titleLarge?.copyWith(
+            fontWeight: FontWeight.bold,
+          ),
         ),
         const SizedBox(height: 8),
         Text(
@@ -1826,6 +1888,7 @@ class _FolderPickerState extends ConsumerState<_FolderPicker> {
     final folders = controller.pendingFolders;
     final repoName = controller.pendingRepoName;
     final cs = Theme.of(context).colorScheme;
+    final appTheme = context.appTheme;
     final isBusy = status.isBusy;
 
     return Column(
@@ -1854,7 +1917,7 @@ class _FolderPickerState extends ConsumerState<_FolderPicker> {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
-            color: cs.primaryContainer.withValues(alpha: 0.4),
+            color: cs.primary.withValues(alpha: 0.12),
             borderRadius: BorderRadius.circular(10),
             border: Border.all(color: cs.outlineVariant),
           ),
@@ -1884,9 +1947,9 @@ class _FolderPickerState extends ConsumerState<_FolderPicker> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
-              color: cs.errorContainer.withValues(alpha: 0.45),
+              color: appTheme.dangerSurface,
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: cs.error.withValues(alpha: 0.3)),
+              border: Border.all(color: appTheme.danger.withValues(alpha: 0.3)),
             ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1899,7 +1962,7 @@ class _FolderPickerState extends ConsumerState<_FolderPicker> {
                     style: TextStyle(
                       fontSize: 12,
                       height: 1.35,
-                      color: cs.onErrorContainer,
+                      color: appTheme.danger,
                     ),
                   ),
                 ),
@@ -2056,7 +2119,11 @@ class _TwoFAInputState extends State<_TwoFAInput> {
 
         return Column(
           children: [
-            const Icon(Icons.security_rounded, size: 48, color: Colors.blue),
+            Icon(
+              Icons.security_rounded,
+              size: 48,
+              color: context.appTheme.info,
+            ),
             const SizedBox(height: 16),
             const Text(
               'Enter Verification Code',

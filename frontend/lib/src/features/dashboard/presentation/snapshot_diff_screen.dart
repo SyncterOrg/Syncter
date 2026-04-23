@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/theme/app_theme.dart';
 import '../application/snapshot_version_controller.dart';
 import '../domain/diff_result.dart';
 import '../domain/repository_config.dart';
@@ -21,6 +22,7 @@ class SnapshotDiffScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final appTheme = context.appTheme;
     final colorScheme = theme.colorScheme;
     final diffAsync = ref.watch(
       snapshotDiffProvider(
@@ -31,9 +33,7 @@ class SnapshotDiffScreen extends ConsumerWidget {
     );
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Snapshot Diff'),
-      ),
+      appBar: AppBar(title: const Text('Snapshot Diff')),
       body: diffAsync.when(
         data: (diff) => _DiffContent(
           diff: diff,
@@ -47,8 +47,11 @@ class SnapshotDiffScreen extends ConsumerWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.error_outline_rounded,
-                    size: 48, color: colorScheme.error),
+                Icon(
+                  Icons.error_outline_rounded,
+                  size: 48,
+                  color: colorScheme.error,
+                ),
                 const SizedBox(height: 12),
                 Text(
                   'Failed to compute diff',
@@ -59,7 +62,9 @@ class SnapshotDiffScreen extends ConsumerWidget {
                   '$error',
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodySmall?.copyWith(
-                    color: colorScheme.onSurface.withValues(alpha: 0.62),
+                    color: colorScheme.onSurface.withValues(
+                      alpha: appTheme.mutedMedium,
+                    ),
                   ),
                 ),
               ],
@@ -85,6 +90,7 @@ class _DiffContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final appTheme = context.appTheme;
     final colorScheme = theme.colorScheme;
 
     final shortOld = snapshotOld.id.length >= 8
@@ -103,10 +109,12 @@ class _DiffContent extends StatelessWidget {
             child: Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: colorScheme.surfaceContainerLow,
+                color: colorScheme.surfaceContainer,
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(
-                  color: colorScheme.outlineVariant.withValues(alpha: 0.35),
+                  color: colorScheme.outlineVariant.withValues(
+                    alpha: appTheme.borderOpacity,
+                  ),
                 ),
               ),
               child: Column(
@@ -114,14 +122,16 @@ class _DiffContent extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      Icon(Icons.compare_arrows_rounded,
-                          color: colorScheme.primary),
+                      Icon(
+                        Icons.compare_arrows_rounded,
+                        color: colorScheme.primary,
+                      ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           '$shortOld → $shortNew',
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontFamily: 'monospace',
+                          style: context.codeTextStyle(
+                            theme.textTheme.titleMedium,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -138,7 +148,7 @@ class _DiffContent extends StatelessWidget {
                       const SizedBox(width: 8),
                       _StatChip(
                         label: '+${diff.stats.added.files} added',
-                        color: Colors.green,
+                        color: appTheme.success,
                       ),
                       const SizedBox(width: 8),
                       _StatChip(
@@ -153,9 +163,11 @@ class _DiffContent extends StatelessWidget {
                     Text(
                       '+${_formatBytes(diff.stats.added.bytes)} / '
                       '-${_formatBytes(diff.stats.removed.bytes)}',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        fontFamily: 'monospace',
-                        color: colorScheme.onSurface.withValues(alpha: 0.62),
+                      style: context.codeTextStyle(
+                        theme.textTheme.bodySmall,
+                        color: colorScheme.onSurface.withValues(
+                          alpha: appTheme.mutedMedium,
+                        ),
                       ),
                     ),
                   ],
@@ -173,15 +185,18 @@ class _DiffContent extends StatelessWidget {
               child: Center(
                 child: Column(
                   children: [
-                    Icon(Icons.check_circle_outline_rounded,
-                        size: 48,
-                        color:
-                            colorScheme.onSurface.withValues(alpha: 0.35)),
+                    Icon(
+                      Icons.check_circle_outline_rounded,
+                      size: 48,
+                      color: colorScheme.onSurface.withValues(alpha: 0.35),
+                    ),
                     const SizedBox(height: 12),
                     Text(
                       'No file changes between these snapshots',
                       style: theme.textTheme.bodyMedium?.copyWith(
-                        color: colorScheme.onSurface.withValues(alpha: 0.62),
+                        color: colorScheme.onSurface.withValues(
+                          alpha: appTheme.mutedMedium,
+                        ),
                       ),
                     ),
                   ],
@@ -229,9 +244,9 @@ class _StatChip extends StatelessWidget {
       child: Text(
         label,
         style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              color: color,
-              fontWeight: FontWeight.w600,
-            ),
+          color: color,
+          fontWeight: FontWeight.w600,
+        ),
       ),
     );
   }
@@ -245,7 +260,12 @@ class _DiffChangeTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final (icon, color, label) = _modifierInfo(change.modifier, colorScheme);
+    final appTheme = context.appTheme;
+    final (icon, color, label) = _modifierInfo(
+      change.modifier,
+      colorScheme,
+      appTheme,
+    );
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
@@ -255,8 +275,10 @@ class _DiffChangeTile extends StatelessWidget {
             width: 28,
             height: 28,
             decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(6),
+              color: color.withValues(alpha: appTheme.iconContainerOpacity),
+              borderRadius: BorderRadius.circular(
+                appTheme.iconContainerRadius - 12,
+              ),
             ),
             child: Icon(icon, size: 16, color: color),
           ),
@@ -264,9 +286,9 @@ class _DiffChangeTile extends StatelessWidget {
           Expanded(
             child: Text(
               change.path,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    fontFamily: 'monospace',
-                  ),
+              style: context.codeTextStyle(
+                Theme.of(context).textTheme.bodySmall,
+              ),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
@@ -277,16 +299,19 @@ class _DiffChangeTile extends StatelessWidget {
   }
 
   (IconData, Color, String) _modifierInfo(
-      String modifier, ColorScheme cs) {
+    String modifier,
+    ColorScheme cs,
+    AppThemeTokens appTheme,
+  ) {
     switch (modifier) {
       case '+':
-        return (Icons.add_rounded, Colors.green, 'Added');
+        return (Icons.add_rounded, appTheme.success, 'Added');
       case '-':
         return (Icons.remove_rounded, cs.error, 'Removed');
       case 'U':
         return (Icons.edit_rounded, cs.tertiary, 'Modified');
       case 'T':
-        return (Icons.swap_horiz_rounded, Colors.orange, 'Type changed');
+        return (Icons.swap_horiz_rounded, appTheme.warning, 'Type changed');
       default:
         return (Icons.help_outline_rounded, cs.onSurface, modifier);
     }

@@ -65,6 +65,10 @@ func RcloneConnect(remoteName *C.char, path *C.char) *C.char {
 	b, err := backend.NewRcloneBackend(ctx, effectiveRemote, rPath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "[DEBUG RcloneConnect] NewRcloneBackend ERROR: %v\n", err)
+		if isRemoteAuthExpiredError(err) {
+			return encodeResponse(false, nil,
+				remoteAuthExpiredMessage(effectiveRemote), "REMOTE_AUTH_EXPIRED")
+		}
 		return encodeResponse(false, nil,
 			fmt.Sprintf("failed to connect: %v", err), "RCLONE_ERROR")
 	}
@@ -270,13 +274,18 @@ func RcloneRestore(snapshotID *C.char, destPath *C.char, password *C.char) *C.ch
 	// 3. Restore
 	// v0.18.2 NewRestorer takes Options
 	opts := client_adapter.RestoreOptions{
-		Sparse: false,
+		Sparse:   false,
+		Progress: client_adapter.NewRestoreProgress(&extractProgressPrinter{}, 250*time.Millisecond),
 	}
+	resetExtractProgress()
 	res := client_adapter.NewRestorer(repo, sn, opts)
 
 	fmt.Fprintf(os.Stderr, "[DEBUG RcloneRestore] starting RestoreTo dest=%q\n", dst)
 	// RestoreTo returns (count, err) in v0.18.2
 	if _, err := res.RestoreTo(ctx, dst); err != nil {
+		extractProgressMu.Lock()
+		extractProgressState.Active = false
+		extractProgressMu.Unlock()
 		fmt.Fprintf(os.Stderr, "[DEBUG RcloneRestore] RestoreTo ERROR: %v\n", err)
 		return encodeResticError(err, fmt.Sprintf("restore failed: %v", err), "RESTORE_ERROR")
 	}
@@ -368,6 +377,9 @@ func RcloneInit(remoteName *C.char, path *C.char, password *C.char) *C.char {
 	b, err := backend.NewRcloneBackend(ctx, rName, rPath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "[DEBUG RcloneInit] NewRcloneBackend ERROR: %v\n", err)
+		if isRemoteAuthExpiredError(err) {
+			return encodeResponse(false, nil, remoteAuthExpiredMessage(rName), "REMOTE_AUTH_EXPIRED")
+		}
 		return encodeResponse(false, nil, fmt.Sprintf("failed to connect: %v", err), "CONNECT_ERROR")
 	}
 	fmt.Fprintf(os.Stderr, "[DEBUG RcloneInit] backend created OK\n")
