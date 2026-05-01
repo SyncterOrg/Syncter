@@ -2,6 +2,7 @@
 
 import 'dart:async';
 import 'dart:html' as html;
+import 'dart:js' as js;
 import 'dart:typed_data';
 
 final Map<String, html.File> _browserUploadFiles = <String, html.File>{};
@@ -16,6 +17,7 @@ String registerBrowserUploadFile(Object file) {
   final token =
       'browser-file-${DateTime.now().microsecondsSinceEpoch}-$_browserUploadFileSequence';
   _browserUploadFiles[token] = file;
+  _browserUploadBridge?.callMethod('register', [token, file]);
   return token;
 }
 
@@ -41,13 +43,62 @@ Future<Uint8List> readBrowserUploadChunk(
 }
 
 void releaseBrowserUploadFiles(Iterable<String> tokens) {
+  final normalizedTokens = <String>[];
   for (final token in tokens) {
     final normalized = token.trim();
     if (normalized.isEmpty) {
       continue;
     }
     _browserUploadFiles.remove(normalized);
+    normalizedTokens.add(normalized);
   }
+
+  if (normalizedTokens.isEmpty) {
+    return;
+  }
+
+  _browserUploadBridge?.callMethod('releaseMany', [
+    js.JsArray.from(normalizedTokens),
+  ]);
+}
+
+void pinBrowserUploadSession(String sessionId, Iterable<String> tokens) {
+  final normalizedSessionId = sessionId.trim();
+  if (normalizedSessionId.isEmpty) {
+    return;
+  }
+
+  final normalizedTokens = <String>[];
+  for (final token in tokens) {
+    final normalized = token.trim();
+    if (normalized.isEmpty) {
+      continue;
+    }
+    normalizedTokens.add(normalized);
+  }
+
+  if (normalizedTokens.isEmpty) {
+    return;
+  }
+
+  _browserUploadBridge?.callMethod('pinSession', [
+    normalizedSessionId,
+    js.JsArray.from(normalizedTokens),
+  ]);
+}
+
+void releaseBrowserUploadSession(String sessionId) {
+  final normalizedSessionId = sessionId.trim();
+  if (normalizedSessionId.isEmpty) {
+    return;
+  }
+
+  _browserUploadBridge?.callMethod('releaseSession', [normalizedSessionId]);
+}
+
+js.JsObject? get _browserUploadBridge {
+  final bridge = js.context['syncterBrowserUploads'];
+  return bridge is js.JsObject ? bridge : null;
 }
 
 Future<Uint8List> _readBlobBytes(html.Blob blob) async {

@@ -14,12 +14,14 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall/js"
 	"time"
 
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
 const maxBrowserBackupUploadBytes = 64 << 20
+const browserUploadReadChunkSize = 512 << 10
 
 var (
 	browserUploadSessionsMu sync.RWMutex
@@ -65,6 +67,7 @@ type browserUploadFileInput struct {
 	Name             string `json:"name"`
 	RelativePath     string `json:"relativePath"`
 	BytesBase64      string `json:"bytesBase64"`
+	BrowserFileToken string `json:"browserFileToken"`
 	Size             int64  `json:"size"`
 	ModifiedAtMillis int64  `json:"modifiedAtMillis"`
 }
@@ -118,13 +121,14 @@ type browserUploadSession struct {
 }
 
 type browserUploadNode struct {
-	Path     string
-	Name     string
-	IsDir    bool
-	ModTime  time.Time
-	Content  []byte
-	Children []string
-	Info     *client_adapter.ExtendedFileInfo
+	Path             string
+	Name             string
+	IsDir            bool
+	ModTime          time.Time
+	Content          []byte
+	BrowserFileToken string
+	Children         []string
+	Info             *client_adapter.ExtendedFileInfo
 }
 
 type browserUploadFileSystem struct {
@@ -135,6 +139,9 @@ type browserUploadOpenFile struct {
 	node      *browserUploadNode
 	readable  bool
 	reader    *bytes.Reader
+	buffer    []byte
+	bufferPos int
+	offset    int64
 	dirOffset int
 	closed    bool
 }
@@ -249,6 +256,22 @@ func stageBackupUploadSessionFromJSON(payload string) string {
 			return encodeResponseJSON(false, nil, fmt.Sprintf("invalid selected file %d: %v", index+1, err), "INVALID_INPUT")
 		}
 		uniquePath := uniqueBrowserUploadPath(normalizedPath, seenPaths)
+		browserFileToken := strings.TrimSpace(file.BrowserFileToken)
+		modifiedAt := time.Now().UTC()
+		if file.ModifiedAtMillis > 0 {
+			modifiedAt = time.UnixMilli(file.ModifiedAtMillis).UTC()
+		}
+
+		if browserFileToken != "" && strings.TrimSpace(file.BytesBase64) == "" {
+			size := file.Size
+			if size < 0 {
+				size = 0
+			}
+			session.TotalBytes += uint64(size)
+			session.addBrowserFile(uniquePath, browserFileToken, size, modifiedAt)
+			continue
+		}
+
 		decoded, err := base64.StdEncoding.DecodeString(strings.TrimSpace(file.BytesBase64))
 		if err != nil {
 			return encodeResponseJSON(false, nil, fmt.Sprintf("decode %q: %v", uniquePath, err), "INVALID_INPUT")
@@ -259,10 +282,6 @@ func stageBackupUploadSessionFromJSON(payload string) string {
 		session.TotalBytes += uint64(len(decoded))
 		if session.TotalBytes > maxBrowserBackupUploadBytes {
 			return encodeResponseJSON(false, nil, fmt.Sprintf("selected files exceed the browser upload limit (%d bytes max)", maxBrowserBackupUploadBytes), "UPLOAD_TOO_LARGE")
-		}
-		modifiedAt := time.Now().UTC()
-		if file.ModifiedAtMillis > 0 {
-			modifiedAt = time.UnixMilli(file.ModifiedAtMillis).UTC()
 		}
 		session.addFile(uniquePath, decoded, modifiedAt)
 	}
@@ -884,6 +903,50 @@ func (session *browserUploadSession) addFile(relPath string, content []byte, mod
 	session.TotalFiles++
 }
 
+func (session *browserUploadSession) addBrowserFile(relPath string, browserFileToken string, size int64, modifiedAt time.Time) {
+	session.ensureRootNode()
+	if size < 0 {
+		size = 0
+	}
+	parts := splitPath(relPath)
+	currentPath := "."
+	currentNode := session.Nodes[currentPath]
+	for index, part := range parts {
+		isLeaf := index == len(parts)-1
+		nextPath := part
+		if currentPath != "." {
+			nextPath = pathpkg.Join(currentPath, part)
+		}
+		node, ok := session.Nodes[nextPath]
+		if !ok {
+			mode := os.ModeDir | 0o755
+			nodeSize := int64(0)
+			isDir := !isLeaf
+			token := ""
+			if isLeaf {
+				mode = 0o644
+				nodeSize = size
+				isDir = false
+				token = browserFileToken
+			}
+			node = &browserUploadNode{
+				Path:             nextPath,
+				Name:             part,
+				IsDir:            isDir,
+				ModTime:          modifiedAt,
+				BrowserFileToken: token,
+				Info:             newBrowserExtendedFileInfo(part, mode, nodeSize, modifiedAt, session.nextNodeInode()),
+			}
+			session.Nodes[nextPath] = node
+			currentNode.addChild(part)
+		}
+		currentPath = nextPath
+		currentNode = node
+	}
+	session.Sources = append(session.Sources, relPath)
+	session.TotalFiles++
+}
+
 func (node *browserUploadNode) addChild(name string) {
 	for _, existing := range node.Children {
 		if existing == name {
@@ -1035,7 +1098,11 @@ func (fs *browserUploadFileSystem) OpenFile(name string, flag int, metadataOnly 
 	}
 	openFile := &browserUploadOpenFile{node: node, readable: !metadataOnly}
 	if openFile.readable && !node.IsDir {
-		openFile.reader = bytes.NewReader(node.Content)
+		if node.BrowserFileToken != "" {
+			openFile.offset = 0
+		} else {
+			openFile.reader = bytes.NewReader(node.Content)
+		}
 	}
 	return openFile, nil
 }
@@ -1107,7 +1174,13 @@ func (file *browserUploadOpenFile) MakeReadable() error {
 	}
 	file.readable = true
 	if !file.node.IsDir {
-		file.reader = bytes.NewReader(file.node.Content)
+		if file.node.BrowserFileToken != "" {
+			file.offset = 0
+			file.buffer = nil
+			file.bufferPos = 0
+		} else {
+			file.reader = bytes.NewReader(file.node.Content)
+		}
 	}
 	return nil
 }
@@ -1122,10 +1195,57 @@ func (file *browserUploadOpenFile) Read(p []byte) (int, error) {
 	if !file.readable {
 		return 0, fmt.Errorf("file is not readable")
 	}
+	if file.node.BrowserFileToken != "" {
+		return file.readFromBrowserUploadToken(p)
+	}
 	if file.reader == nil {
 		file.reader = bytes.NewReader(file.node.Content)
 	}
 	return file.reader.Read(p)
+}
+
+func (file *browserUploadOpenFile) readFromBrowserUploadToken(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+
+	totalRead := 0
+	for len(p) > 0 {
+		if file.bufferPos < len(file.buffer) {
+			copied := copy(p, file.buffer[file.bufferPos:])
+			file.bufferPos += copied
+			totalRead += copied
+			p = p[copied:]
+			if len(p) == 0 {
+				return totalRead, nil
+			}
+			continue
+		}
+
+		chunkLength := len(p)
+		if chunkLength < browserUploadReadChunkSize {
+			chunkLength = browserUploadReadChunkSize
+		}
+		chunk, err := readBrowserUploadChunkFromJS(file.node.BrowserFileToken, file.offset, chunkLength)
+		if err != nil {
+			if totalRead > 0 {
+				return totalRead, err
+			}
+			return 0, err
+		}
+		if len(chunk) == 0 {
+			if totalRead > 0 {
+				return totalRead, nil
+			}
+			return 0, io.EOF
+		}
+
+		file.offset += int64(len(chunk))
+		file.buffer = chunk
+		file.bufferPos = 0
+	}
+
+	return totalRead, nil
 }
 
 func (file *browserUploadOpenFile) Close() error {
@@ -1185,4 +1305,99 @@ func cloneBrowserExtendedFileInfo(info *client_adapter.ExtendedFileInfo) *client
 	}
 	clone := *info
 	return &clone
+}
+
+type browserUploadPromiseResult struct {
+	value js.Value
+	err   error
+}
+
+func readBrowserUploadChunkFromJS(token string, offset int64, length int) (_ []byte, err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			err = fmt.Errorf("browser upload read failed: %v", recovered)
+		}
+	}()
+
+	bridge := js.Global().Get("syncterBrowserUploads")
+	if bridge.IsUndefined() || bridge.IsNull() {
+		return nil, fmt.Errorf("browser upload bridge is not available")
+	}
+
+	promise := bridge.Call("readChunk", token, offset, length)
+	value, err := awaitBrowserUploadPromise(promise)
+	if err != nil {
+		return nil, err
+	}
+	if value.IsUndefined() || value.IsNull() {
+		return []byte{}, nil
+	}
+
+	byteLength := value.Get("byteLength")
+	if byteLength.IsUndefined() || byteLength.IsNull() {
+		return nil, fmt.Errorf("browser upload bridge returned an invalid chunk")
+	}
+	size := byteLength.Int()
+	if size <= 0 {
+		return []byte{}, nil
+	}
+
+	data := make([]byte, size)
+	copied := js.CopyBytesToGo(data, value)
+	if copied < size {
+		data = data[:copied]
+	}
+	return data, nil
+}
+
+func awaitBrowserUploadPromise(promise js.Value) (js.Value, error) {
+	if promise.IsUndefined() || promise.IsNull() {
+		return js.Undefined(), fmt.Errorf("browser upload bridge did not return a promise")
+	}
+
+	resultCh := make(chan browserUploadPromiseResult, 1)
+	var resolveFn js.Func
+	var rejectFn js.Func
+	resolveFn = js.FuncOf(func(this js.Value, args []js.Value) any {
+		value := js.Undefined()
+		if len(args) > 0 {
+			value = args[0]
+		}
+		resultCh <- browserUploadPromiseResult{value: value}
+		return nil
+	})
+	rejectFn = js.FuncOf(func(this js.Value, args []js.Value) any {
+		message := "browser upload read failed"
+		if len(args) > 0 {
+			message = browserUploadJSValueString(args[0])
+		}
+		resultCh <- browserUploadPromiseResult{err: fmt.Errorf("%s", message)}
+		return nil
+	})
+	promise.Call("then", resolveFn, rejectFn)
+	result := <-resultCh
+	resolveFn.Release()
+	rejectFn.Release()
+	return result.value, result.err
+}
+
+func browserUploadJSValueString(value js.Value) string {
+	if value.IsUndefined() || value.IsNull() {
+		return "browser upload read failed"
+	}
+	message := value.Get("message")
+	if message.Type() == js.TypeString {
+		return message.String()
+	}
+	if value.Type() == js.TypeString {
+		return value.String()
+	}
+	toString := value.Get("toString")
+	if toString.Type() == js.TypeFunction {
+		stringValue := toString.Invoke()
+		if stringValue.Type() == js.TypeString {
+			return stringValue.String()
+		}
+	}
+	return "browser upload read failed"
 }

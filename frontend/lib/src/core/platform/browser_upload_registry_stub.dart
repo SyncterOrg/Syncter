@@ -17,3 +17,7 @@ Future<Uint8List> readBrowserUploadChunk(
 }
 
 void releaseBrowserUploadFiles(Iterable<String> tokens) {}
+
+void pinBrowserUploadSession(String sessionId, Iterable<String> tokens) {}
+
+void releaseBrowserUploadSession(String sessionId) {}

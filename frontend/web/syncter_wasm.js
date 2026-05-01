@@ -1,5 +1,71 @@
 (function () {
     let loadPromise;
+    const browserUploadEntries = new Map();
+    const browserUploadSessions = new Map();
+
+    function normalizeUploadToken(token) {
+        return String(token || '').trim();
+    }
+
+    function getBrowserUploadEntry(token) {
+        const normalizedToken = normalizeUploadToken(token);
+        if (!normalizedToken) {
+            throw new Error('A browser upload token is required.');
+        }
+
+        const entry = browserUploadEntries.get(normalizedToken);
+        if (!entry || !(entry.file instanceof Blob)) {
+            throw new Error('Selected browser file is no longer available.');
+        }
+        return entry;
+    }
+
+    function retainBrowserUploadEntry(token, file) {
+        const normalizedToken = normalizeUploadToken(token);
+        if (!normalizedToken) {
+            throw new Error('A browser upload token is required.');
+        }
+
+        let entry = browserUploadEntries.get(normalizedToken);
+        if (!entry) {
+            entry = { file: null, refCount: 0 };
+            browserUploadEntries.set(normalizedToken, entry);
+        }
+
+        if (file instanceof Blob) {
+            entry.file = file;
+        }
+
+        entry.refCount += 1;
+        return entry;
+    }
+
+    function releaseBrowserUploadEntry(token) {
+        const normalizedToken = normalizeUploadToken(token);
+        if (!normalizedToken) {
+            return;
+        }
+
+        const entry = browserUploadEntries.get(normalizedToken);
+        if (!entry) {
+            return;
+        }
+
+        entry.refCount -= 1;
+        if (entry.refCount <= 0) {
+            browserUploadEntries.delete(normalizedToken);
+        }
+    }
+
+    function normalizeTokenList(tokens) {
+        if (!Array.isArray(tokens)) {
+            return [];
+        }
+
+        return tokens
+            .map(normalizeUploadToken)
+            .filter((token, index, values) => token && values.indexOf(token) === index);
+    }
 
     function waitForWasmApi() {
         return new Promise((resolve, reject) => {
@@ -74,6 +140,70 @@
         async call(method, payloadJson = '') {
             const api = await ensureLoaded();
             return api.invoke(method, payloadJson || '');
+        },
+    };
+
+    window.syncterBrowserUploads = {
+        register(token, file) {
+            retainBrowserUploadEntry(token, file);
+        },
+
+        release(token) {
+            releaseBrowserUploadEntry(token);
+        },
+
+        releaseMany(tokens) {
+            for (const token of normalizeTokenList(tokens)) {
+                releaseBrowserUploadEntry(token);
+            }
+        },
+
+        pinSession(sessionId, tokens) {
+            const normalizedSessionId = String(sessionId || '').trim();
+            if (!normalizedSessionId) {
+                throw new Error('A browser upload session ID is required.');
+            }
+
+            if (browserUploadSessions.has(normalizedSessionId)) {
+                throw new Error('Browser upload session is already pinned.');
+            }
+
+            const normalizedTokens = normalizeTokenList(tokens);
+            for (const token of normalizedTokens) {
+                retainBrowserUploadEntry(token);
+            }
+            browserUploadSessions.set(normalizedSessionId, normalizedTokens);
+        },
+
+        releaseSession(sessionId) {
+            const normalizedSessionId = String(sessionId || '').trim();
+            if (!normalizedSessionId) {
+                return;
+            }
+
+            const tokens = browserUploadSessions.get(normalizedSessionId);
+            if (!tokens) {
+                return;
+            }
+
+            browserUploadSessions.delete(normalizedSessionId);
+            for (const token of tokens) {
+                releaseBrowserUploadEntry(token);
+            }
+        },
+
+        async readChunk(token, offset, length) {
+            const entry = getBrowserUploadEntry(token);
+            const normalizedOffset = Math.max(0, Number(offset) || 0);
+            const normalizedLength = Math.max(0, Number(length) || 0);
+
+            if (normalizedLength === 0 || normalizedOffset >= entry.file.size) {
+                return new Uint8Array(0);
+            }
+
+            const end = Math.min(entry.file.size, normalizedOffset + normalizedLength);
+            const buffer = await entry.file.slice(normalizedOffset, end).arrayBuffer();
+            return new Uint8Array(buffer);
         },
     };
 })();

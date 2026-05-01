@@ -507,6 +507,8 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     );
 
     setState(() => _submitting = true);
+    var stagedBrowserUploadSessionId = '';
+    var backupQueued = false;
     try {
       final repository = await _getActiveRepository();
       if (repository == null) {
@@ -521,6 +523,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
         final uploadSession = await ref
             .read(ffiRepositoryProvider)
             .stageBrowserUploadSession(_browserUploadFiles);
+        stagedBrowserUploadSessionId = uploadSession.sessionId;
         queuedRequest = request.copyWith(
           sources: uploadSession.sources,
           browserUploadSessionId: uploadSession.sessionId,
@@ -530,6 +533,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       final jobId = await ref
           .read(backupQueueControllerProvider.notifier)
           .enqueue(queuedRequest, repository: repository);
+      backupQueued = true;
 
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -546,6 +550,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
         context,
       ).showSnackBar(SnackBar(content: Text(error.message)));
     } finally {
+      if (!backupQueued && stagedBrowserUploadSessionId.trim().isNotEmpty) {
+        releaseBrowserUploadSession(stagedBrowserUploadSessionId);
+      }
       if (mounted) setState(() => _submitting = false);
     }
   }

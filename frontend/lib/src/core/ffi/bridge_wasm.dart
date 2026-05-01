@@ -19,7 +19,6 @@ extension _SyncterWasmExtension on _SyncterWasm {
 
 class FFIBridge {
   static const _code = 'UNSUPPORTED_PLATFORM';
-  static const _browserUploadChunkSize = 512 * 1024;
 
   static Map<String, dynamic> _unsupported(String operation) {
     final message =
@@ -81,115 +80,21 @@ class FFIBridge {
   static Future<Map<String, dynamic>> stageBackupUploadSession(
     List<Map<String, dynamic>> files,
   ) async {
-    final usesBrowserTokens = files.any((file) {
-      final token = (file['browserFileToken'] as String?)?.trim() ?? '';
-      return token.isNotEmpty;
-    });
-    if (!usesBrowserTokens) {
-      return _invoke('stageBackupUploadSession', {'files': files});
-    }
-
-    final hasInlineBytes = files.any((file) => file.containsKey('bytesBase64'));
-    if (hasInlineBytes) {
-      return {
-        'success': false,
-        'error':
-            'Mixed browser upload payloads are not supported in the web build.',
-        'code': 'INVALID_INPUT',
-      };
-    }
-
-    final created = await _invoke('createBackupUploadSession');
-    if (created['success'] != true) {
-      return created;
-    }
-    final createdData = created['data'] as Map<String, dynamic>? ?? created;
-    final sessionId = (createdData['session_id'] as String? ?? '').trim();
-    if (sessionId.isEmpty) {
-      return {
-        'success': false,
-        'error': 'The web upload session did not return an ID.',
-        'code': 'UPLOAD_SESSION_ERROR',
-      };
-    }
-
-    final pendingTokens = <String>{};
-    try {
-      for (final file in files) {
-        final token = (file['browserFileToken'] as String? ?? '').trim();
-        if (token.isEmpty) {
-          return {
-            'success': false,
-            'error': 'Browser upload metadata is missing a file token.',
-            'code': 'INVALID_INPUT',
-          };
-        }
-        pendingTokens.add(token);
-
-        final size = _parseInt(file['size']);
-        var offset = 0;
-        while (offset < size || (size == 0 && offset == 0)) {
-          final chunkLength = size == 0
-              ? 0
-              : ((size - offset) < _browserUploadChunkSize
-                    ? size - offset
-                    : _browserUploadChunkSize);
-          final chunk = await readBrowserUploadChunk(
-            token,
-            offset: offset,
-            length: chunkLength,
-          );
-          if (size > 0 && chunk.isEmpty) {
-            return {
-              'success': false,
-              'error':
-                  'The browser stopped providing file data while uploading.',
-              'code': 'UPLOAD_READ_ERROR',
-            };
-          }
-
-          final appendResult = await _invoke('appendBackupUploadChunk', {
-            'session_id': sessionId,
-            'file_id': token,
-            'name': file['name'],
-            'relativePath': file['relativePath'],
-            'size': size,
-            if (file['modifiedAtMillis'] != null)
-              'modifiedAtMillis': file['modifiedAtMillis'],
-            'offset': offset,
-            'bytesBase64': base64Encode(chunk),
-            'finalChunk': size == 0 || (offset + chunk.lengthInBytes) >= size,
-          });
-          if (appendResult['success'] != true) {
-            return appendResult;
-          }
-
-          if (size == 0) {
-            break;
-          }
-          offset += chunk.lengthInBytes;
-          if (offset >= size) {
-            break;
-          }
-        }
-
-        releaseBrowserUploadFiles(<String>[token]);
-        pendingTokens.remove(token);
-      }
-
-      return _invoke('finishBackupUploadSession', {'session_id': sessionId});
-    } catch (error) {
-      await _invoke('discardBackupUploadSession', {'session_id': sessionId});
-      return {
-        'success': false,
-        'error': 'Web FFI call failed: $error',
-        'code': 'WASM_CALL_FAILED',
-      };
-    } finally {
-      if (pendingTokens.isNotEmpty) {
-        releaseBrowserUploadFiles(pendingTokens);
+    final result = await _invoke('stageBackupUploadSession', {'files': files});
+    if (result['success'] == true) {
+      final data = result['data'] as Map<String, dynamic>? ?? result;
+      final sessionId = (data['session_id'] as String? ?? '').trim();
+      final tokens = files
+          .map((file) => (file['browserFileToken'] as String? ?? '').trim())
+          .where((token) => token.isNotEmpty)
+          .toSet()
+          .toList(growable: false);
+      if (sessionId.isNotEmpty && tokens.isNotEmpty) {
+        pinBrowserUploadSession(sessionId, tokens);
       }
     }
+
+    return result;
   }
 
   static Future<Map<String, dynamic>> getSnapshot(
@@ -203,7 +108,13 @@ class FFIBridge {
   }
 
   static Future<Map<String, dynamic>> backup(Map<String, dynamic> request) {
-    return _invoke('backup', request);
+    final sessionId = (request['browser_upload_session_id'] as String? ?? '')
+        .trim();
+    return _invoke('backup', request).whenComplete(() {
+      if (sessionId.isNotEmpty) {
+        releaseBrowserUploadSession(sessionId);
+      }
+    });
   }
 
   static Future<Map<String, dynamic>> getBackupProgress() {
@@ -382,18 +293,5 @@ class FFIBridge {
     return _invoke('updateOptimizationSettings', {
       'browseCacheMemoryCapMB': browseCacheMemoryCapMB,
     });
-  }
-
-  static int _parseInt(dynamic raw) {
-    if (raw is int) {
-      return raw;
-    }
-    if (raw is num) {
-      return raw.toInt();
-    }
-    if (raw is String) {
-      return int.tryParse(raw.trim()) ?? 0;
-    }
-    return 0;
   }
 }
