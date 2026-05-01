@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/platform/app_runtime.dart';
+import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../dashboard/presentation/dashboard_screen.dart';
 import 'package:uuid/uuid.dart';
@@ -11,6 +13,9 @@ import '../../dashboard/domain/repository_config.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../../core/ffi/repository.dart';
 import '../application/oauth_controller.dart';
+import '../../auth/data/sync_client_service.dart';
+import '../../settings/data/sync_preferences_service.dart';
+import '../../sync/data/mirrored_repository_sync_service.dart';
 
 // ── Root screen ───────────────────────────────────────────────────────────────
 
@@ -156,7 +161,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
               ),
               const SizedBox(width: 8),
               const Text(
-                'Restic Client',
+                'Syncter',
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
               ),
             ],
@@ -224,10 +229,22 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
             child: _SectionLabel(
               icon: Icons.tune_rounded,
               label: 'Manual Setup',
-              description: 'Local path, S3, B2, SFTP, SMB, WebDAV',
+              description: RepositoryCapabilities.canCreateLocalRepository
+                  ? 'Local path, S3, B2, SFTP, SMB, WebDAV'
+                  : 'S3, B2, SFTP, SMB, WebDAV',
             ),
           ),
         ),
+        if (!RepositoryCapabilities.canCreateLocalRepository)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+              child: _InlineSetupNotice(
+                message: RepositoryCapabilities
+                    .localRepositoryCreationUnavailableReason,
+              ),
+            ),
+          ),
 
         // Mode selector cards
         SliverToBoxAdapter(
@@ -329,7 +346,7 @@ class _HeroHeader extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   const Text(
-                    'Restic Client',
+                    'Syncter',
                     style: TextStyle(
                       fontSize: 22,
                       fontWeight: FontWeight.bold,
@@ -601,7 +618,9 @@ class _ManualFormState extends State<_ManualForm> {
   final _backendPasswordCtrl = TextEditingController();
   final _domainCtrl = TextEditingController();
   final _urlCtrl = TextEditingController();
-  String _repoType = 'local';
+  String _repoType = RepositoryCapabilities.canCreateLocalRepository
+      ? 'local'
+      : 's3';
   String _webdavVendor = 'other';
   bool _isLoading = false;
   bool _obscurePwd = true;
@@ -655,6 +674,9 @@ class _ManualFormState extends State<_ManualForm> {
   }
 
   String? get _pathHelper {
+    if (_repoType == 'local' && AppRuntime.isEmbeddedWeb) {
+      return 'Enter a filesystem path on the machine running the embedded server. Folder picking is only available in the native app.';
+    }
     if (_repoType == 'sftp') {
       return 'Use an absolute path or a path relative to the SSH user\'s home directory.';
     }
@@ -717,7 +739,8 @@ class _ManualFormState extends State<_ManualForm> {
         'user': _userCtrl.text.trim(),
         'port': _normalizedPort('445'),
         'pass': _backendPasswordCtrl.text,
-        if (_domainCtrl.text.trim().isNotEmpty) 'domain': _domainCtrl.text.trim(),
+        if (_domainCtrl.text.trim().isNotEmpty)
+          'domain': _domainCtrl.text.trim(),
       };
     }
 
@@ -735,7 +758,10 @@ class _ManualFormState extends State<_ManualForm> {
   }
 
   String _repositoryName(String effectiveRemote, String path) {
-    final segments = path.split('/').where((segment) => segment.isNotEmpty).toList();
+    final segments = path
+        .split('/')
+        .where((segment) => segment.isNotEmpty)
+        .toList();
     return segments.isNotEmpty ? segments.last : effectiveRemote;
   }
 
@@ -744,6 +770,20 @@ class _ManualFormState extends State<_ManualForm> {
     final cs = Theme.of(context).colorScheme;
     final appTheme = context.appTheme;
     final accentColor = widget.isCreate ? const Color(0xFF22C55E) : cs.primary;
+    final canCreateLocalRepository =
+        RepositoryCapabilities.canCreateLocalRepository;
+    final backendItems = [
+      if (canCreateLocalRepository)
+        const DropdownMenuItem(value: 'local', child: Text('Local filesystem')),
+      const DropdownMenuItem(
+        value: 's3',
+        child: Text('S3 / compatible object storage'),
+      ),
+      const DropdownMenuItem(value: 'b2', child: Text('Backblaze B2')),
+      const DropdownMenuItem(value: 'sftp', child: Text('SFTP')),
+      const DropdownMenuItem(value: 'smb', child: Text('SMB / CIFS')),
+      const DropdownMenuItem(value: 'webdav', child: Text('WebDAV')),
+    ];
 
     return Container(
       decoration: BoxDecoration(
@@ -798,14 +838,7 @@ class _ManualFormState extends State<_ManualForm> {
               filled: true,
               fillColor: cs.surface,
             ),
-            items: const [
-              DropdownMenuItem(value: 'local', child: Text('Local filesystem')),
-              DropdownMenuItem(value: 's3', child: Text('S3 / compatible object storage')),
-              DropdownMenuItem(value: 'b2', child: Text('Backblaze B2')),
-              DropdownMenuItem(value: 'sftp', child: Text('SFTP')),
-              DropdownMenuItem(value: 'smb', child: Text('SMB / CIFS')),
-              DropdownMenuItem(value: 'webdav', child: Text('WebDAV')),
-            ],
+            items: backendItems,
             onChanged: _isLoading
                 ? null
                 : (value) {
@@ -814,6 +847,13 @@ class _ManualFormState extends State<_ManualForm> {
                     }
                   },
           ),
+          if (!canCreateLocalRepository) ...[
+            const SizedBox(height: 10),
+            _InlineSetupNotice(
+              message: RepositoryCapabilities
+                  .localRepositoryCreationUnavailableReason,
+            ),
+          ],
           const SizedBox(height: 14),
 
           // Remote name (non-local)
@@ -857,7 +897,9 @@ class _ManualFormState extends State<_ManualForm> {
                 Expanded(
                   child: _field(
                     ctrl: _userCtrl,
-                    label: _repoType == 'sftp' ? 'SSH Username' : 'SMB Username',
+                    label: _repoType == 'sftp'
+                        ? 'SSH Username'
+                        : 'SMB Username',
                     hint: 'backup-user',
                     icon: Icons.person_outline_rounded,
                   ),
@@ -920,13 +962,28 @@ class _ManualFormState extends State<_ManualForm> {
                 fillColor: cs.surface,
               ),
               items: const [
-                DropdownMenuItem(value: 'other', child: Text('Other / generic')),
+                DropdownMenuItem(
+                  value: 'other',
+                  child: Text('Other / generic'),
+                ),
                 DropdownMenuItem(value: 'nextcloud', child: Text('Nextcloud')),
                 DropdownMenuItem(value: 'owncloud', child: Text('ownCloud')),
-                DropdownMenuItem(value: 'fastmail', child: Text('Fastmail Files')),
-                DropdownMenuItem(value: 'sharepoint', child: Text('SharePoint Online')),
-                DropdownMenuItem(value: 'sharepoint-ntlm', child: Text('SharePoint NTLM')),
-                DropdownMenuItem(value: 'rclone', child: Text('rclone WebDAV server')),
+                DropdownMenuItem(
+                  value: 'fastmail',
+                  child: Text('Fastmail Files'),
+                ),
+                DropdownMenuItem(
+                  value: 'sharepoint',
+                  child: Text('SharePoint Online'),
+                ),
+                DropdownMenuItem(
+                  value: 'sharepoint-ntlm',
+                  child: Text('SharePoint NTLM'),
+                ),
+                DropdownMenuItem(
+                  value: 'rclone',
+                  child: Text('rclone WebDAV server'),
+                ),
               ],
               onChanged: _isLoading
                   ? null
@@ -972,12 +1029,19 @@ class _ManualFormState extends State<_ManualForm> {
             icon: _repoType == 'local'
                 ? Icons.folder_open_rounded
                 : Icons.dns_rounded,
-            onPickFolder: _repoType == 'local' ? _pickRepoFolder : null,
+            onPickFolder:
+                _repoType == 'local' &&
+                    canCreateLocalRepository &&
+                    AppRuntime.isNative
+                ? _pickRepoFolder
+                : null,
             helper: _pathHelper,
           ),
 
           // Creation note for local path (create mode)
-          if (widget.isCreate && _repoType == 'local') ...[
+          if (widget.isCreate &&
+              _repoType == 'local' &&
+              canCreateLocalRepository) ...[
             const SizedBox(height: 6),
             _buildCreationNote(context),
           ],
@@ -1221,7 +1285,8 @@ class _ManualFormState extends State<_ManualForm> {
             decoration: InputDecoration(
               labelText: '$label (manual path)',
               hintText: hint,
-              helperText: helper ??
+              helperText:
+                  helper ??
                   'Tap the picker above to choose a folder, or type a path here.',
               prefixIcon: const Icon(Icons.edit_location_alt_rounded),
               border: OutlineInputBorder(
@@ -1266,6 +1331,18 @@ class _ManualFormState extends State<_ManualForm> {
     final password = _passwordCtrl.text.trim();
     final remoteName = _remoteCtrl.text.trim();
 
+    if (_repoType == 'local' &&
+        !RepositoryCapabilities.canCreateLocalRepository) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            RepositoryCapabilities.localRepositoryCreationUnavailableReason,
+          ),
+        ),
+      );
+      return;
+    }
+
     if (path.isEmpty || password.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Path and password are required')),
@@ -1298,9 +1375,9 @@ class _ManualFormState extends State<_ManualForm> {
 
     final backendValidationError = _validateBackendFields();
     if (backendValidationError != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(backendValidationError)),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(backendValidationError)));
       return;
     }
 
@@ -1344,6 +1421,19 @@ class _ManualFormState extends State<_ManualForm> {
           .read(repositoryConfigServiceProvider)
           .addRepository(repo);
 
+      final syncPreferences = await widget.ref
+          .read(syncPreferencesServiceProvider)
+          .getSettings();
+      if (syncPreferences.syncOnConfigurationChange) {
+        try {
+          await widget.ref
+              .read(mirroredRepositorySyncServiceProvider)
+              .pushLocalRepositories(onlyRepository: repo);
+        } catch (_) {
+          // Ignore backend sync failures during local setup.
+        }
+      }
+
       if (mounted) {
         Navigator.of(context).pushReplacement(
           MaterialPageRoute(builder: (_) => const DashboardScreen()),
@@ -1365,6 +1455,43 @@ class _ManualFormState extends State<_ManualForm> {
         );
       }
     }
+  }
+}
+
+class _InlineSetupNotice extends StatelessWidget {
+  final String message;
+
+  const _InlineSetupNotice({required this.message});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: cs.secondaryContainer,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: cs.outlineVariant),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.info_outline_rounded, size: 16, color: cs.primary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.35,
+                color: cs.onSecondaryContainer,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -1408,14 +1535,19 @@ class _ProviderSheetState extends State<_ProviderSheet> {
   // Cloudflare: bucket path
   final _pathCtrl = TextEditingController(text: 'restic-backups');
   final _cfApiTokenCtrl = TextEditingController();
+  final _customClientIdCtrl = TextEditingController();
+  final _customClientSecretCtrl = TextEditingController();
 
   bool _isLoading = false;
+  bool _useCustomProviderCredentials = false;
 
   @override
   void dispose() {
     _passwordCtrl.dispose();
     _pathCtrl.dispose();
     _cfApiTokenCtrl.dispose();
+    _customClientIdCtrl.dispose();
+    _customClientSecretCtrl.dispose();
     super.dispose();
   }
 
@@ -1484,7 +1616,11 @@ class _ProviderSheetState extends State<_ProviderSheet> {
                     Expanded(
                       child: Text(
                         'After signing in, you\'ll pick a folder in your '
-                        '${widget.provider == 'google' ? 'Google Drive' : widget.provider == 'onedrive' ? 'OneDrive' : 'Dropbox'}. '
+                        '${widget.provider == 'google'
+                            ? 'Google Drive'
+                            : widget.provider == 'onedrive'
+                            ? 'OneDrive'
+                            : 'Dropbox'}. '
                         'A new sub-folder named after your repository will be '
                         'created there automatically.',
                         style: TextStyle(
@@ -1496,6 +1632,80 @@ class _ProviderSheetState extends State<_ProviderSheet> {
                   ],
                 ),
               ),
+              const SizedBox(height: 16),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'OAuth app',
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  ChoiceChip(
+                    label: const Text('Server-managed'),
+                    selected: !_useCustomProviderCredentials,
+                    onSelected: _isLoading
+                        ? null
+                        : (_) => setState(() {
+                            _useCustomProviderCredentials = false;
+                          }),
+                  ),
+                  ChoiceChip(
+                    label: const Text('Custom app'),
+                    selected: _useCustomProviderCredentials,
+                    onSelected: _isLoading
+                        ? null
+                        : (_) => setState(() {
+                            _useCustomProviderCredentials = true;
+                          }),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: cs.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: cs.outlineVariant),
+                ),
+                child: Text(
+                  _useCustomProviderCredentials
+                      ? 'Use your own OAuth app registration. If you already saved one on another device, leave the fields below blank and continue.'
+                      : 'Use the sync backend to start and exchange OAuth with the server-managed app. Client secrets stay off the frontend.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: cs.onSurface.withValues(alpha: 0.75),
+                  ),
+                ),
+              ),
+              if (_useCustomProviderCredentials) ...[
+                const SizedBox(height: 12),
+                _field(
+                  _customClientIdCtrl,
+                  'Custom OAuth Client ID',
+                  hint: 'Paste the client ID to save or replace it',
+                  helper:
+                      'Optional if a custom app was already saved to the sync backend for this provider.',
+                ),
+                const SizedBox(height: 12),
+                _field(
+                  _customClientSecretCtrl,
+                  'Custom OAuth Client Secret',
+                  hint: 'Paste the client secret if your provider requires it',
+                  helper:
+                      'Leave blank for providers that do not issue a secret to public clients.',
+                ),
+              ],
               const SizedBox(height: 16),
             ],
 
@@ -1557,7 +1767,7 @@ class _ProviderSheetState extends State<_ProviderSheet> {
                   : Text(
                       widget.isCloudflareGuided
                           ? 'Fetch Buckets'
-                        : 'Sign in & choose folder',
+                          : 'Sign in & choose folder',
                     ),
             ),
             const SizedBox(height: 24),
@@ -1606,6 +1816,8 @@ class _ProviderSheetState extends State<_ProviderSheet> {
     final path = _pathCtrl.text.trim();
     final encryptionPassword = _passwordCtrl.text.trim();
     final apiToken = _cfApiTokenCtrl.text.trim();
+    final customClientId = _customClientIdCtrl.text.trim();
+    final customClientSecret = _customClientSecretCtrl.text.trim();
 
     if (path.isEmpty) {
       ScaffoldMessenger.of(
@@ -1630,24 +1842,62 @@ class _ProviderSheetState extends State<_ProviderSheet> {
       }
     }
 
+    if (_useCustomProviderCredentials &&
+        customClientSecret.isNotEmpty &&
+        customClientId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Client ID is required when saving a custom OAuth app'),
+        ),
+      );
+      return;
+    }
+
     setState(() => _isLoading = true);
 
-    final notifier = widget.ref.read(oAuthControllerProvider.notifier);
-    Navigator.pop(context);
+    try {
+      if (_isOAuthProvider &&
+          _useCustomProviderCredentials &&
+          customClientId.isNotEmpty) {
+        await widget.ref
+            .read(syncClientServiceProvider)
+            .saveCustomOAuthApp(
+              provider: widget.provider,
+              clientId: customClientId,
+              clientSecret: customClientSecret,
+            );
+      }
 
-    if (widget.isCloudflareGuided) {
-      await notifier.startCloudflareGuided(
-        apiToken: apiToken,
-        password: encryptionPassword,
-        path: path,
-      );
-    } else {
-      await notifier.startOAuth(
-        provider: widget.provider,
-        password: encryptionPassword,
-        // for OAuth providers `path` is the repo name; folder parent chosen later
-        path: path,
-      );
+      final notifier = widget.ref.read(oAuthControllerProvider.notifier);
+      if (!mounted) {
+        return;
+      }
+
+      Navigator.pop(context);
+
+      if (widget.isCloudflareGuided) {
+        await notifier.startCloudflareGuided(
+          apiToken: apiToken,
+          password: encryptionPassword,
+          path: path,
+        );
+      } else {
+        await notifier.startOAuth(
+          provider: widget.provider,
+          password: encryptionPassword,
+          path: path,
+          useCustomProviderCredentials: _useCustomProviderCredentials,
+          clientIdHint: customClientId.isNotEmpty ? customClientId : null,
+        );
+      }
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error.toString())));
+      setState(() => _isLoading = false);
     }
   }
 }
@@ -2180,4 +2430,3 @@ class _FolderPickerState extends ConsumerState<_FolderPicker> {
     );
   }
 }
-

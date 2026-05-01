@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/ffi/bridge_platform.dart';
+import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/ffi/repository.dart';
 import '../data/repository_metadata_cache_service.dart';
 import '../data/repository_config_service.dart';
@@ -39,17 +39,20 @@ final selectedRepositoryProvider = Provider<AsyncValue<RepositoryConfig?>>((
   final selectedId = ref.watch(selectedRepositoryIdProvider);
 
   return repositoriesAsync.whenData((repositories) {
-    if (repositories.isEmpty) return null;
-    if (selectedId == null || selectedId.trim().isEmpty) {
-      return repositories.first;
+    if (repositories.isEmpty) {
+      return null;
     }
 
-    for (final repository in repositories) {
-      if (repository.id == selectedId) {
-        return repository;
+    if (selectedId != null && selectedId.trim().isNotEmpty) {
+      for (final repository in repositories) {
+        if (repository.id == selectedId &&
+            RepositoryCapabilities.canUseRepository(repository)) {
+          return repository;
+        }
       }
     }
-    return repositories.first;
+
+    return RepositoryCapabilities.firstUsableRepository(repositories);
   });
 });
 
@@ -125,63 +128,74 @@ final repositorySnapshotsProvider = FutureProvider.family<List<SnapshotSummary>,
 });
 
 final repositoryStatsProvider =
-    FutureProvider.family<DashboardStats, RepositoryConfig>((ref, repository) async {
-  final store = ref.read(repositoryMetadataStoreProvider);
-  final snapshots = await ref.watch(
-    repositorySnapshotsProvider(repository).future,
-  );
-
-  var daysSinceLastBackup = -1;
-  if (snapshots.isNotEmpty) {
-    daysSinceLastBackup = DateTime.now()
-        .difference(snapshots.first.time)
-        .inDays;
-  }
-
-  // Try the cached stats first — if already computed, return immediately.
-  final cachedStats = await store.getRepositoryStats(repository.id);
-  if (cachedStats != null && cachedStats.statsLoaded) {
-    return cachedStats.copyWith(
-      totalSnapshots: snapshots.length,
-      daysSinceLastBackup: daysSinceLastBackup,
-    );
-  }
-
-  // Cache miss — fetch from FFI (slow, traverses entire repository).
-  try {
-    final raw = await FFIBridge.getRepoStats(repository.password);
-    if (raw['error'] == null) {
-      await store.upsertRepositoryStats(repository.id, raw);
-      final totalSizeBytes = (raw['total_size_bytes'] as num?)?.toInt() ?? 0;
-      final totalFileCount = (raw['total_file_count'] as num?)?.toInt() ?? 0;
-      final compressionSpaceSaving =
-          (raw['compression_space_saving'] as num?)?.toDouble() ?? 0.0;
-      final compressionRatio =
-          (raw['compression_ratio'] as num?)?.toDouble() ?? 0.0;
-      debugPrint(
-        '[RepositoryStats] fetched totalSizeBytes=$totalSizeBytes '
-        'totalFileCount=$totalFileCount repo=${repository.name}',
+    FutureProvider.family<DashboardStats, RepositoryConfig>((
+      ref,
+      repository,
+    ) async {
+      final store = ref.read(repositoryMetadataStoreProvider);
+      final snapshots = await ref.watch(
+        repositorySnapshotsProvider(repository).future,
       );
+
+      var daysSinceLastBackup = -1;
+      if (snapshots.isNotEmpty) {
+        daysSinceLastBackup = DateTime.now()
+            .difference(snapshots.first.time)
+            .inDays;
+      }
+
+      // Try the cached stats first — if already computed, return immediately.
+      final cachedStats = await store.getRepositoryStats(repository.id);
+      if (cachedStats != null && cachedStats.statsLoaded) {
+        return cachedStats.copyWith(
+          totalSnapshots: snapshots.length,
+          daysSinceLastBackup: daysSinceLastBackup,
+        );
+      }
+
+      // Cache miss — fetch from FFI (slow, traverses entire repository).
+      try {
+        final ffi = ref.read(ffiRepositoryProvider);
+        await ffi.connectWithStoredConfig(
+          _effectiveRemote(repository),
+          repository.path,
+          serializedRemoteConfig: repository.rcloneConfig,
+        );
+        final raw = await ffi.getRepoStats(repository.password);
+        if (raw['error'] == null) {
+          await store.upsertRepositoryStats(repository.id, raw);
+          final totalSizeBytes =
+              (raw['total_size_bytes'] as num?)?.toInt() ?? 0;
+          final totalFileCount =
+              (raw['total_file_count'] as num?)?.toInt() ?? 0;
+          final compressionSpaceSaving =
+              (raw['compression_space_saving'] as num?)?.toDouble() ?? 0.0;
+          final compressionRatio =
+              (raw['compression_ratio'] as num?)?.toDouble() ?? 0.0;
+          debugPrint(
+            '[RepositoryStats] fetched totalSizeBytes=$totalSizeBytes '
+            'totalFileCount=$totalFileCount repo=${repository.name}',
+          );
+          return DashboardStats(
+            totalSnapshots: snapshots.length,
+            totalSizeBytes: totalSizeBytes,
+            daysSinceLastBackup: daysSinceLastBackup,
+            totalFileCount: totalFileCount,
+            compressionSpaceSaving: compressionSpaceSaving,
+            compressionRatio: compressionRatio,
+            statsLoaded: true,
+          );
+        }
+      } on Exception catch (e) {
+        debugPrint('[RepositoryStats] FFI error: $e');
+      }
+
+      // FFI failed — return minimal stats without storage info.
       return DashboardStats(
         totalSnapshots: snapshots.length,
-        totalSizeBytes: totalSizeBytes,
         daysSinceLastBackup: daysSinceLastBackup,
-        totalFileCount: totalFileCount,
-        compressionSpaceSaving: compressionSpaceSaving,
-        compressionRatio: compressionRatio,
-        statsLoaded: true,
       );
-    }
-  } on Exception catch (e) {
-    debugPrint('[RepositoryStats] FFI error: $e');
-  }
-
-  // FFI failed — return minimal stats without storage info.
-  return DashboardStats(
-    totalSnapshots: snapshots.length,
-    daysSinceLastBackup: daysSinceLastBackup,
-  );
-});
+    });
 
 String effectiveRemoteForRepository(RepositoryConfig repository) {
   return _effectiveRemote(repository);

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/theme/app_theme.dart';
 import '../application/repository_browser_controller.dart';
 import '../data/repository_metadata_cache_service.dart';
@@ -24,8 +25,15 @@ class RepositoryDetailScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final snapshotsAsync = ref.watch(repositorySnapshotsProvider(repository));
-    final statsAsync = ref.watch(repositoryStatsProvider(repository));
+    final availability = RepositoryCapabilities.describe(repository);
+    final canRestore = RepositoryCapabilities.canRunRestore(repository);
+    final canBackup = RepositoryCapabilities.canRunBackup(repository);
+    final snapshotsAsync = availability.isAvailable
+        ? ref.watch(repositorySnapshotsProvider(repository))
+        : null;
+    final statsAsync = availability.isAvailable
+        ? ref.watch(repositoryStatsProvider(repository))
+        : null;
 
     return Scaffold(
       body: RefreshIndicator(
@@ -71,34 +79,46 @@ class RepositoryDetailScreen extends ConsumerWidget {
                 child: _RepositoryHero(repository: repository),
               ),
             ),
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                child: statsAsync.when(
-                  data: (stats) => Row(
-                    children: [
-                      _StatCard(
-                        title: 'Snapshots',
-                        value: stats.totalSnapshots.toString(),
-                        icon: Icons.history_rounded,
-                        color: colorScheme.primary,
-                      ),
-                      const SizedBox(width: 12),
-                      _StatCard(
-                        title: 'Last Backup',
-                        value: _formatDaysAgo(stats.daysSinceLastBackup),
-                        icon: Icons.schedule_rounded,
-                        color: colorScheme.tertiary,
-                      ),
-                    ],
+            if (!availability.isAvailable)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                  child: _RepositoryUnavailableCard(
+                    message:
+                        availability.reason ??
+                        'This repository is unavailable in the current app variant.',
                   ),
-                  loading: () => const _StatsSkeletonRow(),
-                  error: (error, _) => _InlineErrorCard(
-                    message: 'Unable to load repository stats: $error',
+                ),
+              )
+            else
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                  child: statsAsync!.when(
+                    data: (stats) => Row(
+                      children: [
+                        _StatCard(
+                          title: 'Snapshots',
+                          value: stats.totalSnapshots.toString(),
+                          icon: Icons.history_rounded,
+                          color: colorScheme.primary,
+                        ),
+                        const SizedBox(width: 12),
+                        _StatCard(
+                          title: 'Last Backup',
+                          value: _formatDaysAgo(stats.daysSinceLastBackup),
+                          icon: Icons.schedule_rounded,
+                          color: colorScheme.tertiary,
+                        ),
+                      ],
+                    ),
+                    loading: () => const _StatsSkeletonRow(),
+                    error: (error, _) => _InlineErrorCard(
+                      message: 'Unable to load repository stats: $error',
+                    ),
                   ),
                 ),
               ),
-            ),
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
@@ -120,86 +140,104 @@ class RepositoryDetailScreen extends ConsumerWidget {
                     ),
                     const Spacer(),
                     FilledButton.tonalIcon(
-                      onPressed: () async {
-                        await ref
-                            .read(repositoryConfigServiceProvider)
-                            .setSelectedRepositoryId(repository.id);
-                        if (!context.mounted) return;
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) =>
-                                RestoreScreen(repository: repository),
-                          ),
-                        );
-                      },
+                      onPressed: canRestore
+                          ? () async {
+                              await ref
+                                  .read(repositoryConfigServiceProvider)
+                                  .setSelectedRepositoryId(repository.id);
+                              if (!context.mounted) return;
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) =>
+                                      RestoreScreen(repository: repository),
+                                ),
+                              );
+                            }
+                          : null,
                       icon: const Icon(Icons.restore_rounded),
-                      label: const Text('Restore'),
+                      label: Text(
+                        canRestore ? 'Restore' : 'Restore unavailable',
+                      ),
                     ),
                   ],
                 ),
               ),
             ),
-            ...snapshotsAsync.when(
-              data: (snapshots) {
-                if (snapshots.isEmpty) {
+            if (snapshotsAsync == null)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: _RepositoryUnavailableCard(
+                    message:
+                        availability.reason ??
+                        'This repository is unavailable in the current app variant.',
+                  ),
+                ),
+              )
+            else
+              ...snapshotsAsync.when(
+                data: (snapshots) {
+                  if (snapshots.isEmpty) {
+                    return [
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: _EmptySnapshotState(repository: repository),
+                        ),
+                      ),
+                    ];
+                  }
+
+                  final groups = SnapshotGroup.groupSnapshots(snapshots);
                   return [
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: _EmptySnapshotState(repository: repository),
+                    SliverList.builder(
+                      itemCount: groups.length,
+                      itemBuilder: (context, index) => _SnapshotGroupTile(
+                        repository: repository,
+                        group: groups[index],
                       ),
                     ),
                   ];
-                }
-
-                final groups = SnapshotGroup.groupSnapshots(snapshots);
-                return [
-                  SliverList.builder(
-                    itemCount: groups.length,
-                    itemBuilder: (context, index) => _SnapshotGroupTile(
-                      repository: repository,
-                      group: groups[index],
+                },
+                loading: () => [
+                  const SliverToBoxAdapter(
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(16, 4, 16, 16),
+                      child: _SnapshotSkeletonList(),
                     ),
                   ),
-                ];
-              },
-              loading: () => [
-                const SliverToBoxAdapter(
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(16, 4, 16, 16),
-                    child: _SnapshotSkeletonList(),
-                  ),
-                ),
-              ],
-              error: (error, _) => [
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: _InlineErrorCard(
-                      message: 'Error loading snapshots: $error',
+                ],
+                error: (error, _) => [
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: _InlineErrorCard(
+                        message: 'Error loading snapshots: $error',
+                      ),
                     ),
                   ),
-                ),
-              ],
-            ),
+                ],
+              ),
             const SliverToBoxAdapter(child: SizedBox(height: 96)),
           ],
         ),
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () async {
-          await ref
-              .read(repositoryConfigServiceProvider)
-              .setSelectedRepositoryId(repository.id);
-          if (!context.mounted) return;
-          Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (_) => BackupScreen(repository: repository),
-            ),
-          );
-        },
+        onPressed: canBackup
+            ? () async {
+                await ref
+                    .read(repositoryConfigServiceProvider)
+                    .setSelectedRepositoryId(repository.id);
+                if (!context.mounted) return;
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => BackupScreen(repository: repository),
+                  ),
+                );
+              }
+            : null,
         icon: const Icon(Icons.backup_rounded),
-        label: const Text('Backup'),
+        label: Text(canBackup ? 'Backup' : 'Backup unavailable'),
       ),
     );
   }
@@ -294,6 +332,40 @@ class _RepositoryHero extends StatelessWidget {
   }
 }
 
+class _RepositoryUnavailableCard extends StatelessWidget {
+  final String message;
+
+  const _RepositoryUnavailableCard({required this.message});
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return Card(
+      color: colorScheme.secondaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(
+              Icons.info_outline_rounded,
+              color: colorScheme.onSecondaryContainer,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                message,
+                style: TextStyle(color: colorScheme.onSecondaryContainer),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _EmptySnapshotState extends StatelessWidget {
   final RepositoryConfig repository;
 
@@ -366,10 +438,8 @@ class _SnapshotGroupTile extends StatelessWidget {
   void _openVersionHistory(BuildContext context) {
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => VersionHistoryScreen(
-          repository: repository,
-          group: group,
-        ),
+        builder: (_) =>
+            VersionHistoryScreen(repository: repository, group: group),
       ),
     );
   }
@@ -435,7 +505,8 @@ class _SnapshotGroupTile extends StatelessWidget {
                       PopupMenuButton<_SnapshotGroupMenuAction>(
                         tooltip: 'Snapshot actions',
                         onSelected: (action) {
-                          if (action == _SnapshotGroupMenuAction.versionHistory) {
+                          if (action ==
+                              _SnapshotGroupMenuAction.versionHistory) {
                             _openVersionHistory(context);
                           }
                         },

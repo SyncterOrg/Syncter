@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"syscall/js"
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/backend"
@@ -101,10 +102,25 @@ func resetRepositoryCaches() {
 	treeCacheMu.Unlock()
 
 	browserExtractedFileMu.Lock()
+	for _, value := range browserExtractedFiles {
+		revokeBrowserObjectURLIfNeeded(value)
+	}
 	browserExtractedFiles = map[string]string{}
 	browserExtractedFileMu.Unlock()
 
 	resetExtractProgress()
+}
+
+func invalidateConnectedRepositoryState() {
+	repoStateMu.Lock()
+	repoGeneration++
+	cachedRepo = nil
+	cachedRepoPwd = ""
+	cachedRepoCompression = ""
+	cachedKeyHint = ""
+	repoStateMu.Unlock()
+
+	resetRepositoryCaches()
 }
 
 func setConnectedBackend(b *backend.RcloneBackend, remoteName, repoPath string) {
@@ -148,8 +164,22 @@ func lookupBrowserExtractedFile(snapshotID, filePath string) (string, bool) {
 func storeBrowserExtractedFile(snapshotID, filePath, dataURL string) {
 	key := snapshotID + ":" + filePath
 	browserExtractedFileMu.Lock()
+	if existing, ok := browserExtractedFiles[key]; ok && existing != dataURL {
+		revokeBrowserObjectURLIfNeeded(existing)
+	}
 	browserExtractedFiles[key] = dataURL
 	browserExtractedFileMu.Unlock()
+}
+
+func revokeBrowserObjectURLIfNeeded(value string) {
+	if !strings.HasPrefix(strings.TrimSpace(value), "blob:") {
+		return
+	}
+	urlAPI := js.Global().Get("URL")
+	if urlAPI.IsUndefined() || urlAPI.IsNull() {
+		return
+	}
+	urlAPI.Call("revokeObjectURL", value)
 }
 
 func currentRepoGeneration() uint64 {

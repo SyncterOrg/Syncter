@@ -36,8 +36,9 @@ Future<List<SnapshotGroup>> repositoryGroupedSnapshots(
   Ref ref,
   RepositoryConfig repository,
 ) async {
-  final snapshots =
-      await ref.watch(repositorySnapshotsProvider(repository).future);
+  final snapshots = await ref.watch(
+    repositorySnapshotsProvider(repository).future,
+  );
   return SnapshotGroup.groupSnapshots(snapshots);
 }
 

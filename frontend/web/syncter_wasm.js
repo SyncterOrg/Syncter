@@ -24,13 +24,13 @@
     }
 
     async function instantiateModule(go) {
-        const url = 'restic_client_ffi.wasm';
+        const url = 'syncter_ffi.wasm';
 
         if (typeof WebAssembly.instantiateStreaming === 'function') {
             try {
                 return await WebAssembly.instantiateStreaming(fetch(url), go.importObject);
             } catch (error) {
-                console.warn('[restic wasm] instantiateStreaming failed, falling back to ArrayBuffer', error);
+                console.warn('[syncter wasm] instantiateStreaming failed, falling back to ArrayBuffer', error);
             }
         }
 
@@ -56,7 +56,7 @@
                 const go = new Go();
                 const result = await instantiateModule(go);
                 Promise.resolve(go.run(result.instance)).catch((error) => {
-                    console.error('[restic wasm] runtime terminated', error);
+                    console.error('[syncter wasm] runtime terminated', error);
                     loadPromise = null;
                 });
 
@@ -70,7 +70,7 @@
         return loadPromise;
     }
 
-    window.resticClientWasm = {
+    window.syncterWasm = {
         async call(method, payloadJson = '') {
             const api = await ensureLoaded();
             return api.invoke(method, payloadJson || '');

@@ -55,7 +55,6 @@ abstract class SnapshotGroup with _$SnapshotGroup {
         paths: latest.paths,
         versions: sorted,
       );
-    }).toList()
-      ..sort((a, b) => b.latest.time.compareTo(a.latest.time));
+    }).toList()..sort((a, b) => b.latest.time.compareTo(a.latest.time));
   }
 }

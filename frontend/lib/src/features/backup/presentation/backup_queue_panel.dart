@@ -89,7 +89,7 @@ class _BackupQueueJobTile extends StatelessWidget {
     final appTheme = context.appTheme;
     final cs = theme.colorScheme;
     final statusColor = _statusColor(cs, appTheme);
-    final percent = (job.progress.percentDone * 100).round().clamp(0, 100);
+    final percent = job.activeProgressPercent;
     final hasProgress =
         job.progress.totalBytes > 0 || job.progress.totalFiles > 0;
     final elapsed = _formatElapsed(job.progress.secondsElapsed);
@@ -112,7 +112,9 @@ class _BackupQueueJobTile extends StatelessWidget {
           '${TransferFormatters.formatBytes(job.progress.bytesDone)} / ${TransferFormatters.formatBytes(job.progress.totalBytes)}',
         );
       } else {
-        transferParts.add(TransferFormatters.formatBytes(job.progress.bytesDone));
+        transferParts.add(
+          TransferFormatters.formatBytes(job.progress.bytesDone),
+        );
       }
     }
     if (job.progress.bytesPerSecond > 0) {
@@ -187,7 +189,7 @@ class _BackupQueueJobTile extends StatelessWidget {
           if (job.isActive) ...[
             const SizedBox(height: 10),
             LinearProgressIndicator(
-              value: hasProgress ? job.progress.percentDone : null,
+              value: hasProgress ? job.activeProgressValue : null,
               minHeight: 8,
               borderRadius: BorderRadius.circular(999),
             ),
@@ -229,6 +231,7 @@ class _BackupQueueJobTile extends StatelessWidget {
         return cs.tertiary;
       case BackupQueueJobStatus.connecting:
       case BackupQueueJobStatus.archiving:
+      case BackupQueueJobStatus.finalizing:
         return cs.primary;
       case BackupQueueJobStatus.succeeded:
         return appTheme.success;

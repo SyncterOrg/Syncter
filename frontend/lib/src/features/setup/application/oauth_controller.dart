@@ -3,7 +3,6 @@ import 'dart:convert';
 
 import 'package:app_links/app_links.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
@@ -14,6 +13,8 @@ import '../../../core/ffi/repository.dart';
 import '../../auth/data/sync_client_service.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/domain/repository_config.dart';
+import '../../settings/data/sync_preferences_service.dart';
+import '../data/pending_oauth_session_service.dart';
 import '../data/oauth_service.dart';
 
 part 'oauth_controller.g.dart';
@@ -81,74 +82,14 @@ class CloudFolder {
   const CloudFolder({required this.id, required this.name});
 }
 
-class PendingWebOAuthState {
-  final String provider;
-  final String state;
-  final String pkceVerifier;
-  final String password;
-  final String path;
-  final String redirectUri;
-  final String? reconnectRepositoryId;
-  final Map<String, String>? rcloneConfig;
-
-  const PendingWebOAuthState({
-    required this.provider,
-    required this.state,
-    required this.pkceVerifier,
-    required this.password,
-    required this.path,
-    required this.redirectUri,
-    this.reconnectRepositoryId,
-    this.rcloneConfig,
-  });
-
-  Map<String, dynamic> toJson() => {
-    'provider': provider,
-    'state': state,
-    'pkceVerifier': pkceVerifier,
-    'password': password,
-    'path': path,
-    'redirectUri': redirectUri,
-    'reconnectRepositoryId': reconnectRepositoryId,
-    'rcloneConfig': rcloneConfig,
-  };
-
-  factory PendingWebOAuthState.fromJson(Map<String, dynamic> json) {
-    final rawConfig = json['rcloneConfig'];
-    final rcloneConfig = rawConfig is Map
-        ? rawConfig.map(
-            (key, value) => MapEntry(
-              key.toString(),
-              value?.toString() ?? '',
-            ),
-          )
-        : null;
-
-    return PendingWebOAuthState(
-      provider: json['provider'] as String? ?? '',
-      state: json['state'] as String? ?? '',
-      pkceVerifier: json['pkceVerifier'] as String? ?? '',
-      password: json['password'] as String? ?? '',
-      path: json['path'] as String? ?? '',
-      redirectUri: json['redirectUri'] as String? ?? '',
-      reconnectRepositoryId: json['reconnectRepositoryId'] as String?,
-      rcloneConfig: rcloneConfig?.cast<String, String>(),
-    );
-  }
-}
-
 // ============================================================================
 // CONTROLLER
 // ============================================================================
 
 @riverpod
 class OAuthController extends _$OAuthController {
-  static const _pendingWebOAuthStorageKey = 'pending_web_oauth';
-
   StreamSubscription<Uri>? _linkSub;
   OAuthLoopbackServer? _loopbackServer;
-  final FlutterSecureStorage _webOAuthStorage = const FlutterSecureStorage();
-  bool _checkedWebCallback = false;
 
   void _log(String message) {
     debugPrint('[OAuthController] $message');
@@ -170,9 +111,9 @@ class OAuthController extends _$OAuthController {
     final service = ref.read(oAuthServiceProvider);
     final refreshToken = tokens.refreshToken?.trim();
     final canRefresh =
-      (provider == 'google' ||
-        provider == 'onedrive' ||
-        provider == 'dropbox') &&
+        (provider == 'google' ||
+            provider == 'onedrive' ||
+            provider == 'dropbox') &&
         refreshToken != null &&
         refreshToken.isNotEmpty;
     final needsRefresh = forceRefresh || service.shouldRefreshTokens(tokens);
@@ -184,6 +125,8 @@ class OAuthController extends _$OAuthController {
       final refreshed = await service.refreshTokens(
         provider: provider,
         refreshToken: refreshToken,
+        clientIdHint:
+            _pendingRcloneConfig?['client_id']?.trim() ?? tokens.clientIdHint,
       );
       _pendingTokens = refreshed;
 
@@ -206,7 +149,9 @@ class OAuthController extends _$OAuthController {
       if (!forceRefresh) {
         return tokens.accessToken;
       }
-      throw Exception('Cloud session expired. Reconnect the account and try again.');
+      throw Exception(
+        'Cloud session expired. Reconnect the account and try again.',
+      );
     }
   }
 
@@ -227,13 +172,14 @@ class OAuthController extends _$OAuthController {
 
   // State held between async steps
   String? _pendingState;
-  String? _pendingPkceVerifier;
   String? _pendingProvider;
   String? _pendingPassword;
   String? _pendingPath; // repo name / folder name for OAuth providers
   String? _pendingRedirectUri;
   OAuthTokens? _pendingTokens;
   String? _pendingCfApiToken; // Cloudflare guided
+  bool _pendingUseCustomProviderCredentials = false;
+  String? _pendingClientIdHint;
   Map<String, String>?
   _pendingRcloneConfig; // built rclone config, held until folder chosen
   RepositoryConfig? _pendingReconnectRepository;
@@ -245,20 +191,8 @@ class OAuthController extends _$OAuthController {
   List<CloudFolder> _pendingFolders = [];
 
   @override
-  AsyncValue<OAuthProgressState> build() {
-    ref.onDispose(() {
-      _linkSub?.cancel();
-      _linkSub = null;
-      _closeLoopbackServer();
-    });
-
-    if (kIsWeb && !_checkedWebCallback) {
-      _checkedWebCallback = true;
-      unawaited(_resumeWebCallbackIfNeeded());
-    }
-
-    return const AsyncData(OAuthProgressState.idle());
-  }
+  AsyncValue<OAuthProgressState> build() =>
+      const AsyncData(OAuthProgressState.idle());
 
   // --------------------------------------------------------------------------
   // Public API: start OAuth flow (Google / OneDrive / Dropbox)
@@ -268,149 +202,29 @@ class OAuthController extends _$OAuthController {
     return provider == 'google' || provider == 'dropbox';
   }
 
-  String _webRedirectUri() {
-    final base = Uri.base;
-    return base.replace(query: '', fragment: '').toString();
-  }
-
-  Future<void> _persistPendingWebOAuth() async {
-    final provider = _pendingProvider;
-    final oauthState = _pendingState;
-    final pkceVerifier = _pendingPkceVerifier;
-    final password = _pendingPassword;
-    final path = _pendingPath;
-    final redirectUri = _pendingRedirectUri;
-
-    if (provider == null ||
-        oauthState == null ||
-        pkceVerifier == null ||
-        password == null ||
-        path == null ||
-        redirectUri == null) {
-      throw StateError('Web OAuth state is incomplete and cannot be persisted.');
-    }
-
-    final payload = PendingWebOAuthState(
-      provider: provider,
-      state: oauthState,
-      pkceVerifier: pkceVerifier,
-      password: password,
-      path: path,
-      redirectUri: redirectUri,
-      reconnectRepositoryId: _pendingReconnectRepository?.id,
-      rcloneConfig: _pendingRcloneConfig,
-    );
-
-    await _webOAuthStorage.write(
-      key: _pendingWebOAuthStorageKey,
-      value: jsonEncode(payload.toJson()),
-    );
-    _log('Persisted pending web OAuth state for provider=$provider');
-  }
-
-  Future<void> _clearPendingWebOAuth() async {
-    await _webOAuthStorage.delete(key: _pendingWebOAuthStorageKey);
-  }
-
-  Future<void> _resumeWebCallbackIfNeeded() async {
-    final uri = Uri.base;
-    final hasCallbackPayload =
-        uri.queryParameters.containsKey('code') ||
-        uri.queryParameters.containsKey('error');
-    if (!hasCallbackPayload) {
-      return;
-    }
-
-    try {
-      final raw = await _webOAuthStorage.read(key: _pendingWebOAuthStorageKey);
-      if (raw == null || raw.trim().isEmpty) {
-        throw Exception(
-          'The browser returned an OAuth callback, but the pending sign-in state was not found. Start the connection again.',
-        );
-      }
-
-      final decoded = Map<String, dynamic>.from(jsonDecode(raw) as Map);
-      final pending = PendingWebOAuthState.fromJson(decoded);
-      if (pending.provider.isEmpty ||
-          pending.state.isEmpty ||
-          pending.pkceVerifier.isEmpty ||
-          pending.redirectUri.isEmpty) {
-        throw Exception('The saved browser sign-in state is incomplete.');
-      }
-
-      RepositoryConfig? reconnectRepository;
-      final reconnectRepositoryId = pending.reconnectRepositoryId?.trim();
-      if (reconnectRepositoryId != null && reconnectRepositoryId.isNotEmpty) {
-        reconnectRepository = await ref
-            .read(repositoryConfigServiceProvider)
-            .getRepository(reconnectRepositoryId);
-        if (reconnectRepository == null) {
-          throw Exception(
-            'The repository waiting for reconnect could not be found anymore.',
-          );
-        }
-      }
-
-      _pendingProvider = pending.provider;
-      _pendingState = pending.state;
-      _pendingPkceVerifier = pending.pkceVerifier;
-      _pendingPassword = pending.password;
-      _pendingPath = pending.path;
-      _pendingRedirectUri = pending.redirectUri;
-      _pendingRcloneConfig = pending.rcloneConfig;
-      _pendingReconnectRepository = reconnectRepository;
-      await _clearPendingWebOAuth();
-
-      final error = uri.queryParameters['error'];
-      if (error != null) {
-        throw Exception(
-          'OAuth error from provider: $error '
-          '(${uri.queryParameters['error_description'] ?? ''})',
-        );
-      }
-
-      final returnedState = uri.queryParameters['state'];
-      if (returnedState != _pendingState) {
-        throw Exception('OAuth state mismatch — possible CSRF attempt');
-      }
-
-      final code = uri.queryParameters['code'];
-      if (code == null || code.isEmpty) {
-        throw Exception('OAuth callback missing authorization code');
-      }
-
-      _log(
-        'Resuming web OAuth callback provider=$_pendingProvider '
-        'state=${_mask(returnedState)} code=${_mask(code)}',
-      );
-      _setProgress(
-        OAuthStep.receivingCallback,
-        title: 'Authorization received',
-        detail:
-            'Verifying the browser callback and exchanging the authorization code.',
-      );
-      await _exchangeCode(code);
-    } catch (e, st) {
-      _log('Web OAuth callback resume failed error=$e');
-      state = AsyncError(e, st);
-    }
-  }
-
   Future<void> startOAuth({
     required String provider,
     required String password,
     required String path,
     RepositoryConfig? reconnectRepository,
     Map<String, String>? existingRcloneConfig,
+    bool useCustomProviderCredentials = false,
+    String? clientIdHint,
   }) async {
     _log('startOAuth provider=$provider path=$path');
     _reset();
+
+    final effectiveClientIdHint = clientIdHint?.trim().isNotEmpty == true
+        ? clientIdHint!.trim()
+        : existingRcloneConfig?['client_id']?.trim();
 
     _pendingProvider = provider;
     _pendingPassword = password;
     _pendingPath = path;
     _pendingReconnectRepository = reconnectRepository;
     _pendingRcloneConfig = existingRcloneConfig;
+    _pendingUseCustomProviderCredentials = useCustomProviderCredentials;
+    _pendingClientIdHint = effectiveClientIdHint;
 
     // ── Show "connecting" state immediately ──────────────────────────────────
     _setProgress(
@@ -441,30 +255,28 @@ class OAuthController extends _$OAuthController {
         _log('Loopback server started for $provider on port=$loopbackPort');
       }
 
-      final (:url, :state, :pkceVerifier, :redirectUri) = service.buildAuthUrl(
-        provider,
-        loopbackPort: loopbackPort,
-        redirectUriOverride: kIsWeb ? _webRedirectUri() : null,
-      );
+      final (:url, :state, :pkceVerifier, :redirectUri) = await service
+          .buildAuthUrl(
+            provider,
+            loopbackPort: loopbackPort,
+            useCustomProviderCredentials: useCustomProviderCredentials,
+            clientIdHint: effectiveClientIdHint,
+          );
       _pendingState = state;
-      _pendingPkceVerifier = pkceVerifier;
       _pendingRedirectUri = redirectUri;
-
-      if (kIsWeb) {
-        await _persistPendingWebOAuth();
-      }
 
       _log(
         'OAuth prepared provider=$provider redirectUri=$redirectUri '
         'state=${_mask(state)} verifier=${_mask(pkceVerifier)}',
       );
 
+      if (kIsWeb) {
+        await _savePendingWebSession();
+      }
+
       final launched = await launchUrl(
         Uri.parse(url),
-        mode: kIsWeb
-            ? LaunchMode.platformDefault
-            : LaunchMode.externalApplication,
-        webOnlyWindowName: kIsWeb ? '_self' : null,
+        mode: LaunchMode.externalApplication,
       );
       _log('Browser launch result for provider=$provider launched=$launched');
       if (!launched) throw Exception('Could not open browser');
@@ -472,19 +284,13 @@ class OAuthController extends _$OAuthController {
       _setProgress(
         OAuthStep.waitingForBrowser,
         title: reconnectRepository == null
-          ? 'Waiting for browser sign-in'
-          : 'Waiting for browser re-authorization',
-        detail: kIsWeb
-            ? reconnectRepository == null
-                ? 'Finish authorizing ${_providerDisplayName(provider)} in this tab. The app will resume automatically after the provider redirects back.'
-                : 'Finish re-authorizing ${_providerDisplayName(provider)} in this tab. The app will resume automatically after the provider redirects back.'
-            : reconnectRepository == null
-                ? 'Finish authorizing ${_providerDisplayName(provider)} in your browser. This window will update automatically.'
-                : 'Finish re-authorizing ${_providerDisplayName(provider)} in your browser. This window will update automatically.',
+            ? 'Waiting for browser sign-in'
+            : 'Waiting for browser re-authorization',
+        detail: reconnectRepository == null
+            ? 'Finish authorizing ${_providerDisplayName(provider)} in your browser. This window will update automatically.'
+            : 'Finish re-authorizing ${_providerDisplayName(provider)} in your browser. This window will update automatically.',
       );
-      if (kIsWeb) {
-        _log('Waiting for browser redirect callback for provider=$provider');
-      } else if (!_usesLoopbackCallback(provider)) {
+      if (!_usesLoopbackCallback(provider)) {
         _log('Listening for deep-link callback for provider=$provider');
         _listenForDeepLink();
       } else {
@@ -493,9 +299,7 @@ class OAuthController extends _$OAuthController {
     } catch (e, st) {
       _log('startOAuth failed for provider=$provider error=$e');
       _closeLoopbackServer();
-      if (kIsWeb) {
-        unawaited(_clearPendingWebOAuth());
-      }
+      unawaited(_clearPendingWebSession());
       state = AsyncError(e, st);
     }
   }
@@ -527,7 +331,9 @@ class OAuthController extends _$OAuthController {
 
     final service = ref.read(oAuthServiceProvider);
     final provider = service.providerForRcloneConfig(existingConfig);
-    if (provider != 'google' && provider != 'onedrive' && provider != 'dropbox') {
+    if (provider != 'google' &&
+        provider != 'onedrive' &&
+        provider != 'dropbox') {
       throw Exception(
         'Reconnect is currently available for Google Drive, OneDrive, and Dropbox repositories only.',
       );
@@ -539,7 +345,89 @@ class OAuthController extends _$OAuthController {
       path: repository.path,
       reconnectRepository: repository,
       existingRcloneConfig: existingConfig,
+      clientIdHint: existingConfig['client_id'],
     );
+  }
+
+  Future<void> resumeFromWebCallback(Uri uri) async {
+    if (!kIsWeb) {
+      return;
+    }
+
+    final hasOAuthParams =
+        uri.queryParameters.containsKey('code') ||
+        uri.queryParameters.containsKey('error');
+    if (!hasOAuthParams) {
+      return;
+    }
+
+    final pending = await ref.read(pendingOAuthSessionServiceProvider).load();
+    if (pending == null) {
+      return;
+    }
+
+    _reset();
+    _pendingProvider = pending.provider;
+    _pendingPassword = pending.password;
+    _pendingPath = pending.path;
+    _pendingUseCustomProviderCredentials = pending.useCustomProviderCredentials;
+    _pendingClientIdHint = pending.clientIdHint;
+    _pendingRedirectUri = ref
+        .read(oAuthServiceProvider)
+        .redirectUriForProvider(pending.provider);
+
+    final reconnectId = pending.reconnectRepositoryId?.trim();
+    if (reconnectId != null && reconnectId.isNotEmpty) {
+      final repository = await ref
+          .read(repositoryConfigServiceProvider)
+          .getRepository(reconnectId);
+      _pendingReconnectRepository = repository;
+
+      final rawConfig = repository?.rcloneConfig?.trim();
+      if (rawConfig != null && rawConfig.isNotEmpty) {
+        final decoded = jsonDecode(rawConfig);
+        if (decoded is Map<String, dynamic>) {
+          _pendingRcloneConfig = {
+            for (final entry in decoded.entries)
+              if (entry.value != null) entry.key: entry.value.toString(),
+          };
+        }
+      }
+    }
+
+    final error = uri.queryParameters['error'];
+    if (error != null) {
+      await _clearPendingWebSession();
+      state = AsyncError(
+        Exception(
+          'OAuth error from provider: $error '
+          '(${uri.queryParameters['error_description'] ?? ''})',
+        ),
+        StackTrace.current,
+      );
+      return;
+    }
+
+    final returnedState = uri.queryParameters['state'];
+    final code = uri.queryParameters['code'];
+    if (returnedState == null ||
+        returnedState.isEmpty ||
+        code == null ||
+        code.isEmpty) {
+      await _clearPendingWebSession();
+      state = AsyncError(
+        Exception('OAuth callback missing authorization state or code'),
+        StackTrace.current,
+      );
+      return;
+    }
+
+    _setProgress(
+      OAuthStep.receivingCallback,
+      title: 'Authorization received',
+      detail: 'Verifying the callback and exchanging the authorization code.',
+    );
+    await _exchangeCode(code, returnedState: returnedState);
   }
 
   // --------------------------------------------------------------------------
@@ -697,22 +585,16 @@ class OAuthController extends _$OAuthController {
       final service = ref.read(oAuthServiceProvider);
       final folder = switch (provider) {
         'google' => await _runWithPendingCloudSession(
-          (accessToken) => service.createGoogleDriveFolder(
-            accessToken,
-            normalizedName,
-          ),
+          (accessToken) =>
+              service.createGoogleDriveFolder(accessToken, normalizedName),
         ),
         'onedrive' => await _runWithPendingCloudSession(
-          (accessToken) => service.createOneDriveFolder(
-            accessToken,
-            normalizedName,
-          ),
+          (accessToken) =>
+              service.createOneDriveFolder(accessToken, normalizedName),
         ),
         'dropbox' => await _runWithPendingCloudSession(
-          (accessToken) => service.createDropboxFolder(
-            accessToken,
-            normalizedName,
-          ),
+          (accessToken) =>
+              service.createDropboxFolder(accessToken, normalizedName),
         ),
         _ => throw StateError(
           'Folder creation is not supported for provider: $provider',
@@ -773,7 +655,7 @@ class OAuthController extends _$OAuthController {
     }
 
     final returnedState = uri.queryParameters['state'];
-    if (returnedState != _pendingState) {
+    if (_pendingState != null && returnedState != _pendingState) {
       state = AsyncError(
         Exception('OAuth state mismatch — possible CSRF attempt'),
         StackTrace.current,
@@ -799,7 +681,7 @@ class OAuthController extends _$OAuthController {
       title: 'Authorization received',
       detail: 'Verifying the callback and exchanging the authorization code.',
     );
-    _exchangeCode(code);
+    unawaited(_exchangeCode(code, returnedState: returnedState));
   }
 
   Future<int> _startLoopbackServer() async {
@@ -834,7 +716,7 @@ class OAuthController extends _$OAuthController {
     }
 
     final returnedState = uri.queryParameters['state'];
-    if (returnedState != _pendingState) {
+    if (_pendingState != null && returnedState != _pendingState) {
       state = AsyncError(
         Exception('OAuth state mismatch — possible CSRF attempt'),
         StackTrace.current,
@@ -861,7 +743,7 @@ class OAuthController extends _$OAuthController {
       detail:
           'Verifying the browser callback and exchanging the authorization code.',
     );
-    unawaited(_exchangeCode(code));
+    unawaited(_exchangeCode(code, returnedState: returnedState));
   }
 
   void _closeLoopbackServer() {
@@ -875,7 +757,7 @@ class OAuthController extends _$OAuthController {
     }
   }
 
-  Future<void> _exchangeCode(String code) async {
+  Future<void> _exchangeCode(String code, {String? returnedState}) async {
     _log(
       'Starting token exchange provider=$_pendingProvider '
       'redirectUri=$_pendingRedirectUri code=${_mask(code)}',
@@ -887,14 +769,21 @@ class OAuthController extends _$OAuthController {
     );
 
     try {
+      final effectiveState = returnedState ?? _pendingState;
+      if (effectiveState == null || effectiveState.isEmpty) {
+        throw Exception(
+          'OAuth session state is missing. Start the sign-in flow again.',
+        );
+      }
+
       final service = ref.read(oAuthServiceProvider);
       final tokens = await service.exchangeCode(
         provider: _pendingProvider!,
         code: code,
-        pkceVerifier: _pendingPkceVerifier!,
-        redirectUri: _pendingRedirectUri!,
+        state: effectiveState,
       );
       _pendingTokens = tokens;
+      await _clearPendingWebSession();
 
       _log(
         'Token exchange complete provider=$_pendingProvider '
@@ -908,10 +797,7 @@ class OAuthController extends _$OAuthController {
         if (reconnectRepository != null) {
           final reconnectConfig = service.withTokensOnRcloneConfig(
             _pendingRcloneConfig ??
-                service.buildRcloneConfig(
-                  provider: 'google',
-                  tokens: tokens,
-                ),
+                service.buildRcloneConfig(provider: 'google', tokens: tokens),
             tokens,
           );
           await _completeReconnect(reconnectConfig);
@@ -935,10 +821,7 @@ class OAuthController extends _$OAuthController {
         if (reconnectRepository != null) {
           var reconnectConfig = service.withTokensOnRcloneConfig(
             _pendingRcloneConfig ??
-                service.buildRcloneConfig(
-                  provider: 'onedrive',
-                  tokens: tokens,
-                ),
+                service.buildRcloneConfig(provider: 'onedrive', tokens: tokens),
             tokens,
           );
           if ((reconnectConfig['drive_id']?.trim().isEmpty ?? true) ||
@@ -984,10 +867,7 @@ class OAuthController extends _$OAuthController {
         if (reconnectRepository != null) {
           final reconnectConfig = service.withTokensOnRcloneConfig(
             _pendingRcloneConfig ??
-                service.buildRcloneConfig(
-                  provider: 'dropbox',
-                  tokens: tokens,
-                ),
+                service.buildRcloneConfig(provider: 'dropbox', tokens: tokens),
             tokens,
           );
           await _completeReconnect(reconnectConfig);
@@ -1012,6 +892,7 @@ class OAuthController extends _$OAuthController {
       );
     } catch (e, st) {
       _log('Token exchange flow failed provider=$_pendingProvider error=$e');
+      await _clearPendingWebSession();
       state = AsyncError(e, st);
     }
   }
@@ -1047,9 +928,7 @@ class OAuthController extends _$OAuthController {
           service.listOneDriveFolders,
         );
       } else if (provider == 'dropbox') {
-        folders = await _runWithPendingCloudSession(
-          service.listDropboxFolders,
-        );
+        folders = await _runWithPendingCloudSession(service.listDropboxFolders);
       } else {
         folders = [];
       }
@@ -1147,7 +1026,7 @@ class OAuthController extends _$OAuthController {
         password: password,
       );
 
-      await _persistRepositoryConfig(
+      final repositoryConfig = await _persistRepositoryConfig(
         remoteName: remoteName,
         path: effectivePath,
         password: password,
@@ -1165,6 +1044,7 @@ class OAuthController extends _$OAuthController {
         provider: provider,
         remoteName: remoteName,
         rcloneConfig: rcloneConfig,
+        repository: repositoryConfig,
       );
     } catch (e, st) {
       _log('Remote registration failed provider=$provider error=$e');
@@ -1205,7 +1085,7 @@ class OAuthController extends _$OAuthController {
       await repository.check(password);
     }
 
-    await _persistRepositoryConfig(
+    final repositoryConfig = await _persistRepositoryConfig(
       remoteName: remoteName,
       path: path,
       password: password,
@@ -1223,6 +1103,7 @@ class OAuthController extends _$OAuthController {
       provider: provider,
       remoteName: remoteName,
       rcloneConfig: rcloneConfig,
+      repository: repositoryConfig,
     );
   }
 
@@ -1230,22 +1111,32 @@ class OAuthController extends _$OAuthController {
     required String provider,
     required String remoteName,
     required Map<String, String> rcloneConfig,
+    required RepositoryConfig repository,
   }) {
     final accessToken = _pendingTokens?.accessToken ?? '';
     final refreshToken = _pendingTokens?.refreshToken ?? '';
     Future(() async {
       try {
+        final syncPreferences = await ref
+            .read(syncPreferencesServiceProvider)
+            .getSettings();
+        if (!syncPreferences.syncOnConfigurationChange) {
+          return;
+        }
+
         final syncService = ref.read(syncClientServiceProvider);
         if (!syncService.isLoggedIn) return;
 
         await syncService.storeOAuthCredentials(
           provider: provider,
           remoteName: remoteName,
-          encryptedRcloneConfig: _encodeForMirror(rcloneConfig),
-          encryptedOAuthToken: _encodeForMirror({'access_token': accessToken}),
-          encryptedRefreshToken: _encodeForMirror({
-            'refresh_token': refreshToken,
-          }),
+          rcloneConfig: jsonEncode(rcloneConfig),
+          oauthToken: accessToken,
+          refreshToken: refreshToken,
+          repositoryName: repository.name,
+          repositoryPath: repository.path,
+          repositoryType: repository.type,
+          repositoryPassword: repository.password,
         );
       } catch (e) {
         // ignore: avoid_print
@@ -1254,15 +1145,12 @@ class OAuthController extends _$OAuthController {
     });
   }
 
-  String _encodeForMirror(Map<String, dynamic> data) {
-    return jsonEncode(data);
-  }
-
   // --------------------------------------------------------------------------
   // Public API: cancel
   // --------------------------------------------------------------------------
 
   void cancel() {
+    unawaited(_clearPendingWebSession());
     _reset();
     state = const AsyncData(OAuthProgressState.idle());
   }
@@ -1280,6 +1168,35 @@ class OAuthController extends _$OAuthController {
   /// The repo name the user typed (used as the folder name to create).
   String get pendingRepoName => _pendingPath ?? 'restic-backups';
 
+  Future<void> _savePendingWebSession() async {
+    if (!kIsWeb ||
+        _pendingProvider == null ||
+        _pendingPassword == null ||
+        _pendingPath == null) {
+      return;
+    }
+
+    await ref
+        .read(pendingOAuthSessionServiceProvider)
+        .save(
+          PendingOAuthSession(
+            provider: _pendingProvider!,
+            password: _pendingPassword!,
+            path: _pendingPath!,
+            reconnectRepositoryId: _pendingReconnectRepository?.id,
+            useCustomProviderCredentials: _pendingUseCustomProviderCredentials,
+            clientIdHint: _pendingClientIdHint,
+          ),
+        );
+  }
+
+  Future<void> _clearPendingWebSession() async {
+    if (!kIsWeb) {
+      return;
+    }
+    await ref.read(pendingOAuthSessionServiceProvider).clear();
+  }
+
   String _providerDisplayName(String provider) {
     return switch (provider) {
       'google' => 'Google Drive',
@@ -1295,17 +1212,15 @@ class OAuthController extends _$OAuthController {
     _linkSub?.cancel();
     _linkSub = null;
     _closeLoopbackServer();
-    if (kIsWeb) {
-      unawaited(_clearPendingWebOAuth());
-    }
     _pendingState = null;
-    _pendingPkceVerifier = null;
     _pendingProvider = null;
     _pendingPassword = null;
     _pendingPath = null;
     _pendingRedirectUri = null;
     _pendingTokens = null;
     _pendingCfApiToken = null;
+    _pendingUseCustomProviderCredentials = false;
+    _pendingClientIdHint = null;
     _pendingBuckets = [];
     _pendingFolders = [];
     _pendingRcloneConfig = null;
@@ -1381,7 +1296,7 @@ class OAuthController extends _$OAuthController {
       password: password,
     );
 
-    await _persistRepositoryConfig(
+    final repositoryConfig = await _persistRepositoryConfig(
       remoteName: remoteName,
       path: effectivePath,
       password: password,
@@ -1398,6 +1313,7 @@ class OAuthController extends _$OAuthController {
       provider: provider,
       remoteName: remoteName,
       rcloneConfig: config,
+      repository: repositoryConfig,
     );
   }
 
@@ -1428,7 +1344,7 @@ class OAuthController extends _$OAuthController {
     }
   }
 
-  Future<void> _persistRepositoryConfig({
+  Future<RepositoryConfig> _persistRepositoryConfig({
     required String remoteName,
     required String path,
     required String password,
@@ -1450,7 +1366,8 @@ class OAuthController extends _$OAuthController {
           : savingDetail,
     );
 
-    final repoConfig = existingRepository?.copyWith(
+    final repoConfig =
+        existingRepository?.copyWith(
           path: path,
           password: existingRepository.password.isNotEmpty
               ? existingRepository.password
@@ -1472,6 +1389,7 @@ class OAuthController extends _$OAuthController {
     _log('Repository config stored remoteName=$remoteName');
 
     _setProgress(OAuthStep.done, title: doneTitle, detail: doneDetail);
+    return repoConfig;
   }
 
   bool _isExistingRepositoryError(Object error) {

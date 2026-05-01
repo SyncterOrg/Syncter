@@ -75,7 +75,7 @@ build_macos() {
   copy_to "$out" "$frameworks_dir" "librestic_ffi.dylib"
 
   # Also copy next to the macOS debug bundle executable if it exists
-  local macos_debug="$FRONTEND_DIR/build/macos/Build/Products/Debug/frontend.app/Contents/MacOS"
+  local macos_debug="$FRONTEND_DIR/build/macos/Build/Products/Debug/Syncter.app/Contents/MacOS"
   if [ -d "$macos_debug" ]; then
     copy_to "$out" "$macos_debug" "librestic_ffi.dylib"
   fi
@@ -137,7 +137,7 @@ build_windows() {
 # ── Web / Wasm ────────────────────────────────────────────────────────────────
 build_web() {
   info "Building web wasm module …"
-  local wasm_out="$FRONTEND_DIR/web/restic_client_ffi.wasm"
+  local wasm_out="$FRONTEND_DIR/web/syncter_ffi.wasm"
   local wasm_exec_src
   wasm_exec_src="$(cd "$GO_DIR" && go env GOROOT)/lib/wasm/wasm_exec.js"
 

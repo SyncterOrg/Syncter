@@ -67,6 +67,8 @@ func invoke(method, payload string) string {
 	switch method {
 	case "connect":
 		return connectFromJSON(payload)
+	case "prune":
+		return pruneFromJSON(payload)
 	case "listSnapshots":
 		return listSnapshotsJSON()
 	case "prepareRepository":
@@ -75,6 +77,14 @@ func invoke(method, payload string) string {
 		return getSnapshotSummariesBatchFromJSON(payload)
 	case "getSnapshot":
 		return getSnapshotFromJSON(payload)
+	case "diffSnapshots":
+		return diffSnapshotsFromJSON(payload)
+	case "forgetSnapshots":
+		return forgetSnapshotsFromJSON(payload)
+	case "forgetByPolicy":
+		return forgetByPolicyFromJSON(payload)
+	case "rewriteSnapshot":
+		return rewriteSnapshotFromJSON(payload)
 	case "check":
 		return checkFromJSON(payload)
 	case "disconnect":
@@ -89,6 +99,8 @@ func invoke(method, payload string) string {
 		return extractFileFromJSON(payload, false)
 	case "extractFileWithProgress":
 		return extractFileFromJSON(payload, true)
+	case "extractSelection":
+		return extractSelectionFromJSON(payload)
 	case "getExtractProgress":
 		return getExtractProgressJSON()
 	case "getRepoStats":

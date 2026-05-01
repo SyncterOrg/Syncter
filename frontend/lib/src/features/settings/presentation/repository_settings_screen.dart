@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/ffi/repository.dart';
 import '../../dashboard/application/repository_browser_controller.dart';
 import '../../dashboard/data/repository_metadata_cache_service.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/domain/repository_config.dart';
+import '../data/sync_preferences_service.dart';
+import '../../sync/data/mirrored_repository_sync_service.dart';
 import '../data/backup_defaults_service.dart';
 import '../../setup/presentation/setup_screen.dart';
 
@@ -42,6 +45,8 @@ class _RepositorySettingsScreenState
     final colorScheme = theme.colorScheme;
     final repository = _repository;
     final isLocal = repository.type == 'local';
+    final availability = RepositoryCapabilities.describe(repository);
+    final canPrune = RepositoryCapabilities.canRunPrune(repository);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Repository Settings')),
@@ -105,20 +110,24 @@ class _RepositorySettingsScreenState
                   ),
                   const SizedBox(height: 16),
                   FilledButton.tonalIcon(
-                    onPressed: () async {
-                      ref
-                          .read(selectedRepositoryIdProvider.notifier)
-                          .set(repository.id);
-                      await ref
-                          .read(repositoryConfigServiceProvider)
-                          .setSelectedRepositoryId(repository.id);
-                      if (!context.mounted) return;
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text('${repository.name} is now active.'),
-                        ),
-                      );
-                    },
+                    onPressed: availability.isAvailable
+                        ? () async {
+                            ref
+                                .read(selectedRepositoryIdProvider.notifier)
+                                .set(repository.id);
+                            await ref
+                                .read(repositoryConfigServiceProvider)
+                                .setSelectedRepositoryId(repository.id);
+                            if (!context.mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  '${repository.name} is now active.',
+                                ),
+                              ),
+                            );
+                          }
+                        : null,
                     icon: const Icon(Icons.check_circle_outline_rounded),
                     label: const Text('Use This Repository'),
                   ),
@@ -126,6 +135,33 @@ class _RepositorySettingsScreenState
               ),
             ),
           ),
+          if (!availability.isAvailable)
+            Card(
+              margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              color: colorScheme.secondaryContainer,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Icons.info_outline_rounded,
+                      color: colorScheme.onSecondaryContainer,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        availability.reason ??
+                            'This repository is unavailable in the current app variant.',
+                        style: TextStyle(
+                          color: colorScheme.onSecondaryContainer,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           FutureBuilder<String>(
             future: ref
                 .read(backupDefaultsServiceProvider)
@@ -187,7 +223,9 @@ class _RepositorySettingsScreenState
                         )
                       : IconButton(
                           icon: const Icon(Icons.play_arrow_rounded),
-                          onPressed: _runHealthCheck,
+                          onPressed: availability.isAvailable
+                              ? _runHealthCheck
+                              : null,
                         ),
                 ),
                 const Divider(height: 1),
@@ -210,7 +248,9 @@ class _RepositorySettingsScreenState
                         )
                       : IconButton(
                           icon: const Icon(Icons.play_arrow_rounded),
-                          onPressed: () => _showPruneDialog(context),
+                          onPressed: canPrune
+                              ? () => _showPruneDialog(context)
+                              : null,
                         ),
                 ),
               ],
@@ -258,6 +298,14 @@ class _RepositorySettingsScreenState
   }
 
   Future<void> _runHealthCheck() async {
+    final availability = RepositoryCapabilities.describe(_repository);
+    if (!availability.isAvailable) {
+      setState(() {
+        _healthResult = availability.reason;
+      });
+      return;
+    }
+
     setState(() {
       _isCheckingHealth = true;
       _healthResult = null;
@@ -321,6 +369,13 @@ class _RepositorySettingsScreenState
   }
 
   Future<void> _runPrune() async {
+    if (!RepositoryCapabilities.canRunPrune(_repository)) {
+      setState(() {
+        _pruneResult = RepositoryCapabilities.unsupportedMutationReason;
+      });
+      return;
+    }
+
     setState(() {
       _isPruning = true;
       _pruneResult = null;
@@ -357,15 +412,16 @@ class _RepositorySettingsScreenState
   }
 
   void _confirmDeleteRepo(BuildContext context) {
+    final repository = _repository;
+    final availability = RepositoryCapabilities.describe(repository);
+    final deleteMessage = _deleteRepositoryMessage(repository, availability);
+
     showDialog(
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
           title: const Text('Remove Repository'),
-          content: const Text(
-            'This will permanently delete the repository directory and all '
-            'backup data stored inside it. This cannot be undone.',
-          ),
+          content: Text(deleteMessage),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext),
@@ -378,6 +434,18 @@ class _RepositorySettingsScreenState
                     .read(repositoryConfigServiceProvider)
                     .removeRepository(_repository.id);
                 ref.invalidate(repositoriesProvider);
+                final syncPreferences = await ref
+                    .read(syncPreferencesServiceProvider)
+                    .getSettings();
+                if (syncPreferences.syncOnConfigurationChange) {
+                  try {
+                    await ref
+                        .read(mirroredRepositorySyncServiceProvider)
+                        .pushLocalRepositories();
+                  } catch (_) {
+                    // Ignore backend sync failures during local removal.
+                  }
+                }
                 if (dialogContext.mounted) Navigator.pop(dialogContext);
                 final hasRepos = await ref
                     .read(repositoryConfigServiceProvider)
@@ -398,6 +466,21 @@ class _RepositorySettingsScreenState
         );
       },
     );
+  }
+
+  String _deleteRepositoryMessage(
+    RepositoryConfig repository,
+    RepositoryAvailability availability,
+  ) {
+    if (repository.type == 'local' && availability.deletesStoredData) {
+      return 'This will permanently delete the repository directory and all backup data stored inside it. This cannot be undone.';
+    }
+
+    if (repository.type == 'local') {
+      return 'This will remove the repository from this app only. The underlying local repository data will remain on the machine where it was created.';
+    }
+
+    return 'This will remove the repository from this app only. It does not delete snapshots or data stored in the remote backend.';
   }
 
   Future<void> _showCompressionDialog(String globalCompression) async {
@@ -463,6 +546,18 @@ class _RepositorySettingsScreenState
                         .read(repositoryConfigServiceProvider)
                         .addRepository(updated);
                     ref.invalidate(repositoriesProvider);
+                    final syncPreferences = await ref
+                        .read(syncPreferencesServiceProvider)
+                        .getSettings();
+                    if (syncPreferences.syncOnConfigurationChange) {
+                      try {
+                        await ref
+                            .read(mirroredRepositorySyncServiceProvider)
+                            .pushLocalRepositories(onlyRepository: updated);
+                      } catch (_) {
+                        // Ignore backend sync failures during local edits.
+                      }
+                    }
                     if (!mounted) return;
                     setState(() => _repository = updated);
                     if (dialogContext.mounted) {

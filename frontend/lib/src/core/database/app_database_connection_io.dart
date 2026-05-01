@@ -9,7 +9,17 @@ QueryExecutor openAppDatabaseConnection() {
   return LazyDatabase(() async {
     final directory = await getApplicationSupportDirectory();
     await directory.create(recursive: true);
-    final file = File(p.join(directory.path, 'restic_client.sqlite'));
+    final file = File(p.join(directory.path, 'syncter.sqlite'));
+    final legacyFile = File(p.join(directory.path, 'restic_client.sqlite'));
+
+    if (!await file.exists() && await legacyFile.exists()) {
+      try {
+        await legacyFile.rename(file.path);
+      } on FileSystemException {
+        await legacyFile.copy(file.path);
+      }
+    }
+
     return NativeDatabase.createInBackground(file);
   });
 }

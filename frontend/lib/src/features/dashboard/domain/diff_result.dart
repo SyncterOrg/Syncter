@@ -60,7 +60,8 @@ abstract class DiffResult with _$DiffResult {
       _$DiffResultFromJson(json);
 
   factory DiffResult.fromFfiData(Map<String, dynamic> data) {
-    final changesList = (data['changes'] as List?)
+    final changesList =
+        (data['changes'] as List?)
             ?.map((c) => DiffChange.fromJson(c as Map<String, dynamic>))
             .toList() ??
         [];

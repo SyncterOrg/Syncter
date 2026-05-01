@@ -7,7 +7,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/database/app_database.dart';
 import '../domain/snapshot_summary.dart';
 
-final repositoryMetadataStoreProvider = Provider<RepositoryMetadataStore>((ref) {
+final repositoryMetadataStoreProvider = Provider<RepositoryMetadataStore>((
+  ref,
+) {
   return RepositoryMetadataStore(ref.watch(appDatabaseProvider));
 });
 
@@ -49,10 +51,7 @@ class StoredDirectoryEntries {
   final String treeId;
   final List<Map<String, dynamic>> entries;
 
-  const StoredDirectoryEntries({
-    required this.treeId,
-    required this.entries,
-  });
+  const StoredDirectoryEntries({required this.treeId, required this.entries});
 }
 
 class RepositoryMetadataStore {
@@ -116,13 +115,11 @@ class RepositoryMetadataStore {
         stats: DashboardStats(
           totalSnapshots:
               (rawStats['totalSnapshots'] as num?)?.toInt() ?? summaries.length,
-          totalSizeBytes:
-              (rawStats['totalSizeBytes'] as num?)?.toInt() ?? 0,
+          totalSizeBytes: (rawStats['totalSizeBytes'] as num?)?.toInt() ?? 0,
           daysSinceLastBackup:
               (rawStats['daysSinceLastBackup'] as num?)?.toInt() ??
               buildStats(summaries).daysSinceLastBackup,
-          totalFileCount:
-              (rawStats['totalFileCount'] as num?)?.toInt() ?? 0,
+          totalFileCount: (rawStats['totalFileCount'] as num?)?.toInt() ?? 0,
           compressionSpaceSaving:
               (rawStats['compressionSpaceSaving'] as num?)?.toDouble() ?? 0.0,
           compressionRatio:
@@ -148,7 +145,9 @@ class RepositoryMetadataStore {
     String repositoryId,
   ) {
     return getRepositorySnapshotData(repositoryId);
-  }  Future<void> upsertRepositorySnapshotData(
+  }
+
+  Future<void> upsertRepositorySnapshotData(
     String repositoryId,
     List<String> snapshotIds,
     List<SnapshotSummary> summaries,
@@ -218,10 +217,9 @@ class RepositoryMetadataStore {
     if (existing != null) {
       updatedSummaries.addAll(existing.summaries);
       try {
-        final ids =
-            (jsonDecode(existing.snapshotIdsFingerprint) as List)
-                .whereType<String>()
-                .toList();
+        final ids = (jsonDecode(existing.snapshotIdsFingerprint) as List)
+            .whereType<String>()
+            .toList();
         existingIds.addAll(ids);
       } catch (_) {}
     }
@@ -266,17 +264,17 @@ class RepositoryMetadataStore {
 
   Future<void> markRepositorySnapshotDataCurrent(String repositoryId) async {
     final now = DateTime.now().millisecondsSinceEpoch;
-    await (_database.update(_database.repositorySnapshotRecords)
-          ..where((table) => table.repositoryId.equals(repositoryId)))
-        .write(
-          RepositorySnapshotRecordsCompanion(lastValidatedAt: drift.Value(now)),
-        );
+    await (_database.update(
+      _database.repositorySnapshotRecords,
+    )..where((table) => table.repositoryId.equals(repositoryId))).write(
+      RepositorySnapshotRecordsCompanion(lastValidatedAt: drift.Value(now)),
+    );
   }
 
   Future<void> removeRepositorySnapshotData(String repositoryId) async {
-    await (_database.delete(_database.repositorySnapshotRecords)
-          ..where((table) => table.repositoryId.equals(repositoryId)))
-        .go();
+    await (_database.delete(
+      _database.repositorySnapshotRecords,
+    )..where((table) => table.repositoryId.equals(repositoryId))).go();
   }
 
   @Deprecated('Use removeRepositorySnapshotData instead.')
@@ -342,11 +340,9 @@ class RepositoryMetadataStore {
     String repositoryId,
     String snapshotId,
     String path,
-    List<Map<String, dynamic>> entries,
-    {
+    List<Map<String, dynamic>> entries, {
     String? treeId,
-  }
-  ) async {
+  }) async {
     final normalizedPath = _normalizePath(path);
     final now = DateTime.now().millisecondsSinceEpoch;
     final resolvedTreeId = _resolveTreeId(treeId, entries);
@@ -453,18 +449,17 @@ class RepositoryMetadataStore {
                 : table.path.equals(normalizedPath),
           ))
         .go();
-                    await _deleteUnreferencedDirectoryTrees(repositoryId, removedTreeIds);
+    await _deleteUnreferencedDirectoryTrees(repositoryId, removedTreeIds);
   }
 
   Future<void> pruneSnapshotDirectoryEntries(
     String repositoryId,
     Iterable<String> activeSnapshotIds,
   ) async {
-    final ids =
-        activeSnapshotIds
-            .map((id) => id.trim())
-            .where((id) => id.isNotEmpty)
-            .toSet();
+    final ids = activeSnapshotIds
+        .map((id) => id.trim())
+        .where((id) => id.isNotEmpty)
+        .toSet();
     final removedTreeIds = await _collectDirectoryTreeIdsForSnapshotPrune(
       repositoryId,
       ids,
@@ -546,7 +541,9 @@ class RepositoryMetadataStore {
                 ),
               )
               ..where(
-                _database.snapshotDirectoryRecords.treeId.isIn(candidateTreeIds),
+                _database.snapshotDirectoryRecords.treeId.isIn(
+                  candidateTreeIds,
+                ),
               ))
             .get();
 
@@ -617,10 +614,9 @@ class RepositoryMetadataStore {
 
   /// Returns cached repository stats, or null if not yet computed.
   Future<DashboardStats?> getRepositoryStats(String repositoryId) async {
-    final row =
-        await (_database.select(_database.repositoryStatsRecords)
-              ..where((t) => t.repositoryId.equals(repositoryId)))
-            .getSingleOrNull();
+    final row = await (_database.select(
+      _database.repositoryStatsRecords,
+    )..where((t) => t.repositoryId.equals(repositoryId))).getSingleOrNull();
     if (row == null) return null;
     return DashboardStats(
       // Snapshot count will be merged by the caller.
@@ -645,8 +641,7 @@ class RepositoryMetadataStore {
         (statsData['total_file_count'] as num?)?.toInt() ?? 0;
     final totalBlobCount =
         (statsData['total_blob_count'] as num?)?.toInt() ?? 0;
-    final snapshotsCount =
-        (statsData['snapshots_count'] as num?)?.toInt() ?? 0;
+    final snapshotsCount = (statsData['snapshots_count'] as num?)?.toInt() ?? 0;
     final totalUncompressedSizeBytes =
         (statsData['total_uncompressed_size_bytes'] as num?)?.toInt() ?? 0;
     final compressionSpaceSaving =
@@ -684,9 +679,9 @@ class RepositoryMetadataStore {
 
   /// Removes stored stats for a repository (e.g. on prune/forget operations).
   Future<void> removeRepositoryStats(String repositoryId) async {
-    await (_database.delete(_database.repositoryStatsRecords)
-          ..where((t) => t.repositoryId.equals(repositoryId)))
-        .go();
+    await (_database.delete(
+      _database.repositoryStatsRecords,
+    )..where((t) => t.repositoryId.equals(repositoryId))).go();
   }
 
   /// Updates the stats store in-place after a successful backup so the
@@ -699,25 +694,24 @@ class RepositoryMetadataStore {
     String repositoryId, {
     required int dataAddedBytes,
   }) async {
-    final row =
-        await (_database.select(_database.repositoryStatsRecords)
-              ..where((t) => t.repositoryId.equals(repositoryId)))
-            .getSingleOrNull();
+    final row = await (_database.select(
+      _database.repositoryStatsRecords,
+    )..where((t) => t.repositoryId.equals(repositoryId))).getSingleOrNull();
     if (row == null) return;
 
     final newTotalSize = row.totalSizeBytes + dataAddedBytes;
     final newSnapshotCount = row.snapshotsCount + 1;
     final now = DateTime.now().millisecondsSinceEpoch;
 
-    await (_database.update(_database.repositoryStatsRecords)
-          ..where((t) => t.repositoryId.equals(repositoryId)))
-        .write(
-          RepositoryStatsRecordsCompanion(
-            totalSizeBytes: drift.Value(newTotalSize),
-            snapshotsCount: drift.Value(newSnapshotCount),
-            fetchedAt: drift.Value(now),
-          ),
-        );
+    await (_database.update(
+      _database.repositoryStatsRecords,
+    )..where((t) => t.repositoryId.equals(repositoryId))).write(
+      RepositoryStatsRecordsCompanion(
+        totalSizeBytes: drift.Value(newTotalSize),
+        snapshotsCount: drift.Value(newSnapshotCount),
+        fetchedAt: drift.Value(now),
+      ),
+    );
 
     // Keep the snapshot record's statsJson in sync.
     await _updateSnapshotRecordStats(
@@ -738,26 +732,26 @@ class RepositoryMetadataStore {
     required double compressionSpaceSaving,
     required double compressionRatio,
   }) async {
-    final row =
-        await (_database.select(_database.repositorySnapshotRecords)
-              ..where((t) => t.repositoryId.equals(repositoryId)))
-            .getSingleOrNull();
+    final row = await (_database.select(
+      _database.repositorySnapshotRecords,
+    )..where((t) => t.repositoryId.equals(repositoryId))).getSingleOrNull();
     if (row == null) return;
 
     try {
-      final existing =
-          Map<String, dynamic>.from(jsonDecode(row.statsJson) as Map);
+      final existing = Map<String, dynamic>.from(
+        jsonDecode(row.statsJson) as Map,
+      );
       existing['totalSizeBytes'] = totalSizeBytes;
       existing['totalFileCount'] = totalFileCount;
       existing['compressionSpaceSaving'] = compressionSpaceSaving;
       existing['compressionRatio'] = compressionRatio;
-      await (_database.update(_database.repositorySnapshotRecords)
-            ..where((t) => t.repositoryId.equals(repositoryId)))
-          .write(
-            RepositorySnapshotRecordsCompanion(
-              statsJson: drift.Value(jsonEncode(existing)),
-            ),
-          );
+      await (_database.update(
+        _database.repositorySnapshotRecords,
+      )..where((t) => t.repositoryId.equals(repositoryId))).write(
+        RepositorySnapshotRecordsCompanion(
+          statsJson: drift.Value(jsonEncode(existing)),
+        ),
+      );
     } catch (_) {}
   }
 }

@@ -1,0 +1,17 @@
+# Syncter Docs
+
+These docs describe the implementation that is currently in this repository.
+
+## Start here
+
+- [Architecture](./architecture.md)
+- [Build And Run](./build-and-run.md)
+- [Sync Server](./sync-server.md)
+
+## Archived material
+
+Older generated delivery docs were moved to:
+
+- [`archive/docs-legacy-2026-05-01/`](/archive/docs-legacy-2026-05-01)
+
+Those files are preserved for reference, but they are not the source of truth for the current codebase.

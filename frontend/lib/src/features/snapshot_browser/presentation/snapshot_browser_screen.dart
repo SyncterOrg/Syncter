@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/ffi/repository.dart';
+import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/platform/extracted_file_actions.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/transfer_formatters.dart';
@@ -63,7 +64,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
   final Map<String, Future<List<Map<String, dynamic>>>> _inFlightLoads = {};
   final Map<String, Object> _loadErrors = {};
   final Set<String> _loadingPaths = {};
-    final Map<String, Future<List<Map<String, dynamic>>>> _metadataRefreshLoads =
+  final Map<String, Future<List<Map<String, dynamic>>>> _metadataRefreshLoads =
       {};
   final Set<String> _metadataRefreshPaths = {};
   final Set<String> _extracting = {};
@@ -645,26 +646,27 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       'ensureConnected start remote=$normalizedRemote path=$normalizedPath',
     );
     late final Future<void> future;
-    future = (() async {
-      try {
-        await _ffiRepository.connectWithStoredConfig(
-          effectiveRemote,
-          repository.path,
-          serializedRemoteConfig: repository.rcloneConfig,
-        );
-        _snapshotBrowserLog(
-          'ensureConnected done remote=$normalizedRemote path=$normalizedPath elapsed=${stopwatch.elapsedMilliseconds}ms',
-        );
-      } on Object catch (error) {
-        unawaited(_showReconnectDialogIfNeeded(error));
-        rethrow;
-      }
-    })().whenComplete(() {
-      if (identical(_connectFuture, future)) {
-        _connectFuture = null;
-        _connectKey = null;
-      }
-    });
+    future =
+        (() async {
+          try {
+            await _ffiRepository.connectWithStoredConfig(
+              effectiveRemote,
+              repository.path,
+              serializedRemoteConfig: repository.rcloneConfig,
+            );
+            _snapshotBrowserLog(
+              'ensureConnected done remote=$normalizedRemote path=$normalizedPath elapsed=${stopwatch.elapsedMilliseconds}ms',
+            );
+          } on Object catch (error) {
+            unawaited(_showReconnectDialogIfNeeded(error));
+            rethrow;
+          }
+        })().whenComplete(() {
+          if (identical(_connectFuture, future)) {
+            _connectFuture = null;
+            _connectKey = null;
+          }
+        });
     _connectFuture = future;
     _connectKey = connectionKey;
     return future;
@@ -757,14 +759,15 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
 
     setState(() => _reconnectingAuth = true);
     try {
-      final updatedRepository = await Navigator.of(context).push<RepositoryConfig>(
-        MaterialPageRoute(
-          builder: (_) => SetupScreen(
-            reconnectRepository: _repository,
-            reconnectPassword: widget.password,
-          ),
-        ),
-      );
+      final updatedRepository = await Navigator.of(context)
+          .push<RepositoryConfig>(
+            MaterialPageRoute(
+              builder: (_) => SetupScreen(
+                reconnectRepository: _repository,
+                reconnectPassword: widget.password,
+              ),
+            ),
+          );
       if (!mounted || updatedRepository == null) {
         return;
       }
@@ -860,23 +863,46 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
 
   Future<void> _extractSelected() async {
     if (_selectedPaths.isEmpty) return;
+    if (!RepositoryCapabilities.canExtractMultipleEntries(_repository)) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(RepositoryCapabilities.unsupportedMutationReason),
+        ),
+      );
+      return;
+    }
     setState(() => _extractingSelection = true);
-    final progressController = ref.read(extractProgressControllerProvider.notifier);
+    final progressController = ref.read(
+      extractProgressControllerProvider.notifier,
+    );
     try {
       await _ensureConnected();
       if (_disposed) return;
       // Start polling progress
       progressController.startPolling();
-      await _ffiRepository.extractSelection(
+      final result = await _ffiRepository.extractSelection(
         snapshotId: widget.snapshotID,
         paths: _selectedPaths.toList(),
         password: widget.password,
       );
+      final localPath = (result['local_path'] as String?)?.trim() ?? '';
+      String? openError;
+      if (localPath.isNotEmpty) {
+        openError = await openExtractedFile(localPath);
+      }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Extracted ${_selectedPaths.length} file(s)')),
+        SnackBar(
+          content: Text(
+            openError ??
+                'Prepared download for ${_selectedPaths.length} file(s)',
+          ),
+        ),
       );
-      _exitSelectMode();
+      if (openError == null) {
+        _exitSelectMode();
+      }
     } on Exception catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(
@@ -1374,7 +1400,9 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
 
   Widget _buildDirectoryError(Object error, ColorScheme cs, ThemeData theme) {
     final canReconnect =
-        error is FfiException && error.isRemoteAuthExpired && _reconnectLabel() != null;
+        error is FfiException &&
+        error.isRemoteAuthExpired &&
+        _reconnectLabel() != null;
     return Center(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -1409,9 +1437,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                       )
                     : const Icon(Icons.link_rounded),
                 label: Text(
-                  _reconnectingAuth
-                      ? 'Reconnecting...'
-                      : _reconnectLabel()!,
+                  _reconnectingAuth ? 'Reconnecting...' : _reconnectLabel()!,
                 ),
               ),
             const SizedBox(height: 8),
@@ -1699,7 +1725,9 @@ String _buildExtractProgressSummary(
 ) {
   final parts = <String>[];
   if (progress.bytesTotal > 0) {
-    parts.add('${TransferFormatters.formatPercent(progress.fraction)} complete');
+    parts.add(
+      '${TransferFormatters.formatPercent(progress.fraction)} complete',
+    );
     parts.add(
       '${TransferFormatters.formatBytes(progress.bytesWritten)} / ${TransferFormatters.formatBytes(progress.bytesTotal)}',
     );
@@ -1942,10 +1970,9 @@ class _ExtractingDialog extends ConsumerWidget {
     final theme = Theme.of(context);
     final progress = ref.watch(extractProgressControllerProvider);
     final transferSpeed = ref.watch(extractTransferSpeedProvider);
-    final progressValue =
-        progress.active && progress.bytesTotal > 0
-            ? (progress.fraction >= 1 ? 0.99 : progress.fraction)
-            : null;
+    final progressValue = progress.active && progress.bytesTotal > 0
+        ? (progress.fraction >= 1 ? 0.99 : progress.fraction)
+        : null;
     return AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       contentPadding: const EdgeInsets.fromLTRB(24, 20, 24, 24),

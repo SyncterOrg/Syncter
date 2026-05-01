@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/ffi/repository.dart';
+import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/theme/app_theme.dart';
 import '../application/repository_browser_controller.dart';
 import '../data/repository_metadata_cache_service.dart';
@@ -47,6 +48,12 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
 
   String get _password => widget.repository.password;
 
+  bool get _canManageSnapshots =>
+      RepositoryCapabilities.canManageSnapshots(widget.repository);
+
+  String get _manageSnapshotsReason =>
+      RepositoryCapabilities.unsupportedMutationReason;
+
   Future<void> _invalidateRepositoryStats() async {
     await ref
         .read(repositoryMetadataStoreProvider)
@@ -57,6 +64,12 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
   // ── Forget selected ───────────────────────────────────────────────────
 
   Future<void> _forgetSelected() async {
+    if (!_canManageSnapshots) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(_manageSnapshotsReason)));
+      return;
+    }
     if (_selectedIds.isEmpty) return;
     final confirmed = await showDialog<bool>(
       context: context,
@@ -113,6 +126,12 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
   // ── Retention policy ──────────────────────────────────────────────────
 
   Future<void> _applyPolicy({required bool dryRun}) async {
+    if (!_canManageSnapshots) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(_manageSnapshotsReason)));
+      return;
+    }
     final policy = <String, dynamic>{};
     if (_keepLast > 0) policy['last'] = _keepLast;
     if (_keepDaily > 0) policy['daily'] = _keepDaily;
@@ -136,8 +155,10 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
         dryRun: dryRun,
       );
       if (!mounted) return;
-
-      final removed = result['removed'] as int? ?? 0;
+      final removedRaw = result['removed'];
+      final removed = removedRaw is List
+          ? removedRaw.length
+          : (removedRaw as num?)?.toInt() ?? 0;
       if (dryRun) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -177,6 +198,12 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
   // ── Rewrite ───────────────────────────────────────────────────────────
 
   Future<void> _rewriteSnapshot(SnapshotSummary snapshot) async {
+    if (!_canManageSnapshots) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(_manageSnapshotsReason)));
+      return;
+    }
     final controller = TextEditingController();
     final paths = await showDialog<List<String>>(
       context: context,
@@ -243,6 +270,7 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final theme = Theme.of(context);
+    final canManageSnapshots = _canManageSnapshots;
     String fmtDate(DateTime dt) {
       final t = dt.toLocal();
       return '${t.year}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')} '
@@ -266,6 +294,30 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
           : ListView(
               padding: const EdgeInsets.only(bottom: 80),
               children: [
+                if (!canManageSnapshots)
+                  Card(
+                    margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                    color: cs.secondaryContainer,
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            Icons.info_outline_rounded,
+                            color: cs.onSecondaryContainer,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              _manageSnapshotsReason,
+                              style: TextStyle(color: cs.onSecondaryContainer),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 // ── Snapshot list ─────────────────────────────────────
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
@@ -280,15 +332,17 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
                   final selected = _selectedIds.contains(v.id);
                   return CheckboxListTile(
                     value: selected,
-                    onChanged: (val) {
-                      setState(() {
-                        if (val == true) {
-                          _selectedIds.add(v.id);
-                        } else {
-                          _selectedIds.remove(v.id);
-                        }
-                      });
-                    },
+                    onChanged: canManageSnapshots
+                        ? (val) {
+                            setState(() {
+                              if (val == true) {
+                                _selectedIds.add(v.id);
+                              } else {
+                                _selectedIds.remove(v.id);
+                              }
+                            });
+                          }
+                        : null,
                     title: Text(
                       v.id.substring(0, 8),
                       style: context.codeTextStyle(
@@ -300,7 +354,9 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
                     secondary: IconButton(
                       tooltip: 'Rewrite (exclude paths)',
                       icon: const Icon(Icons.edit_note_rounded),
-                      onPressed: () => _rewriteSnapshot(v),
+                      onPressed: canManageSnapshots
+                          ? () => _rewriteSnapshot(v)
+                          : null,
                     ),
                   );
                 }),
@@ -357,12 +413,16 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
                   child: Row(
                     children: [
                       OutlinedButton(
-                        onPressed: () => _applyPolicy(dryRun: true),
+                        onPressed: canManageSnapshots
+                            ? () => _applyPolicy(dryRun: true)
+                            : null,
                         child: const Text('Dry Run'),
                       ),
                       const SizedBox(width: 12),
                       FilledButton(
-                        onPressed: () => _applyPolicy(dryRun: false),
+                        onPressed: canManageSnapshots
+                            ? () => _applyPolicy(dryRun: false)
+                            : null,
                         child: const Text('Apply'),
                       ),
                     ],

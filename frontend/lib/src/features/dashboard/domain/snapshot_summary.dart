@@ -22,15 +22,20 @@ abstract class SnapshotSummary with _$SnapshotSummary {
 abstract class DashboardStats with _$DashboardStats {
   const factory DashboardStats({
     required int totalSnapshots,
+
     /// Packed (deduplicated) storage size in bytes. 0 if not yet fetched.
     @Default(0) int totalSizeBytes,
     required int daysSinceLastBackup,
+
     /// Number of files in the latest snapshot. 0 if not yet fetched.
     @Default(0) int totalFileCount,
+
     /// Compression space saving percentage. 0 if not applicable.
     @Default(0.0) double compressionSpaceSaving,
+
     /// Compression ratio. 0 if not applicable.
     @Default(0.0) double compressionRatio,
+
     /// Whether real stats have been loaded from the repository.
     @Default(false) bool statsLoaded,
   }) = _DashboardStats;

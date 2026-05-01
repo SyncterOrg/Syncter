@@ -268,6 +268,34 @@ Map<String, dynamic> _runRestoreInBackground(Map<String, String> args) {
   }
 }
 
+Map<String, dynamic> _runCheckInBackground(String password) {
+  final lib = loadLibrary();
+  final check = lib
+      .lookup<NativeFunction<ResticCheckFunc>>('ResticCheck')
+      .asFunction<ResticCheck>();
+  final pwdPtr = password.toNativeUtf8();
+  try {
+    return _decodeJsonResponse(check(pwdPtr));
+  } finally {
+    malloc.free(pwdPtr);
+  }
+}
+
+Map<String, dynamic> _runPruneInBackground(Map<String, String> args) {
+  final lib = loadLibrary();
+  final prune = lib
+      .lookup<NativeFunction<ResticPruneFunc>>('ResticPrune')
+      .asFunction<ResticPrune>();
+  final pwdPtr = args['password']!.toNativeUtf8();
+  final percentPtr = args['unusedPercent']!.toNativeUtf8();
+  try {
+    return _decodeJsonResponse(prune(pwdPtr, percentPtr));
+  } finally {
+    malloc.free(pwdPtr);
+    malloc.free(percentPtr);
+  }
+}
+
 Map<String, dynamic> _runListDirInBackground(Map<String, String> args) {
   final lib = loadLibrary();
   final listDir = lib
@@ -461,14 +489,6 @@ class FFIBridge {
       .lookup<NativeFunction<RcloneInitFunc>>('RcloneInit')
       .asFunction<RcloneInit>();
 
-  static final ResticCheck _resticCheck = _lib
-      .lookup<NativeFunction<ResticCheckFunc>>('ResticCheck')
-      .asFunction<ResticCheck>();
-
-  static final ResticPrune _resticPrune = _lib
-      .lookup<NativeFunction<ResticPruneFunc>>('ResticPrune')
-      .asFunction<ResticPrune>();
-
   static final RcloneDisconnect _rcloneDisconnect = _lib
       .lookup<NativeFunction<RcloneDisconnectFunc>>('RcloneDisconnect')
       .asFunction<RcloneDisconnect>();
@@ -510,8 +530,7 @@ class FFIBridge {
       'password': password,
     });
     try {
-      final result =
-          await compute(_runDiffSnapshotsInBackground, requestJson);
+      final result = await compute(_runDiffSnapshotsInBackground, requestJson);
       _ffiLogResult('RcloneDiffSnapshots', result, stopwatch);
       return result;
     } catch (e, st) {
@@ -534,8 +553,10 @@ class FFIBridge {
       'password': password,
     });
     try {
-      final result =
-          await compute(_runForgetSnapshotsInBackground, requestJson);
+      final result = await compute(
+        _runForgetSnapshotsInBackground,
+        requestJson,
+      );
       _ffiLogResult('RcloneForgetSnapshots', result, stopwatch);
       return result;
     } catch (e, st) {
@@ -563,8 +584,7 @@ class FFIBridge {
       'dry_run': dryRun,
     });
     try {
-      final result =
-          await compute(_runForgetByPolicyInBackground, requestJson);
+      final result = await compute(_runForgetByPolicyInBackground, requestJson);
       _ffiLogResult('RcloneForgetByPolicy', result, stopwatch);
       return result;
     } catch (e, st) {
@@ -590,8 +610,10 @@ class FFIBridge {
       'password': password,
     });
     try {
-      final result =
-          await compute(_runRewriteSnapshotInBackground, requestJson);
+      final result = await compute(
+        _runRewriteSnapshotInBackground,
+        requestJson,
+      );
       _ffiLogResult('RcloneRewriteSnapshot', result, stopwatch);
       return result;
     } catch (e, st) {
@@ -664,8 +686,10 @@ class FFIBridge {
       if (destPath != null) 'dest_path': destPath,
     });
     try {
-      final result =
-          await compute(_runExtractSelectionInBackground, requestJson);
+      final result = await compute(
+        _runExtractSelectionInBackground,
+        requestJson,
+      );
       _ffiLogResult('RcloneExtractSelection', result, stopwatch);
       return result;
     } catch (e, st) {
@@ -715,8 +739,7 @@ class FFIBridge {
     final stopwatch = Stopwatch()..start();
     _ffiLogCall('RclonePrepareRepository', {'password': '***'});
     try {
-      final result =
-          await compute(_runPrepareRepositoryInBackground, password);
+      final result = await compute(_runPrepareRepositoryInBackground, password);
       _ffiLogResult('RclonePrepareRepository', result, stopwatch);
       return result;
     } catch (e, st) {
@@ -862,18 +885,15 @@ class FFIBridge {
   }
 
   static Future<Map<String, dynamic>> check(String password) async {
+    final stopwatch = Stopwatch()..start();
     _ffiLogCall('ResticCheck', {'password': '***'});
-    final pwdPtr = password.toNativeUtf8();
     try {
-      final resultPtr = _resticCheck(pwdPtr);
-      final result = _decodeJsonResponse(resultPtr);
-      _ffiLogResult('ResticCheck', result);
+      final result = await compute(_runCheckInBackground, password);
+      _ffiLogResult('ResticCheck', result, stopwatch);
       return result;
     } catch (e, st) {
-      _ffiLogError('ResticCheck', e, st);
+      _ffiLogError('ResticCheck', e, st, stopwatch);
       rethrow;
-    } finally {
-      malloc.free(pwdPtr);
     }
   }
 
@@ -881,23 +901,21 @@ class FFIBridge {
     String password,
     String unusedPercent,
   ) async {
+    final stopwatch = Stopwatch()..start();
     _ffiLogCall('ResticPrune', {
       'password': '***',
       'unusedPercent': unusedPercent,
     });
-    final pwdPtr = password.toNativeUtf8();
-    final percentPtr = unusedPercent.toNativeUtf8();
     try {
-      final resultPtr = _resticPrune(pwdPtr, percentPtr);
-      final result = _decodeJsonResponse(resultPtr);
-      _ffiLogResult('ResticPrune', result);
+      final result = await compute(_runPruneInBackground, {
+        'password': password,
+        'unusedPercent': unusedPercent,
+      });
+      _ffiLogResult('ResticPrune', result, stopwatch);
       return result;
     } catch (e, st) {
-      _ffiLogError('ResticPrune', e, st);
+      _ffiLogError('ResticPrune', e, st, stopwatch);
       rethrow;
-    } finally {
-      malloc.free(pwdPtr);
-      malloc.free(percentPtr);
     }
   }
 

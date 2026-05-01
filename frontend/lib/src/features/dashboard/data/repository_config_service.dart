@@ -21,7 +21,8 @@ RepositoryConfigService repositoryConfigService(Ref ref) {
 class RepositoryConfigService {
   final AppDatabase _database;
   final FlutterSecureStorage _storage;
-  static const _key = 'restic_repositories';
+  static const _key = 'syncter_repositories';
+  static const _legacyKey = 'restic_repositories';
   static const _selectedRepositoryKey = 'selected_repository_id';
   Future<void>? _migrationFuture;
 
@@ -231,12 +232,12 @@ class RepositoryConfigService {
 
     final existing = await getSelectedRepositoryId();
     final preferred = preferredId?.trim();
-  final selected =
-    preferred != null && repos.any((repo) => repo.id == preferred)
-    ? preferred
-    : existing != null && repos.any((repo) => repo.id == existing)
-    ? existing
-    : repos.first.id;
+    final selected =
+        preferred != null && repos.any((repo) => repo.id == preferred)
+        ? preferred
+        : existing != null && repos.any((repo) => repo.id == existing)
+        ? existing
+        : repos.first.id;
 
     await _writePreference(_selectedRepositoryKey, selected);
   }
@@ -250,7 +251,9 @@ class RepositoryConfigService {
       _database.repositories,
     )..limit(1)).get();
     if (existingRepositories.isEmpty) {
-      final jsonStr = await _storage.read(key: _key);
+      final jsonStr =
+          await _storage.read(key: _key) ??
+          await _storage.read(key: _legacyKey);
       if (jsonStr != null && jsonStr.trim().isNotEmpty) {
         try {
           final List<dynamic> list = jsonDecode(jsonStr) as List<dynamic>;
@@ -262,6 +265,7 @@ class RepositoryConfigService {
             await _save(normalized);
           }
           await _storage.delete(key: _key);
+          await _storage.delete(key: _legacyKey);
         } catch (_) {
           // Ignore malformed legacy payloads and continue with a clean DB.
         }
@@ -279,14 +283,16 @@ class RepositoryConfigService {
   }
 
   Future<String?> _readPreference(String key) async {
-    final row = await (_database.select(_database.appPreferences)
-          ..where((table) => table.key.equals(key)))
-        .getSingleOrNull();
+    final row = await (_database.select(
+      _database.appPreferences,
+    )..where((table) => table.key.equals(key))).getSingleOrNull();
     return row?.value;
   }
 
   Future<void> _writePreference(String key, String value) {
-    return _database.into(_database.appPreferences).insertOnConflictUpdate(
+    return _database
+        .into(_database.appPreferences)
+        .insertOnConflictUpdate(
           AppPreferencesCompanion.insert(key: key, value: value),
         );
   }

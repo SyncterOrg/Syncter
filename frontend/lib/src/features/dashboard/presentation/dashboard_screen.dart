@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/theme/app_theme.dart';
 import '../application/repository_browser_controller.dart';
 import '../data/repository_config_service.dart';
@@ -34,8 +35,7 @@ class DashboardScreen extends ConsumerWidget {
         selectedRepositoryId,
         storedSelectedRepositoryId,
       );
-      if (nextRepositoryId == null ||
-          nextRepositoryId == selectedRepositoryId) {
+      if (nextRepositoryId == selectedRepositoryId) {
         return;
       }
 
@@ -216,15 +216,24 @@ String? _resolveRepositorySelection(
   String? currentId,
   String? storedId,
 ) {
-  bool contains(String? id) {
-    if (id == null || id.trim().isEmpty) return false;
-    return repositories.any((repository) => repository.id == id);
+  RepositoryConfig? resolveUsable(String? id) {
+    if (id == null || id.trim().isEmpty) return null;
+    for (final repository in repositories) {
+      if (repository.id == id &&
+          RepositoryCapabilities.canUseRepository(repository)) {
+        return repository;
+      }
+    }
+    return null;
   }
 
-  if (contains(currentId)) return currentId;
-  if (contains(storedId)) return storedId;
-  if (repositories.isEmpty) return null;
-  return repositories.first.id;
+  final currentRepository = resolveUsable(currentId);
+  if (currentRepository != null) return currentRepository.id;
+
+  final storedRepository = resolveUsable(storedId);
+  if (storedRepository != null) return storedRepository.id;
+
+  return RepositoryCapabilities.firstUsableRepository(repositories)?.id;
 }
 
 class _RepositoryCard extends ConsumerWidget {
@@ -245,187 +254,213 @@ class _RepositoryCard extends ConsumerWidget {
     final theme = Theme.of(context);
     final appTheme = context.appTheme;
     final colorScheme = theme.colorScheme;
+    final availability = RepositoryCapabilities.describe(repository);
+    final isAvailable = availability.isAvailable;
     final isRouteCurrent = ModalRoute.of(context)?.isCurrent ?? true;
-    final statsAsync = isSelected && isRouteCurrent
+    final statsAsync = isSelected && isRouteCurrent && isAvailable
         ? ref.watch(repositoryStatsProvider(repository))
         : null;
     final isLocal = repository.type == 'local';
 
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 180),
-      decoration: BoxDecoration(
-        color: isSelected
-            ? colorScheme.primary.withValues(alpha: 0.14)
-            : colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(
+    return Opacity(
+      opacity: isAvailable ? 1 : 0.74,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        decoration: BoxDecoration(
           color: isSelected
-              ? colorScheme.primary.withValues(
-                  alpha: appTheme.strongBorderOpacity,
-                )
-              : colorScheme.outlineVariant.withValues(
-                  alpha: appTheme.borderOpacity,
-                ),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: colorScheme.shadow.withValues(alpha: 0.14),
-            blurRadius: 18,
-            offset: const Offset(0, 10),
+              ? colorScheme.primary.withValues(alpha: 0.14)
+              : colorScheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(
+            color: isSelected
+                ? colorScheme.primary.withValues(
+                    alpha: appTheme.strongBorderOpacity,
+                  )
+                : colorScheme.outlineVariant.withValues(
+                    alpha: appTheme.borderOpacity,
+                  ),
           ),
-        ],
-      ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(24),
-        onTap: onOpen,
-        child: Padding(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      color: isSelected
-                          ? colorScheme.primary.withValues(alpha: 0.18)
-                          : colorScheme.surfaceContainerHigh,
-                      borderRadius: BorderRadius.circular(
-                        appTheme.iconContainerRadius,
+          boxShadow: [
+            BoxShadow(
+              color: colorScheme.shadow.withValues(alpha: 0.14),
+              blurRadius: 18,
+              offset: const Offset(0, 10),
+            ),
+          ],
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(24),
+          onTap: isAvailable
+              ? onOpen
+              : () {
+                  final reason = availability.reason;
+                  if (reason == null || reason.isEmpty) {
+                    return;
+                  }
+                  ScaffoldMessenger.of(
+                    context,
+                  ).showSnackBar(SnackBar(content: Text(reason)));
+                },
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 48,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        color: isSelected
+                            ? colorScheme.primary.withValues(alpha: 0.18)
+                            : colorScheme.surfaceContainerHigh,
+                        borderRadius: BorderRadius.circular(
+                          appTheme.iconContainerRadius,
+                        ),
+                      ),
+                      child: Icon(
+                        isLocal
+                            ? Icons.storage_rounded
+                            : Icons.cloud_done_rounded,
+                        color: isSelected
+                            ? colorScheme.primary
+                            : colorScheme.primary,
                       ),
                     ),
-                    child: Icon(
-                      isLocal
-                          ? Icons.storage_rounded
-                          : Icons.cloud_done_rounded,
-                      color: isSelected
-                          ? colorScheme.primary
-                          : colorScheme.primary,
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                repository.name,
-                                style: theme.textTheme.titleMedium?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                            if (isSelected)
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 6,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: colorScheme.primary.withValues(
-                                    alpha: 0.16,
-                                  ),
-                                  borderRadius: BorderRadius.circular(999),
-                                ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
                                 child: Text(
-                                  'Selected',
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    color: colorScheme.primary,
+                                  repository.name,
+                                  style: theme.textTheme.titleMedium?.copyWith(
                                     fontWeight: FontWeight.w700,
                                   ),
                                 ),
                               ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          isLocal
-                              ? 'Local repository'
-                              : 'Remote ${repository.type}',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: colorScheme.onSurface.withValues(
-                              alpha: appTheme.mutedMedium,
+                              if (isSelected)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 6,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: colorScheme.primary.withValues(
+                                      alpha: 0.16,
+                                    ),
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(
+                                    'Selected',
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: colorScheme.primary,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            availability.kindLabel,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colorScheme.onSurface.withValues(
+                                alpha: appTheme.mutedMedium,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  repository.path,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.codeTextStyle(
+                    theme.textTheme.bodyMedium,
+                    color: colorScheme.onSurface.withValues(alpha: 0.76),
+                  ),
+                ),
+                if (!isAvailable && availability.reason != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    availability.reason!,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colorScheme.onSurface.withValues(alpha: 0.72),
                     ),
                   ),
                 ],
-              ),
-              const SizedBox(height: 16),
-              Text(
-                repository.path,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: context.codeTextStyle(
-                  theme.textTheme.bodyMedium,
-                  color: colorScheme.onSurface.withValues(alpha: 0.76),
-                ),
-              ),
-              const SizedBox(height: 16),
-              if (statsAsync == null)
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
-                  children: const [
-                    _MetricChip(
-                      icon: Icons.tips_and_updates_rounded,
-                      label: 'Open to load stats',
-                    ),
-                  ],
-                )
-              else
-                statsAsync.when(
-                  data: (stats) => Wrap(
+                const SizedBox(height: 16),
+                if (statsAsync == null)
+                  Wrap(
                     spacing: 10,
                     runSpacing: 10,
                     children: [
                       _MetricChip(
-                        icon: Icons.history_rounded,
-                        label: '${stats.totalSnapshots} snapshots',
-                      ),
-                      _MetricChip(
-                        icon: Icons.schedule_rounded,
-                        label: _lastBackupLabel(stats.daysSinceLastBackup),
+                        icon: isAvailable
+                            ? Icons.tips_and_updates_rounded
+                            : Icons.lock_outline_rounded,
+                        label: isAvailable
+                            ? 'Open to load stats'
+                            : 'Unavailable in this app',
                       ),
                     ],
-                  ),
-                  loading: () => const Row(
-                    children: [
-                      Expanded(child: _MetricChipSkeleton()),
-                      SizedBox(width: 10),
-                      Expanded(child: _MetricChipSkeleton()),
-                    ],
-                  ),
-                  error: (_, _) => Text(
-                    'Repository stats unavailable',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: appTheme.danger,
+                  )
+                else
+                  statsAsync.when(
+                    data: (stats) => Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      children: [
+                        _MetricChip(
+                          icon: Icons.history_rounded,
+                          label: '${stats.totalSnapshots} snapshots',
+                        ),
+                        _MetricChip(
+                          icon: Icons.schedule_rounded,
+                          label: _lastBackupLabel(stats.daysSinceLastBackup),
+                        ),
+                      ],
+                    ),
+                    loading: () => const Row(
+                      children: [
+                        Expanded(child: _MetricChipSkeleton()),
+                        SizedBox(width: 10),
+                        Expanded(child: _MetricChipSkeleton()),
+                      ],
+                    ),
+                    error: (_, _) => Text(
+                      'Repository stats unavailable',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: appTheme.danger,
+                      ),
                     ),
                   ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    OutlinedButton(
+                      onPressed: isAvailable ? onSelected : null,
+                      child: Text(isSelected ? 'Active' : 'Use'),
+                    ),
+                    const SizedBox(width: 10),
+                    FilledButton.icon(
+                      onPressed: isAvailable ? onOpen : null,
+                      icon: const Icon(Icons.arrow_forward_rounded),
+                      label: Text(isAvailable ? 'Open' : 'Unavailable'),
+                    ),
+                  ],
                 ),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  OutlinedButton(
-                    onPressed: onSelected,
-                    child: Text(isSelected ? 'Active' : 'Use'),
-                  ),
-                  const SizedBox(width: 10),
-                  FilledButton.icon(
-                    onPressed: onOpen,
-                    icon: const Icon(Icons.arrow_forward_rounded),
-                    label: const Text('Open'),
-                  ),
-                ],
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

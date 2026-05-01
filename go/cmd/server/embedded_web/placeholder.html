@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Embedded Web Build Missing</title>
+    <style>
+        body {
+            margin: 0;
+            font-family: system-ui, sans-serif;
+            background: #0b1220;
+            color: #e5edf7;
+            display: grid;
+            min-height: 100vh;
+            place-items: center;
+        }
+
+        main {
+            max-width: 720px;
+            padding: 32px;
+            border-radius: 18px;
+            background: rgba(18, 28, 48, 0.92);
+            box-shadow: 0 24px 80px rgba(0, 0, 0, 0.35);
+        }
+
+        code {
+            display: block;
+            margin-top: 12px;
+            padding: 12px 14px;
+            border-radius: 12px;
+            background: #08101d;
+            color: #8ad4ff;
+            overflow-x: auto;
+        }
+
+        h1 {
+            margin-top: 0;
+        }
+    </style>
+</head>
+
+<body>
+    <main>
+        <h1>Embedded web assets are not built yet</h1>
+        <p>The Go server is ready to serve the embedded Flutter web client, but the embedded asset directory still
+            contains the placeholder bundle.</p>
+        <p>Build and copy the embedded web variant, then rebuild the server:</p>
+        <code>./build_variants.sh web-embedded-server</code>
+    </main>
+</body>
+
+</html>

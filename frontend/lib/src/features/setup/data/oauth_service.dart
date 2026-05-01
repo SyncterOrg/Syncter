@@ -1,13 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math';
-
-import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../core/oauth/oauth_constants.dart';
+import '../../auth/data/sync_client_service.dart';
 import '../application/oauth_controller.dart' show CloudFolder;
 
 part 'oauth_service.g.dart';
@@ -16,38 +14,17 @@ part 'oauth_service.g.dart';
 // PKCE
 // ============================================================================
 
-class PkceChallenge {
-  final String verifier;
-  final String challenge;
-
-  const PkceChallenge({required this.verifier, required this.challenge});
-
-  /// Generates a fresh PKCE pair using S256.
-  ///
-  /// - verifier  : BASE64URL(32 random bytes), padding stripped
-  /// - challenge : BASE64URL(SHA-256(ASCII(verifier))), padding stripped
-  factory PkceChallenge.generate() {
-    final bytes = List<int>.generate(32, (_) => Random.secure().nextInt(256));
-    final verifier = base64Url.encode(bytes).replaceAll('=', '');
-    final digest = sha256.convert(utf8.encode(verifier));
-    final challenge = base64Url.encode(digest.bytes).replaceAll('=', '');
-    return PkceChallenge(verifier: verifier, challenge: challenge);
-  }
-}
-
-// ============================================================================
-// TOKEN RESPONSE
-// ============================================================================
-
 class OAuthTokens {
   final String accessToken;
   final String? refreshToken;
   final DateTime? expiresAt;
+  final String? clientIdHint;
 
   const OAuthTokens({
     required this.accessToken,
     this.refreshToken,
     this.expiresAt,
+    this.clientIdHint,
   });
 }
 
@@ -79,8 +56,10 @@ class OAuthApiException implements Exception {
 // ============================================================================
 
 class OAuthService {
-  // No sync-server dependency — all network calls go to provider endpoints.
   static const Duration silentRefreshThreshold = Duration(minutes: 5);
+  final SyncClientService _syncClient;
+
+  OAuthService(this._syncClient);
 
   void _log(String message) {
     debugPrint('[OAuthService] $message');
@@ -92,19 +71,11 @@ class OAuthService {
     return '${value.substring(0, visible)}...';
   }
 
-  int? _parseExpiresInSeconds(dynamic raw) {
-    if (raw is int) return raw;
-    if (raw is num) return raw.toInt();
-    if (raw is String) return int.tryParse(raw.trim());
-    return null;
-  }
-
-  DateTime? _expiresAtFromResponse(Map<String, dynamic> data) {
-    final expiresIn = _parseExpiresInSeconds(data['expires_in']);
-    if (expiresIn == null || expiresIn <= 0) {
+  DateTime? _expiresAtFromUnixSeconds(int? raw) {
+    if (raw == null || raw <= 0) {
       return null;
     }
-    return DateTime.now().toUtc().add(Duration(seconds: expiresIn));
+    return DateTime.fromMillisecondsSinceEpoch(raw * 1000, isUtc: true);
   }
 
   Map<String, dynamic>? _decodeRcloneToken(Map<String, String> config) {
@@ -190,6 +161,7 @@ class OAuthService {
       accessToken: accessToken,
       refreshToken: refreshToken?.isNotEmpty == true ? refreshToken : null,
       expiresAt: _parseTokenExpiry(tokenData),
+      clientIdHint: config['client_id']?.trim(),
     );
   }
 
@@ -212,6 +184,8 @@ class OAuthService {
 
     return {
       ...config,
+      if (tokens.clientIdHint?.trim().isNotEmpty == true)
+        'client_id': tokens.clientIdHint!.trim(),
       'token': jsonEncode(updatedToken),
     };
   }
@@ -222,8 +196,18 @@ class OAuthService {
     String? redirectUriOverride,
   }) {
     if (redirectUriOverride != null && redirectUriOverride.trim().isNotEmpty) {
-      _log('Resolved redirect URI for $provider from override: $redirectUriOverride');
+      _log(
+        'Resolved redirect URI for $provider from override: $redirectUriOverride',
+      );
       return redirectUriOverride;
+    }
+
+    if (kIsWeb) {
+      final redirectUri = Uri.base
+          .replace(queryParameters: const <String, String>{}, fragment: '')
+          .toString();
+      _log('Resolved web redirect URI for $provider: $redirectUri');
+      return redirectUri;
     }
 
     if (provider == 'google' || provider == 'dropbox') {
@@ -257,20 +241,14 @@ class OAuthService {
   // Step 1: Build the browser URL
   // --------------------------------------------------------------------------
 
-  /// Returns the URL to open in the system browser plus the PKCE verifier and
-  /// random state token that must be held in memory until Step 2.
-  ({String url, String state, String pkceVerifier, String redirectUri})
+  Future<({String url, String state, String pkceVerifier, String redirectUri})>
   buildAuthUrl(
     String provider, {
     int? loopbackPort,
     String? redirectUriOverride,
-  }) {
-    final pkce = PkceChallenge.generate();
-    final stateBytes = List<int>.generate(
-      16,
-      (_) => Random.secure().nextInt(256),
-    );
-    final state = base64Url.encode(stateBytes).replaceAll('=', '');
+    bool useCustomProviderCredentials = false,
+    String? clientIdHint,
+  }) async {
     final redirectUri = redirectUriForProvider(
       provider,
       loopbackPort: loopbackPort,
@@ -279,63 +257,26 @@ class OAuthService {
 
     _log(
       'Building auth URL for provider=$provider '
-      'redirectUri=$redirectUri state=${_mask(state)}',
+      'redirectUri=$redirectUri custom=$useCustomProviderCredentials '
+      'clientIdHint=${_mask(clientIdHint ?? '')}',
     );
 
-    late String authEndpoint;
-    late String clientId;
-    late String scopes;
-    final extraParams = <String, String>{};
-
-    if (provider == 'google') {
-      authEndpoint = OAuthConstants.googleAuthEndpoint;
-      clientId = OAuthConstants.googleClientId;
-      scopes = OAuthConstants.googleScopes;
-      extraParams['access_type'] = 'offline';
-      extraParams['prompt'] = 'consent';
-    } else if (provider == 'onedrive') {
-      authEndpoint = OAuthConstants.oneDriveAuthEndpoint;
-      clientId = OAuthConstants.oneDriveClientId;
-      scopes = OAuthConstants.oneDriveScopes;
-    } else if (provider == 'dropbox') {
-      authEndpoint = OAuthConstants.dropboxAuthEndpoint;
-      clientId = OAuthConstants.dropboxClientId;
-      scopes = OAuthConstants.dropboxScopes;
-      extraParams['token_access_type'] = 'offline';
-      extraParams['include_granted_scopes'] = 'user';
-    } else {
-      throw ArgumentError(
-        'Unknown OAuth provider (Cloudflare R2 uses the API-token flow): $provider',
-      );
-    }
-
-    if (provider == 'dropbox' &&
-        (clientId.isEmpty || clientId.startsWith('YOUR_'))) {
-      throw ArgumentError(
-        'Dropbox OAuth is not configured. Set DROPBOX_CLIENT_ID in frontend/.env.',
-      );
-    }
-
-    final params = <String, String>{
-      'client_id': clientId,
-      'response_type': 'code',
-      'redirect_uri': redirectUri,
-      'scope': scopes,
-      'state': state,
-      'code_challenge': pkce.challenge,
-      'code_challenge_method': 'S256',
-      ...extraParams,
-    };
-
-    final url = Uri.parse(
-      authEndpoint,
-    ).replace(queryParameters: params).toString();
-    _log('Built auth URL for provider=$provider endpoint=$authEndpoint');
-    return (
-      url: url,
-      state: state,
-      pkceVerifier: pkce.verifier,
+    final response = await _syncClient.startOAuth(
+      provider: provider,
       redirectUri: redirectUri,
+      useCustomProviderCredentials: useCustomProviderCredentials,
+      clientIdHint: clientIdHint,
+    );
+
+    _log(
+      'Built backend auth URL for provider=$provider '
+      'state=${_mask(response.state)}',
+    );
+    return (
+      url: response.authorizationUrl,
+      state: response.state,
+      pkceVerifier: '',
+      redirectUri: response.redirectUri,
     );
   }
 
@@ -343,170 +284,75 @@ class OAuthService {
   // Step 2: Exchange authorization code → tokens
   // --------------------------------------------------------------------------
 
-  /// Direct HTTPS POST to the provider's token endpoint.
-  /// No sync server is involved.
   Future<OAuthTokens> exchangeCode({
     required String provider,
     required String code,
-    required String pkceVerifier,
-    required String redirectUri,
+    required String state,
   }) async {
-    late String tokenEndpoint;
-    late String clientId;
-    String? clientSecret;
-
-    if (provider == 'google') {
-      tokenEndpoint = OAuthConstants.googleTokenEndpoint;
-      clientId = OAuthConstants.googleClientId;
-      clientSecret = OAuthConstants.googleClientSecret;
-    } else if (provider == 'onedrive') {
-      tokenEndpoint = OAuthConstants.oneDriveTokenEndpoint;
-      clientId = OAuthConstants.oneDriveClientId;
-    } else if (provider == 'dropbox') {
-      tokenEndpoint = OAuthConstants.dropboxTokenEndpoint;
-      clientId = OAuthConstants.dropboxClientId;
-      clientSecret = OAuthConstants.dropboxClientSecret.isEmpty
-          ? null
-          : OAuthConstants.dropboxClientSecret;
-    } else {
-      throw ArgumentError(
-        'Unknown OAuth provider (Cloudflare R2 uses the API-token flow): $provider',
-      );
-    }
-
     _log(
-      'Exchanging code for provider=$provider '
-      'redirectUri=$redirectUri code=${_mask(code)} '
-      'verifier=${_mask(pkceVerifier)} clientId=${_mask(clientId)} '
-      'hasClientSecret=${clientSecret?.isNotEmpty == true}',
+      'Exchanging code via backend for provider=$provider '
+      'state=${_mask(state)} code=${_mask(code)}',
     );
 
-    final response = await http
-        .post(
-          Uri.parse(tokenEndpoint),
-          headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-          body: {
-            'client_id': clientId,
-            if (clientSecret != null && clientSecret.isNotEmpty)
-              'client_secret': clientSecret,
-            'grant_type': 'authorization_code',
-            'code': code,
-            'redirect_uri': redirectUri,
-            'code_verifier': pkceVerifier,
-          },
-        )
-        .timeout(
-          const Duration(seconds: 30),
-          onTimeout: () => throw TimeoutException(
-            'Token exchange timed out after 30 seconds',
-          ),
-        );
-
-    _log(
-      'Token endpoint response for provider=$provider '
-      'status=${response.statusCode} body=${response.body}',
+    final response = await _syncClient.exchangeOAuthCode(
+      provider: provider,
+      state: state,
+      code: code,
     );
-
-    if (response.statusCode != 200) {
-      throw Exception(
-        'Token exchange failed (${response.statusCode}): '
-        '${response.body}',
-      );
-    }
-
-    final data = jsonDecode(response.body) as Map<String, dynamic>;
-    final expiresAt = _expiresAtFromResponse(data);
+    final expiresAt = _expiresAtFromUnixSeconds(response.expiresAt);
 
     _log(
       'Token exchange succeeded for provider=$provider '
-      'hasRefresh=${(data['refresh_token'] as String?)?.isNotEmpty == true} '
+      'hasRefresh=${response.refreshToken?.isNotEmpty == true} '
       'expiresAt=$expiresAt',
     );
 
     return OAuthTokens(
-      accessToken: data['access_token'] as String,
-      refreshToken: data['refresh_token'] as String?,
+      accessToken: response.accessToken,
+      refreshToken: response.refreshToken,
       expiresAt: expiresAt,
+      clientIdHint: response.clientId,
     );
   }
 
   Future<OAuthTokens> refreshTokens({
     required String provider,
     required String refreshToken,
+    String? clientIdHint,
   }) async {
-    late String tokenEndpoint;
-    late String clientId;
-    String? clientSecret;
-
-    if (provider == 'google') {
-      tokenEndpoint = OAuthConstants.googleTokenEndpoint;
-      clientId = OAuthConstants.googleClientId;
-      clientSecret = OAuthConstants.googleClientSecret;
-    } else if (provider == 'onedrive') {
-      tokenEndpoint = OAuthConstants.oneDriveTokenEndpoint;
-      clientId = OAuthConstants.oneDriveClientId;
-    } else if (provider == 'dropbox') {
-      tokenEndpoint = OAuthConstants.dropboxTokenEndpoint;
-      clientId = OAuthConstants.dropboxClientId;
-      clientSecret = OAuthConstants.dropboxClientSecret.isEmpty
-          ? null
-          : OAuthConstants.dropboxClientSecret;
-    } else {
-      throw ArgumentError('Silent refresh is not supported for: $provider');
-    }
-
     _log(
       'Refreshing token for provider=$provider '
-      'refresh=${_mask(refreshToken)} clientId=${_mask(clientId)}',
+      'refresh=${_mask(refreshToken)} clientId=${_mask(clientIdHint ?? '')}',
     );
 
-    final response = await http
-        .post(
-          Uri.parse(tokenEndpoint),
-          headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-          body: {
-            'client_id': clientId,
-            if (clientSecret != null && clientSecret.isNotEmpty)
-              'client_secret': clientSecret,
-            'grant_type': 'refresh_token',
-            'refresh_token': refreshToken,
-          },
-        )
-        .timeout(
-          const Duration(seconds: 30),
-          onTimeout: () => throw TimeoutException(
-            'Token refresh timed out after 30 seconds',
-          ),
-        );
+    try {
+      final response = await _syncClient.refreshOAuthTokens(
+        provider: provider,
+        refreshToken: refreshToken,
+        clientIdHint: clientIdHint,
+      );
+      final expiresAt = _expiresAtFromUnixSeconds(response.expiresAt);
+      final nextRefreshToken = response.refreshToken?.trim();
 
-    _log(
-      'Refresh response for provider=$provider '
-      'status=${response.statusCode} body=${response.body}',
-    );
-
-    if (response.statusCode != 200) {
-      final normalizedBody = response.body.toLowerCase();
+      return OAuthTokens(
+        accessToken: response.accessToken,
+        refreshToken: nextRefreshToken?.isNotEmpty == true
+            ? nextRefreshToken
+            : refreshToken,
+        expiresAt: expiresAt,
+        clientIdHint: response.clientId ?? clientIdHint,
+      );
+    } catch (error) {
+      final normalized = error.toString().toLowerCase();
       throw OAuthRefreshException(
-        'Token refresh failed (${response.statusCode}): ${response.body}',
+        error.toString(),
         userInteractionRequired:
-            normalizedBody.contains('invalid_grant') ||
-            normalizedBody.contains('interaction_required') ||
-            normalizedBody.contains('invalid_client') ||
-            normalizedBody.contains('unauthorized_client'),
+            normalized.contains('invalid_grant') ||
+            normalized.contains('interaction_required') ||
+            normalized.contains('invalid_client') ||
+            normalized.contains('unauthorized_client'),
       );
     }
-
-    final data = jsonDecode(response.body) as Map<String, dynamic>;
-    final expiresAt = _expiresAtFromResponse(data);
-    final nextRefreshToken = (data['refresh_token'] as String?)?.trim();
-
-    return OAuthTokens(
-      accessToken: data['access_token'] as String,
-      refreshToken: nextRefreshToken?.isNotEmpty == true
-          ? nextRefreshToken
-          : refreshToken,
-      expiresAt: expiresAt,
-    );
   }
 
   Future<Map<String, String>> refreshRcloneConfig(
@@ -531,9 +377,10 @@ class OAuthService {
     final refreshed = await refreshTokens(
       provider: provider,
       refreshToken: refreshToken,
+      clientIdHint: config['client_id']?.trim(),
     );
 
-      return withTokensOnRcloneConfig(config, refreshed);
+    return withTokensOnRcloneConfig(config, refreshed);
   }
 
   // --------------------------------------------------------------------------
@@ -670,7 +517,7 @@ class OAuthService {
             'Content-Type': 'application/json',
           },
           body: jsonEncode({
-            'name': 'restic-client-$bucketName',
+            'name': 'syncter-$bucketName',
             'duration': durationSeconds,
             'permissions': ['READ', 'WRITE'],
             'buckets': [bucketName],
@@ -848,22 +695,25 @@ class OAuthService {
 
     final data = jsonDecode(response.body) as Map<String, dynamic>;
     final entries = (data['entries'] as List<dynamic>?) ?? const [];
-    final folders = entries
-        .where((entry) => (entry as Map<String, dynamic>)['.tag'] == 'folder')
-        .map((entry) {
-          final folder = entry as Map<String, dynamic>;
-          final name = (folder['name'] as String?)?.trim() ?? 'Untitled';
-          final path = (folder['path_display'] as String?)?.trim();
-          return CloudFolder(
-            id: path?.isNotEmpty == true ? path! : '/$name',
-            name: name,
+    final folders =
+        entries
+            .where(
+              (entry) => (entry as Map<String, dynamic>)['.tag'] == 'folder',
+            )
+            .map((entry) {
+              final folder = entry as Map<String, dynamic>;
+              final name = (folder['name'] as String?)?.trim() ?? 'Untitled';
+              final path = (folder['path_display'] as String?)?.trim();
+              return CloudFolder(
+                id: path?.isNotEmpty == true ? path! : '/$name',
+                name: name,
+              );
+            })
+            .toList()
+          ..sort(
+            (left, right) =>
+                left.name.toLowerCase().compareTo(right.name.toLowerCase()),
           );
-        })
-        .toList()
-      ..sort(
-        (left, right) =>
-            left.name.toLowerCase().compareTo(right.name.toLowerCase()),
-      );
     return folders;
   }
 
@@ -974,10 +824,7 @@ class OAuthService {
             'Authorization': 'Bearer $accessToken',
             'Content-Type': 'application/json',
           },
-          body: jsonEncode({
-            'path': targetPath,
-            'autorename': false,
-          }),
+          body: jsonEncode({'path': targetPath, 'autorename': false}),
         )
         .timeout(
           const Duration(seconds: 20),
@@ -1034,8 +881,8 @@ class OAuthService {
     if (provider == 'google') {
       return {
         'type': 'drive',
-        'client_id': OAuthConstants.googleClientId,
-        'client_secret': OAuthConstants.googleClientSecret,
+        if (tokens.clientIdHint?.trim().isNotEmpty == true)
+          'client_id': tokens.clientIdHint!.trim(),
         'scope': 'drive',
         'token': tokenJson,
       };
@@ -1044,7 +891,8 @@ class OAuthService {
     if (provider == 'onedrive') {
       return {
         'type': 'onedrive',
-        'client_id': OAuthConstants.oneDriveClientId,
+        if (tokens.clientIdHint?.trim().isNotEmpty == true)
+          'client_id': tokens.clientIdHint!.trim(),
         'token': tokenJson,
         if (driveId != null) 'drive_id': driveId,
         if (driveType != null) 'drive_type': driveType,
@@ -1054,9 +902,8 @@ class OAuthService {
     if (provider == 'dropbox') {
       return {
         'type': 'dropbox',
-        'client_id': OAuthConstants.dropboxClientId,
-        if (OAuthConstants.dropboxClientSecret.isNotEmpty)
-          'client_secret': OAuthConstants.dropboxClientSecret,
+        if (tokens.clientIdHint?.trim().isNotEmpty == true)
+          'client_id': tokens.clientIdHint!.trim(),
         'token': tokenJson,
       };
     }
@@ -1078,4 +925,5 @@ class OAuthService {
 }
 
 @riverpod
-OAuthService oAuthService(Ref ref) => OAuthService();
+OAuthService oAuthService(Ref ref) =>
+    OAuthService(ref.watch(syncClientServiceProvider));

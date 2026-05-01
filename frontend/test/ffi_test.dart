@@ -1,8 +1,8 @@
 // ignore_for_file: avoid_print
 
 import 'package:test/test.dart';
-import 'package:frontend/src/core/ffi/bridge.dart';
-import 'package:frontend/src/core/ffi/repository.dart';
+import 'package:syncter/src/core/ffi/bridge.dart';
+import 'package:syncter/src/core/ffi/repository.dart';
 
 void main() {
   test('Bridge signatures match', () {

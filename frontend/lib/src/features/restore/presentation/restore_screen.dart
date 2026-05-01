@@ -400,7 +400,9 @@ class _RestoreProgressCard extends StatelessWidget {
       summaryParts.add(TransferFormatters.formatBytes(progress.bytesWritten));
     }
     if (progress.filesTotal > 0) {
-      summaryParts.add('${progress.filesFinished}/${progress.filesTotal} files');
+      summaryParts.add(
+        '${progress.filesFinished}/${progress.filesTotal} files',
+      );
     }
     if (transferSpeed > 0) {
       summaryParts.add(TransferFormatters.formatRate(transferSpeed));

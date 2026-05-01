@@ -9,6 +9,10 @@ import '../../dashboard/application/repository_browser_controller.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../data/backup_defaults_service.dart';
+import '../data/sync_preferences_service.dart';
+import '../../sync/data/mirrored_repository_sync_service.dart';
+import '../../sync/data/synced_settings_sync_service.dart';
+import '../../sync/presentation/sync_conflicts_screen.dart';
 import 'repository_settings_screen.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -19,6 +23,47 @@ class SettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
+  Future<void> _runMirroredSync(BuildContext context) async {
+    try {
+      final settingsResult = await ref
+          .read(syncedSettingsSyncServiceProvider)
+          .syncDocuments(requireConflictReview: true);
+      final service = ref.read(mirroredRepositorySyncServiceProvider);
+      await service.pushLocalRepositories();
+      final result = await service.syncFromServer(requireConflictReview: true);
+      ref.invalidate(mirroredRepositoryConflictsProvider);
+      ref.invalidate(mirroredRepositoryConflictCountProvider);
+      ref.invalidate(syncedSettingsConflictsProvider);
+      ref.invalidate(syncedSettingsConflictCountProvider);
+      ref.invalidate(totalSyncConflictCountProvider);
+      ref.invalidate(syncPreferencesControllerProvider);
+      ref.invalidate(appearanceSettingsControllerProvider);
+      ref.invalidate(globalBackupDefaultsProvider);
+      ref.invalidate(repositoriesProvider);
+
+      if (!context.mounted) {
+        return;
+      }
+
+      final skipped = result.skipped && settingsResult.skipped;
+      final totalConflicts =
+          result.conflictCount + settingsResult.conflictCount;
+      final message = skipped
+          ? 'Log in to the sync backend before running sync.'
+          : 'Sync complete: ${settingsResult.pushedCount} settings pushed, ${settingsResult.pulledCount} settings applied, ${result.importedCount} repositories imported, ${result.updatedCount} repositories updated, $totalConflicts conflicts.';
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
+    } catch (error) {
+      if (!context.mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error.toString())));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final userAsync = ref.watch(authControllerProvider);
@@ -110,7 +155,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ListTile(
                     leading: const Icon(Icons.sync),
                     title: const Text('Sync Server'),
-                    subtitle: const Text('http://localhost:8080'),
+                    subtitle: FutureBuilder<String>(
+                      future: ref
+                          .read(syncClientServiceProvider)
+                          .getServerUrl(),
+                      builder: (context, snapshot) {
+                        return Text(snapshot.data ?? 'http://localhost:8080');
+                      },
+                    ),
                     trailing: IconButton(
                       icon: const Icon(Icons.edit_outlined),
                       onPressed: () => _showSyncServerDialog(context, ref),
@@ -120,6 +172,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
             ),
           ],
+
+          const SizedBox(height: 16),
+
+          _buildSectionHeader(context, 'Sync', Icons.sync_rounded),
+          _buildSyncSettingsCard(context, ref, user != null),
 
           const SizedBox(height: 16),
 
@@ -329,6 +386,201 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
   }
 
+  Widget _buildSyncSettingsCard(
+    BuildContext context,
+    WidgetRef ref,
+    bool hasAccount,
+  ) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final syncPreferencesAsync = ref.watch(syncPreferencesControllerProvider);
+    final conflictCountAsync = ref.watch(totalSyncConflictCountProvider);
+
+    return syncPreferencesAsync.when(
+      data: (settings) {
+        final notifier = ref.read(syncPreferencesControllerProvider.notifier);
+
+        Future<void> update(
+          SyncPreferences Function(SyncPreferences current) transform,
+        ) {
+          return notifier.updateWith(transform);
+        }
+
+        return Card(
+          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          child: Column(
+            children: [
+              ListTile(
+                leading: CircleAvatar(
+                  backgroundColor: colorScheme.primaryContainer,
+                  child: Icon(
+                    hasAccount
+                        ? Icons.sync_rounded
+                        : Icons.sync_disabled_rounded,
+                    color: colorScheme.primary,
+                  ),
+                ),
+                title: const Text('Sync timing and conflict policy'),
+                subtitle: Text(
+                  hasAccount
+                      ? 'Choose when settings, metadata, and encrypted credential state should sync with the backend.'
+                      : 'These preferences are stored locally now and will apply once a sync account is connected.',
+                ),
+              ),
+              const Divider(height: 1),
+              SwitchListTile(
+                value: settings.syncOnLaunch,
+                onChanged: (value) =>
+                    update((current) => current.copyWith(syncOnLaunch: value)),
+                title: const Text('Sync on app launch'),
+                subtitle: const Text('Run a sync pass when the app starts.'),
+              ),
+              const Divider(height: 1),
+              SwitchListTile(
+                value: settings.syncOnResume,
+                onChanged: (value) =>
+                    update((current) => current.copyWith(syncOnResume: value)),
+                title: const Text('Sync when returning to foreground'),
+                subtitle: const Text(
+                  'Refresh state after the app becomes active again.',
+                ),
+              ),
+              const Divider(height: 1),
+              SwitchListTile(
+                value: settings.syncAfterBackup,
+                onChanged: (value) => update(
+                  (current) => current.copyWith(syncAfterBackup: value),
+                ),
+                title: const Text('Sync after backup completes'),
+                subtitle: const Text(
+                  'Push snapshot and repository metadata right after a successful backup.',
+                ),
+              ),
+              const Divider(height: 1),
+              SwitchListTile(
+                value: settings.syncOnConfigurationChange,
+                onChanged: (value) => update(
+                  (current) =>
+                      current.copyWith(syncOnConfigurationChange: value),
+                ),
+                title: const Text('Sync after repository or OAuth changes'),
+                subtitle: const Text(
+                  'Apply configuration edits to other devices sooner.',
+                ),
+              ),
+              const Divider(height: 1),
+              SwitchListTile(
+                value: settings.periodicSyncEnabled,
+                onChanged: (value) => update(
+                  (current) => current.copyWith(periodicSyncEnabled: value),
+                ),
+                title: const Text('Enable periodic sync'),
+                subtitle: const Text(
+                  'Keep devices converging even when no manual action occurs.',
+                ),
+              ),
+              if (settings.periodicSyncEnabled) ...[
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.timer_outlined),
+                  title: const Text('Periodic interval'),
+                  subtitle: Text(
+                    'Run every ${syncIntervalLabel(settings.periodicIntervalMinutes)}',
+                  ),
+                  trailing: DropdownButtonHideUnderline(
+                    child: DropdownButton<int>(
+                      value: settings.periodicIntervalMinutes,
+                      items: syncIntervalOptions
+                          .map(
+                            (minutes) => DropdownMenuItem<int>(
+                              value: minutes,
+                              child: Text(syncIntervalLabel(minutes)),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (value) {
+                        if (value == null) return;
+                        update(
+                          (current) =>
+                              current.copyWith(periodicIntervalMinutes: value),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              ],
+              const Divider(height: 1),
+              SwitchListTile(
+                value: settings.requireConflictReview,
+                onChanged: (value) => update(
+                  (current) => current.copyWith(requireConflictReview: value),
+                ),
+                title: const Text('Require conflict review before applying'),
+                subtitle: const Text(
+                  'Keep future conflict-resolution flows backup-wise and explicit.',
+                ),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: Icon(
+                  Icons.sync_alt_rounded,
+                  color: hasAccount ? colorScheme.primary : colorScheme.outline,
+                ),
+                title: const Text('Sync mirrored repositories now'),
+                subtitle: Text(
+                  hasAccount
+                      ? 'Sync appearance, app preferences, and mirrored repositories with conflict detection.'
+                      : 'Connect an account first to run synced settings and repository sync.',
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: hasAccount ? () => _runMirroredSync(context) : null,
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: Icon(
+                  Icons.rule_folder_rounded,
+                  color: conflictCountAsync.asData?.value == 0
+                      ? colorScheme.outline
+                      : colorScheme.primary,
+                ),
+                title: const Text('Conflict center'),
+                subtitle: Text(switch (conflictCountAsync) {
+                  AsyncData(:final value) when value > 0 =>
+                    '$value sync conflicts need review.',
+                  AsyncData() => 'No sync conflicts are waiting.',
+                  AsyncError(:final error) => '$error',
+                  _ => 'Loading sync conflicts...',
+                }),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const SyncConflictsScreen(),
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+        );
+      },
+      loading: () => const Card(
+        margin: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        child: Padding(
+          padding: EdgeInsets.all(20),
+          child: Center(child: CircularProgressIndicator()),
+        ),
+      ),
+      error: (error, _) => Card(
+        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        child: ListTile(
+          leading: const Icon(Icons.error_outline_rounded),
+          title: const Text('Sync preferences unavailable'),
+          subtitle: Text('$error'),
+        ),
+      ),
+    );
+  }
+
   Widget _buildSectionHeader(
     BuildContext context,
     String title,
@@ -403,8 +655,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
-  void _showSyncServerDialog(BuildContext context, WidgetRef ref) {
-    final controller = TextEditingController(text: 'http://localhost:8080');
+  Future<void> _showSyncServerDialog(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    final currentUrl = await ref.read(syncClientServiceProvider).getServerUrl();
+    if (!context.mounted) return;
+
+    final controller = TextEditingController(text: currentUrl);
     showDialog(
       context: context,
       builder: (context) {
@@ -429,6 +687,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     .read(syncClientServiceProvider)
                     .setServerUrl(controller.text);
                 if (context.mounted) {
+                  setState(() {});
                   Navigator.pop(context);
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(content: Text('Server URL updated')),

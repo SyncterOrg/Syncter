@@ -341,7 +341,7 @@ func runBackup(req backupRequest) *C.char {
 		Time:            snapshotTime,
 		BackupStart:     snapshotTime,
 		Hostname:        hostname,
-		ProgramVersion:  "restic-client ffi",
+		ProgramVersion:  "syncter ffi",
 		Tags:            trimUniqueStrings(req.Tags),
 		Excludes:        snapshotExcludes,
 		ParentSnapshot:  parentSnapshot,

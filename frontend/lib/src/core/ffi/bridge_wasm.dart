@@ -9,9 +9,9 @@ external JSObject get _globalThis;
 
 @JS()
 @staticInterop
-class _ResticClientWasm {}
+class _SyncterWasm {}
 
-extension _ResticClientWasmExtension on _ResticClientWasm {
+extension _SyncterWasmExtension on _SyncterWasm {
   external JSPromise<JSString> call(JSString method, JSString payloadJson);
 }
 
@@ -28,7 +28,7 @@ class FFIBridge {
     String method, [
     Map<String, dynamic>? payload,
   ]) async {
-    final apiValue = _globalThis['resticClientWasm'];
+    final apiValue = _globalThis['syncterWasm'];
     if (apiValue == null) {
       return {
         'success': false,
@@ -38,7 +38,7 @@ class FFIBridge {
     }
 
     try {
-      final api = apiValue as _ResticClientWasm;
+      final api = apiValue as _SyncterWasm;
       final rawResult = await api
           .call(method.toJS, (payload == null ? '' : jsonEncode(payload)).toJS)
           .toDart;
@@ -85,7 +85,9 @@ class FFIBridge {
     });
   }
 
-  static Future<Map<String, dynamic>> backup(Map<String, dynamic> request) async {
+  static Future<Map<String, dynamic>> backup(
+    Map<String, dynamic> request,
+  ) async {
     return _unsupported('backups');
   }
 
@@ -108,8 +110,11 @@ class FFIBridge {
   static Future<Map<String, dynamic>> prune(
     String password,
     String unusedPercent,
-  ) async {
-    return _unsupported('repository pruning');
+  ) {
+    return _invoke('prune', {
+      'password': password,
+      'unusedPercent': unusedPercent,
+    });
   }
 
   static Future<Map<String, dynamic>> disconnect() {
@@ -166,15 +171,22 @@ class FFIBridge {
     required String snapshotId1,
     required String snapshotId2,
     required String password,
-  }) async {
-    return _unsupported('snapshot diffing');
+  }) {
+    return _invoke('diffSnapshots', {
+      'snapshotId1': snapshotId1,
+      'snapshotId2': snapshotId2,
+      'password': password,
+    });
   }
 
   static Future<Map<String, dynamic>> forgetSnapshots({
     required List<String> snapshotIds,
     required String password,
-  }) async {
-    return _unsupported('snapshot deletion');
+  }) {
+    return _invoke('forgetSnapshots', {
+      'snapshotIds': snapshotIds,
+      'password': password,
+    });
   }
 
   static Future<Map<String, dynamic>> forgetByPolicy({
@@ -182,16 +194,25 @@ class FFIBridge {
     required Map<String, dynamic> policy,
     Map<String, bool>? groupBy,
     bool dryRun = false,
-  }) async {
-    return _unsupported('retention policy operations');
+  }) {
+    return _invoke('forgetByPolicy', {
+      'password': password,
+      'policy': policy,
+      'groupBy': groupBy ?? {'host': true, 'path': true, 'tag': false},
+      'dryRun': dryRun,
+    });
   }
 
   static Future<Map<String, dynamic>> rewriteSnapshot({
     required String snapshotId,
     required List<String> excludePaths,
     required String password,
-  }) async {
-    return _unsupported('snapshot rewrites');
+  }) {
+    return _invoke('rewriteSnapshot', {
+      'snapshotId': snapshotId,
+      'excludePaths': excludePaths,
+      'password': password,
+    });
   }
 
   static Future<Map<String, dynamic>> extractFileWithProgress({
@@ -217,8 +238,13 @@ class FFIBridge {
     required List<String> paths,
     required String password,
     String? destPath,
-  }) async {
-    return _unsupported('multi-file extraction');
+  }) {
+    return _invoke('extractSelection', {
+      'snapshotID': snapshotId,
+      'paths': paths,
+      'password': password,
+      if (destPath != null) 'destPath': destPath,
+    });
   }
 
   static Future<Map<String, dynamic>> getRepoStats(String password) {

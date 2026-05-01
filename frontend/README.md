@@ -1,24 +1,35 @@
-# frontend
+# Syncter Flutter Client
 
-A new Flutter project.
+Flutter client for the Syncter backup application.
 
-## Environment
+## OAuth and secrets
 
-OAuth credentials are loaded from `frontend/.env` at app startup.
+OAuth client IDs and secrets are not compiled into Syncter frontend anymore.
 
-1. Copy `frontend/.env.example` to `frontend/.env`.
-2. Fill in the provider credentials you want to use.
-3. Run `flutter pub get` before launching the app.
+- One-click OAuth is owned by the Go sync backend.
+- Optional custom OAuth app credentials are supplied by the user after login and then stored locally / mirrored through the backend.
+- Server-managed OAuth credentials belong in `go/.env.server.example`-style environment variables on the Go server, not in app assets.
 
-## Getting Started
+## Runtime variants
 
-This project is a starting point for a Flutter application.
+- Native desktop / mobile builds use `APP_VARIANT=native`
+- Standalone web uses `APP_VARIANT=web_standalone`
+- Embedded web uses `APP_VARIANT=web_embedded`
 
-A few resources to get you started if this is your first Flutter project:
+## Build commands
 
-- [Lab: Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Cookbook: Useful Flutter samples](https://docs.flutter.dev/cookbook)
+Use the repository-level build helper from the workspace root:
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+```bash
+./build_variants.sh web-standalone
+./build_variants.sh web-embedded-server
+./build_variants.sh linux
+./build_variants.sh android-apk
+```
+
+Run `./build_variants.sh help` to see all supported targets.
+
+## Notes
+
+- `./build_ffi.sh` still builds the native FFI libraries and browser WASM module.
+- The embedded web target copies the Flutter web build into `go/cmd/server/embedded_web/` before building the Go server.

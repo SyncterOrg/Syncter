@@ -3,19 +3,24 @@
 package main
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"mime"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
+	"syscall/js"
 
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
 const maxBrowserExtractBytes = 16 << 20
+const maxBrowserArchiveBytes = 64 << 20
 
 type selectedPackedBlob struct {
 	index int
@@ -127,6 +132,96 @@ func encodeFileDataURL(name string, content []byte) string {
 	return "data:" + mimeType + ";base64," + base64.StdEncoding.EncodeToString(content)
 }
 
+func createBrowserBlobURL(content []byte, mimeType string) (string, error) {
+	uint8ArrayCtor := js.Global().Get("Uint8Array")
+	blobCtor := js.Global().Get("Blob")
+	urlAPI := js.Global().Get("URL")
+	arrayCtor := js.Global().Get("Array")
+	if uint8ArrayCtor.IsUndefined() || blobCtor.IsUndefined() || urlAPI.IsUndefined() || arrayCtor.IsUndefined() {
+		return "", fmt.Errorf("browser blob APIs are not available")
+	}
+
+	buffer := uint8ArrayCtor.New(len(content))
+	if copied := js.CopyBytesToJS(buffer, content); copied != len(content) {
+		return "", fmt.Errorf("copied %d of %d bytes into browser buffer", copied, len(content))
+	}
+
+	parts := arrayCtor.New()
+	parts.SetIndex(0, buffer)
+	blob := blobCtor.New(parts, js.ValueOf(map[string]interface{}{"type": mimeType}))
+	url := urlAPI.Call("createObjectURL", blob)
+	if url.Type() != js.TypeString {
+		return "", fmt.Errorf("browser did not return an object URL")
+	}
+	return url.String(), nil
+}
+
+func normalizedSnapshotFilePath(filePath string) string {
+	cleaned := filepath.Clean(strings.TrimSpace(filePath))
+	if cleaned == "." || cleaned == string(filepath.Separator) {
+		return ""
+	}
+	cleaned = filepath.ToSlash(cleaned)
+	if !strings.HasPrefix(cleaned, "/") {
+		cleaned = "/" + cleaned
+	}
+	return cleaned
+}
+
+func loadSnapshotFileNode(ctx context.Context, repo *client_adapter.Repository, snapshotID string, treeID *client_adapter.ID, filePath string) (*client_adapter.Node, error) {
+	normalizedPath := normalizedSnapshotFilePath(filePath)
+	if normalizedPath == "" {
+		return nil, fmt.Errorf("invalid file path: %q", filePath)
+	}
+
+	tree, err := loadFileParentTree(ctx, repo, snapshotID, treeID, normalizedPath)
+	if err != nil {
+		return nil, err
+	}
+
+	name := filepath.Base(normalizedPath)
+	for _, currentNode := range tree.Nodes {
+		if currentNode.Name == name {
+			if currentNode.Type != "file" {
+				return nil, fmt.Errorf("not a file: %s", normalizedPath)
+			}
+			return currentNode, nil
+		}
+	}
+
+	return nil, fmt.Errorf("file not found: %s", normalizedPath)
+}
+
+func writeSnapshotNodeContent(
+	ctx context.Context,
+	repo *client_adapter.Repository,
+	node *client_adapter.Node,
+	writer *bytes.Buffer,
+	onChunk func(uint64),
+) error {
+	if node == nil {
+		return fmt.Errorf("missing snapshot node")
+	}
+	if len(node.Content) == 0 {
+		return nil
+	}
+
+	chunks, err := loadFileContentByPack(ctx, repo, node.Content)
+	if err != nil {
+		return err
+	}
+	for _, chunk := range chunks {
+		written, err := writer.Write(chunk)
+		if err != nil {
+			return fmt.Errorf("buffer write: %w", err)
+		}
+		if onChunk != nil {
+			onChunk(uint64(written))
+		}
+	}
+	return nil
+}
+
 func extractSingleFileFromTreeToDataURL(ctx context.Context, repo *client_adapter.Repository, snapshotID string, filePath string, trackProgress bool, tree *client_adapter.Tree) (string, string, error) {
 	name := filePath[lastSlash(filePath)+1:]
 
@@ -155,20 +250,14 @@ func extractSingleFileFromTreeToDataURL(ctx context.Context, repo *client_adapte
 	buffer := bytes.NewBuffer(make([]byte, 0, node.Size))
 	bytesWritten := uint64(0)
 	if blobCount > 0 {
-		chunks, err := loadFileContentByPack(ctx, repo, node.Content)
-		if err != nil {
-			return "", "BLOB_ERROR", err
-		}
-
-		for _, chunk := range chunks {
-			written, err := buffer.Write(chunk)
-			if err != nil {
-				return "", "IO_ERROR", fmt.Errorf("buffer write: %w", err)
-			}
-			bytesWritten += uint64(written)
+		err := writeSnapshotNodeContent(ctx, repo, node, buffer, func(delta uint64) {
+			bytesWritten += delta
 			if trackProgress {
 				updateExtractProgress(0, 1, bytesWritten, node.Size)
 			}
+		})
+		if err != nil {
+			return "", "BLOB_ERROR", err
 		}
 	}
 
@@ -180,6 +269,138 @@ func extractSingleFileFromTreeToDataURL(ctx context.Context, repo *client_adapte
 	dataURL := encodeFileDataURL(node.Name, buffer.Bytes())
 	storeBrowserExtractedFile(snapshotID, filePath, dataURL)
 	return dataURL, "", nil
+}
+
+func extractSelectionFromJSON(payload string) string {
+	var req struct {
+		SnapshotID string   `json:"snapshotID"`
+		Paths      []string `json:"paths"`
+		Password   string   `json:"password"`
+	}
+	if err := json.Unmarshal([]byte(payload), &req); err != nil {
+		return encodeResponseJSON(false, nil, fmt.Sprintf("invalid extract selection request: %v", err), "INVALID_INPUT")
+	}
+	if strings.TrimSpace(req.SnapshotID) == "" {
+		return encodeResponseJSON(false, nil, "snapshotID is required", "INVALID_INPUT")
+	}
+	if len(req.Paths) == 0 {
+		return encodeResponseJSON(false, nil, "paths is required", "INVALID_INPUT")
+	}
+
+	ctx := context.Background()
+	repo, err := initRepo(ctx, req.Password)
+	if err != nil {
+		return encodeResticErrorJSON(err, err.Error(), "REPO_ERROR")
+	}
+
+	parsedID, err := client_adapter.ParseID(req.SnapshotID)
+	if err != nil {
+		return encodeResponseJSON(false, nil, fmt.Sprintf("invalid snapshot ID: %v", err), "INVALID_ID")
+	}
+	snapshot, err := getOrLoadSnapshot(ctx, repo, req.SnapshotID, parsedID)
+	if err != nil {
+		return encodeResponseJSON(false, nil, fmt.Sprintf("load snapshot: %v", err), "LOAD_ERROR")
+	}
+
+	normalizedPaths := make([]string, 0, len(req.Paths))
+	seen := map[string]struct{}{}
+	for _, rawPath := range req.Paths {
+		normalizedPath := normalizedSnapshotFilePath(rawPath)
+		if normalizedPath == "" {
+			continue
+		}
+		if _, ok := seen[normalizedPath]; ok {
+			continue
+		}
+		seen[normalizedPath] = struct{}{}
+		normalizedPaths = append(normalizedPaths, normalizedPath)
+	}
+	if len(normalizedPaths) == 0 {
+		return encodeResponseJSON(false, nil, "paths must contain at least one file", "INVALID_INPUT")
+	}
+	sort.Strings(normalizedPaths)
+
+	selectionCacheKey := "__selection__:\n" + strings.Join(normalizedPaths, "\n")
+	if cached, ok := lookupBrowserExtractedFile(req.SnapshotID, selectionCacheKey); ok {
+		return encodeResponseJSON(true, map[string]interface{}{
+			"local_path":   cached,
+			"file_count":   len(normalizedPaths),
+			"archive_name": "restic-selection.zip",
+		}, "", "")
+	}
+
+	type archiveSelection struct {
+		archivePath string
+		node        *client_adapter.Node
+	}
+	selections := make([]archiveSelection, 0, len(normalizedPaths))
+	totalBytes := uint64(0)
+	for _, normalizedPath := range normalizedPaths {
+		node, err := loadSnapshotFileNode(ctx, repo, req.SnapshotID, snapshot.Tree, normalizedPath)
+		if err != nil {
+			return encodeResponseJSON(false, nil, err.Error(), "LOAD_ERROR")
+		}
+		totalBytes += node.Size
+		if totalBytes > maxBrowserArchiveBytes {
+			return encodeResponseJSON(false, nil, fmt.Sprintf("selected files exceed the browser download limit (%d bytes max)", maxBrowserArchiveBytes), "ARCHIVE_TOO_LARGE")
+		}
+		selections = append(selections, archiveSelection{
+			archivePath: strings.TrimPrefix(normalizedPath, "/"),
+			node:        node,
+		})
+	}
+
+	resetExtractProgress()
+	updateExtractProgress(0, uint64(len(selections)), 0, totalBytes)
+
+	archiveBuffer := bytes.NewBuffer(make([]byte, 0, totalBytes))
+	archiveWriter := zip.NewWriter(archiveBuffer)
+	bytesWritten := uint64(0)
+	filesFinished := uint64(0)
+	for _, selection := range selections {
+		header := &zip.FileHeader{Name: selection.archivePath, Method: zip.Deflate}
+		header.SetModTime(selection.node.ModTime)
+		entryWriter, err := archiveWriter.CreateHeader(header)
+		if err != nil {
+			setExtractProgressInactive()
+			return encodeResponseJSON(false, nil, fmt.Sprintf("zip entry: %v", err), "IO_ERROR")
+		}
+
+		entryBuffer := bytes.NewBuffer(make([]byte, 0, selection.node.Size))
+		err = writeSnapshotNodeContent(ctx, repo, selection.node, entryBuffer, func(delta uint64) {
+			bytesWritten += delta
+			updateExtractProgress(filesFinished, uint64(len(selections)), bytesWritten, totalBytes)
+		})
+		if err != nil {
+			setExtractProgressInactive()
+			return encodeResponseJSON(false, nil, err.Error(), "BLOB_ERROR")
+		}
+		if _, err := entryWriter.Write(entryBuffer.Bytes()); err != nil {
+			setExtractProgressInactive()
+			return encodeResponseJSON(false, nil, fmt.Sprintf("zip write: %v", err), "IO_ERROR")
+		}
+
+		filesFinished++
+		updateExtractProgress(filesFinished, uint64(len(selections)), bytesWritten, totalBytes)
+	}
+	if err := archiveWriter.Close(); err != nil {
+		setExtractProgressInactive()
+		return encodeResponseJSON(false, nil, fmt.Sprintf("zip finalize: %v", err), "IO_ERROR")
+	}
+
+	archiveURL, err := createBrowserBlobURL(archiveBuffer.Bytes(), "application/zip")
+	if err != nil {
+		setExtractProgressInactive()
+		return encodeResponseJSON(false, nil, fmt.Sprintf("download URL: %v", err), "IO_ERROR")
+	}
+	storeBrowserExtractedFile(req.SnapshotID, selectionCacheKey, archiveURL)
+	setExtractProgressInactive()
+
+	return encodeResponseJSON(true, map[string]interface{}{
+		"local_path":   archiveURL,
+		"file_count":   len(selections),
+		"archive_name": "restic-selection.zip",
+	}, "", "")
 }
 
 func extractSingleFileToDataURL(ctx context.Context, repo *client_adapter.Repository, snapshotID string, sn *client_adapter.Snapshot, filePath string, trackProgress bool) (string, string, error) {

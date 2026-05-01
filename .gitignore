@@ -11,6 +11,14 @@ go/*.h
 go/librestic_ffi.h
 go/library.h
 
+# ─── Large binary files that exceed GitHub's 50MB limit ───────────────────────
+*.dylib
+*.so
+*.wasm
+# Exclude specific large files that might be accidentally tracked
+librestic_ffi.*
+library.*
+
 # ─── Flutter / Dart ───────────────────────────────────────────────────────────
 frontend/.dart_tool/
 frontend/build/
@@ -24,9 +32,14 @@ frontend/.pub-cache/
 frontend/.pub/
 frontend/pubspec.lock
 frontend/web/restic_client_ffi.wasm
+frontend/web/syncter_ffi.wasm
 frontend/web/wasm_exec.js
 frontend/web/drift_worker.dart.js.deps
 frontend/web/drift_worker.dart.js.map
+# Additional Flutter web build artifacts
+frontend/web/canvaskit/
+frontend/web/skwasm*.wasm
+frontend/web/sqlite3.wasm
 # Keep pubspec.yaml, lib/, test/, android/, ios/, linux/ source
 
 # Android build artifacts
@@ -57,15 +70,31 @@ frontend/macos/Flutter/ephemeral/
 .idea/
 .vscode/
 *.iml
-.DS_Store
-Thumbs.db
+*.code-workspace
 *.swp
 *.swo
 *~
+# Editor directories
+.vscode/settings.json
+.vscode/tasks.json
+.vscode/launch.json
+.vscode/extensions.json
 
 # ─── Temporary / scratch files ────────────────────────────────────────────────
 generated_image.png
 'generated_image 2.png'
+*.tmp
+*.log
+*.bak
+*.orig
+*.rej
+.DS_Store
+Thumbs.db
+
+# ─── Embedded web assets ─────────────────────────────────────────────────────
+go/cmd/server/embedded_web/*
+!go/cmd/server/embedded_web/.gitignore
+!go/cmd/server/embedded_web/placeholder.html
 
 # ─── restic-fork is its own git repo — track as submodule reference only ──────
 # (do not track its contents here; it lives in Kallz02/restic on GitHub)

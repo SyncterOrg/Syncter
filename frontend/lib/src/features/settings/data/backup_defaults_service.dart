@@ -5,6 +5,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/ffi/bridge_platform.dart';
+import '../../../core/platform/app_runtime.dart';
+import '../../auth/data/sync_client_service.dart';
 import '../../dashboard/domain/repository_config.dart';
 
 const kBackupCompressionAuto = 'auto';
@@ -75,6 +77,7 @@ final backupDefaultsServiceProvider = Provider<BackupDefaultsService>((ref) {
   return BackupDefaultsService(
     ref.watch(appDatabaseProvider),
     const FlutterSecureStorage(),
+    ref.watch(syncClientServiceProvider),
   );
 });
 
@@ -87,10 +90,11 @@ final globalBackupDefaultsProvider = FutureProvider<GlobalBackupDefaults>((
 class BackupDefaultsService {
   final AppDatabase _database;
   final FlutterSecureStorage _storage;
+  final SyncClientService _syncClientService;
   static const _globalDefaultsKey = 'global_backup_defaults';
   Future<void>? _migrationFuture;
 
-  BackupDefaultsService(this._database, this._storage);
+  BackupDefaultsService(this._database, this._storage, this._syncClientService);
 
   Future<GlobalBackupDefaults> getGlobalDefaults() async {
     await _ensureMigrated();
@@ -103,14 +107,20 @@ class BackupDefaultsService {
       final defaults = GlobalBackupDefaults.fromJson(
         Map<String, dynamic>.from(jsonDecode(raw) as Map),
       );
-      // Ensure Go is synced when we read (handles first-load)
-      await FFIBridge.updateOptimizationSettings(
-        browseCacheMemoryCapMB: defaults.browseCacheMemoryCapMB,
-      );
+      try {
+        await _syncOptimizationSettings(defaults);
+      } catch (e) {
+        // ignore: avoid_print
+        print('[Settings] Failed to sync optimization settings on read: $e');
+      }
       return defaults;
     } catch (_) {
       return const GlobalBackupDefaults();
     }
+  }
+
+  Future<void> updateGlobalDefaults(GlobalBackupDefaults defaults) {
+    return _updateDefaults(defaults);
   }
 
   Future<String> getGlobalCompression() async {
@@ -150,9 +160,7 @@ class BackupDefaultsService {
 
     // Sync to Go FFI
     try {
-      await FFIBridge.updateOptimizationSettings(
-        browseCacheMemoryCapMB: defaults.browseCacheMemoryCapMB,
-      );
+      await _syncOptimizationSettings(defaults);
     } catch (e) {
       // ignore: avoid_print
       print('[Settings] Failed to sync optimization settings to Go: $e');
@@ -197,5 +205,17 @@ class BackupDefaultsService {
       _database.appPreferences,
     )..where((table) => table.key.equals(key))).getSingleOrNull();
     return row?.value;
+  }
+
+  Future<void> _syncOptimizationSettings(GlobalBackupDefaults defaults) async {
+    await FFIBridge.updateOptimizationSettings(
+      browseCacheMemoryCapMB: defaults.browseCacheMemoryCapMB,
+    );
+
+    if (AppRuntime.isEmbeddedWeb) {
+      await _syncClientService.updateEmbeddedLocalOptimizationSettings(
+        browseCacheMemoryCapMB: defaults.browseCacheMemoryCapMB,
+      );
+    }
   }
 }
