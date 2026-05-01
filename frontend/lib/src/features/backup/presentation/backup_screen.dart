@@ -673,7 +673,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                             ? 'Browser uploads'
                             : 'Backup roots',
                         message: _usesBrowserUploadMode
-                            ? 'Standalone web backups use uploaded local files and the WASM bridge. Folder recursion and full restore still require the native app.'
+                            ? 'Standalone web backups use uploaded local files and folders through the WASM bridge. Full snapshot restore is available as a browser download, while direct filesystem restores still require the native app.'
                             : 'Add multiple folders when one snapshot should cover separate locations. Each selected path is backed up as its own root.',
                       ),
                       const SizedBox(height: 12),

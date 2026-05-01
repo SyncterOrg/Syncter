@@ -435,14 +435,14 @@ func extractFileFromJSON(payload string, trackProgress bool) string {
 		return encodeResticErrorJSON(err, err.Error(), "REPO_ERROR")
 	}
 
-	dataURL := ""
+	downloadURL := ""
 	code := ""
 	if strings.TrimSpace(req.ParentTreeID) != "" {
 		parentTreeID, err := client_adapter.ParseID(req.ParentTreeID)
 		if err != nil {
 			return encodeResponseJSON(false, nil, fmt.Sprintf("invalid parent tree id: %v", err), "INVALID_ID")
 		}
-		dataURL, code, err = extractSingleFileToDataURLFromParentTree(ctx, repo, req.SnapshotID, req.FilePath, parentTreeID, trackProgress)
+		downloadURL, code, err = extractSingleFileToObjectURLFromParentTree(ctx, repo, req.SnapshotID, req.FilePath, parentTreeID, trackProgress)
 	} else {
 		parsedID, err := client_adapter.ParseID(req.SnapshotID)
 		if err != nil {
@@ -452,7 +452,7 @@ func extractFileFromJSON(payload string, trackProgress bool) string {
 		if err != nil {
 			return encodeResponseJSON(false, nil, fmt.Sprintf("load snapshot: %v", err), "LOAD_ERROR")
 		}
-		dataURL, code, err = extractSingleFileToDataURL(ctx, repo, req.SnapshotID, snapshot, req.FilePath, trackProgress)
+		downloadURL, code, err = extractSingleFileToObjectURL(ctx, repo, req.SnapshotID, snapshot, req.FilePath, trackProgress)
 	}
 	if err != nil {
 		if trackProgress {
@@ -461,7 +461,7 @@ func extractFileFromJSON(payload string, trackProgress bool) string {
 		return encodeResponseJSON(false, nil, err.Error(), code)
 	}
 
-	return encodeResponseJSON(true, map[string]string{"local_path": dataURL}, "", "")
+	return encodeResponseJSON(true, map[string]string{"local_path": downloadURL}, "", "")
 }
 
 func getExtractProgressJSON() string {

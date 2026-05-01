@@ -4,9 +4,7 @@ package main
 
 import (
 	"archive/zip"
-	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -20,8 +18,6 @@ import (
 
 	"github.com/restic/restic/pkg/client_adapter"
 )
-
-const maxBrowserExtractBytes = 16 << 20
 
 type selectedPackedBlob struct {
 	index int
@@ -131,36 +127,12 @@ func loadFileParentTree(ctx context.Context, repo *client_adapter.Repository, sn
 	return loadTreeAtPath(ctx, repo, snapshotID, treeID, dir)
 }
 
-func encodeFileDataURL(name string, content []byte) string {
+func browserDownloadMimeType(name string) string {
 	mimeType := mime.TypeByExtension(strings.ToLower(filepath.Ext(name)))
 	if mimeType == "" {
 		mimeType = "application/octet-stream"
 	}
-	return "data:" + mimeType + ";base64," + base64.StdEncoding.EncodeToString(content)
-}
-
-func createBrowserBlobURL(content []byte, mimeType string) (string, error) {
-	uint8ArrayCtor := js.Global().Get("Uint8Array")
-	blobCtor := js.Global().Get("Blob")
-	urlAPI := js.Global().Get("URL")
-	arrayCtor := js.Global().Get("Array")
-	if uint8ArrayCtor.IsUndefined() || blobCtor.IsUndefined() || urlAPI.IsUndefined() || arrayCtor.IsUndefined() {
-		return "", fmt.Errorf("browser blob APIs are not available")
-	}
-
-	buffer := uint8ArrayCtor.New(len(content))
-	if copied := js.CopyBytesToJS(buffer, content); copied != len(content) {
-		return "", fmt.Errorf("copied %d of %d bytes into browser buffer", copied, len(content))
-	}
-
-	parts := arrayCtor.New()
-	parts.SetIndex(0, buffer)
-	blob := blobCtor.New(parts, js.ValueOf(map[string]interface{}{"type": mimeType}))
-	url := urlAPI.Call("createObjectURL", blob)
-	if url.Type() != js.TypeString {
-		return "", fmt.Errorf("browser did not return an object URL")
-	}
-	return url.String(), nil
+	return mimeType
 }
 
 type browserBlobWriter struct {
@@ -353,7 +325,7 @@ func writeSnapshotNodeContent(
 	return nil
 }
 
-func extractSingleFileFromTreeToDataURL(ctx context.Context, repo *client_adapter.Repository, snapshotID string, filePath string, trackProgress bool, tree *client_adapter.Tree) (string, string, error) {
+func extractSingleFileFromTreeToObjectURL(ctx context.Context, repo *client_adapter.Repository, snapshotID string, filePath string, trackProgress bool, tree *client_adapter.Tree) (string, string, error) {
 	name := filePath[lastSlash(filePath)+1:]
 
 	var node *client_adapter.Node
@@ -369,19 +341,20 @@ func extractSingleFileFromTreeToDataURL(ctx context.Context, repo *client_adapte
 	if node.Type != "file" {
 		return "", "NOT_A_FILE", fmt.Errorf("not a file")
 	}
-	if node.Size > maxBrowserExtractBytes {
-		return "", "FILE_TOO_LARGE", fmt.Errorf("file is too large for browser extraction (%d bytes max)", maxBrowserExtractBytes)
-	}
 
 	if trackProgress {
 		updateExtractProgress(0, 1, 0, node.Size)
 	}
 
+	blobWriter, err := newBrowserBlobWriter(browserDownloadMimeType(node.Name))
+	if err != nil {
+		return "", "BLOB_ERROR", err
+	}
+
 	blobCount := len(node.Content)
-	buffer := bytes.NewBuffer(make([]byte, 0, node.Size))
 	bytesWritten := uint64(0)
 	if blobCount > 0 {
-		err := writeSnapshotNodeContent(ctx, repo, node, buffer, func(delta uint64) {
+		err := writeSnapshotNodeContent(ctx, repo, node, blobWriter, func(delta uint64) {
 			bytesWritten += delta
 			if trackProgress {
 				updateExtractProgress(0, 1, bytesWritten, node.Size)
@@ -397,9 +370,13 @@ func extractSingleFileFromTreeToDataURL(ctx context.Context, repo *client_adapte
 		setExtractProgressInactive()
 	}
 
-	dataURL := encodeFileDataURL(node.Name, buffer.Bytes())
-	storeBrowserExtractedFile(snapshotID, filePath, dataURL)
-	return dataURL, "", nil
+	objectURL, err := blobWriter.ObjectURL()
+	if err != nil {
+		return "", "BLOB_ERROR", err
+	}
+
+	storeBrowserExtractedFile(snapshotID, filePath, objectURL)
+	return objectURL, "", nil
 }
 
 func extractSelectionFromJSON(payload string) string {
@@ -628,18 +605,18 @@ func extractSnapshotArchiveFromJSON(payload string) string {
 	}, "", "")
 }
 
-func extractSingleFileToDataURL(ctx context.Context, repo *client_adapter.Repository, snapshotID string, sn *client_adapter.Snapshot, filePath string, trackProgress bool) (string, string, error) {
+func extractSingleFileToObjectURL(ctx context.Context, repo *client_adapter.Repository, snapshotID string, sn *client_adapter.Snapshot, filePath string, trackProgress bool) (string, string, error) {
 	tree, err := loadFileParentTree(ctx, repo, snapshotID, sn.Tree, filePath)
 	if err != nil {
 		return "", "TREE_ERROR", fmt.Errorf("tree: %w", err)
 	}
-	return extractSingleFileFromTreeToDataURL(ctx, repo, snapshotID, filePath, trackProgress, tree)
+	return extractSingleFileFromTreeToObjectURL(ctx, repo, snapshotID, filePath, trackProgress, tree)
 }
 
-func extractSingleFileToDataURLFromParentTree(ctx context.Context, repo *client_adapter.Repository, snapshotID string, filePath string, parentTreeID client_adapter.ID, trackProgress bool) (string, string, error) {
+func extractSingleFileToObjectURLFromParentTree(ctx context.Context, repo *client_adapter.Repository, snapshotID string, filePath string, parentTreeID client_adapter.ID, trackProgress bool) (string, string, error) {
 	tree, err := cachedLoadTree(ctx, repo, parentTreeID)
 	if err != nil {
 		return "", "TREE_ERROR", fmt.Errorf("parent tree: %w", err)
 	}
-	return extractSingleFileFromTreeToDataURL(ctx, repo, snapshotID, filePath, trackProgress, tree)
+	return extractSingleFileFromTreeToObjectURL(ctx, repo, snapshotID, filePath, trackProgress, tree)
 }
