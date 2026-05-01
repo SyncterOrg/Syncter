@@ -55,7 +55,8 @@ final class RepositoryCapabilities {
   static bool get supportsMutatingRepositoryOperations =>
       AppRuntime.isNative || _supportsBrowserRemoteRepositoryOperations;
 
-  static bool get supportsBackupAndRestore => AppRuntime.isNative;
+  static bool get supportsBackupAndRestore =>
+      AppRuntime.isNative || AppRuntime.isStandaloneWeb;
 
   static bool get supportsRepositoryMaintenance =>
       AppRuntime.isNative || _supportsBrowserRemoteRepositoryOperations;
@@ -68,10 +69,10 @@ final class RepositoryCapabilities {
 
   static String get unsupportedMutationReason {
     if (AppRuntime.isEmbeddedWeb) {
-      return 'Remote repositories in the web build support browser-safe maintenance and snapshot management, but backups and full restores still require native filesystem access. Machine-local repositories remain bound to the server machine and use the embedded Go adapter there.';
+      return 'Remote repositories in the web build support browser-upload backups, snapshot browsing, zip downloads, and browser-safe maintenance. Direct filesystem restores still require native access. Machine-local repositories remain bound to the server machine and use the embedded Go adapter there.';
     }
 
-    return 'The standalone web build now supports remote repository browsing, checks, prune, snapshot diffing, forget, retention, rewrite, and multi-file downloads. Local repositories, backups, and full restores still require the native app.';
+    return 'The standalone web build supports remote repository browsing, browser-upload backups, snapshot zip downloads, checks, prune, snapshot diffing, forget, retention, rewrite, and multi-file downloads. Local repositories and direct filesystem restores still require the native app.';
   }
 
   static bool _supportsEmbeddedLocalOperations(RepositoryConfig repository) {
@@ -122,11 +123,16 @@ final class RepositoryCapabilities {
 
   static bool canRunBackup(RepositoryConfig repository) {
     return canUseRepository(repository) &&
-        (AppRuntime.isNative || _supportsEmbeddedLocalOperations(repository));
+        (AppRuntime.isNative ||
+            _supportsEmbeddedLocalOperations(repository) ||
+            _supportsBrowserRemoteOperations(repository));
   }
 
   static bool canRunRestore(RepositoryConfig repository) {
-    return canRunBackup(repository);
+    return canUseRepository(repository) &&
+        (AppRuntime.isNative ||
+            _supportsEmbeddedLocalOperations(repository) ||
+            _supportsBrowserRemoteOperations(repository));
   }
 
   static bool canRunPrune(RepositoryConfig repository) {

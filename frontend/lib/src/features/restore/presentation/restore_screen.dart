@@ -2,12 +2,16 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/platform/app_runtime.dart';
+import '../../../core/platform/extracted_file_actions.dart';
+import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/utils/transfer_formatters.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../dashboard/application/snapshot_version_controller.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/domain/extract_progress.dart';
 import '../../dashboard/domain/repository_config.dart';
+import '../../snapshot_browser/presentation/snapshot_browser_screen.dart';
 import '../application/restore_controller.dart';
 
 class RestoreScreen extends ConsumerStatefulWidget {
@@ -26,6 +30,11 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
   final _passwordController = TextEditingController();
   bool _obscurePassword = true;
   RepositoryConfig? _resolvedRepository;
+
+  bool get _usesBrowserDownloadMode {
+    final repository = _resolvedRepository ?? widget.repository;
+    return AppRuntime.isWeb && repository != null && repository.type != 'local';
+  }
 
   @override
   void initState() {
@@ -67,6 +76,12 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
       dialogTitle: 'Select restore destination',
     );
     if (dir != null && mounted) setState(() => _destController.text = dir);
+  }
+
+  String _snapshotLabel(String snapshotId) {
+    return snapshotId.length > 12
+        ? '${snapshotId.substring(0, 12)}...'
+        : snapshotId;
   }
 
   Widget _destinationPickerField(bool isLoading) {
@@ -125,56 +140,165 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
     );
   }
 
+  Future<void> _openSnapshotBrowser() async {
+    if (_selectedSnapshotId == null) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Please select a snapshot')));
+      return;
+    }
+    if (!_formKey.currentState!.validate()) {
+      return;
+    }
+
+    final repository = await _getActiveRepository();
+    if (repository == null) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('No repository configured')));
+      return;
+    }
+
+    await ref
+        .read(repositoryConfigServiceProvider)
+        .setSelectedRepositoryId(repository.id);
+    ref.invalidate(availableSnapshotsProvider);
+
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SnapshotBrowserScreen(
+          snapshotID: _selectedSnapshotId!,
+          password: _passwordController.text,
+          snapshotLabel: _snapshotLabel(_selectedSnapshotId!),
+          repository: repository,
+        ),
+      ),
+    );
+  }
+
+  Widget _browserRestoreCard(bool isLoading) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: colorScheme.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Browser Restore Mode',
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Remote web restores download snapshot content instead of writing to a local path. Full snapshot archives are compressed in Wasm in the browser, and selective downloads stay available through the snapshot browser.',
+            style: theme.textTheme.bodyMedium,
+          ),
+          const SizedBox(height: 14),
+          OutlinedButton.icon(
+            onPressed: isLoading ? null : _openSnapshotBrowser,
+            icon: const Icon(Icons.folder_open_rounded),
+            label: const Text('Browse Snapshot Files'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _submit() async {
-    if (_formKey.currentState!.validate() && _selectedSnapshotId != null) {
-      final repository = await _getActiveRepository();
-      if (repository == null) {
+    if (!_formKey.currentState!.validate()) {
+      return;
+    }
+    if (_selectedSnapshotId == null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Please select a snapshot')));
+      return;
+    }
+
+    final repository = await _getActiveRepository();
+    if (repository == null) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('No repository configured')));
+      return;
+    }
+    if (!RepositoryCapabilities.canRunRestore(repository)) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(RepositoryCapabilities.unsupportedMutationReason),
+        ),
+      );
+      return;
+    }
+
+    await ref
+        .read(repositoryConfigServiceProvider)
+        .setSelectedRepositoryId(repository.id);
+    ref.invalidate(availableSnapshotsProvider);
+
+    final progressController = ref.read(
+      extractProgressControllerProvider.notifier,
+    );
+    progressController.startPolling();
+    try {
+      if (_usesBrowserDownloadMode) {
+        final result = await ref
+            .read(restoreControllerProvider.notifier)
+            .downloadSnapshotArchive(
+              _selectedSnapshotId!,
+              _passwordController.text,
+            );
+        final localPath = (result['local_path'] as String?)?.trim() ?? '';
+        final archiveName =
+            (result['archive_name'] as String?)?.trim() ?? 'snapshot.zip';
+        final openError = localPath.isEmpty
+            ? 'The browser did not receive a download URL for the archive.'
+            : await downloadExtractedFile(localPath, downloadName: archiveName);
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('No repository configured')),
+          SnackBar(
+            content: Text(openError ?? 'Prepared $archiveName for download.'),
+          ),
         );
         return;
       }
 
       await ref
-          .read(repositoryConfigServiceProvider)
-          .setSelectedRepositoryId(repository.id);
-      ref.invalidate(availableSnapshotsProvider);
+          .read(restoreControllerProvider.notifier)
+          .performRestore(
+            _selectedSnapshotId!,
+            _destController.text,
+            _passwordController.text,
+          );
+    } finally {
+      progressController.stopPolling();
+    }
 
-      final progressController = ref.read(
-        extractProgressControllerProvider.notifier,
-      );
-      progressController.startPolling();
-      try {
-        await ref
-            .read(restoreControllerProvider.notifier)
-            .performRestore(
-              _selectedSnapshotId!,
-              _destController.text,
-              _passwordController.text,
-            );
-      } finally {
-        progressController.stopPolling();
-      }
-
-      if (mounted && ref.read(restoreControllerProvider).hasError == false) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Row(
-              children: [
-                Icon(Icons.check_circle, color: Colors.white),
-                SizedBox(width: 8),
-                Text('Restore completed successfully!'),
-              ],
-            ),
+    if (mounted && ref.read(restoreControllerProvider).hasError == false) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Row(
+            children: [
+              Icon(Icons.check_circle, color: Colors.white),
+              SizedBox(width: 8),
+              Text('Restore completed successfully!'),
+            ],
           ),
-        );
-        Navigator.of(context).pop();
-      }
-    } else if (_selectedSnapshotId == null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Please select a snapshot')));
+        ),
+      );
+      Navigator.of(context).pop();
     }
   }
 
@@ -244,7 +368,9 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
                           const SizedBox(height: 4),
                           Text(
                             _resolvedRepository == null
-                                ? 'Select a snapshot and choose where to restore.'
+                                ? _usesBrowserDownloadMode
+                                      ? 'Select a snapshot to download as a zip or browse directly in the browser.'
+                                      : 'Select a snapshot and choose where to restore.'
                                 : 'Repository: ${_resolvedRepository!.name}',
                             style: TextStyle(
                               color: colorScheme.onSurface.withValues(
@@ -304,9 +430,13 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
               ),
               const SizedBox(height: 16),
 
-              // Destination Path
-              _destinationPickerField(isLoading),
-              const SizedBox(height: 16),
+              if (_usesBrowserDownloadMode) ...[
+                _browserRestoreCard(isLoading),
+                const SizedBox(height: 16),
+              ] else ...[
+                _destinationPickerField(isLoading),
+                const SizedBox(height: 16),
+              ],
 
               // Password
               TextFormField(
@@ -344,6 +474,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
                 _RestoreProgressCard(
                   progress: progress,
                   transferSpeed: transferSpeed,
+                  browserMode: _usesBrowserDownloadMode,
                 ),
                 const SizedBox(height: 20),
               ],
@@ -360,8 +491,20 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
                           color: Colors.white,
                         ),
                       )
-                    : const Icon(Icons.download_rounded),
-                label: Text(isLoading ? 'Restoring...' : 'Start Restore'),
+                    : Icon(
+                        _usesBrowserDownloadMode
+                            ? Icons.archive_rounded
+                            : Icons.download_rounded,
+                      ),
+                label: Text(
+                  isLoading
+                      ? (_usesBrowserDownloadMode
+                            ? 'Preparing ZIP...'
+                            : 'Restoring...')
+                      : (_usesBrowserDownloadMode
+                            ? 'Download Snapshot ZIP'
+                            : 'Start Restore'),
+                ),
                 style: FilledButton.styleFrom(
                   padding: const EdgeInsets.symmetric(vertical: 16),
                   shape: RoundedRectangleBorder(
@@ -380,10 +523,12 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
 class _RestoreProgressCard extends StatelessWidget {
   final ExtractProgress progress;
   final double transferSpeed;
+  final bool browserMode;
 
   const _RestoreProgressCard({
     required this.progress,
     required this.transferSpeed,
+    required this.browserMode,
   });
 
   @override
@@ -419,7 +564,7 @@ class _RestoreProgressCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            'Restore Progress',
+            browserMode ? 'Download Progress' : 'Restore Progress',
             style: theme.textTheme.titleSmall?.copyWith(
               fontWeight: FontWeight.w600,
             ),
@@ -428,7 +573,9 @@ class _RestoreProgressCard extends StatelessWidget {
           Text(
             progress.bytesTotal > 0
                 ? '${TransferFormatters.formatPercent(progress.fraction)} complete'
-                : 'Preparing restore...',
+                : (browserMode
+                      ? 'Preparing snapshot archive...'
+                      : 'Preparing restore...'),
             style: theme.textTheme.bodySmall?.copyWith(
               color: cs.onSurface.withValues(alpha: 0.68),
             ),

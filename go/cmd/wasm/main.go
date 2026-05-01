@@ -73,6 +73,20 @@ func invoke(method, payload string) string {
 		return listSnapshotsJSON()
 	case "prepareRepository":
 		return prepareRepositoryFromJSON(payload)
+	case "createBackupUploadSession":
+		return createBackupUploadSessionFromJSON(payload)
+	case "appendBackupUploadChunk":
+		return appendBackupUploadChunkFromJSON(payload)
+	case "finishBackupUploadSession":
+		return finishBackupUploadSessionFromJSON(payload)
+	case "discardBackupUploadSession":
+		return discardBackupUploadSessionFromJSON(payload)
+	case "stageBackupUploadSession":
+		return stageBackupUploadSessionFromJSON(payload)
+	case "backup":
+		return backupFromJSON(payload)
+	case "getBackupProgress":
+		return getBackupProgressJSON()
 	case "getSnapshotSummariesBatch":
 		return getSnapshotSummariesBatchFromJSON(payload)
 	case "getSnapshot":
@@ -101,6 +115,8 @@ func invoke(method, payload string) string {
 		return extractFileFromJSON(payload, true)
 	case "extractSelection":
 		return extractSelectionFromJSON(payload)
+	case "extractSnapshotArchive":
+		return extractSnapshotArchiveFromJSON(payload)
 	case "getExtractProgress":
 		return getExtractProgressJSON()
 	case "getRepoStats":

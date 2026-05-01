@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -57,6 +58,7 @@ class BackupRequest {
   final bool caseInsensitiveMatch;
   final String excludeLargerThan;
   final String compression;
+  final String browserUploadSessionId;
 
   const BackupRequest({
     required this.sources,
@@ -72,6 +74,7 @@ class BackupRequest {
     this.caseInsensitiveMatch = false,
     this.excludeLargerThan = '',
     this.compression = 'auto',
+    this.browserUploadSessionId = '',
   });
 
   BackupRequest copyWith({
@@ -88,6 +91,7 @@ class BackupRequest {
     bool? caseInsensitiveMatch,
     String? excludeLargerThan,
     String? compression,
+    String? browserUploadSessionId,
   }) => BackupRequest(
     sources: sources ?? this.sources,
     password: password ?? this.password,
@@ -102,6 +106,8 @@ class BackupRequest {
     caseInsensitiveMatch: caseInsensitiveMatch ?? this.caseInsensitiveMatch,
     excludeLargerThan: excludeLargerThan ?? this.excludeLargerThan,
     compression: compression ?? this.compression,
+    browserUploadSessionId:
+        browserUploadSessionId ?? this.browserUploadSessionId,
   );
 
   Map<String, dynamic> toMap() => {
@@ -118,7 +124,67 @@ class BackupRequest {
     'case_insensitive_match': caseInsensitiveMatch,
     'exclude_larger_than': excludeLargerThan.trim(),
     'compression': compression.trim().isEmpty ? 'auto' : compression.trim(),
+    if (browserUploadSessionId.trim().isNotEmpty)
+      'browser_upload_session_id': browserUploadSessionId.trim(),
   };
+}
+
+class BrowserUploadFile {
+  final String name;
+  final Uint8List? bytes;
+  final String relativePath;
+  final int size;
+  final int? modifiedAtMillis;
+  final String browserFileToken;
+
+  BrowserUploadFile({
+    required this.name,
+    this.bytes,
+    this.relativePath = '',
+    int? size,
+    this.modifiedAtMillis,
+    this.browserFileToken = '',
+  }) : size = size ?? (bytes?.lengthInBytes ?? 0),
+       assert(
+         bytes != null || browserFileToken != '',
+         'Browser upload files need bytes or a browser file token.',
+       );
+
+  int get byteLength => bytes?.lengthInBytes ?? size;
+
+  bool get hasBrowserFileToken => browserFileToken.trim().isNotEmpty;
+
+  Map<String, dynamic> toMap() => {
+    'name': name,
+    'relativePath': relativePath.trim(),
+    'size': size,
+    if (bytes != null) 'bytesBase64': base64Encode(bytes!),
+    if (modifiedAtMillis != null) 'modifiedAtMillis': modifiedAtMillis,
+    if (hasBrowserFileToken) 'browserFileToken': browserFileToken.trim(),
+  };
+}
+
+class BrowserUploadSession {
+  final String sessionId;
+  final List<String> sources;
+  final int totalFiles;
+  final int totalBytes;
+
+  const BrowserUploadSession({
+    required this.sessionId,
+    required this.sources,
+    required this.totalFiles,
+    required this.totalBytes,
+  });
+
+  factory BrowserUploadSession.fromMap(Map<String, dynamic> map) {
+    return BrowserUploadSession(
+      sessionId: (map['session_id'] as String? ?? '').trim(),
+      sources: List<String>.from(map['sources'] as List? ?? const []),
+      totalFiles: _parseInt(map['total_files']),
+      totalBytes: _parseInt(map['total_bytes']),
+    );
+  }
 }
 
 class BackupProgress {
@@ -774,6 +840,31 @@ class FFIRepository {
     return Map<String, dynamic>.from(result);
   }
 
+  Future<BrowserUploadSession> stageBrowserUploadSession(
+    List<BrowserUploadFile> files,
+  ) async {
+    if (!AppRuntime.isStandaloneWeb) {
+      throw const FfiException(
+        'Browser upload sessions are only available in the standalone web build.',
+        code: 'UNSUPPORTED_PLATFORM',
+      );
+    }
+
+    if (files.isEmpty) {
+      throw const FfiException(
+        'Select at least one local file to upload.',
+        code: 'INVALID_INPUT',
+      );
+    }
+
+    final result = await FFIBridge.stageBackupUploadSession(
+      files.map((file) => file.toMap()).toList(),
+    );
+    _require(result, 'stageBackupUploadSession');
+    final data = result['data'] as Map<String, dynamic>? ?? result;
+    return BrowserUploadSession.fromMap(data);
+  }
+
   /// Returns snapshot data: `{snapshot_id, size, files}`.
   /// Throws [FfiException] on any backend error so callers don't have to
   /// inspect the returned map — every failure path is surfaced.
@@ -1204,6 +1295,31 @@ class FFIRepository {
     );
     _require(result, 'extractSelection');
     return result['data'] as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> extractSnapshotArchive({
+    required String snapshotId,
+    required String password,
+  }) async {
+    if (_usesConnectedEmbeddedLocalServer) {
+      throw const FfiException(
+        'Browser snapshot archive downloads are not available for embedded local repositories.',
+        code: 'UNSUPPORTED_PLATFORM',
+      );
+    }
+    if (!AppRuntime.isWeb) {
+      throw const FfiException(
+        'Browser snapshot archive downloads are only available in the web build.',
+        code: 'UNSUPPORTED_PLATFORM',
+      );
+    }
+
+    final result = await FFIBridge.extractSnapshotArchive(
+      snapshotId: snapshotId,
+      password: password,
+    );
+    _require(result, 'extractSnapshotArchive');
+    return result['data'] as Map<String, dynamic>? ?? result;
   }
 
   Future<Map<String, dynamic>> getRepoStats(String password) async {

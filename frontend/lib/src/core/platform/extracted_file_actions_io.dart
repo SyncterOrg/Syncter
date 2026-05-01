@@ -11,6 +11,13 @@ Future<String?> openExtractedFile(String localPath) async {
   return result.message;
 }
 
+Future<String?> downloadExtractedFile(
+  String localPath, {
+  String? downloadName,
+}) {
+  return openExtractedFile(localPath);
+}
+
 Widget buildExtractedImagePreview(String localPath) {
   return Image.file(
     File(localPath),

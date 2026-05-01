@@ -9,7 +9,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"mime"
+	pathpkg "path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -20,11 +22,16 @@ import (
 )
 
 const maxBrowserExtractBytes = 16 << 20
-const maxBrowserArchiveBytes = 64 << 20
 
 type selectedPackedBlob struct {
 	index int
 	blob  client_adapter.PackedBlob
+}
+
+type archiveSelection struct {
+	archivePath string
+	node        *client_adapter.Node
+	isDirectory bool
 }
 
 func loadFileContentByPack(ctx context.Context, repo *client_adapter.Repository, contentIDs []client_adapter.ID) ([][]byte, error) {
@@ -156,6 +163,57 @@ func createBrowserBlobURL(content []byte, mimeType string) (string, error) {
 	return url.String(), nil
 }
 
+type browserBlobWriter struct {
+	uint8ArrayCtor js.Value
+	blobCtor       js.Value
+	urlAPI         js.Value
+	parts          js.Value
+	mimeType       string
+}
+
+func newBrowserBlobWriter(mimeType string) (*browserBlobWriter, error) {
+	uint8ArrayCtor := js.Global().Get("Uint8Array")
+	blobCtor := js.Global().Get("Blob")
+	urlAPI := js.Global().Get("URL")
+	arrayCtor := js.Global().Get("Array")
+	if uint8ArrayCtor.IsUndefined() || blobCtor.IsUndefined() || urlAPI.IsUndefined() || arrayCtor.IsUndefined() {
+		return nil, fmt.Errorf("browser blob APIs are not available")
+	}
+
+	return &browserBlobWriter{
+		uint8ArrayCtor: uint8ArrayCtor,
+		blobCtor:       blobCtor,
+		urlAPI:         urlAPI,
+		parts:          arrayCtor.New(),
+		mimeType:       mimeType,
+	}, nil
+}
+
+func (writer *browserBlobWriter) Write(data []byte) (int, error) {
+	if len(data) == 0 {
+		return 0, nil
+	}
+
+	buffer := writer.uint8ArrayCtor.New(len(data))
+	if copied := js.CopyBytesToJS(buffer, data); copied != len(data) {
+		return copied, fmt.Errorf("copied %d of %d bytes into browser buffer", copied, len(data))
+	}
+	writer.parts.Call("push", buffer)
+	return len(data), nil
+}
+
+func (writer *browserBlobWriter) ObjectURL() (string, error) {
+	blob := writer.blobCtor.New(
+		writer.parts,
+		js.ValueOf(map[string]interface{}{"type": writer.mimeType}),
+	)
+	url := writer.urlAPI.Call("createObjectURL", blob)
+	if url.Type() != js.TypeString {
+		return "", fmt.Errorf("browser did not return an object URL")
+	}
+	return url.String(), nil
+}
+
 func normalizedSnapshotFilePath(filePath string) string {
 	cleaned := filepath.Clean(strings.TrimSpace(filePath))
 	if cleaned == "." || cleaned == string(filepath.Separator) {
@@ -166,6 +224,79 @@ func normalizedSnapshotFilePath(filePath string) string {
 		cleaned = "/" + cleaned
 	}
 	return cleaned
+}
+
+func appendSnapshotArchiveSelections(
+	ctx context.Context,
+	repo *client_adapter.Repository,
+	treeID client_adapter.ID,
+	prefix string,
+	selections *[]archiveSelection,
+	totalBytes *uint64,
+	fileCount *uint64,
+) error {
+	tree, err := cachedLoadTree(ctx, repo, treeID)
+	if err != nil {
+		return fmt.Errorf("load tree %s: %w", treeID, err)
+	}
+
+	nodes := append([]*client_adapter.Node(nil), tree.Nodes...)
+	sort.Slice(nodes, func(i, j int) bool {
+		return nodes[i].Name < nodes[j].Name
+	})
+
+	for _, node := range nodes {
+		if node == nil || strings.TrimSpace(node.Name) == "" {
+			continue
+		}
+
+		archivePath := strings.TrimPrefix(
+			pathpkg.Clean(pathpkg.Join("/", prefix, node.Name)),
+			"/",
+		)
+
+		switch node.Type {
+		case "dir":
+			*selections = append(*selections, archiveSelection{
+				archivePath: archivePath + "/",
+				node:        node,
+				isDirectory: true,
+			})
+			if node.Subtree != nil {
+				if err := appendSnapshotArchiveSelections(
+					ctx,
+					repo,
+					*node.Subtree,
+					archivePath,
+					selections,
+					totalBytes,
+					fileCount,
+				); err != nil {
+					return err
+				}
+			}
+		case "file":
+			*totalBytes += node.Size
+			*fileCount++
+			*selections = append(*selections, archiveSelection{
+				archivePath: archivePath,
+				node:        node,
+			})
+		}
+	}
+
+	return nil
+}
+
+func snapshotArchiveName(snapshotID string) string {
+	trimmed := strings.TrimSpace(snapshotID)
+	if len(trimmed) > 12 {
+		trimmed = trimmed[:12]
+	}
+	if trimmed == "" {
+		trimmed = "snapshot"
+	}
+	return fmt.Sprintf("snapshot-%s.zip", trimmed)
 }
 
 func loadSnapshotFileNode(ctx context.Context, repo *client_adapter.Repository, snapshotID string, treeID *client_adapter.ID, filePath string) (*client_adapter.Node, error) {
@@ -196,7 +327,7 @@ func writeSnapshotNodeContent(
 	ctx context.Context,
 	repo *client_adapter.Repository,
 	node *client_adapter.Node,
-	writer *bytes.Buffer,
+	writer io.Writer,
 	onChunk func(uint64),
 ) error {
 	if node == nil {
@@ -213,7 +344,7 @@ func writeSnapshotNodeContent(
 	for _, chunk := range chunks {
 		written, err := writer.Write(chunk)
 		if err != nil {
-			return fmt.Errorf("buffer write: %w", err)
+			return fmt.Errorf("content write: %w", err)
 		}
 		if onChunk != nil {
 			onChunk(uint64(written))
@@ -329,10 +460,6 @@ func extractSelectionFromJSON(payload string) string {
 		}, "", "")
 	}
 
-	type archiveSelection struct {
-		archivePath string
-		node        *client_adapter.Node
-	}
 	selections := make([]archiveSelection, 0, len(normalizedPaths))
 	totalBytes := uint64(0)
 	for _, normalizedPath := range normalizedPaths {
@@ -341,9 +468,6 @@ func extractSelectionFromJSON(payload string) string {
 			return encodeResponseJSON(false, nil, err.Error(), "LOAD_ERROR")
 		}
 		totalBytes += node.Size
-		if totalBytes > maxBrowserArchiveBytes {
-			return encodeResponseJSON(false, nil, fmt.Sprintf("selected files exceed the browser download limit (%d bytes max)", maxBrowserArchiveBytes), "ARCHIVE_TOO_LARGE")
-		}
 		selections = append(selections, archiveSelection{
 			archivePath: strings.TrimPrefix(normalizedPath, "/"),
 			node:        node,
@@ -353,8 +477,12 @@ func extractSelectionFromJSON(payload string) string {
 	resetExtractProgress()
 	updateExtractProgress(0, uint64(len(selections)), 0, totalBytes)
 
-	archiveBuffer := bytes.NewBuffer(make([]byte, 0, totalBytes))
-	archiveWriter := zip.NewWriter(archiveBuffer)
+	blobWriter, err := newBrowserBlobWriter("application/zip")
+	if err != nil {
+		setExtractProgressInactive()
+		return encodeResponseJSON(false, nil, fmt.Sprintf("download URL: %v", err), "IO_ERROR")
+	}
+	archiveWriter := zip.NewWriter(blobWriter)
 	bytesWritten := uint64(0)
 	filesFinished := uint64(0)
 	for _, selection := range selections {
@@ -366,18 +494,13 @@ func extractSelectionFromJSON(payload string) string {
 			return encodeResponseJSON(false, nil, fmt.Sprintf("zip entry: %v", err), "IO_ERROR")
 		}
 
-		entryBuffer := bytes.NewBuffer(make([]byte, 0, selection.node.Size))
-		err = writeSnapshotNodeContent(ctx, repo, selection.node, entryBuffer, func(delta uint64) {
+		err = writeSnapshotNodeContent(ctx, repo, selection.node, entryWriter, func(delta uint64) {
 			bytesWritten += delta
 			updateExtractProgress(filesFinished, uint64(len(selections)), bytesWritten, totalBytes)
 		})
 		if err != nil {
 			setExtractProgressInactive()
 			return encodeResponseJSON(false, nil, err.Error(), "BLOB_ERROR")
-		}
-		if _, err := entryWriter.Write(entryBuffer.Bytes()); err != nil {
-			setExtractProgressInactive()
-			return encodeResponseJSON(false, nil, fmt.Sprintf("zip write: %v", err), "IO_ERROR")
 		}
 
 		filesFinished++
@@ -388,7 +511,7 @@ func extractSelectionFromJSON(payload string) string {
 		return encodeResponseJSON(false, nil, fmt.Sprintf("zip finalize: %v", err), "IO_ERROR")
 	}
 
-	archiveURL, err := createBrowserBlobURL(archiveBuffer.Bytes(), "application/zip")
+	archiveURL, err := blobWriter.ObjectURL()
 	if err != nil {
 		setExtractProgressInactive()
 		return encodeResponseJSON(false, nil, fmt.Sprintf("download URL: %v", err), "IO_ERROR")
@@ -400,6 +523,108 @@ func extractSelectionFromJSON(payload string) string {
 		"local_path":   archiveURL,
 		"file_count":   len(selections),
 		"archive_name": "restic-selection.zip",
+	}, "", "")
+}
+
+func extractSnapshotArchiveFromJSON(payload string) string {
+	var req struct {
+		SnapshotID string `json:"snapshotID"`
+		Password   string `json:"password"`
+	}
+	if err := json.Unmarshal([]byte(payload), &req); err != nil {
+		return encodeResponseJSON(false, nil, fmt.Sprintf("invalid snapshot archive request: %v", err), "INVALID_INPUT")
+	}
+	if strings.TrimSpace(req.SnapshotID) == "" {
+		return encodeResponseJSON(false, nil, "snapshotID is required", "INVALID_INPUT")
+	}
+
+	ctx := context.Background()
+	repo, err := initRepo(ctx, req.Password)
+	if err != nil {
+		return encodeResticErrorJSON(err, err.Error(), "REPO_ERROR")
+	}
+
+	parsedID, err := client_adapter.ParseID(req.SnapshotID)
+	if err != nil {
+		return encodeResponseJSON(false, nil, fmt.Sprintf("invalid snapshot ID: %v", err), "INVALID_ID")
+	}
+	snapshot, err := getOrLoadSnapshot(ctx, repo, req.SnapshotID, parsedID)
+	if err != nil {
+		return encodeResponseJSON(false, nil, fmt.Sprintf("load snapshot: %v", err), "LOAD_ERROR")
+	}
+
+	selections := make([]archiveSelection, 0, 64)
+	totalBytes := uint64(0)
+	fileCount := uint64(0)
+	if snapshot.Tree != nil {
+		if err := appendSnapshotArchiveSelections(
+			ctx,
+			repo,
+			*snapshot.Tree,
+			"",
+			&selections,
+			&totalBytes,
+			&fileCount,
+		); err != nil {
+			return encodeResponseJSON(false, nil, err.Error(), "LOAD_ERROR")
+		}
+	}
+
+	resetExtractProgress()
+	updateExtractProgress(0, fileCount, 0, totalBytes)
+
+	blobWriter, err := newBrowserBlobWriter("application/zip")
+	if err != nil {
+		setExtractProgressInactive()
+		return encodeResponseJSON(false, nil, fmt.Sprintf("download URL: %v", err), "IO_ERROR")
+	}
+	archiveWriter := zip.NewWriter(blobWriter)
+	bytesWritten := uint64(0)
+	filesFinished := uint64(0)
+	for _, selection := range selections {
+		method := uint16(zip.Deflate)
+		if selection.isDirectory {
+			method = zip.Store
+		}
+		header := &zip.FileHeader{Name: selection.archivePath, Method: method}
+		header.SetModTime(selection.node.ModTime)
+		entryWriter, err := archiveWriter.CreateHeader(header)
+		if err != nil {
+			setExtractProgressInactive()
+			return encodeResponseJSON(false, nil, fmt.Sprintf("zip entry: %v", err), "IO_ERROR")
+		}
+		if selection.isDirectory {
+			continue
+		}
+
+		err = writeSnapshotNodeContent(ctx, repo, selection.node, entryWriter, func(delta uint64) {
+			bytesWritten += delta
+			updateExtractProgress(filesFinished, fileCount, bytesWritten, totalBytes)
+		})
+		if err != nil {
+			setExtractProgressInactive()
+			return encodeResponseJSON(false, nil, err.Error(), "BLOB_ERROR")
+		}
+
+		filesFinished++
+		updateExtractProgress(filesFinished, fileCount, bytesWritten, totalBytes)
+	}
+	if err := archiveWriter.Close(); err != nil {
+		setExtractProgressInactive()
+		return encodeResponseJSON(false, nil, fmt.Sprintf("zip finalize: %v", err), "IO_ERROR")
+	}
+
+	archiveURL, err := blobWriter.ObjectURL()
+	if err != nil {
+		setExtractProgressInactive()
+		return encodeResponseJSON(false, nil, fmt.Sprintf("download URL: %v", err), "IO_ERROR")
+	}
+	setExtractProgressInactive()
+
+	return encodeResponseJSON(true, map[string]interface{}{
+		"local_path":   archiveURL,
+		"file_count":   fileCount,
+		"archive_name": snapshotArchiveName(req.SnapshotID),
 	}, "", "")
 }
 

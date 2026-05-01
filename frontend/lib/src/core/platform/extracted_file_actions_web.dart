@@ -1,3 +1,7 @@
+// ignore_for_file: avoid_web_libraries_in_flutter, deprecated_member_use
+
+import 'dart:html' as html;
+
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -27,6 +31,27 @@ Future<String?> openExtractedFile(String localPath) async {
   if (!launched) {
     return 'Could not open the extracted file in the browser.';
   }
+  return null;
+}
+
+Future<String?> downloadExtractedFile(
+  String localPath, {
+  String? downloadName,
+}) async {
+  final uri = Uri.tryParse(localPath);
+  if (!_isBrowserReadableUri(uri)) {
+    return 'The web build can only download extracted files when the backend returns a browser-accessible URL.';
+  }
+
+  final anchor = html.AnchorElement(href: localPath)..style.display = 'none';
+  final normalizedName = downloadName?.trim() ?? '';
+  if (normalizedName.isNotEmpty) {
+    anchor.download = normalizedName;
+  }
+
+  html.document.body?.append(anchor);
+  anchor.click();
+  anchor.remove();
   return null;
 }
 

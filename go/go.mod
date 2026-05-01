@@ -3,8 +3,12 @@ module github.com/SyncterOrg/Syncter/go
 go 1.25.5
 
 require (
+	github.com/felixge/fgprof v0.9.4
 	github.com/golang-jwt/jwt/v4 v4.5.2
+	github.com/google/pprof v0.0.0-20240903155657-0ad78e729e16
 	github.com/google/uuid v1.6.0
+	github.com/inconshreveable/mousetrap v1.1.0
+	github.com/pkg/profile v1.7.0
 	github.com/rclone/rclone v1.72.1
 	github.com/restic/restic v0.16.4
 	golang.org/x/crypto v0.47.0

@@ -7,6 +7,7 @@ These docs describe the implementation that is currently in this repository.
 - [Architecture](./architecture.md)
 - [Build And Run](./build-and-run.md)
 - [Sync Server](./sync-server.md)
+- [Web Feature Report](./web-feature-report.md)
 
 ## Archived material
 

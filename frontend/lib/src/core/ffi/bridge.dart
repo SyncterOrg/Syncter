@@ -698,6 +698,18 @@ class FFIBridge {
     }
   }
 
+  static Future<Map<String, dynamic>> extractSnapshotArchive({
+    required String snapshotId,
+    required String password,
+  }) async {
+    return {
+      'success': false,
+      'error':
+          'Browser snapshot archive downloads are only available in the web build.',
+      'code': 'UNSUPPORTED_PLATFORM',
+    };
+  }
+
   static Future<Map<String, dynamic>> connect(
     String remote,
     String path,

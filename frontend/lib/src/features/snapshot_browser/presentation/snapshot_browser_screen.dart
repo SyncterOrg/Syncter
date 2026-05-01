@@ -887,9 +887,13 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         password: widget.password,
       );
       final localPath = (result['local_path'] as String?)?.trim() ?? '';
+      final archiveName = (result['archive_name'] as String?)?.trim();
       String? openError;
       if (localPath.isNotEmpty) {
-        openError = await openExtractedFile(localPath);
+        openError = await downloadExtractedFile(
+          localPath,
+          downloadName: archiveName,
+        );
       }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
