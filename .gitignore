@@ -30,7 +30,6 @@ frontend/.flutter-plugins-dependencies
 frontend/.packages
 frontend/.pub-cache/
 frontend/.pub/
-frontend/pubspec.lock
 frontend/web/restic_client_ffi.wasm
 frontend/web/syncter_ffi.wasm
 frontend/web/wasm_exec.js
