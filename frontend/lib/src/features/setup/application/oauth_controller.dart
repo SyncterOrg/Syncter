@@ -10,6 +10,7 @@ import 'package:uuid/uuid.dart';
 import '../../../core/oauth/oauth_constants.dart';
 import '../../../core/oauth/oauth_loopback_server.dart';
 import '../../../core/ffi/repository.dart';
+import '../../../core/ffi/selected_repository_session.dart';
 import '../../auth/data/sync_client_service.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/domain/repository_config.dart';
@@ -1063,6 +1064,9 @@ class OAuthController extends _$OAuthController {
     final remoteName = reconnectRepository.remoteName.trim();
     final path = reconnectRepository.path.trim();
     final repository = ref.read(ffiRepositoryProvider);
+    final repositorySessionFacade = ref.read(
+      selectedRepositorySessionFacadeProvider,
+    );
 
     _setProgress(
       OAuthStep.registeringRemote,
@@ -1076,13 +1080,12 @@ class OAuthController extends _$OAuthController {
       title: 'Verifying repository access',
       detail: 'Reconnecting to the existing repository and verifying access.',
     );
-    await repository.connectWithStoredConfig(
-      remoteName,
-      path,
+    final session = await repositorySessionFacade.connectRepository(
+      reconnectRepository,
       serializedRemoteConfig: jsonEncode(rcloneConfig),
     );
     if (password.trim().isNotEmpty) {
-      await repository.check(password);
+      await session.ffiRepository.check(password);
     }
 
     final repositoryConfig = await _persistRepositoryConfig(

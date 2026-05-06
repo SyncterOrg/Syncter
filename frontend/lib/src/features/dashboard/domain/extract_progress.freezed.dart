@@ -15,7 +15,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$ExtractProgress {
 
- bool get active; int get filesFinished; int get filesTotal; int get bytesWritten; int get bytesTotal;
+ bool get active; int get filesFinished; int get filesTotal; int get bytesWritten; int get bytesTotal; String get currentPath;
 /// Create a copy of ExtractProgress
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -28,16 +28,16 @@ $ExtractProgressCopyWith<ExtractProgress> get copyWith => _$ExtractProgressCopyW
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is ExtractProgress&&(identical(other.active, active) || other.active == active)&&(identical(other.filesFinished, filesFinished) || other.filesFinished == filesFinished)&&(identical(other.filesTotal, filesTotal) || other.filesTotal == filesTotal)&&(identical(other.bytesWritten, bytesWritten) || other.bytesWritten == bytesWritten)&&(identical(other.bytesTotal, bytesTotal) || other.bytesTotal == bytesTotal));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is ExtractProgress&&(identical(other.active, active) || other.active == active)&&(identical(other.filesFinished, filesFinished) || other.filesFinished == filesFinished)&&(identical(other.filesTotal, filesTotal) || other.filesTotal == filesTotal)&&(identical(other.bytesWritten, bytesWritten) || other.bytesWritten == bytesWritten)&&(identical(other.bytesTotal, bytesTotal) || other.bytesTotal == bytesTotal)&&(identical(other.currentPath, currentPath) || other.currentPath == currentPath));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,active,filesFinished,filesTotal,bytesWritten,bytesTotal);
+int get hashCode => Object.hash(runtimeType,active,filesFinished,filesTotal,bytesWritten,bytesTotal,currentPath);
 
 @override
 String toString() {
-  return 'ExtractProgress(active: $active, filesFinished: $filesFinished, filesTotal: $filesTotal, bytesWritten: $bytesWritten, bytesTotal: $bytesTotal)';
+  return 'ExtractProgress(active: $active, filesFinished: $filesFinished, filesTotal: $filesTotal, bytesWritten: $bytesWritten, bytesTotal: $bytesTotal, currentPath: $currentPath)';
 }
 
 
@@ -48,7 +48,7 @@ abstract mixin class $ExtractProgressCopyWith<$Res>  {
   factory $ExtractProgressCopyWith(ExtractProgress value, $Res Function(ExtractProgress) _then) = _$ExtractProgressCopyWithImpl;
 @useResult
 $Res call({
- bool active, int filesFinished, int filesTotal, int bytesWritten, int bytesTotal
+ bool active, int filesFinished, int filesTotal, int bytesWritten, int bytesTotal, String currentPath
 });
 
 
@@ -65,14 +65,15 @@ class _$ExtractProgressCopyWithImpl<$Res>
 
 /// Create a copy of ExtractProgress
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? active = null,Object? filesFinished = null,Object? filesTotal = null,Object? bytesWritten = null,Object? bytesTotal = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? active = null,Object? filesFinished = null,Object? filesTotal = null,Object? bytesWritten = null,Object? bytesTotal = null,Object? currentPath = null,}) {
   return _then(_self.copyWith(
 active: null == active ? _self.active : active // ignore: cast_nullable_to_non_nullable
 as bool,filesFinished: null == filesFinished ? _self.filesFinished : filesFinished // ignore: cast_nullable_to_non_nullable
 as int,filesTotal: null == filesTotal ? _self.filesTotal : filesTotal // ignore: cast_nullable_to_non_nullable
 as int,bytesWritten: null == bytesWritten ? _self.bytesWritten : bytesWritten // ignore: cast_nullable_to_non_nullable
 as int,bytesTotal: null == bytesTotal ? _self.bytesTotal : bytesTotal // ignore: cast_nullable_to_non_nullable
-as int,
+as int,currentPath: null == currentPath ? _self.currentPath : currentPath // ignore: cast_nullable_to_non_nullable
+as String,
   ));
 }
 
@@ -157,10 +158,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( bool active,  int filesFinished,  int filesTotal,  int bytesWritten,  int bytesTotal)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( bool active,  int filesFinished,  int filesTotal,  int bytesWritten,  int bytesTotal,  String currentPath)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _ExtractProgress() when $default != null:
-return $default(_that.active,_that.filesFinished,_that.filesTotal,_that.bytesWritten,_that.bytesTotal);case _:
+return $default(_that.active,_that.filesFinished,_that.filesTotal,_that.bytesWritten,_that.bytesTotal,_that.currentPath);case _:
   return orElse();
 
 }
@@ -178,10 +179,10 @@ return $default(_that.active,_that.filesFinished,_that.filesTotal,_that.bytesWri
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( bool active,  int filesFinished,  int filesTotal,  int bytesWritten,  int bytesTotal)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( bool active,  int filesFinished,  int filesTotal,  int bytesWritten,  int bytesTotal,  String currentPath)  $default,) {final _that = this;
 switch (_that) {
 case _ExtractProgress():
-return $default(_that.active,_that.filesFinished,_that.filesTotal,_that.bytesWritten,_that.bytesTotal);case _:
+return $default(_that.active,_that.filesFinished,_that.filesTotal,_that.bytesWritten,_that.bytesTotal,_that.currentPath);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -198,10 +199,10 @@ return $default(_that.active,_that.filesFinished,_that.filesTotal,_that.bytesWri
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( bool active,  int filesFinished,  int filesTotal,  int bytesWritten,  int bytesTotal)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( bool active,  int filesFinished,  int filesTotal,  int bytesWritten,  int bytesTotal,  String currentPath)?  $default,) {final _that = this;
 switch (_that) {
 case _ExtractProgress() when $default != null:
-return $default(_that.active,_that.filesFinished,_that.filesTotal,_that.bytesWritten,_that.bytesTotal);case _:
+return $default(_that.active,_that.filesFinished,_that.filesTotal,_that.bytesWritten,_that.bytesTotal,_that.currentPath);case _:
   return null;
 
 }
@@ -213,7 +214,7 @@ return $default(_that.active,_that.filesFinished,_that.filesTotal,_that.bytesWri
 @JsonSerializable()
 
 class _ExtractProgress extends ExtractProgress {
-  const _ExtractProgress({this.active = false, this.filesFinished = 0, this.filesTotal = 0, this.bytesWritten = 0, this.bytesTotal = 0}): super._();
+  const _ExtractProgress({this.active = false, this.filesFinished = 0, this.filesTotal = 0, this.bytesWritten = 0, this.bytesTotal = 0, this.currentPath = ''}): super._();
   factory _ExtractProgress.fromJson(Map<String, dynamic> json) => _$ExtractProgressFromJson(json);
 
 @override@JsonKey() final  bool active;
@@ -221,6 +222,7 @@ class _ExtractProgress extends ExtractProgress {
 @override@JsonKey() final  int filesTotal;
 @override@JsonKey() final  int bytesWritten;
 @override@JsonKey() final  int bytesTotal;
+@override@JsonKey() final  String currentPath;
 
 /// Create a copy of ExtractProgress
 /// with the given fields replaced by the non-null parameter values.
@@ -235,16 +237,16 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _ExtractProgress&&(identical(other.active, active) || other.active == active)&&(identical(other.filesFinished, filesFinished) || other.filesFinished == filesFinished)&&(identical(other.filesTotal, filesTotal) || other.filesTotal == filesTotal)&&(identical(other.bytesWritten, bytesWritten) || other.bytesWritten == bytesWritten)&&(identical(other.bytesTotal, bytesTotal) || other.bytesTotal == bytesTotal));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _ExtractProgress&&(identical(other.active, active) || other.active == active)&&(identical(other.filesFinished, filesFinished) || other.filesFinished == filesFinished)&&(identical(other.filesTotal, filesTotal) || other.filesTotal == filesTotal)&&(identical(other.bytesWritten, bytesWritten) || other.bytesWritten == bytesWritten)&&(identical(other.bytesTotal, bytesTotal) || other.bytesTotal == bytesTotal)&&(identical(other.currentPath, currentPath) || other.currentPath == currentPath));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,active,filesFinished,filesTotal,bytesWritten,bytesTotal);
+int get hashCode => Object.hash(runtimeType,active,filesFinished,filesTotal,bytesWritten,bytesTotal,currentPath);
 
 @override
 String toString() {
-  return 'ExtractProgress(active: $active, filesFinished: $filesFinished, filesTotal: $filesTotal, bytesWritten: $bytesWritten, bytesTotal: $bytesTotal)';
+  return 'ExtractProgress(active: $active, filesFinished: $filesFinished, filesTotal: $filesTotal, bytesWritten: $bytesWritten, bytesTotal: $bytesTotal, currentPath: $currentPath)';
 }
 
 
@@ -255,7 +257,7 @@ abstract mixin class _$ExtractProgressCopyWith<$Res> implements $ExtractProgress
   factory _$ExtractProgressCopyWith(_ExtractProgress value, $Res Function(_ExtractProgress) _then) = __$ExtractProgressCopyWithImpl;
 @override @useResult
 $Res call({
- bool active, int filesFinished, int filesTotal, int bytesWritten, int bytesTotal
+ bool active, int filesFinished, int filesTotal, int bytesWritten, int bytesTotal, String currentPath
 });
 
 
@@ -272,14 +274,15 @@ class __$ExtractProgressCopyWithImpl<$Res>
 
 /// Create a copy of ExtractProgress
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? active = null,Object? filesFinished = null,Object? filesTotal = null,Object? bytesWritten = null,Object? bytesTotal = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? active = null,Object? filesFinished = null,Object? filesTotal = null,Object? bytesWritten = null,Object? bytesTotal = null,Object? currentPath = null,}) {
   return _then(_ExtractProgress(
 active: null == active ? _self.active : active // ignore: cast_nullable_to_non_nullable
 as bool,filesFinished: null == filesFinished ? _self.filesFinished : filesFinished // ignore: cast_nullable_to_non_nullable
 as int,filesTotal: null == filesTotal ? _self.filesTotal : filesTotal // ignore: cast_nullable_to_non_nullable
 as int,bytesWritten: null == bytesWritten ? _self.bytesWritten : bytesWritten // ignore: cast_nullable_to_non_nullable
 as int,bytesTotal: null == bytesTotal ? _self.bytesTotal : bytesTotal // ignore: cast_nullable_to_non_nullable
-as int,
+as int,currentPath: null == currentPath ? _self.currentPath : currentPath // ignore: cast_nullable_to_non_nullable
+as String,
   ));
 }
 

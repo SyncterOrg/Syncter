@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/ffi/selected_repository_session.dart';
 import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/ffi/repository.dart';
 import '../../dashboard/application/repository_browser_controller.dart';
 import '../../dashboard/data/repository_metadata_cache_service.dart';
 import '../../dashboard/data/repository_config_service.dart';
@@ -45,8 +45,9 @@ class _RepositorySettingsScreenState
     final colorScheme = theme.colorScheme;
     final repository = _repository;
     final isLocal = repository.type == 'local';
-    final availability = RepositoryCapabilities.describe(repository);
-    final canPrune = RepositoryCapabilities.canRunPrune(repository);
+    final operations = RepositoryCapabilities.operationsFor(repository);
+    final availability = operations.availability;
+    final pruneSupport = operations.prune;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Repository Settings')),
@@ -248,7 +249,7 @@ class _RepositorySettingsScreenState
                         )
                       : IconButton(
                           icon: const Icon(Icons.play_arrow_rounded),
-                          onPressed: canPrune
+                          onPressed: pruneSupport.isAvailable
                               ? () => _showPruneDialog(context)
                               : null,
                         ),
@@ -298,7 +299,9 @@ class _RepositorySettingsScreenState
   }
 
   Future<void> _runHealthCheck() async {
-    final availability = RepositoryCapabilities.describe(_repository);
+    final availability = RepositoryCapabilities.operationsFor(
+      _repository,
+    ).availability;
     if (!availability.isAvailable) {
       setState(() {
         _healthResult = availability.reason;
@@ -312,21 +315,13 @@ class _RepositorySettingsScreenState
     });
 
     try {
-      final repository = _repository;
-      final effectiveRemote = repository.remoteName.isNotEmpty
-          ? repository.remoteName
-          : (repository.type == 'local' ? '' : repository.type);
-      await ref
-          .read(ffiRepositoryProvider)
-          .connectWithStoredConfig(
-            effectiveRemote,
-            repository.path,
-            serializedRemoteConfig: repository.rcloneConfig,
-          );
+      final session = await ref
+          .read(selectedRepositorySessionFacadeProvider)
+          .connectRepository(_repository);
 
-      final result = await ref
-          .read(ffiRepositoryProvider)
-          .check(repository.password);
+      final result = await session.ffiRepository.check(
+        session.repository.password,
+      );
       final healthy = result['healthy'] ?? result['data']?['healthy'] ?? false;
       setState(() {
         _isCheckingHealth = false;
@@ -369,9 +364,14 @@ class _RepositorySettingsScreenState
   }
 
   Future<void> _runPrune() async {
-    if (!RepositoryCapabilities.canRunPrune(_repository)) {
+    final pruneSupport = RepositoryCapabilities.operationsFor(
+      _repository,
+    ).prune;
+    if (!pruneSupport.isAvailable) {
       setState(() {
-        _pruneResult = RepositoryCapabilities.unsupportedMutationReason;
+        _pruneResult =
+            pruneSupport.unavailableReason ??
+            RepositoryCapabilities.unsupportedMutationReason;
       });
       return;
     }
@@ -382,23 +382,15 @@ class _RepositorySettingsScreenState
     });
 
     try {
-      final repository = _repository;
-      final effectiveRemote = repository.remoteName.isNotEmpty
-          ? repository.remoteName
-          : (repository.type == 'local' ? '' : repository.type);
-      await ref
-          .read(ffiRepositoryProvider)
-          .connectWithStoredConfig(
-            effectiveRemote,
-            repository.path,
-            serializedRemoteConfig: repository.rcloneConfig,
-          );
+      final session = await ref
+          .read(selectedRepositorySessionFacadeProvider)
+          .connectRepository(_repository);
 
-      await ref.read(ffiRepositoryProvider).prune(repository.password, '5');
+      await session.ffiRepository.prune(session.repository.password, '5');
       await ref
           .read(repositoryMetadataStoreProvider)
-          .removeRepositoryStats(repository.id);
-      ref.invalidate(repositoryStatsProvider(repository));
+          .removeRepositoryStats(session.repository.id);
+      ref.invalidate(repositoryStatsProvider(session.repository));
       setState(() {
         _isPruning = false;
         _pruneResult = 'Prune completed successfully';

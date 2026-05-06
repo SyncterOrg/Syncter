@@ -48,10 +48,13 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
 
   String get _password => widget.repository.password;
 
-  bool get _canManageSnapshots =>
-      RepositoryCapabilities.canManageSnapshots(widget.repository);
+  RepositoryActionSupport get _manageSnapshotsSupport =>
+      RepositoryCapabilities.operationsFor(widget.repository).manageSnapshots;
+
+  bool get _canManageSnapshots => _manageSnapshotsSupport.isAvailable;
 
   String get _manageSnapshotsReason =>
+      _manageSnapshotsSupport.unavailableReason ??
       RepositoryCapabilities.unsupportedMutationReason;
 
   Future<void> _invalidateRepositoryStats() async {

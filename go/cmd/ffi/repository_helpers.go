@@ -70,6 +70,7 @@ var extractProgressState = struct {
 	FilesTotal    uint64 `json:"files_total"`
 	BytesWritten  uint64 `json:"bytes_written"`
 	BytesTotal    uint64 `json:"bytes_total"`
+	CurrentPath   string `json:"current_path,omitempty"`
 }{}
 
 func resetExtractProgress() {
@@ -79,6 +80,7 @@ func resetExtractProgress() {
 	extractProgressState.FilesTotal = 0
 	extractProgressState.BytesWritten = 0
 	extractProgressState.BytesTotal = 0
+	extractProgressState.CurrentPath = ""
 	extractProgressMu.Unlock()
 }
 
@@ -92,6 +94,12 @@ func updateExtractProgress(filesFinished, filesTotal, bytesWritten, bytesTotal u
 	extractProgressMu.Unlock()
 }
 
+func setExtractProgressCurrentPath(path string) {
+	extractProgressMu.Lock()
+	extractProgressState.CurrentPath = strings.TrimSpace(path)
+	extractProgressMu.Unlock()
+}
+
 // extractProgressPrinter implements client_adapter.RestoreProgressPrinter
 // and feeds progress to the global extractProgressState for polling.
 type extractProgressPrinter struct{}
@@ -100,7 +108,8 @@ func (p *extractProgressPrinter) Update(state client_adapter.RestoreState, _ tim
 	updateExtractProgress(state.FilesFinished, state.FilesTotal, state.AllBytesWritten, state.AllBytesTotal)
 }
 func (p *extractProgressPrinter) Error(_ string, err error) error { return err }
-func (p *extractProgressPrinter) CompleteItem(_ client_adapter.RestoreItemAction, _ string, _ uint64) {
+func (p *extractProgressPrinter) CompleteItem(_ client_adapter.RestoreItemAction, item string, _ uint64) {
+	setExtractProgressCurrentPath(item)
 }
 func (p *extractProgressPrinter) Finish(state client_adapter.RestoreState, _ time.Duration) {
 	updateExtractProgress(state.FilesFinished, state.FilesTotal, state.AllBytesWritten, state.AllBytesTotal)

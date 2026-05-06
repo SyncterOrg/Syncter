@@ -14,6 +14,7 @@ The project is local-first. Backup data access happens through the Go adapter, w
 
 - Connect or create repositories for local storage and remote backends
 - Run backups and restores in native builds
+- Run browser-upload backups plus browser-safe restore and maintenance flows in standalone web for remote repositories
 - Browse snapshots, inspect file trees, diff snapshots, forget snapshots, prune repositories, and extract files
 - Support OAuth-assisted setup for Google Drive, OneDrive, Dropbox, and Cloudflare R2
 - Mirror repository definitions and selected settings across signed-in devices
@@ -23,9 +24,16 @@ The project is local-first. Backup data access happens through the Go adapter, w
 - Native app:
   full backup, restore, local repositories, notifications, filesystem access
 - Standalone web:
-  remote repository browsing and maintenance, but no full local backup/restore workflow
+  remote repository browsing, browser-upload backup, browser restore downloads, and browser-safe maintenance for remote repositories, but no machine-local repository access
 - Embedded web:
   same browser workflow plus access to machine-local repositories through the server host
+
+## Runtime coordination
+
+- `AppRuntime` classifies the active variant.
+- `RepositoryCapabilities` centralizes repository availability and backup/restore UI policy.
+- `SelectedRepositorySessionFacade` centralizes selected or explicit repository resolution plus connect behavior.
+- `FFIRepository` delegates runtime-specific execution to bridge and embedded-local transports.
 
 ## Repository layout
 

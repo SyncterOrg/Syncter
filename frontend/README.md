@@ -16,6 +16,13 @@ OAuth client IDs and secrets are not compiled into Syncter frontend anymore.
 - Standalone web uses `APP_VARIANT=web_standalone`
 - Embedded web uses `APP_VARIANT=web_embedded`
 
+## Cross-runtime architecture
+
+- `AppRuntime` and `AppRuntimeProfile` are the canonical runtime classification layer.
+- `RepositoryCapabilities` centralizes repository availability plus backup and restore UI policy so screens do not duplicate runtime checks.
+- `SelectedRepositorySessionFacade` centralizes selected or explicit repository loading, effective remote derivation, and shared connect behavior.
+- `FFIRepository` is the stable public repository API, while `repository_transport.dart` contains the runtime-specific transport implementations used underneath.
+
 ## Build commands
 
 Use the repository-level build helper from the workspace root:

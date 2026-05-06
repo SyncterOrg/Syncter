@@ -117,6 +117,8 @@ func invoke(method, payload string) string {
 		return extractSelectionFromJSON(payload)
 	case "extractSnapshotArchive":
 		return extractSnapshotArchiveFromJSON(payload)
+	case "restoreSnapshotToDirectory":
+		return restoreSnapshotToDirectoryFromJSON(payload)
 	case "getExtractProgress":
 		return getExtractProgressJSON()
 	case "getRepoStats":

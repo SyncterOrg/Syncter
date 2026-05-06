@@ -1,0 +1,1108 @@
+part of 'repository.dart';
+
+Map<String, dynamic> _resultDataMap(Map<String, dynamic> result) {
+  final data = result['data'];
+  if (data is Map<String, dynamic>) {
+    return data;
+  }
+  if (data is Map) {
+    return Map<String, dynamic>.from(data);
+  }
+  return Map<String, dynamic>.from(result);
+}
+
+DirectoryEntriesResult _directoryEntriesResultFromData(dynamic data) {
+  String? treeId;
+  late final List<Map<String, dynamic>> entries;
+
+  if (data is Map) {
+    treeId = (data['tree_id'] as String?)?.trim();
+    final rawEntries = data['entries'];
+    entries = List<Map<String, dynamic>>.from(
+      (rawEntries as List? ?? const []).map(
+        (entry) => Map<String, dynamic>.from(entry as Map),
+      ),
+    );
+  } else {
+    entries = List<Map<String, dynamic>>.from(
+      (data as List? ?? const []).map(
+        (entry) => Map<String, dynamic>.from(entry as Map),
+      ),
+    );
+  }
+
+  if ((treeId == null || treeId.isEmpty) && entries.isNotEmpty) {
+    final inferredTreeId = (entries.first['_parent_tree_id'] as String?)
+        ?.trim();
+    if (inferredTreeId != null && inferredTreeId.isNotEmpty) {
+      treeId = inferredTreeId;
+    }
+  }
+
+  return DirectoryEntriesResult(entries: entries, treeId: treeId);
+}
+
+final class _BridgeRemoteConfigState {
+  final Map<String, String> registeredRemoteConfigs = {};
+  final Map<String, String> effectiveRemoteConfigs = {};
+}
+
+final class _BridgeRemoteConfigCoordinator {
+  _BridgeRemoteConfigCoordinator(
+    this._oauthService,
+    this._repositoryConfigService,
+    this._state,
+  );
+
+  final OAuthService _oauthService;
+  final RepositoryConfigService _repositoryConfigService;
+  final _BridgeRemoteConfigState _state;
+
+  String? cachedConfigFor(String remote) {
+    return _state.effectiveRemoteConfigs[remote.trim()];
+  }
+
+  Future<String?> prepareForConnect({
+    required String remote,
+    required String path,
+    required String? serializedRemoteConfig,
+    required bool forceRefresh,
+  }) async {
+    final effectiveConfig = await _refreshRemoteConfigIfNeeded(
+      remote: remote,
+      path: path,
+      serializedRemoteConfig: serializedRemoteConfig,
+      forceRefresh: forceRefresh,
+    );
+    // The bridge keeps remote registration as process-local side effects, so a
+    // refreshed or restored config must be replayed before the next connect.
+    await _restoreRemoteConfigIfNeeded(remote, effectiveConfig);
+    return effectiveConfig;
+  }
+
+  Future<String?> _refreshRemoteConfigIfNeeded({
+    required String remote,
+    required String path,
+    required String? serializedRemoteConfig,
+    required bool forceRefresh,
+  }) async {
+    final raw = serializedRemoteConfig?.trim();
+    if (raw == null || raw.isEmpty) {
+      return raw;
+    }
+
+    final config = _decodeSerializedRemoteConfig(raw);
+    if (config == null) {
+      return raw;
+    }
+
+    final shouldRefresh = forceRefresh
+        ? _oauthService.canSilentlyRefreshRcloneConfig(config)
+        : _oauthService.shouldRefreshRcloneConfig(config);
+    if (!shouldRefresh) {
+      _state.effectiveRemoteConfigs[remote] = raw;
+      return raw;
+    }
+
+    try {
+      final refreshedConfig = await _oauthService.refreshRcloneConfig(config);
+      final refreshedRaw = jsonEncode(refreshedConfig);
+      _state.effectiveRemoteConfigs[remote] = refreshedRaw;
+      await _persistRefreshedRemoteConfig(
+        remote: remote,
+        path: path,
+        serializedRemoteConfig: refreshedRaw,
+      );
+      _repoLog(
+        'silent refresh applied remote=$remote force=$forceRefresh keys=${refreshedConfig.length}',
+      );
+      return refreshedRaw;
+    } on OAuthRefreshException catch (error) {
+      _repoLog(
+        'silent refresh unavailable remote=$remote force=$forceRefresh requires_ui=${error.userInteractionRequired} error=$error',
+      );
+      if (forceRefresh) {
+        throw const FfiException(
+          'Cloud authentication expired. Reconnect the cloud account and try again.',
+          code: 'REMOTE_AUTH_EXPIRED',
+        );
+      }
+      return raw;
+    } catch (error) {
+      _repoLog(
+        'silent refresh failed remote=$remote force=$forceRefresh error=$error',
+      );
+      if (forceRefresh) {
+        throw const FfiException(
+          'Cloud authentication expired. Reconnect the cloud account and try again.',
+          code: 'REMOTE_AUTH_EXPIRED',
+        );
+      }
+      return raw;
+    }
+  }
+
+  Future<void> _persistRefreshedRemoteConfig({
+    required String remote,
+    required String path,
+    required String serializedRemoteConfig,
+  }) async {
+    final updated = await _repositoryConfigService
+        .updateRcloneConfigForLocation(
+          remoteName: remote,
+          path: path,
+          rcloneConfig: serializedRemoteConfig,
+        );
+    _repoLog(
+      'persist refreshed config remote=$remote path=$path updated=$updated',
+    );
+  }
+
+  Map<String, String>? _decodeSerializedRemoteConfig(String raw) {
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map<String, dynamic>) {
+      return null;
+    }
+
+    final config = <String, String>{};
+    for (final entry in decoded.entries) {
+      final value = entry.value;
+      if (value == null) {
+        continue;
+      }
+      config[entry.key] = value.toString();
+    }
+    return config.isEmpty ? null : config;
+  }
+
+  Future<void> _restoreRemoteConfigIfNeeded(
+    String remote,
+    String? serializedRemoteConfig,
+  ) async {
+    if (remote.isEmpty || remote == 'local') {
+      return;
+    }
+
+    final raw = serializedRemoteConfig?.trim();
+    if (raw == null || raw.isEmpty) {
+      return;
+    }
+
+    _state.effectiveRemoteConfigs[remote] = raw;
+
+    if (_state.registeredRemoteConfigs[remote] == raw) {
+      _repoLog('registerRemote unchanged remote=$remote');
+      return;
+    }
+
+    final config = _decodeSerializedRemoteConfig(raw);
+    if (config == null) {
+      throw const FfiException(
+        'Stored rclone config is invalid',
+        code: 'INVALID_RCLONE_CONFIG',
+      );
+    }
+
+    await FFIBridge.registerRemote(remote, config);
+    _state.registeredRemoteConfigs[remote] = raw;
+    _repoLog('registerRemote restored remote=$remote keys=${config.length}');
+  }
+}
+
+abstract class _RepositoryTransport {
+  String get remote;
+  String get path;
+
+  bool matches(String otherRemote, String otherPath) {
+    return remote == otherRemote.trim() && path == otherPath.trim();
+  }
+
+  Future<void> connect({String? serializedRemoteConfig});
+
+  Future<void> initRepository(String password);
+
+  Future<List<String>> listSnapshots();
+
+  Future<void> prepareRepository(String password);
+
+  Future<List<Map<String, dynamic>>> getSnapshotSummariesBatch(
+    List<String> snapshotIDs,
+    String password,
+  );
+
+  Future<Map<String, dynamic>> getSnapshot(String snapshotID, String password);
+
+  Future<Map<String, dynamic>> backup(BackupRequest request);
+
+  Future<BackupProgress> getBackupProgress();
+
+  Future<Map<String, dynamic>> restore(
+    String snapshotID,
+    String dest,
+    String password,
+  );
+
+  Future<Map<String, dynamic>> check(String password);
+
+  Future<void> prune(String password, String unusedPercent);
+
+  Future<void> disconnect();
+
+  Future<DirectoryEntriesResult> listDir(
+    String snapshotID,
+    String browseDir,
+    String password,
+  );
+
+  Future<String> extractFile(
+    String snapshotID,
+    String filePath,
+    String password,
+  );
+
+  Future<Map<String, dynamic>> diffSnapshots({
+    required String snapshotId1,
+    required String snapshotId2,
+    required String password,
+  });
+
+  Future<List<String>> forgetSnapshots({
+    required List<String> snapshotIds,
+    required String password,
+  });
+
+  Future<Map<String, dynamic>> forgetByPolicy({
+    required String password,
+    required Map<String, dynamic> policy,
+    Map<String, bool>? groupBy,
+    bool dryRun = false,
+  });
+
+  Future<Map<String, dynamic>> rewriteSnapshot({
+    required String snapshotId,
+    required List<String> excludePaths,
+    required String password,
+  });
+
+  Future<String> extractFileWithProgress({
+    required String snapshotId,
+    required String filePath,
+    required String password,
+    String? parentTreeId,
+  });
+
+  Future<Map<String, dynamic>> getExtractProgress();
+
+  Future<Map<String, dynamic>> extractSelection({
+    required String snapshotId,
+    required List<String> paths,
+    required String password,
+    String? destPath,
+  });
+
+  Future<Map<String, dynamic>> extractSnapshotArchive({
+    required String snapshotId,
+    required String password,
+  });
+
+  Future<Map<String, dynamic>> restoreSnapshotToDirectory({
+    required String snapshotId,
+    required String password,
+    required String directoryHandleToken,
+    String? destPath,
+  });
+
+  Future<Map<String, dynamic>> exportSnapshotArchive({
+    required String snapshotId,
+    required String password,
+    required String outputPath,
+  });
+
+  Future<Map<String, dynamic>> getRepoStats(String password);
+}
+
+final class _BridgeRepositoryTransport extends _RepositoryTransport {
+  _BridgeRepositoryTransport({
+    required this.remote,
+    required this.path,
+    required _BridgeRemoteConfigCoordinator remoteConfigCoordinator,
+    required bool Function(String remote, String path) isConnectedTo,
+  }) : _remoteConfigCoordinator = remoteConfigCoordinator,
+       _isConnectedTo = isConnectedTo;
+
+  @override
+  final String remote;
+
+  @override
+  final String path;
+
+  final _BridgeRemoteConfigCoordinator _remoteConfigCoordinator;
+  final bool Function(String remote, String path) _isConnectedTo;
+
+  @override
+  Future<void> connect({String? serializedRemoteConfig}) async {
+    final stopwatch = Stopwatch()..start();
+    var effectiveConfig =
+        _remoteConfigCoordinator.cachedConfigFor(remote) ??
+        serializedRemoteConfig?.trim();
+
+    effectiveConfig = await _remoteConfigCoordinator.prepareForConnect(
+      remote: remote,
+      path: path,
+      serializedRemoteConfig: effectiveConfig,
+      forceRefresh: false,
+    );
+
+    if (_isConnectedTo(remote, path)) {
+      _repoLog(
+        'connect reuse remote=$remote path=$path elapsed=${stopwatch.elapsedMilliseconds}ms',
+      );
+      return;
+    }
+
+    try {
+      final result = await FFIBridge.connect(remote, path);
+      _require(result, 'connect');
+    } on FfiException catch (error) {
+      if (!error.isRemoteAuthExpired ||
+          effectiveConfig == null ||
+          effectiveConfig.isEmpty) {
+        rethrow;
+      }
+
+      final refreshedConfig = await _remoteConfigCoordinator.prepareForConnect(
+        remote: remote,
+        path: path,
+        serializedRemoteConfig: effectiveConfig,
+        forceRefresh: true,
+      );
+
+      if (refreshedConfig == null || refreshedConfig == effectiveConfig) {
+        rethrow;
+      }
+
+      final retry = await FFIBridge.connect(remote, path);
+      _require(retry, 'connect');
+    }
+
+    _repoLog(
+      'connect remote=$remote path=$path elapsed=${stopwatch.elapsedMilliseconds}ms',
+    );
+  }
+
+  @override
+  Future<void> initRepository(String password) async {
+    final result = await FFIBridge.initRepository(remote, path, password);
+    _require(result, 'initRepository');
+  }
+
+  @override
+  Future<List<String>> listSnapshots() async {
+    final stopwatch = Stopwatch()..start();
+    final result = await FFIBridge.listSnapshots();
+    _require(result, 'listSnapshots');
+    final data = List<String>.from(result['data'] as List? ?? const []);
+    _repoLog(
+      'listSnapshots loaded count=${data.length} elapsed=${stopwatch.elapsedMilliseconds}ms',
+    );
+    return data;
+  }
+
+  @override
+  Future<void> prepareRepository(String password) async {
+    final stopwatch = Stopwatch()..start();
+    final result = await FFIBridge.prepareRepository(password);
+    _require(result, 'prepareRepository');
+    _repoLog('prepareRepository elapsed=${stopwatch.elapsedMilliseconds}ms');
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> getSnapshotSummariesBatch(
+    List<String> snapshotIDs,
+    String password,
+  ) async {
+    final stopwatch = Stopwatch()..start();
+    final resultMap = await FFIBridge.getSnapshotSummariesBatch(
+      snapshotIDs,
+      password,
+    );
+    _require(resultMap, 'getSnapshotSummariesBatch');
+    final result = List<Map<String, dynamic>>.from(
+      (resultMap['data'] as List? ?? const []).map(
+        (entry) => Map<String, dynamic>.from(entry as Map),
+      ),
+    );
+    _repoLog(
+      'getSnapshotSummariesBatch loaded count=${result.length} elapsed=${stopwatch.elapsedMilliseconds}ms',
+    );
+    return result;
+  }
+
+  @override
+  Future<Map<String, dynamic>> getSnapshot(
+    String snapshotID,
+    String password,
+  ) async {
+    final stopwatch = Stopwatch()..start();
+    final result = await FFIBridge.getSnapshot(snapshotID, password);
+    _require(result, 'getSnapshot');
+    _repoLog(
+      'getSnapshot loaded id=$snapshotID elapsed=${stopwatch.elapsedMilliseconds}ms',
+    );
+    return Map<String, dynamic>.from(result);
+  }
+
+  @override
+  Future<Map<String, dynamic>> backup(BackupRequest request) async {
+    final result = await FFIBridge.backup(request.toMap());
+    _require(result, 'backup');
+    return _resultDataMap(result);
+  }
+
+  @override
+  Future<BackupProgress> getBackupProgress() async {
+    final result = await FFIBridge.getBackupProgress();
+    _require(result, 'getBackupProgress');
+    return BackupProgress.fromMap(_resultDataMap(result));
+  }
+
+  @override
+  Future<Map<String, dynamic>> restore(
+    String snapshotID,
+    String dest,
+    String password,
+  ) async {
+    final result = await FFIBridge.restore(snapshotID, dest, password);
+    _require(result, 'restore');
+    return _resultDataMap(result);
+  }
+
+  @override
+  Future<Map<String, dynamic>> check(String password) async {
+    final result = await FFIBridge.check(password);
+    _require(result, 'check');
+    return _resultDataMap(result);
+  }
+
+  @override
+  Future<void> prune(String password, String unusedPercent) async {
+    final result = await FFIBridge.prune(password, unusedPercent);
+    _require(result, 'prune');
+  }
+
+  @override
+  Future<void> disconnect() async {
+    final result = await FFIBridge.disconnect();
+    _require(result, 'disconnect');
+  }
+
+  @override
+  Future<DirectoryEntriesResult> listDir(
+    String snapshotID,
+    String browseDir,
+    String password,
+  ) async {
+    final stopwatch = Stopwatch()..start();
+    final result = await FFIBridge.listDir(snapshotID, browseDir, password);
+    _require(result, 'listDir');
+    final directoryEntries = _directoryEntriesResultFromData(result['data']);
+    _repoLog(
+      'listDir snapshot=$snapshotID dir=$browseDir elapsed=${stopwatch.elapsedMilliseconds}ms treeId=${directoryEntries.treeId ?? ''}',
+    );
+    return directoryEntries;
+  }
+
+  @override
+  Future<String> extractFile(
+    String snapshotID,
+    String filePath,
+    String password,
+  ) async {
+    final result = await FFIBridge.extractFile(snapshotID, filePath, password);
+    _require(result, 'extractFile');
+    return _resultDataMap(result)['local_path'] as String;
+  }
+
+  @override
+  Future<Map<String, dynamic>> diffSnapshots({
+    required String snapshotId1,
+    required String snapshotId2,
+    required String password,
+  }) async {
+    final result = await FFIBridge.diffSnapshots(
+      snapshotId1: snapshotId1,
+      snapshotId2: snapshotId2,
+      password: password,
+    );
+    _require(result, 'diffSnapshots');
+    return _resultDataMap(result);
+  }
+
+  @override
+  Future<List<String>> forgetSnapshots({
+    required List<String> snapshotIds,
+    required String password,
+  }) async {
+    final result = await FFIBridge.forgetSnapshots(
+      snapshotIds: snapshotIds,
+      password: password,
+    );
+    _require(result, 'forgetSnapshots');
+    return List<String>.from(_resultDataMap(result)['forgotten'] ?? const []);
+  }
+
+  @override
+  Future<Map<String, dynamic>> forgetByPolicy({
+    required String password,
+    required Map<String, dynamic> policy,
+    Map<String, bool>? groupBy,
+    bool dryRun = false,
+  }) async {
+    final result = await FFIBridge.forgetByPolicy(
+      password: password,
+      policy: policy,
+      groupBy: groupBy,
+      dryRun: dryRun,
+    );
+    _require(result, 'forgetByPolicy');
+    return _resultDataMap(result);
+  }
+
+  @override
+  Future<Map<String, dynamic>> rewriteSnapshot({
+    required String snapshotId,
+    required List<String> excludePaths,
+    required String password,
+  }) async {
+    final result = await FFIBridge.rewriteSnapshot(
+      snapshotId: snapshotId,
+      excludePaths: excludePaths,
+      password: password,
+    );
+    _require(result, 'rewriteSnapshot');
+    return _resultDataMap(result);
+  }
+
+  @override
+  Future<String> extractFileWithProgress({
+    required String snapshotId,
+    required String filePath,
+    required String password,
+    String? parentTreeId,
+  }) async {
+    final result = await FFIBridge.extractFileWithProgress(
+      snapshotId: snapshotId,
+      filePath: filePath,
+      password: password,
+      parentTreeId: parentTreeId,
+    );
+    _require(result, 'extractFileWithProgress');
+    return _resultDataMap(result)['local_path'] as String;
+  }
+
+  @override
+  Future<Map<String, dynamic>> getExtractProgress() async {
+    final result = await FFIBridge.getExtractProgress();
+    _require(result, 'getExtractProgress');
+    return _resultDataMap(result);
+  }
+
+  @override
+  Future<Map<String, dynamic>> extractSelection({
+    required String snapshotId,
+    required List<String> paths,
+    required String password,
+    String? destPath,
+  }) async {
+    final result = await FFIBridge.extractSelection(
+      snapshotId: snapshotId,
+      paths: paths,
+      password: password,
+      destPath: destPath,
+    );
+    _require(result, 'extractSelection');
+    return _resultDataMap(result);
+  }
+
+  @override
+  Future<Map<String, dynamic>> extractSnapshotArchive({
+    required String snapshotId,
+    required String password,
+  }) async {
+    if (!AppRuntime.isWeb) {
+      throw const FfiException(
+        'Browser snapshot archive downloads are only available in the web build.',
+        code: 'UNSUPPORTED_PLATFORM',
+      );
+    }
+
+    final result = await FFIBridge.extractSnapshotArchive(
+      snapshotId: snapshotId,
+      password: password,
+    );
+    _require(result, 'extractSnapshotArchive');
+    return _resultDataMap(result);
+  }
+
+  @override
+  Future<Map<String, dynamic>> restoreSnapshotToDirectory({
+    required String snapshotId,
+    required String password,
+    required String directoryHandleToken,
+    String? destPath,
+  }) async {
+    if (!AppRuntime.isStandaloneWeb) {
+      throw const FfiException(
+        'Direct browser folder restores are only available in the standalone web build.',
+        code: 'UNSUPPORTED_PLATFORM',
+      );
+    }
+    if (!AppRuntime.supportsFileSystemAccessAPI) {
+      throw const FfiException(
+        'This browser does not support direct folder restore. Use ZIP download instead.',
+        code: 'UNSUPPORTED_PLATFORM',
+      );
+    }
+
+    final result = await FFIBridge.restoreSnapshotToDirectory(
+      snapshotId: snapshotId,
+      password: password,
+      directoryHandleToken: directoryHandleToken,
+      destPath: destPath,
+    );
+    _require(result, 'restoreSnapshotToDirectory');
+    return _resultDataMap(result);
+  }
+
+  @override
+  Future<Map<String, dynamic>> exportSnapshotArchive({
+    required String snapshotId,
+    required String password,
+    required String outputPath,
+  }) async {
+    if (!AppRuntime.isNative) {
+      throw const FfiException(
+        'Snapshot ZIP export is only available in the native app.',
+        code: 'UNSUPPORTED_PLATFORM',
+      );
+    }
+
+    final result = await FFIBridge.exportSnapshotArchive(
+      snapshotId: snapshotId,
+      password: password,
+      outputPath: outputPath,
+    );
+    _require(result, 'exportSnapshotArchive');
+    return _resultDataMap(result);
+  }
+
+  @override
+  Future<Map<String, dynamic>> getRepoStats(String password) async {
+    final result = await FFIBridge.getRepoStats(password);
+    _require(result, 'getRepoStats');
+    return _resultDataMap(result);
+  }
+}
+
+final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
+  _EmbeddedLocalRepositoryTransport(
+    this._syncClientService, {
+    required this.remote,
+    required this.path,
+    required bool Function(String remote, String path) isConnectedTo,
+  }) : _isConnectedTo = isConnectedTo;
+
+  final bool Function(String remote, String path) _isConnectedTo;
+
+  final SyncClientService _syncClientService;
+
+  @override
+  final String remote;
+
+  @override
+  final String path;
+
+  Future<Map<String, dynamic>> _invoke(
+    String operation, {
+    Map<String, dynamic>? payload,
+  }) {
+    return _syncClientService.invokeEmbeddedLocalRepositoryOperation(
+      operation,
+      payload: payload,
+    );
+  }
+
+  Map<String, dynamic> _payloadWithPath(Map<String, dynamic> payload) {
+    return {'path': path, ...payload};
+  }
+
+  @override
+  Future<void> connect({String? serializedRemoteConfig}) async {
+    final stopwatch = Stopwatch()..start();
+    if (_isConnectedTo(remote, path)) {
+      _repoLog(
+        'embedded-local connect reuse path=$path elapsed=${stopwatch.elapsedMilliseconds}ms',
+      );
+      return;
+    }
+    final result = await _invoke(
+      'connect',
+      payload: {'remoteName': remote, 'path': path},
+    );
+    _require(result, 'connect');
+    _repoLog(
+      'embedded-local connect path=$path elapsed=${stopwatch.elapsedMilliseconds}ms',
+    );
+  }
+
+  @override
+  Future<void> initRepository(String password) async {
+    final result = await _invoke(
+      'initRepository',
+      payload: {'remote': remote, 'path': path, 'password': password},
+    );
+    _require(result, 'initRepository');
+  }
+
+  @override
+  Future<List<String>> listSnapshots() async {
+    final stopwatch = Stopwatch()..start();
+    final result = await _invoke(
+      'listSnapshots',
+      payload: _payloadWithPath(const {}),
+    );
+    _require(result, 'listSnapshots');
+    final data = List<String>.from(result['data'] as List? ?? const []);
+    _repoLog(
+      'embedded-local listSnapshots count=${data.length} elapsed=${stopwatch.elapsedMilliseconds}ms',
+    );
+    return data;
+  }
+
+  @override
+  Future<void> prepareRepository(String password) async {
+    final stopwatch = Stopwatch()..start();
+    final result = await _invoke(
+      'prepareRepository',
+      payload: _payloadWithPath({'password': password}),
+    );
+    _require(result, 'prepareRepository');
+    _repoLog(
+      'embedded-local prepareRepository elapsed=${stopwatch.elapsedMilliseconds}ms',
+    );
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> getSnapshotSummariesBatch(
+    List<String> snapshotIDs,
+    String password,
+  ) async {
+    final stopwatch = Stopwatch()..start();
+    final resultMap = await _invoke(
+      'getSnapshotSummariesBatch',
+      payload: _payloadWithPath({
+        'snapshotIDs': snapshotIDs,
+        'password': password,
+      }),
+    );
+    _require(resultMap, 'getSnapshotSummariesBatch');
+    final result = List<Map<String, dynamic>>.from(
+      (resultMap['data'] as List? ?? const []).map(
+        (entry) => Map<String, dynamic>.from(entry as Map),
+      ),
+    );
+    _repoLog(
+      'embedded-local getSnapshotSummariesBatch count=${result.length} elapsed=${stopwatch.elapsedMilliseconds}ms',
+    );
+    return result;
+  }
+
+  @override
+  Future<Map<String, dynamic>> getSnapshot(
+    String snapshotID,
+    String password,
+  ) async {
+    final stopwatch = Stopwatch()..start();
+    final result = await _invoke(
+      'getSnapshot',
+      payload: _payloadWithPath({
+        'snapshotID': snapshotID,
+        'password': password,
+      }),
+    );
+    _require(result, 'getSnapshot');
+    _repoLog(
+      'embedded-local getSnapshot id=$snapshotID elapsed=${stopwatch.elapsedMilliseconds}ms',
+    );
+    return Map<String, dynamic>.from(result);
+  }
+
+  @override
+  Future<Map<String, dynamic>> backup(BackupRequest request) async {
+    final result = await _invoke(
+      'backup',
+      payload: _payloadWithPath(request.toMap()),
+    );
+    _require(result, 'backup');
+    return _resultDataMap(result);
+  }
+
+  @override
+  Future<BackupProgress> getBackupProgress() async {
+    final result = await _invoke('getBackupProgress');
+    _require(result, 'getBackupProgress');
+    return BackupProgress.fromMap(_resultDataMap(result));
+  }
+
+  @override
+  Future<Map<String, dynamic>> restore(
+    String snapshotID,
+    String dest,
+    String password,
+  ) async {
+    final result = await _invoke(
+      'restore',
+      payload: _payloadWithPath({
+        'snapshotID': snapshotID,
+        'dest': dest,
+        'password': password,
+      }),
+    );
+    _require(result, 'restore');
+    return _resultDataMap(result);
+  }
+
+  @override
+  Future<Map<String, dynamic>> check(String password) async {
+    final result = await _invoke(
+      'check',
+      payload: _payloadWithPath({'password': password}),
+    );
+    _require(result, 'check');
+    return _resultDataMap(result);
+  }
+
+  @override
+  Future<void> prune(String password, String unusedPercent) async {
+    final result = await _invoke(
+      'prune',
+      payload: _payloadWithPath({
+        'password': password,
+        'unusedPercent': unusedPercent,
+      }),
+    );
+    _require(result, 'prune');
+  }
+
+  @override
+  Future<void> disconnect() async {
+    final result = await _invoke('disconnect');
+    _require(result, 'disconnect');
+  }
+
+  @override
+  Future<DirectoryEntriesResult> listDir(
+    String snapshotID,
+    String browseDir,
+    String password,
+  ) async {
+    final stopwatch = Stopwatch()..start();
+    final result = await _invoke(
+      'listDir',
+      payload: _payloadWithPath({
+        'snapshotID': snapshotID,
+        'browseDir': browseDir,
+        'password': password,
+      }),
+    );
+    _require(result, 'listDir');
+    final directoryEntries = _directoryEntriesResultFromData(result['data']);
+    _repoLog(
+      'embedded-local listDir snapshot=$snapshotID dir=$browseDir elapsed=${stopwatch.elapsedMilliseconds}ms treeId=${directoryEntries.treeId ?? ''}',
+    );
+    return directoryEntries;
+  }
+
+  @override
+  Future<String> extractFile(
+    String snapshotID,
+    String filePath,
+    String password,
+  ) async {
+    final result = await _invoke(
+      'extractFile',
+      payload: _payloadWithPath({
+        'snapshotID': snapshotID,
+        'filePath': filePath,
+        'password': password,
+      }),
+    );
+    _require(result, 'extractFile');
+    return _resultDataMap(result)['local_path'] as String;
+  }
+
+  @override
+  Future<Map<String, dynamic>> diffSnapshots({
+    required String snapshotId1,
+    required String snapshotId2,
+    required String password,
+  }) async {
+    final result = await _invoke(
+      'diffSnapshots',
+      payload: _payloadWithPath({
+        'snapshotId1': snapshotId1,
+        'snapshotId2': snapshotId2,
+        'password': password,
+      }),
+    );
+    _require(result, 'diffSnapshots');
+    return _resultDataMap(result);
+  }
+
+  @override
+  Future<List<String>> forgetSnapshots({
+    required List<String> snapshotIds,
+    required String password,
+  }) async {
+    final result = await _invoke(
+      'forgetSnapshots',
+      payload: _payloadWithPath({
+        'snapshotIds': snapshotIds,
+        'password': password,
+      }),
+    );
+    _require(result, 'forgetSnapshots');
+    return List<String>.from(_resultDataMap(result)['forgotten'] ?? const []);
+  }
+
+  @override
+  Future<Map<String, dynamic>> forgetByPolicy({
+    required String password,
+    required Map<String, dynamic> policy,
+    Map<String, bool>? groupBy,
+    bool dryRun = false,
+  }) async {
+    final result = await _invoke(
+      'forgetByPolicy',
+      payload: _payloadWithPath({
+        'password': password,
+        'policy': policy,
+        if (groupBy != null) 'groupBy': groupBy,
+        'dryRun': dryRun,
+      }),
+    );
+    _require(result, 'forgetByPolicy');
+    return _resultDataMap(result);
+  }
+
+  @override
+  Future<Map<String, dynamic>> rewriteSnapshot({
+    required String snapshotId,
+    required List<String> excludePaths,
+    required String password,
+  }) async {
+    final result = await _invoke(
+      'rewriteSnapshot',
+      payload: _payloadWithPath({
+        'snapshotId': snapshotId,
+        'excludePaths': excludePaths,
+        'password': password,
+      }),
+    );
+    _require(result, 'rewriteSnapshot');
+    return _resultDataMap(result);
+  }
+
+  @override
+  Future<String> extractFileWithProgress({
+    required String snapshotId,
+    required String filePath,
+    required String password,
+    String? parentTreeId,
+  }) async {
+    final result = await _invoke(
+      'extractFileWithProgress',
+      payload: _payloadWithPath({
+        'snapshotID': snapshotId,
+        'filePath': filePath,
+        'password': password,
+        if (parentTreeId != null) 'parentTreeId': parentTreeId,
+      }),
+    );
+    _require(result, 'extractFileWithProgress');
+    return _resultDataMap(result)['local_path'] as String;
+  }
+
+  @override
+  Future<Map<String, dynamic>> getExtractProgress() async {
+    final result = await _invoke('getExtractProgress');
+    _require(result, 'getExtractProgress');
+    return _resultDataMap(result);
+  }
+
+  @override
+  Future<Map<String, dynamic>> extractSelection({
+    required String snapshotId,
+    required List<String> paths,
+    required String password,
+    String? destPath,
+  }) async {
+    final result = await _invoke(
+      'extractSelection',
+      payload: _payloadWithPath({
+        'snapshotID': snapshotId,
+        'paths': paths,
+        'password': password,
+        if (destPath != null) 'destPath': destPath,
+      }),
+    );
+    _require(result, 'extractSelection');
+    return _resultDataMap(result);
+  }
+
+  @override
+  Future<Map<String, dynamic>> extractSnapshotArchive({
+    required String snapshotId,
+    required String password,
+  }) {
+    throw const FfiException(
+      'Browser snapshot archive downloads are not available for embedded local repositories.',
+      code: 'UNSUPPORTED_PLATFORM',
+    );
+  }
+
+  @override
+  Future<Map<String, dynamic>> restoreSnapshotToDirectory({
+    required String snapshotId,
+    required String password,
+    required String directoryHandleToken,
+    String? destPath,
+  }) {
+    throw const FfiException(
+      'Direct browser folder restores are not available for embedded local repositories.',
+      code: 'UNSUPPORTED_PLATFORM',
+    );
+  }
+
+  @override
+  Future<Map<String, dynamic>> exportSnapshotArchive({
+    required String snapshotId,
+    required String password,
+    required String outputPath,
+  }) {
+    throw const FfiException(
+      'Native snapshot ZIP export is not available for embedded local repositories.',
+      code: 'UNSUPPORTED_PLATFORM',
+    );
+  }
+
+  @override
+  Future<Map<String, dynamic>> getRepoStats(String password) async {
+    final result = await _invoke(
+      'getRepoStats',
+      payload: _payloadWithPath({'password': password}),
+    );
+    _require(result, 'getRepoStats');
+    return _resultDataMap(result);
+  }
+}

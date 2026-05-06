@@ -4,7 +4,7 @@ These docs describe the implementation that is currently in this repository.
 
 ## Start here
 
-- [Architecture](./architecture.md)
+- [Architecture](./architecture.md): runtime variants, capability policy, repository session facade, and transport split
 - [Build And Run](./build-and-run.md)
 - [Sync Server](./sync-server.md)
 - [Web Feature Report](./web-feature-report.md)

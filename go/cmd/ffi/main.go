@@ -711,6 +711,7 @@ func extractSingleFileFromTree(
 	if node.Type != "file" {
 		return singleFileExtractResult{}, "NOT_A_FILE", fmt.Errorf("not a file")
 	}
+	setExtractProgressCurrentPath(filePath)
 
 	tmpDir, err := os.MkdirTemp("", tmpPrefix)
 	if err != nil {
@@ -832,6 +833,7 @@ func RcloneExtractFileWithProgress(inputJSON *C.char) *C.char {
 
 	// Fast path: cache hit
 	if cached, ok := lookupExtractedFile(sID, fPath); ok {
+		setExtractProgressCurrentPath(fPath)
 		updateExtractProgress(1, 1, 0, 0)
 		setExtractProgressInactive()
 		return encodeResponse(true, map[string]string{"local_path": cached}, "", "")
@@ -914,12 +916,14 @@ func RcloneGetExtractProgress() *C.char {
 		FilesTotal    uint64 `json:"files_total"`
 		BytesWritten  uint64 `json:"bytes_written"`
 		BytesTotal    uint64 `json:"bytes_total"`
+		CurrentPath   string `json:"current_path,omitempty"`
 	}{
 		Active:        extractProgressState.Active,
 		FilesFinished: extractProgressState.FilesFinished,
 		FilesTotal:    extractProgressState.FilesTotal,
 		BytesWritten:  extractProgressState.BytesWritten,
 		BytesTotal:    extractProgressState.BytesTotal,
+		CurrentPath:   extractProgressState.CurrentPath,
 	}
 	extractProgressMu.Unlock()
 	return encodeResponse(true, state, "", "")

@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../core/platform/app_runtime.dart';
+import '../../../core/ffi/selected_repository_session.dart';
 import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../dashboard/presentation/dashboard_screen.dart';
@@ -229,9 +229,9 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
             child: _SectionLabel(
               icon: Icons.tune_rounded,
               label: 'Manual Setup',
-              description: RepositoryCapabilities.canCreateLocalRepository
-                  ? 'Local path, S3, B2, SFTP, SMB, WebDAV'
-                  : 'S3, B2, SFTP, SMB, WebDAV',
+              description: RepositoryCapabilities
+                  .localRepositoryCreationSupport
+                  .supportedBackendsSummary,
             ),
           ),
         ),
@@ -241,7 +241,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
               child: _InlineSetupNotice(
                 message: RepositoryCapabilities
-                    .localRepositoryCreationUnavailableReason,
+                    .localRepositoryCreationSupport
+                    .unavailableReason!,
               ),
             ),
           ),
@@ -618,7 +619,8 @@ class _ManualFormState extends State<_ManualForm> {
   final _backendPasswordCtrl = TextEditingController();
   final _domainCtrl = TextEditingController();
   final _urlCtrl = TextEditingController();
-  String _repoType = RepositoryCapabilities.canCreateLocalRepository
+  String _repoType =
+      RepositoryCapabilities.localRepositoryCreationSupport.isAvailable
       ? 'local'
       : 's3';
   String _webdavVendor = 'other';
@@ -674,8 +676,10 @@ class _ManualFormState extends State<_ManualForm> {
   }
 
   String? get _pathHelper {
-    if (_repoType == 'local' && AppRuntime.isEmbeddedWeb) {
-      return 'Enter a filesystem path on the machine running the embedded server. Folder picking is only available in the native app.';
+    if (_repoType == 'local') {
+      return RepositoryCapabilities
+          .localRepositoryCreationSupport
+          .localPathHelper;
     }
     if (_repoType == 'sftp') {
       return 'Use an absolute path or a path relative to the SSH user\'s home directory.';
@@ -770,8 +774,9 @@ class _ManualFormState extends State<_ManualForm> {
     final cs = Theme.of(context).colorScheme;
     final appTheme = context.appTheme;
     final accentColor = widget.isCreate ? const Color(0xFF22C55E) : cs.primary;
-    final canCreateLocalRepository =
-        RepositoryCapabilities.canCreateLocalRepository;
+    final localRepositoryCreationSupport =
+        RepositoryCapabilities.localRepositoryCreationSupport;
+    final canCreateLocalRepository = localRepositoryCreationSupport.isAvailable;
     final backendItems = [
       if (canCreateLocalRepository)
         const DropdownMenuItem(value: 'local', child: Text('Local filesystem')),
@@ -1032,7 +1037,7 @@ class _ManualFormState extends State<_ManualForm> {
             onPickFolder:
                 _repoType == 'local' &&
                     canCreateLocalRepository &&
-                    AppRuntime.isNative
+                    localRepositoryCreationSupport.supportsFolderPicker
                 ? _pickRepoFolder
                 : null,
             helper: _pathHelper,
@@ -1385,6 +1390,9 @@ class _ManualFormState extends State<_ManualForm> {
 
     try {
       final repository = widget.ref.read(ffiRepositoryProvider);
+      final repositorySessionFacade = widget.ref.read(
+        selectedRepositorySessionFacadeProvider,
+      );
       final effectiveRemote = _repoType == 'local' ? 'local' : remoteName;
       final inlineConfig = _buildInlineRcloneConfig();
 
@@ -1395,16 +1403,22 @@ class _ManualFormState extends State<_ManualForm> {
       if (widget.isCreate) {
         await repository.initRepository(effectiveRemote, path, password);
       } else {
-        if (inlineConfig != null) {
-          await repository.connectWithStoredConfig(
-            effectiveRemote,
-            path,
-            serializedRemoteConfig: jsonEncode(inlineConfig),
-          );
-        } else {
-          await repository.connect(effectiveRemote, path);
-        }
-        await repository.check(password);
+        final temporaryRepository = RepositoryConfig(
+          id: 'setup-preview',
+          name: _repositoryName(effectiveRemote, path),
+          path: path,
+          password: password,
+          rcloneConfig: inlineConfig == null ? null : jsonEncode(inlineConfig),
+          type: _repoType,
+          remoteName: effectiveRemote,
+        );
+        final session = await repositorySessionFacade.connectRepository(
+          temporaryRepository,
+          serializedRemoteConfig: inlineConfig == null
+              ? null
+              : jsonEncode(inlineConfig),
+        );
+        await session.ffiRepository.check(password);
       }
 
       final repo = RepositoryConfig(

@@ -21,6 +21,27 @@ Key areas:
 - `core/ffi`:
   typed bridge to native Go and Go/Wasm entrypoints
 
+## Flutter runtime coordination
+
+The Flutter client now keeps most cross-platform branching behind a small set of
+shared coordination layers instead of repeating runtime checks inside each
+screen or controller.
+
+- [`frontend/lib/src/core/platform/app_runtime.dart`](/frontend/lib/src/core/platform/app_runtime.dart):
+  canonical runtime classification for native, standalone web, and embedded web
+- [`frontend/lib/src/core/platform/repository_capabilities.dart`](/frontend/lib/src/core/platform/repository_capabilities.dart):
+  typed capability policy for repository availability, backup UI mode, restore UI mode, and mutation support
+- [`frontend/lib/src/core/ffi/selected_repository_session.dart`](/frontend/lib/src/core/ffi/selected_repository_session.dart):
+  small application facade for loading the selected or explicit repository, deriving the effective remote, and connecting consistently across UI and background flows
+- [`frontend/lib/src/core/ffi/repository.dart`](/frontend/lib/src/core/ffi/repository.dart):
+  public repository API that stays stable for callers while delegating runtime-specific behavior to transport strategies
+- [`frontend/lib/src/core/ffi/repository_transport.dart`](/frontend/lib/src/core/ffi/repository_transport.dart):
+  internal transport implementations for bridge-backed repositories and embedded-web machine-local repositories, plus bridge-side remote config refresh and restore
+
+This keeps screens such as backup, restore, dashboard, settings, snapshot
+browser, setup, and background backup queue flows on the same repository
+connection contract.
+
 ## 2. Go adapter
 
 The Go code under [`go/`](/go) is the operational core.
@@ -67,6 +88,13 @@ Syncter supports three runtime modes:
   browser build hosted by the Go server, with server-host filesystem access for machine-local repositories
 
 The variant is selected with `APP_VARIANT`.
+
+In practice, the runtime affects two separate decisions:
+
+- UI capability policy:
+  whether a repository is visible or mutable in the current build, and whether backup or restore uses browser-specific UI affordances
+- transport selection:
+  whether repository operations go through the standard FFI bridge or through the embedded-web local transport that proxies to the Go sync server for server-host local paths
 
 ## Local data
 

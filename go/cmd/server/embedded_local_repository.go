@@ -69,6 +69,7 @@ type embeddedLocalExtractProgressState struct {
 	FilesTotal    uint64 `json:"files_total"`
 	BytesWritten  uint64 `json:"bytes_written"`
 	BytesTotal    uint64 `json:"bytes_total"`
+	CurrentPath   string `json:"current_path,omitempty"`
 }
 
 type embeddedLocalSnapshotBrowserEntry struct {
@@ -757,6 +758,12 @@ func updateEmbeddedLocalExtractProgress(filesFinished, filesTotal, bytesWritten,
 	embeddedLocalExtractProgress.BytesTotal = bytesTotal
 }
 
+func setEmbeddedLocalExtractProgressCurrentPath(path string) {
+	embeddedLocalExtractProgressMu.Lock()
+	defer embeddedLocalExtractProgressMu.Unlock()
+	embeddedLocalExtractProgress.CurrentPath = strings.TrimSpace(path)
+}
+
 func setEmbeddedLocalExtractProgressInactive() {
 	embeddedLocalExtractProgressMu.Lock()
 	defer embeddedLocalExtractProgressMu.Unlock()
@@ -777,7 +784,8 @@ func (printer *embeddedLocalExtractProgressPrinter) Error(_ string, err error) e
 	return err
 }
 
-func (printer *embeddedLocalExtractProgressPrinter) CompleteItem(_ client_adapter.RestoreItemAction, _ string, _ uint64) {
+func (printer *embeddedLocalExtractProgressPrinter) CompleteItem(_ client_adapter.RestoreItemAction, item string, _ uint64) {
+	setEmbeddedLocalExtractProgressCurrentPath(item)
 }
 
 func (printer *embeddedLocalExtractProgressPrinter) Finish(state client_adapter.RestoreState, _ time.Duration) {

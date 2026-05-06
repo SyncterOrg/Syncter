@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/ffi/repository.dart';
+import '../../../core/ffi/selected_repository_session.dart';
 import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/platform/extracted_file_actions.dart';
 import '../../../core/theme/app_theme.dart';
@@ -50,6 +51,7 @@ class SnapshotBrowserScreen extends ConsumerStatefulWidget {
 
 class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
   late final FFIRepository _ffiRepository;
+  late final SelectedRepositorySessionFacade _repositorySessionFacade;
   late final RepositoryMetadataStore _dataStore;
   late RepositoryConfig _repository;
   bool _disposed = false;
@@ -82,6 +84,9 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
   void initState() {
     super.initState();
     _ffiRepository = ref.read(ffiRepositoryProvider);
+    _repositorySessionFacade = ref.read(
+      selectedRepositorySessionFacadeProvider,
+    );
     _dataStore = ref.read(repositoryMetadataStoreProvider);
     _repository = widget.repository;
     _loadDirectory('/');
@@ -620,9 +625,10 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     }
 
     final repository = _repository;
-    final effectiveRemote = repository.remoteName.isNotEmpty
-        ? repository.remoteName
-        : (repository.type == 'local' ? '' : repository.type);
+    final effectiveRemote =
+        SelectedRepositorySessionFacade.effectiveRemoteForRepository(
+          repository,
+        );
     final normalizedRemote = effectiveRemote.trim();
     final normalizedPath = repository.path.trim();
     if (_ffiRepository.isConnectedTo(normalizedRemote, normalizedPath)) {
@@ -649,11 +655,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     future =
         (() async {
           try {
-            await _ffiRepository.connectWithStoredConfig(
-              effectiveRemote,
-              repository.path,
-              serializedRemoteConfig: repository.rcloneConfig,
-            );
+            await _repositorySessionFacade.connectRepository(repository);
             _snapshotBrowserLog(
               'ensureConnected done remote=$normalizedRemote path=$normalizedPath elapsed=${stopwatch.elapsedMilliseconds}ms',
             );
@@ -863,11 +865,17 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
 
   Future<void> _extractSelected() async {
     if (_selectedPaths.isEmpty) return;
-    if (!RepositoryCapabilities.canExtractMultipleEntries(_repository)) {
+    final extractSupport = RepositoryCapabilities.operationsFor(
+      _repository,
+    ).multiExtract;
+    if (!extractSupport.isAvailable) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(RepositoryCapabilities.unsupportedMutationReason),
+          content: Text(
+            extractSupport.unavailableReason ??
+                RepositoryCapabilities.unsupportedMutationReason,
+          ),
         ),
       );
       return;
@@ -1706,6 +1714,18 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                             color: cs.onSurface.withValues(alpha: 0.72),
                           ),
                         ),
+                        if (_buildExtractProgressCurrentPath(extractProgress)
+                            case final currentPath?) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            currentPath,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: cs.onSurface.withValues(alpha: 0.64),
+                            ),
+                          ),
+                        ],
                       ],
                     ],
                   ),
@@ -1748,6 +1768,14 @@ String _buildExtractProgressSummary(
     return 'Preparing download...';
   }
   return parts.join(' • ');
+}
+
+String? _buildExtractProgressCurrentPath(ExtractProgress progress) {
+  final currentPath = progress.currentPath.trim();
+  if (currentPath.isEmpty) {
+    return null;
+  }
+  return 'Current: $currentPath';
 }
 
 class _TileSkeletonLines extends StatelessWidget {
@@ -2019,6 +2047,20 @@ class _ExtractingDialog extends ConsumerWidget {
               color: cs.onSurface.withValues(alpha: 0.6),
             ),
           ),
+          if (_buildExtractProgressCurrentPath(progress)
+              case final currentPath?)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                currentPath,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: cs.onSurface.withValues(alpha: 0.56),
+                ),
+              ),
+            ),
         ],
       ),
     );

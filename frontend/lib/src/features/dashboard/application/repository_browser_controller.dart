@@ -1,8 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/ffi/selected_repository_session.dart';
 import '../../../core/platform/repository_capabilities.dart';
-import '../../../core/ffi/repository.dart';
 import '../data/repository_metadata_cache_service.dart';
 import '../data/repository_config_service.dart';
 import '../domain/repository_config.dart';
@@ -60,10 +60,13 @@ final repositorySnapshotsProvider = FutureProvider.family<List<SnapshotSummary>,
   ref,
   repository,
 ) async {
-  final ffi = ref.read(ffiRepositoryProvider);
+  final session = await ref
+      .read(selectedRepositorySessionFacadeProvider)
+      .connectRepository(repository);
+  final ffi = session.ffiRepository;
   final store = ref.read(repositoryMetadataStoreProvider);
   final stopwatch = Stopwatch()..start();
-  final remote = _effectiveRemote(repository);
+  final remote = session.effectiveRemote;
   debugPrint(
     '[RepositorySnapshots] start repo=${repository.name} remote=$remote path=${repository.path}',
   );
@@ -71,12 +74,6 @@ final repositorySnapshotsProvider = FutureProvider.family<List<SnapshotSummary>,
   final storedData = await store.getRepositorySnapshotData(repository.id);
 
   try {
-    await ffi.connectWithStoredConfig(
-      remote,
-      repository.path,
-      serializedRemoteConfig: repository.rcloneConfig,
-    );
-
     final snapshotIds = await ffi.listSnapshots();
     final snapshotFingerprint = store.snapshotIdsFingerprint(snapshotIds);
 
@@ -155,12 +152,10 @@ final repositoryStatsProvider =
 
       // Cache miss — fetch from FFI (slow, traverses entire repository).
       try {
-        final ffi = ref.read(ffiRepositoryProvider);
-        await ffi.connectWithStoredConfig(
-          _effectiveRemote(repository),
-          repository.path,
-          serializedRemoteConfig: repository.rcloneConfig,
-        );
+        final session = await ref
+            .read(selectedRepositorySessionFacadeProvider)
+            .connectRepository(repository);
+        final ffi = session.ffiRepository;
         final raw = await ffi.getRepoStats(repository.password);
         if (raw['error'] == null) {
           await store.upsertRepositoryStats(repository.id, raw);
@@ -198,12 +193,7 @@ final repositoryStatsProvider =
     });
 
 String effectiveRemoteForRepository(RepositoryConfig repository) {
-  return _effectiveRemote(repository);
-}
-
-String _effectiveRemote(RepositoryConfig repository) {
-  if (repository.remoteName.isNotEmpty) {
-    return repository.remoteName;
-  }
-  return repository.type == 'local' ? '' : repository.type;
+  return SelectedRepositorySessionFacade.effectiveRemoteForRepository(
+    repository,
+  );
 }

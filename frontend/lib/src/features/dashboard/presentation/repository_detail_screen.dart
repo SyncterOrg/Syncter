@@ -25,9 +25,10 @@ class RepositoryDetailScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final availability = RepositoryCapabilities.describe(repository);
-    final canRestore = RepositoryCapabilities.canRunRestore(repository);
-    final canBackup = RepositoryCapabilities.canRunBackup(repository);
+    final operations = RepositoryCapabilities.operationsFor(repository);
+    final availability = operations.availability;
+    final restoreSupport = operations.restore;
+    final backupSupport = operations.backup;
     final snapshotsAsync = availability.isAvailable
         ? ref.watch(repositorySnapshotsProvider(repository))
         : null;
@@ -140,7 +141,7 @@ class RepositoryDetailScreen extends ConsumerWidget {
                     ),
                     const Spacer(),
                     FilledButton.tonalIcon(
-                      onPressed: canRestore
+                      onPressed: restoreSupport.isAvailable
                           ? () async {
                               await ref
                                   .read(repositoryConfigServiceProvider)
@@ -156,7 +157,9 @@ class RepositoryDetailScreen extends ConsumerWidget {
                           : null,
                       icon: const Icon(Icons.restore_rounded),
                       label: Text(
-                        canRestore ? 'Restore' : 'Restore unavailable',
+                        restoreSupport.isAvailable
+                            ? 'Restore'
+                            : 'Restore unavailable',
                       ),
                     ),
                   ],
@@ -223,7 +226,7 @@ class RepositoryDetailScreen extends ConsumerWidget {
         ),
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: canBackup
+        onPressed: backupSupport.isAvailable
             ? () async {
                 await ref
                     .read(repositoryConfigServiceProvider)
@@ -237,7 +240,9 @@ class RepositoryDetailScreen extends ConsumerWidget {
               }
             : null,
         icon: const Icon(Icons.backup_rounded),
-        label: Text(canBackup ? 'Backup' : 'Backup unavailable'),
+        label: Text(
+          backupSupport.isAvailable ? 'Backup' : 'Backup unavailable',
+        ),
       ),
     );
   }
@@ -246,7 +251,7 @@ class RepositoryDetailScreen extends ConsumerWidget {
     if (days == null || days < 0) return 'Never';
     if (days == 0) return 'Today';
     if (days == 1) return '1 day ago';
-    return '$days days';
+    return '$days days ago';
   }
 }
 

@@ -13,6 +13,7 @@ _ExtractProgress _$ExtractProgressFromJson(Map<String, dynamic> json) =>
       filesTotal: (json['filesTotal'] as num?)?.toInt() ?? 0,
       bytesWritten: (json['bytesWritten'] as num?)?.toInt() ?? 0,
       bytesTotal: (json['bytesTotal'] as num?)?.toInt() ?? 0,
+      currentPath: json['currentPath'] as String? ?? '',
     );
 
 Map<String, dynamic> _$ExtractProgressToJson(_ExtractProgress instance) =>
@@ -22,4 +23,5 @@ Map<String, dynamic> _$ExtractProgressToJson(_ExtractProgress instance) =>
       'filesTotal': instance.filesTotal,
       'bytesWritten': instance.bytesWritten,
       'bytesTotal': instance.bytesTotal,
+      'currentPath': instance.currentPath,
     };

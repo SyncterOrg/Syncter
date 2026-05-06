@@ -219,8 +219,8 @@ String? _resolveRepositorySelection(
   RepositoryConfig? resolveUsable(String? id) {
     if (id == null || id.trim().isEmpty) return null;
     for (final repository in repositories) {
-      if (repository.id == id &&
-          RepositoryCapabilities.canUseRepository(repository)) {
+      final availability = RepositoryCapabilities.describe(repository);
+      if (repository.id == id && availability.isAvailable) {
         return repository;
       }
     }

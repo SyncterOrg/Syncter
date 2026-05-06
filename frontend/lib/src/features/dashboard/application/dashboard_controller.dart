@@ -1,8 +1,8 @@
 import 'package:flutter/foundation.dart'; // For debugPrint
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import '../../../core/ffi/repository.dart';
+import '../../../core/ffi/selected_repository_session.dart';
 import '../domain/snapshot_summary.dart';
-import '../data/repository_config_service.dart';
 
 part 'dashboard_controller.g.dart';
 
@@ -10,22 +10,16 @@ part 'dashboard_controller.g.dart';
 class DashboardController extends _$DashboardController {
   @override
   FutureOr<List<SnapshotSummary>> build() async {
-    final configService = ref.read(repositoryConfigServiceProvider);
-    final repoConfig = await configService.getSelectedRepository();
-    if (repoConfig == null) {
-      return [];
-    }
-
-    final password = repoConfig.password;
-    final ffi = ref.read(ffiRepositoryProvider);
     try {
-      final remoteName = repoConfig.remoteName.isNotEmpty
-          ? repoConfig.remoteName
-          : (repoConfig.type == 'local' ? '' : repoConfig.type);
-      await ffi.connectWithStoredConfig(
-        remoteName,
-        repoConfig.path,
-        serializedRemoteConfig: repoConfig.rcloneConfig,
+      final session = await ref
+          .read(selectedRepositorySessionFacadeProvider)
+          .maybeConnectSelectedRepository();
+      if (session == null) {
+        return [];
+      }
+      return _fetchSnapshots(
+        session.ffiRepository,
+        session.repository.password,
       );
     } catch (e) {
       debugPrint('Auto-connect failed: $e');
@@ -34,12 +28,12 @@ class DashboardController extends _$DashboardController {
       // For now, failure to connect means no live data.
       return [];
     }
-
-    return _fetchSnapshots(password);
   }
 
-  Future<List<SnapshotSummary>> _fetchSnapshots(String password) async {
-    final repo = ref.read(ffiRepositoryProvider);
+  Future<List<SnapshotSummary>> _fetchSnapshots(
+    FFIRepository repo,
+    String password,
+  ) async {
     try {
       final snapshotIds = await repo.listSnapshots();
       final summaries = <SnapshotSummary>[];

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
 import '../../../core/ffi/repository.dart';
+import '../../../core/ffi/selected_repository_session.dart';
 import '../../../core/notifications/local_notification_service.dart';
 import '../../dashboard/application/repository_browser_controller.dart';
 import '../../dashboard/data/repository_metadata_cache_service.dart';
@@ -252,8 +253,11 @@ class BackupQueueController extends Notifier<BackupQueueState> {
   }
 
   Future<void> _runJob(String jobId) async {
-    final repo = ref.read(ffiRepositoryProvider);
+    final repositorySessionFacade = ref.read(
+      selectedRepositorySessionFacadeProvider,
+    );
     final notificationService = ref.read(localNotificationServiceProvider);
+    FFIRepository? connectedRepository;
 
     _setActiveJob(jobId);
     await _setManualProgressPhase(
@@ -265,16 +269,12 @@ class BackupQueueController extends Notifier<BackupQueueState> {
 
     try {
       final job = _jobById(jobId)!;
-      final repoConfig = job.repository;
-      final effectiveRemote = repoConfig.remoteName.isNotEmpty
-          ? repoConfig.remoteName
-          : (repoConfig.type == 'local' ? '' : repoConfig.type);
-
-      await repo.connectWithStoredConfig(
-        effectiveRemote,
-        repoConfig.path,
-        serializedRemoteConfig: repoConfig.rcloneConfig,
+      final session = await repositorySessionFacade.connectRepository(
+        job.repository,
       );
+      final repo = session.ffiRepository;
+      connectedRepository = repo;
+      final repoConfig = session.repository;
 
       await _setManualProgressPhase(
         jobId,
@@ -493,7 +493,9 @@ class BackupQueueController extends Notifier<BackupQueueState> {
     } finally {
       _stopProgressPolling();
       _setActiveJob(null);
-      await repo.disconnect();
+      if (connectedRepository != null) {
+        await connectedRepository.disconnect();
+      }
     }
   }
 

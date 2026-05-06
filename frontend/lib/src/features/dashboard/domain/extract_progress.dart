@@ -12,6 +12,7 @@ abstract class ExtractProgress with _$ExtractProgress {
     @Default(0) int filesTotal,
     @Default(0) int bytesWritten,
     @Default(0) int bytesTotal,
+    @Default('') String currentPath,
   }) = _ExtractProgress;
 
   const ExtractProgress._();
@@ -26,6 +27,7 @@ abstract class ExtractProgress with _$ExtractProgress {
       filesTotal: (data['files_total'] as num?)?.toInt() ?? 0,
       bytesWritten: (data['bytes_written'] as num?)?.toInt() ?? 0,
       bytesTotal: (data['bytes_total'] as num?)?.toInt() ?? 0,
+      currentPath: (data['current_path'] as String?)?.trim() ?? '',
     );
   }
 

@@ -143,6 +143,12 @@ type browserBlobWriter struct {
 	mimeType       string
 }
 
+type browserDirectoryFileWriter struct {
+	writable       js.Value
+	uint8ArrayCtor js.Value
+	closed         bool
+}
+
 func newBrowserBlobWriter(mimeType string) (*browserBlobWriter, error) {
 	uint8ArrayCtor := js.Global().Get("Uint8Array")
 	blobCtor := js.Global().Get("Blob")
@@ -184,6 +190,167 @@ func (writer *browserBlobWriter) ObjectURL() (string, error) {
 		return "", fmt.Errorf("browser did not return an object URL")
 	}
 	return url.String(), nil
+}
+
+func newBrowserDirectoryFileWriter(writable js.Value) (*browserDirectoryFileWriter, error) {
+	uint8ArrayCtor := js.Global().Get("Uint8Array")
+	if uint8ArrayCtor.IsUndefined() || uint8ArrayCtor.IsNull() {
+		return nil, fmt.Errorf("browser typed array APIs are not available")
+	}
+	if writable.IsUndefined() || writable.IsNull() {
+		return nil, fmt.Errorf("browser file writer is not available")
+	}
+
+	return &browserDirectoryFileWriter{
+		writable:       writable,
+		uint8ArrayCtor: uint8ArrayCtor,
+	}, nil
+}
+
+func (writer *browserDirectoryFileWriter) Write(data []byte) (int, error) {
+	if len(data) == 0 {
+		return 0, nil
+	}
+	if writer.closed {
+		return 0, fmt.Errorf("browser restore writer is closed")
+	}
+
+	buffer := writer.uint8ArrayCtor.New(len(data))
+	if copied := js.CopyBytesToJS(buffer, data); copied != len(data) {
+		return copied, fmt.Errorf("copied %d of %d bytes into browser buffer", copied, len(data))
+	}
+
+	if _, err := awaitBrowserUploadPromise(writer.writable.Call("write", buffer)); err != nil {
+		return 0, fmt.Errorf("browser file write: %w", err)
+	}
+	return len(data), nil
+}
+
+func (writer *browserDirectoryFileWriter) Close() error {
+	if writer.closed {
+		return nil
+	}
+	writer.closed = true
+	_, err := awaitBrowserUploadPromise(writer.writable.Call("close"))
+	if err != nil {
+		return fmt.Errorf("browser file close: %w", err)
+	}
+	return nil
+}
+
+func (writer *browserDirectoryFileWriter) Abort() error {
+	if writer.closed {
+		return nil
+	}
+	writer.closed = true
+	_, err := awaitBrowserUploadPromise(writer.writable.Call("abort"))
+	if err != nil {
+		return fmt.Errorf("browser file abort: %w", err)
+	}
+	return nil
+}
+
+func lookupBrowserRestoreDirectoryHandle(token string) (js.Value, error) {
+	registry := js.Global().Get("syncterBrowserRestoreDirectories")
+	if registry.IsUndefined() || registry.IsNull() {
+		return js.Undefined(), fmt.Errorf("browser restore directory bridge is not available")
+	}
+
+	handle := registry.Get(strings.TrimSpace(token))
+	if handle.IsUndefined() || handle.IsNull() {
+		return js.Undefined(), fmt.Errorf("selected restore directory is no longer available; choose it again")
+	}
+	return handle, nil
+}
+
+func normalizeBrowserRestoreRelativePath(value string) (string, error) {
+	normalized := strings.ReplaceAll(strings.TrimSpace(value), "\\", "/")
+	if normalized == "" {
+		return "", nil
+	}
+
+	normalized = pathpkg.Clean("/" + normalized)
+	if normalized == "/" || normalized == "/." {
+		return "", nil
+	}
+	if normalized == "/.." || strings.HasPrefix(normalized, "/../") {
+		return "", fmt.Errorf("restore path must stay inside the selected directory")
+	}
+	return strings.TrimPrefix(normalized, "/"), nil
+}
+
+func ensureBrowserRestoreDirectoryHandle(root js.Value, relativePath string) (js.Value, error) {
+	current := root
+	normalized, err := normalizeBrowserRestoreRelativePath(relativePath)
+	if err != nil {
+		return js.Undefined(), err
+	}
+	if normalized == "" {
+		return current, nil
+	}
+
+	for _, segment := range strings.Split(normalized, "/") {
+		segment = strings.TrimSpace(segment)
+		if segment == "" || segment == "." {
+			continue
+		}
+		if segment == ".." {
+			return js.Undefined(), fmt.Errorf("restore path must stay inside the selected directory")
+		}
+
+		nextDir, err := awaitBrowserUploadPromise(
+			current.Call("getDirectoryHandle", segment, js.ValueOf(map[string]interface{}{"create": true})),
+		)
+		if err != nil {
+			return js.Undefined(), fmt.Errorf("open restore directory %q: %w", segment, err)
+		}
+		current = nextDir
+	}
+
+	return current, nil
+}
+
+func createBrowserRestoreDirectory(root js.Value, relativePath string) error {
+	trimmed := strings.TrimSuffix(strings.TrimSpace(relativePath), "/")
+	if trimmed == "" {
+		return nil
+	}
+	_, err := ensureBrowserRestoreDirectoryHandle(root, trimmed)
+	return err
+}
+
+func openBrowserRestoreFileWriter(root js.Value, relativePath string) (*browserDirectoryFileWriter, error) {
+	normalized, err := normalizeBrowserRestoreRelativePath(relativePath)
+	if err != nil {
+		return nil, err
+	}
+	if normalized == "" {
+		return nil, fmt.Errorf("invalid restore file path")
+	}
+
+	dirPath, fileName := pathpkg.Split(normalized)
+	if strings.TrimSpace(fileName) == "" {
+		return nil, fmt.Errorf("invalid restore file path")
+	}
+
+	dirHandle, err := ensureBrowserRestoreDirectoryHandle(root, strings.TrimSuffix(dirPath, "/"))
+	if err != nil {
+		return nil, err
+	}
+
+	fileHandle, err := awaitBrowserUploadPromise(
+		dirHandle.Call("getFileHandle", fileName, js.ValueOf(map[string]interface{}{"create": true})),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("open restore file %q: %w", normalized, err)
+	}
+
+	writable, err := awaitBrowserUploadPromise(fileHandle.Call("createWritable"))
+	if err != nil {
+		return nil, fmt.Errorf("open restore file writer %q: %w", normalized, err)
+	}
+
+	return newBrowserDirectoryFileWriter(writable)
 }
 
 func normalizedSnapshotFilePath(filePath string) string {
@@ -341,6 +508,7 @@ func extractSingleFileFromTreeToObjectURL(ctx context.Context, repo *client_adap
 	if node.Type != "file" {
 		return "", "NOT_A_FILE", fmt.Errorf("not a file")
 	}
+	setExtractProgressCurrentPath(filePath)
 
 	if trackProgress {
 		updateExtractProgress(0, 1, 0, node.Size)
@@ -470,9 +638,12 @@ func extractSelectionFromJSON(payload string) string {
 			setExtractProgressInactive()
 			return encodeResponseJSON(false, nil, fmt.Sprintf("zip entry: %v", err), "IO_ERROR")
 		}
+		currentPath := "/" + strings.TrimPrefix(selection.archivePath, "/")
+		setExtractProgressCurrentPath(currentPath)
 
 		err = writeSnapshotNodeContent(ctx, repo, selection.node, entryWriter, func(delta uint64) {
 			bytesWritten += delta
+			setExtractProgressCurrentPath(currentPath)
 			updateExtractProgress(filesFinished, uint64(len(selections)), bytesWritten, totalBytes)
 		})
 		if err != nil {
@@ -574,8 +745,12 @@ func extractSnapshotArchiveFromJSON(payload string) string {
 			continue
 		}
 
+		currentPath := "/" + strings.TrimPrefix(selection.archivePath, "/")
+		setExtractProgressCurrentPath(currentPath)
+
 		err = writeSnapshotNodeContent(ctx, repo, selection.node, entryWriter, func(delta uint64) {
 			bytesWritten += delta
+			setExtractProgressCurrentPath(currentPath)
 			updateExtractProgress(filesFinished, fileCount, bytesWritten, totalBytes)
 		})
 		if err != nil {
@@ -602,6 +777,124 @@ func extractSnapshotArchiveFromJSON(payload string) string {
 		"local_path":   archiveURL,
 		"file_count":   fileCount,
 		"archive_name": snapshotArchiveName(req.SnapshotID),
+	}, "", "")
+}
+
+func restoreSnapshotToDirectoryFromJSON(payload string) string {
+	var req struct {
+		SnapshotID           string `json:"snapshotID"`
+		Password             string `json:"password"`
+		DirectoryHandleToken string `json:"directoryHandleToken"`
+		DestinationSubpath   string `json:"destPath"`
+	}
+	if err := json.Unmarshal([]byte(payload), &req); err != nil {
+		return encodeResponseJSON(false, nil, fmt.Sprintf("invalid direct restore request: %v", err), "INVALID_INPUT")
+	}
+	if strings.TrimSpace(req.SnapshotID) == "" {
+		return encodeResponseJSON(false, nil, "snapshotID is required", "INVALID_INPUT")
+	}
+	if strings.TrimSpace(req.DirectoryHandleToken) == "" {
+		return encodeResponseJSON(false, nil, "directoryHandleToken is required", "INVALID_INPUT")
+	}
+
+	restorePrefix, err := normalizeBrowserRestoreRelativePath(req.DestinationSubpath)
+	if err != nil {
+		return encodeResponseJSON(false, nil, err.Error(), "INVALID_INPUT")
+	}
+
+	rootHandle, err := lookupBrowserRestoreDirectoryHandle(req.DirectoryHandleToken)
+	if err != nil {
+		return encodeResponseJSON(false, nil, err.Error(), "IO_ERROR")
+	}
+
+	ctx := context.Background()
+	repo, err := initRepo(ctx, req.Password)
+	if err != nil {
+		return encodeResticErrorJSON(err, err.Error(), "REPO_ERROR")
+	}
+
+	parsedID, err := client_adapter.ParseID(req.SnapshotID)
+	if err != nil {
+		return encodeResponseJSON(false, nil, fmt.Sprintf("invalid snapshot ID: %v", err), "INVALID_ID")
+	}
+	snapshot, err := getOrLoadSnapshot(ctx, repo, req.SnapshotID, parsedID)
+	if err != nil {
+		return encodeResponseJSON(false, nil, fmt.Sprintf("load snapshot: %v", err), "LOAD_ERROR")
+	}
+
+	selections := make([]archiveSelection, 0, 64)
+	totalBytes := uint64(0)
+	fileCount := uint64(0)
+	if snapshot.Tree != nil {
+		if err := appendSnapshotArchiveSelections(
+			ctx,
+			repo,
+			*snapshot.Tree,
+			"",
+			&selections,
+			&totalBytes,
+			&fileCount,
+		); err != nil {
+			return encodeResponseJSON(false, nil, err.Error(), "LOAD_ERROR")
+		}
+	}
+
+	resetExtractProgress()
+	updateExtractProgress(0, fileCount, 0, totalBytes)
+
+	bytesWritten := uint64(0)
+	filesFinished := uint64(0)
+	for _, selection := range selections {
+		relativePath := selection.archivePath
+		if selection.isDirectory {
+			relativePath = strings.TrimSuffix(relativePath, "/")
+		}
+		if restorePrefix != "" {
+			relativePath = pathpkg.Join(restorePrefix, relativePath)
+		}
+
+		if selection.isDirectory {
+			if err := createBrowserRestoreDirectory(rootHandle, relativePath); err != nil {
+				setExtractProgressInactive()
+				return encodeResponseJSON(false, nil, fmt.Sprintf("restore directory %q: %v", relativePath, err), "IO_ERROR")
+			}
+			continue
+		}
+
+		fileWriter, err := openBrowserRestoreFileWriter(rootHandle, relativePath)
+		if err != nil {
+			setExtractProgressInactive()
+			return encodeResponseJSON(false, nil, err.Error(), "IO_ERROR")
+		}
+
+		currentPath := "/" + strings.TrimPrefix(relativePath, "/")
+		setExtractProgressCurrentPath(currentPath)
+
+		writeErr := writeSnapshotNodeContent(ctx, repo, selection.node, fileWriter, func(delta uint64) {
+			bytesWritten += delta
+			setExtractProgressCurrentPath(currentPath)
+			updateExtractProgress(filesFinished, fileCount, bytesWritten, totalBytes)
+		})
+		if writeErr != nil {
+			_ = fileWriter.Abort()
+			setExtractProgressInactive()
+			return encodeResponseJSON(false, nil, writeErr.Error(), "BLOB_ERROR")
+		}
+		if err := fileWriter.Close(); err != nil {
+			_ = fileWriter.Abort()
+			setExtractProgressInactive()
+			return encodeResponseJSON(false, nil, err.Error(), "IO_ERROR")
+		}
+
+		filesFinished++
+		updateExtractProgress(filesFinished, fileCount, bytesWritten, totalBytes)
+	}
+
+	setExtractProgressInactive()
+	return encodeResponseJSON(true, map[string]interface{}{
+		"files_written": filesFinished,
+		"bytes_written": bytesWritten,
+		"subpath":       restorePrefix,
 	}, "", "")
 }
 

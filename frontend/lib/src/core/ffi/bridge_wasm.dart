@@ -283,6 +283,33 @@ class FFIBridge {
     });
   }
 
+  static Future<Map<String, dynamic>> exportSnapshotArchive({
+    required String snapshotId,
+    required String password,
+    required String outputPath,
+  }) {
+    return Future.value({
+      'success': false,
+      'error':
+          'Native snapshot ZIP export is only available in the desktop app.',
+      'code': 'UNSUPPORTED_PLATFORM',
+    });
+  }
+
+  static Future<Map<String, dynamic>> restoreSnapshotToDirectory({
+    required String snapshotId,
+    required String password,
+    required String directoryHandleToken,
+    String? destPath,
+  }) {
+    return _invoke('restoreSnapshotToDirectory', {
+      'snapshotID': snapshotId,
+      'password': password,
+      'directoryHandleToken': directoryHandleToken,
+      if (destPath != null) 'destPath': destPath,
+    });
+  }
+
   static Future<Map<String, dynamic>> getRepoStats(String password) {
     return _invoke('getRepoStats', {'password': password});
   }

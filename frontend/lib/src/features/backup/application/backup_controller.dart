@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import '../../../core/ffi/repository.dart';
-import '../../dashboard/data/repository_config_service.dart';
+import '../../../core/ffi/selected_repository_session.dart';
 
 part 'backup_controller.g.dart';
 
@@ -70,27 +70,17 @@ class BackupController extends _$BackupController {
 
     _stopProgressPolling();
 
-    final repo = ref.read(ffiRepositoryProvider);
-    final configService = ref.read(repositoryConfigServiceProvider);
     try {
       // ── Step 1: load config and (re)connect the backend ───────────────────
       state = AsyncData(const BackupState(step: BackupStep.connecting));
 
-      final repoConfig = await configService.getSelectedRepository();
-      if (repoConfig == null) {
-        throw const FfiException(
-          'No repository configured. Please set up a repository first.',
-          code: 'NO_REPO',
-        );
-      }
-      final effectiveRemote = repoConfig.remoteName.isNotEmpty
-          ? repoConfig.remoteName
-          : (repoConfig.type == 'local' ? '' : repoConfig.type);
-      await repo.connectWithStoredConfig(
-        effectiveRemote,
-        repoConfig.path,
-        serializedRemoteConfig: repoConfig.rcloneConfig,
-      );
+      final session = await ref
+          .read(selectedRepositorySessionFacadeProvider)
+          .connectSelectedRepository(
+            missingRepositoryMessage:
+                'No repository configured. Please set up a repository first.',
+          );
+      final repo = session.ffiRepository;
 
       // ── Step 2: run the backup ────────────────────────────────────────────
       state = AsyncData(const BackupState(step: BackupStep.archiving));

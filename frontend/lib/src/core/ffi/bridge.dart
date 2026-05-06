@@ -234,6 +234,11 @@ typedef RcloneExtractSelectionFunc =
 typedef RcloneExtractSelectionDart =
     Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
 
+typedef RcloneExportSnapshotArchiveFunc =
+    Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
+typedef RcloneExportSnapshotArchiveDart =
+    Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
+
 Map<String, dynamic> _decodeJsonResponse(Pointer<Utf8> resultPtr) {
   return jsonDecode(resultPtr.toDartString()) as Map<String, dynamic>;
 }
@@ -455,6 +460,21 @@ Map<String, dynamic> _runExtractSelectionInBackground(String inputJson) {
         'RcloneExtractSelection',
       )
       .asFunction<RcloneExtractSelectionDart>();
+  final inputPtr = inputJson.toNativeUtf8();
+  try {
+    return _decodeJsonResponse(fn(inputPtr));
+  } finally {
+    malloc.free(inputPtr);
+  }
+}
+
+Map<String, dynamic> _runExportSnapshotArchiveInBackground(String inputJson) {
+  final lib = loadLibrary();
+  final fn = lib
+      .lookup<NativeFunction<RcloneExportSnapshotArchiveFunc>>(
+        'RcloneExportSnapshotArchive',
+      )
+      .asFunction<RcloneExportSnapshotArchiveDart>();
   final inputPtr = inputJson.toNativeUtf8();
   try {
     return _decodeJsonResponse(fn(inputPtr));
@@ -706,6 +726,60 @@ class FFIBridge {
       'success': false,
       'error':
           'Browser snapshot archive downloads are only available in the web build.',
+      'code': 'UNSUPPORTED_PLATFORM',
+    };
+  }
+
+  static Future<Map<String, dynamic>> stageBackupUploadSession(
+    List<Map<String, dynamic>> files,
+  ) async {
+    return {
+      'success': false,
+      'error':
+          'Browser upload sessions are only available in the standalone web build.',
+      'code': 'UNSUPPORTED_PLATFORM',
+    };
+  }
+
+  static Future<Map<String, dynamic>> exportSnapshotArchive({
+    required String snapshotId,
+    required String password,
+    required String outputPath,
+  }) async {
+    final stopwatch = Stopwatch()..start();
+    _ffiLogCall('RcloneExportSnapshotArchive', {
+      'snapshot_id': snapshotId,
+      'output_path': outputPath,
+      'password': '***',
+    });
+    final requestJson = jsonEncode({
+      'snapshot_id': snapshotId,
+      'password': password,
+      'output_path': outputPath,
+    });
+    try {
+      final result = await compute(
+        _runExportSnapshotArchiveInBackground,
+        requestJson,
+      );
+      _ffiLogResult('RcloneExportSnapshotArchive', result, stopwatch);
+      return result;
+    } catch (e, st) {
+      _ffiLogError('RcloneExportSnapshotArchive', e, st, stopwatch);
+      rethrow;
+    }
+  }
+
+  static Future<Map<String, dynamic>> restoreSnapshotToDirectory({
+    required String snapshotId,
+    required String password,
+    required String directoryHandleToken,
+    String? destPath,
+  }) async {
+    return {
+      'success': false,
+      'error':
+          'Direct browser folder restores are only available in the standalone web build.',
       'code': 'UNSUPPORTED_PLATFORM',
     };
   }

@@ -1,0 +1,110 @@
+import 'package:syncter/src/core/platform/app_runtime.dart';
+import 'package:syncter/src/core/platform/repository_capabilities.dart';
+import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
+import 'package:test/test.dart';
+
+void main() {
+  const localRepository = RepositoryConfig(
+    id: 'local-repo',
+    name: 'Local Repo',
+    path: '/var/backups/local',
+    password: 'secret',
+  );
+
+  const remoteRepository = RepositoryConfig(
+    id: 'remote-repo',
+    name: 'Remote Repo',
+    path: 'bucket:/snapshots',
+    password: 'secret',
+    type: 's3',
+  );
+
+  group('RepositoryCapabilities runtime mapping', () {
+    test(
+      'standalone web without directory restore keeps local repos unavailable and remote restore download-only',
+      () {
+        final runtime = AppRuntime.profileForVariant(
+          AppVariant.webStandalone,
+          supportsBrowserRestoreDirectoriesFeature: false,
+        );
+
+        final localOps = RepositoryCapabilities.operationsForProfile(
+          localRepository,
+          runtime,
+        );
+        final remoteOps = RepositoryCapabilities.operationsForProfile(
+          remoteRepository,
+          runtime,
+        );
+        final remoteRestoreUi = RepositoryCapabilities.restoreUiForProfile(
+          remoteRepository,
+          runtime,
+        );
+
+        expect(localOps.availability.isAvailable, isFalse);
+        expect(remoteOps.restore.isAvailable, isTrue);
+        expect(remoteRestoreUi.usesBrowserDownloadMode, isTrue);
+        expect(remoteRestoreUi.supportsDirectBrowserRestore, isFalse);
+        expect(remoteRestoreUi.supportsNativeZipExport, isFalse);
+      },
+    );
+
+    test(
+      'standalone web with directory restore enables direct browser restore but still blocks local creation',
+      () {
+        final runtime = AppRuntime.profileForVariant(
+          AppVariant.webStandalone,
+          supportsBrowserRestoreDirectoriesFeature: true,
+        );
+
+        final localCreation =
+            RepositoryCapabilities.localRepositoryCreationSupportForProfile(
+              runtime,
+            );
+        final remoteRestoreUi = RepositoryCapabilities.restoreUiForProfile(
+          remoteRepository,
+          runtime,
+        );
+        final remoteOps = RepositoryCapabilities.operationsForProfile(
+          remoteRepository,
+          runtime,
+        );
+
+        expect(localCreation.isAvailable, isFalse);
+        expect(remoteRestoreUi.supportsDirectBrowserRestore, isTrue);
+        expect(remoteOps.restore.isAvailable, isTrue);
+        expect(remoteOps.multiExtract.isAvailable, isTrue);
+        expect(
+          RepositoryCapabilities.unsupportedMutationReasonForProfile(runtime),
+          contains('direct folder restores'),
+        );
+      },
+    );
+
+    test(
+      'embedded web keeps machine-local repositories available but direct browser restore unavailable',
+      () {
+        final runtime = AppRuntime.profileForVariant(AppVariant.webEmbedded);
+
+        final localCreation =
+            RepositoryCapabilities.localRepositoryCreationSupportForProfile(
+              runtime,
+            );
+        final localOps = RepositoryCapabilities.operationsForProfile(
+          localRepository,
+          runtime,
+        );
+        final remoteRestoreUi = RepositoryCapabilities.restoreUiForProfile(
+          remoteRepository,
+          runtime,
+        );
+
+        expect(localCreation.isAvailable, isTrue);
+        expect(localCreation.supportsFolderPicker, isFalse);
+        expect(localOps.availability.isAvailable, isTrue);
+        expect(localOps.restore.isAvailable, isTrue);
+        expect(remoteRestoreUi.supportsDirectBrowserRestore, isFalse);
+      },
+    );
+  });
+}

@@ -64,6 +64,7 @@ var extractProgressState = struct {
 	FilesTotal    uint64 `json:"files_total"`
 	BytesWritten  uint64 `json:"bytes_written"`
 	BytesTotal    uint64 `json:"bytes_total"`
+	CurrentPath   string `json:"current_path,omitempty"`
 }{}
 
 func resetExtractProgress() {
@@ -73,6 +74,7 @@ func resetExtractProgress() {
 	extractProgressState.FilesTotal = 0
 	extractProgressState.BytesWritten = 0
 	extractProgressState.BytesTotal = 0
+	extractProgressState.CurrentPath = ""
 	extractProgressMu.Unlock()
 }
 
@@ -83,6 +85,12 @@ func updateExtractProgress(filesFinished, filesTotal, bytesWritten, bytesTotal u
 	extractProgressState.FilesTotal = filesTotal
 	extractProgressState.BytesWritten = bytesWritten
 	extractProgressState.BytesTotal = bytesTotal
+	extractProgressMu.Unlock()
+}
+
+func setExtractProgressCurrentPath(path string) {
+	extractProgressMu.Lock()
+	extractProgressState.CurrentPath = strings.TrimSpace(path)
 	extractProgressMu.Unlock()
 }
 

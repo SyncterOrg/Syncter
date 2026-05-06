@@ -10,6 +10,7 @@ import '../../features/dashboard/data/repository_config_service.dart';
 import '../../features/setup/data/oauth_service.dart';
 import 'bridge_platform.dart';
 
+part 'repository_transport.dart';
 part 'repository.g.dart';
 
 int _parseInt(dynamic raw) {
@@ -393,59 +394,96 @@ class DirectoryEntriesResult {
   const DirectoryEntriesResult({required this.entries, this.treeId});
 }
 
+enum RepositoryTransportKind { bridge, embeddedLocal }
+
+/// Embedded web local repositories execute against the server-host filesystem,
+/// so they bypass the normal bridge transport and use the embedded-local path.
+RepositoryTransportKind repositoryTransportKindFor({
+  required AppVariant variant,
+  required String remote,
+}) {
+  final normalizedRemote = remote.trim().toLowerCase();
+  final isLocalRemote = normalizedRemote.isEmpty || normalizedRemote == 'local';
+  if (variant == AppVariant.webEmbedded && isLocalRemote) {
+    return RepositoryTransportKind.embeddedLocal;
+  }
+  return RepositoryTransportKind.bridge;
+}
+
 class FFIRepository {
   FFIRepository(
-    this._oauthService,
-    this._repositoryConfigService,
+    OAuthService oauthService,
+    RepositoryConfigService repositoryConfigService,
     this._syncClientService,
-  );
+  ) {
+    _bridgeRemoteConfigCoordinator = _BridgeRemoteConfigCoordinator(
+      oauthService,
+      repositoryConfigService,
+      _bridgeRemoteConfigState,
+    );
+  }
 
-  final OAuthService _oauthService;
-  final RepositoryConfigService _repositoryConfigService;
   final SyncClientService _syncClientService;
+  final _BridgeRemoteConfigState _bridgeRemoteConfigState =
+      _BridgeRemoteConfigState();
+  late final _BridgeRemoteConfigCoordinator _bridgeRemoteConfigCoordinator;
+  _RepositoryTransport? _transport;
   String? _connectedRemote;
   String? _connectedPath;
   Future<void>? _prepareFuture;
   String? _prepareKey;
-  final Map<String, String> _registeredRemoteConfigs = {};
-  final Map<String, String> _effectiveRemoteConfigs = {};
 
   bool isConnectedTo(String remote, String path) {
     return _connectedRemote == remote.trim() && _connectedPath == path.trim();
   }
 
-  bool _isLocalRemote(String remote) {
-    final normalized = remote.trim().toLowerCase();
-    return normalized.isEmpty || normalized == 'local';
+  void _clearConnection() {
+    _transport = null;
+    _connectedRemote = null;
+    _connectedPath = null;
+    _prepareFuture = null;
+    _prepareKey = null;
   }
 
-  bool _shouldUseEmbeddedLocalServer(String remote) {
-    return AppRuntime.isEmbeddedWeb && _isLocalRemote(remote);
+  void _setConnectedTransport(_RepositoryTransport transport) {
+    _transport = transport;
+    _connectedRemote = transport.remote;
+    _connectedPath = transport.path;
+    _prepareFuture = null;
+    _prepareKey = null;
   }
 
-  bool get _usesConnectedEmbeddedLocalServer {
-    return _shouldUseEmbeddedLocalServer(_connectedRemote ?? '');
-  }
-
-  String _requireConnectedPath(String operation) {
-    final path = _connectedPath?.trim() ?? '';
-    if (path.isEmpty) {
+  _RepositoryTransport _requireConnectedTransport(String operation) {
+    final transport = _transport;
+    if (transport == null) {
       throw FfiException(
         '$operation requires a connected repository',
         code: 'NOT_CONNECTED',
       );
     }
-    return path;
+    return transport;
   }
 
-  Future<Map<String, dynamic>> _invokeEmbeddedLocal(
-    String operation, {
-    Map<String, dynamic>? payload,
-  }) {
-    return _syncClientService.invokeEmbeddedLocalRepositoryOperation(
-      operation,
-      payload: payload,
-    );
+  _RepositoryTransport _createTransport(String remote, String path) {
+    switch (repositoryTransportKindFor(
+      variant: AppRuntime.variant,
+      remote: remote,
+    )) {
+      case RepositoryTransportKind.bridge:
+        return _BridgeRepositoryTransport(
+          remote: remote,
+          path: path,
+          remoteConfigCoordinator: _bridgeRemoteConfigCoordinator,
+          isConnectedTo: isConnectedTo,
+        );
+      case RepositoryTransportKind.embeddedLocal:
+        return _EmbeddedLocalRepositoryTransport(
+          _syncClientService,
+          remote: remote,
+          path: path,
+          isConnectedTo: isConnectedTo,
+        );
+    }
   }
 
   Future<void> connect(String remote, String path) async {
@@ -457,208 +495,21 @@ class FFIRepository {
     String path, {
     String? serializedRemoteConfig,
   }) async {
-    final stopwatch = Stopwatch()..start();
     final normalizedRemote = remote.trim();
     final normalizedPath = path.trim();
-
-    if (_shouldUseEmbeddedLocalServer(normalizedRemote)) {
-      final result = await _invokeEmbeddedLocal(
-        'connect',
-        payload: {'remoteName': normalizedRemote, 'path': normalizedPath},
-      );
-      _require(result, 'connect');
-      _connectedRemote = normalizedRemote;
-      _connectedPath = normalizedPath;
-      _prepareFuture = null;
-      _prepareKey = null;
-      _repoLog(
-        'embedded-local connect path=$normalizedPath elapsed=${stopwatch.elapsedMilliseconds}ms',
-      );
-      return;
-    }
-
-    final callerConfig = serializedRemoteConfig?.trim();
-    final cachedConfig = _effectiveRemoteConfigs[normalizedRemote];
-    var effectiveConfig = cachedConfig ?? callerConfig;
-
-    effectiveConfig = await _refreshRemoteConfigIfNeeded(
-      remote: normalizedRemote,
-      path: normalizedPath,
-      serializedRemoteConfig: effectiveConfig,
-      forceRefresh: false,
+    final reusesCurrentConnection = isConnectedTo(
+      normalizedRemote,
+      normalizedPath,
     );
+    final transport = _createTransport(normalizedRemote, normalizedPath);
 
-    await _restoreRemoteConfigIfNeeded(normalizedRemote, effectiveConfig);
+    await transport.connect(serializedRemoteConfig: serializedRemoteConfig);
 
-    if (isConnectedTo(normalizedRemote, normalizedPath)) {
-      _repoLog(
-        'connect reuse remote=$normalizedRemote path=$normalizedPath elapsed=${stopwatch.elapsedMilliseconds}ms',
-      );
+    if (reusesCurrentConnection) {
       return;
     }
 
-    try {
-      final result = await FFIBridge.connect(normalizedRemote, normalizedPath);
-      _require(result, 'connect');
-    } on FfiException catch (error) {
-      if (!error.isRemoteAuthExpired ||
-          effectiveConfig == null ||
-          effectiveConfig.isEmpty) {
-        rethrow;
-      }
-
-      final refreshedConfig = await _refreshRemoteConfigIfNeeded(
-        remote: normalizedRemote,
-        path: normalizedPath,
-        serializedRemoteConfig: effectiveConfig,
-        forceRefresh: true,
-      );
-
-      if (refreshedConfig == null || refreshedConfig == effectiveConfig) {
-        rethrow;
-      }
-
-      await _restoreRemoteConfigIfNeeded(normalizedRemote, refreshedConfig);
-      final retry = await FFIBridge.connect(normalizedRemote, normalizedPath);
-      _require(retry, 'connect');
-      effectiveConfig = refreshedConfig;
-    }
-
-    _connectedRemote = normalizedRemote;
-    _connectedPath = normalizedPath;
-    _prepareFuture = null;
-    _prepareKey = null;
-    _repoLog(
-      'connect remote=$normalizedRemote path=$normalizedPath elapsed=${stopwatch.elapsedMilliseconds}ms',
-    );
-  }
-
-  Future<String?> _refreshRemoteConfigIfNeeded({
-    required String remote,
-    required String path,
-    required String? serializedRemoteConfig,
-    required bool forceRefresh,
-  }) async {
-    final raw = serializedRemoteConfig?.trim();
-    if (raw == null || raw.isEmpty) {
-      return raw;
-    }
-
-    final config = _decodeSerializedRemoteConfig(raw);
-    if (config == null) {
-      return raw;
-    }
-
-    final shouldRefresh = forceRefresh
-        ? _oauthService.canSilentlyRefreshRcloneConfig(config)
-        : _oauthService.shouldRefreshRcloneConfig(config);
-    if (!shouldRefresh) {
-      _effectiveRemoteConfigs[remote] = raw;
-      return raw;
-    }
-
-    try {
-      final refreshedConfig = await _oauthService.refreshRcloneConfig(config);
-      final refreshedRaw = jsonEncode(refreshedConfig);
-      _effectiveRemoteConfigs[remote] = refreshedRaw;
-      await _persistRefreshedRemoteConfig(
-        remote: remote,
-        path: path,
-        serializedRemoteConfig: refreshedRaw,
-      );
-      _repoLog(
-        'silent refresh applied remote=$remote force=$forceRefresh keys=${refreshedConfig.length}',
-      );
-      return refreshedRaw;
-    } on OAuthRefreshException catch (error) {
-      _repoLog(
-        'silent refresh unavailable remote=$remote force=$forceRefresh requires_ui=${error.userInteractionRequired} error=$error',
-      );
-      if (forceRefresh) {
-        throw const FfiException(
-          'Cloud authentication expired. Reconnect the cloud account and try again.',
-          code: 'REMOTE_AUTH_EXPIRED',
-        );
-      }
-      return raw;
-    } catch (error) {
-      _repoLog(
-        'silent refresh failed remote=$remote force=$forceRefresh error=$error',
-      );
-      if (forceRefresh) {
-        throw const FfiException(
-          'Cloud authentication expired. Reconnect the cloud account and try again.',
-          code: 'REMOTE_AUTH_EXPIRED',
-        );
-      }
-      return raw;
-    }
-  }
-
-  Future<void> _persistRefreshedRemoteConfig({
-    required String remote,
-    required String path,
-    required String serializedRemoteConfig,
-  }) async {
-    final updated = await _repositoryConfigService
-        .updateRcloneConfigForLocation(
-          remoteName: remote,
-          path: path,
-          rcloneConfig: serializedRemoteConfig,
-        );
-    _repoLog(
-      'persist refreshed config remote=$remote path=$path updated=$updated',
-    );
-  }
-
-  Map<String, String>? _decodeSerializedRemoteConfig(String raw) {
-    final decoded = jsonDecode(raw);
-    if (decoded is! Map<String, dynamic>) {
-      return null;
-    }
-
-    final config = <String, String>{};
-    for (final entry in decoded.entries) {
-      final value = entry.value;
-      if (value == null) {
-        continue;
-      }
-      config[entry.key] = value.toString();
-    }
-    return config.isEmpty ? null : config;
-  }
-
-  Future<void> _restoreRemoteConfigIfNeeded(
-    String remote,
-    String? serializedRemoteConfig,
-  ) async {
-    if (remote.isEmpty || remote == 'local') {
-      return;
-    }
-
-    final raw = serializedRemoteConfig?.trim();
-    if (raw == null || raw.isEmpty) {
-      return;
-    }
-
-    _effectiveRemoteConfigs[remote] = raw;
-
-    if (_registeredRemoteConfigs[remote] == raw) {
-      _repoLog('registerRemote unchanged remote=$remote');
-      return;
-    }
-
-    final config = _decodeSerializedRemoteConfig(raw);
-    if (config == null) {
-      throw const FfiException(
-        'Stored rclone config is invalid',
-        code: 'INVALID_RCLONE_CONFIG',
-      );
-    }
-
-    await FFIBridge.registerRemote(remote, config);
-    _registeredRemoteConfigs[remote] = raw;
-    _repoLog('registerRemote restored remote=$remote keys=${config.length}');
+    _setConnectedTransport(transport);
   }
 
   Future<void> initRepository(
@@ -668,59 +519,16 @@ class FFIRepository {
   ) async {
     final normalizedRemote = remote.trim();
     final normalizedPath = path.trim();
-    if (_shouldUseEmbeddedLocalServer(normalizedRemote)) {
-      final result = await _invokeEmbeddedLocal(
-        'initRepository',
-        payload: {
-          'remote': normalizedRemote,
-          'path': normalizedPath,
-          'password': password,
-        },
-      );
-      _require(result, 'initRepository');
-      _connectedRemote = normalizedRemote;
-      _connectedPath = normalizedPath;
-      _prepareFuture = null;
-      _prepareKey = null;
-      return;
-    }
-
-    final result = await FFIBridge.initRepository(
-      normalizedRemote,
-      normalizedPath,
-      password,
-    );
-    _require(result, 'initRepository');
-    _connectedRemote = normalizedRemote;
-    _connectedPath = normalizedPath;
+    final transport = _createTransport(normalizedRemote, normalizedPath);
+    await transport.initRepository(password);
+    _setConnectedTransport(transport);
   }
 
   Future<List<String>> listSnapshots() async {
-    final stopwatch = Stopwatch()..start();
-    if (_usesConnectedEmbeddedLocalServer) {
-      final result = await _invokeEmbeddedLocal(
-        'listSnapshots',
-        payload: {'path': _requireConnectedPath('listSnapshots')},
-      );
-      _require(result, 'listSnapshots');
-      final data = List<String>.from(result['data'] as List? ?? const []);
-      _repoLog(
-        'embedded-local listSnapshots count=${data.length} elapsed=${stopwatch.elapsedMilliseconds}ms',
-      );
-      return data;
-    }
-
-    final result = await FFIBridge.listSnapshots();
-    _require(result, 'listSnapshots');
-    final data = List<String>.from(result['data'] as List? ?? const []);
-    _repoLog(
-      'listSnapshots loaded count=${data.length} elapsed=${stopwatch.elapsedMilliseconds}ms',
-    );
-    return data;
+    return _requireConnectedTransport('listSnapshots').listSnapshots();
   }
 
   Future<void> prepareRepository(String password) async {
-    final stopwatch = Stopwatch()..start();
     final prepareKey =
         '${_connectedRemote ?? ''}|${_connectedPath ?? ''}|${password.trim()}';
     final inFlight = _prepareFuture;
@@ -732,26 +540,9 @@ class FFIRepository {
     late final Future<void> future;
     future =
         (() async {
-          if (_usesConnectedEmbeddedLocalServer) {
-            final result = await _invokeEmbeddedLocal(
-              'prepareRepository',
-              payload: {
-                'path': _requireConnectedPath('prepareRepository'),
-                'password': password,
-              },
-            );
-            _require(result, 'prepareRepository');
-            _repoLog(
-              'embedded-local prepareRepository elapsed=${stopwatch.elapsedMilliseconds}ms',
-            );
-            return;
-          }
-
-          final result = await FFIBridge.prepareRepository(password);
-          _require(result, 'prepareRepository');
-          _repoLog(
-            'prepareRepository elapsed=${stopwatch.elapsedMilliseconds}ms',
-          );
+          await _requireConnectedTransport(
+            'prepareRepository',
+          ).prepareRepository(password);
         })().whenComplete(() {
           if (identical(_prepareFuture, future)) {
             _prepareFuture = null;
@@ -768,76 +559,23 @@ class FFIRepository {
     List<String> snapshotIDs,
     String password,
   ) async {
-    final stopwatch = Stopwatch()..start();
     final normalizedIds = List<String>.from(snapshotIDs);
     if (normalizedIds.isEmpty) {
       _repoLog('getSnapshotSummariesBatch empty elapsed=0ms');
       return const [];
     }
-    if (_usesConnectedEmbeddedLocalServer) {
-      final resultMap = await _invokeEmbeddedLocal(
-        'getSnapshotSummariesBatch',
-        payload: {
-          'path': _requireConnectedPath('getSnapshotSummariesBatch'),
-          'snapshotIDs': normalizedIds,
-          'password': password,
-        },
-      );
-      _require(resultMap, 'getSnapshotSummariesBatch');
-      final result = List<Map<String, dynamic>>.from(
-        (resultMap['data'] as List? ?? const []).map(
-          (entry) => Map<String, dynamic>.from(entry as Map),
-        ),
-      );
-      _repoLog(
-        'embedded-local getSnapshotSummariesBatch count=${result.length} elapsed=${stopwatch.elapsedMilliseconds}ms',
-      );
-      return result;
-    }
-
-    final resultMap = await FFIBridge.getSnapshotSummariesBatch(
-      normalizedIds,
-      password,
-    );
-    _require(resultMap, 'getSnapshotSummariesBatch');
-    final result = List<Map<String, dynamic>>.from(
-      (resultMap['data'] as List? ?? const []).map(
-        (entry) => Map<String, dynamic>.from(entry as Map),
-      ),
-    );
-    _repoLog(
-      'getSnapshotSummariesBatch loaded count=${result.length} elapsed=${stopwatch.elapsedMilliseconds}ms',
-    );
-    return result;
+    return _requireConnectedTransport(
+      'getSnapshotSummariesBatch',
+    ).getSnapshotSummariesBatch(normalizedIds, password);
   }
 
   Future<Map<String, dynamic>> getSnapshot(
     String snapshotID,
     String password,
   ) async {
-    final stopwatch = Stopwatch()..start();
-    if (_usesConnectedEmbeddedLocalServer) {
-      final result = await _invokeEmbeddedLocal(
-        'getSnapshot',
-        payload: {
-          'path': _requireConnectedPath('getSnapshot'),
-          'snapshotID': snapshotID,
-          'password': password,
-        },
-      );
-      _require(result, 'getSnapshot');
-      _repoLog(
-        'embedded-local getSnapshot id=$snapshotID elapsed=${stopwatch.elapsedMilliseconds}ms',
-      );
-      return Map<String, dynamic>.from(result);
-    }
-
-    final result = await FFIBridge.getSnapshot(snapshotID, password);
-    _require(result, 'getSnapshot');
-    _repoLog(
-      'getSnapshot loaded id=$snapshotID elapsed=${stopwatch.elapsedMilliseconds}ms',
-    );
-    return Map<String, dynamic>.from(result);
+    return _requireConnectedTransport(
+      'getSnapshot',
+    ).getSnapshot(snapshotID, password);
   }
 
   Future<BrowserUploadSession> stageBrowserUploadSession(
@@ -869,32 +607,11 @@ class FFIRepository {
   /// Throws [FfiException] on any backend error so callers don't have to
   /// inspect the returned map — every failure path is surfaced.
   Future<Map<String, dynamic>> backup(BackupRequest request) async {
-    if (_usesConnectedEmbeddedLocalServer) {
-      final result = await _invokeEmbeddedLocal(
-        'backup',
-        payload: {'path': _requireConnectedPath('backup'), ...request.toMap()},
-      );
-      _require(result, 'backup');
-      return result['data'] as Map<String, dynamic>? ?? result;
-    }
-
-    final result = await FFIBridge.backup(request.toMap());
-    _require(result, 'backup');
-    return result['data'] as Map<String, dynamic>? ?? result;
+    return _requireConnectedTransport('backup').backup(request);
   }
 
   Future<BackupProgress> getBackupProgress() async {
-    if (_usesConnectedEmbeddedLocalServer) {
-      final result = await _invokeEmbeddedLocal('getBackupProgress');
-      _require(result, 'getBackupProgress');
-      final data = result['data'] as Map<String, dynamic>? ?? result;
-      return BackupProgress.fromMap(data);
-    }
-
-    final result = await FFIBridge.getBackupProgress();
-    _require(result, 'getBackupProgress');
-    final data = result['data'] as Map<String, dynamic>? ?? result;
-    return BackupProgress.fromMap(data);
+    return _requireConnectedTransport('getBackupProgress').getBackupProgress();
   }
 
   Future<Map<String, dynamic>> restore(
@@ -902,75 +619,30 @@ class FFIRepository {
     String dest,
     String password,
   ) async {
-    if (_usesConnectedEmbeddedLocalServer) {
-      final result = await _invokeEmbeddedLocal(
-        'restore',
-        payload: {
-          'path': _requireConnectedPath('restore'),
-          'snapshotID': snapshotID,
-          'dest': dest,
-          'password': password,
-        },
-      );
-      _require(result, 'restore');
-      return result['data'] as Map<String, dynamic>? ?? result;
-    }
-
-    final result = await FFIBridge.restore(snapshotID, dest, password);
-    _require(result, 'restore');
-    return result['data'] as Map<String, dynamic>? ?? result;
+    return _requireConnectedTransport(
+      'restore',
+    ).restore(snapshotID, dest, password);
   }
 
   Future<Map<String, dynamic>> check(String password) async {
-    if (_usesConnectedEmbeddedLocalServer) {
-      final result = await _invokeEmbeddedLocal(
-        'check',
-        payload: {'path': _requireConnectedPath('check'), 'password': password},
-      );
-      _require(result, 'check');
-      return result['data'] as Map<String, dynamic>? ?? result;
-    }
-
-    final result = await FFIBridge.check(password);
-    _require(result, 'check');
-    return result['data'] as Map<String, dynamic>? ?? result;
+    return _requireConnectedTransport('check').check(password);
   }
 
   Future<void> prune(String password, String unusedPercent) async {
-    if (_usesConnectedEmbeddedLocalServer) {
-      final result = await _invokeEmbeddedLocal(
-        'prune',
-        payload: {
-          'path': _requireConnectedPath('prune'),
-          'password': password,
-          'unusedPercent': unusedPercent,
-        },
-      );
-      _require(result, 'prune');
-      return;
-    }
-
-    final result = await FFIBridge.prune(password, unusedPercent);
-    _require(result, 'prune');
+    return _requireConnectedTransport('prune').prune(password, unusedPercent);
   }
 
   Future<void> disconnect() async {
-    if (_usesConnectedEmbeddedLocalServer) {
-      final result = await _invokeEmbeddedLocal('disconnect');
-      _require(result, 'disconnect');
-      _connectedRemote = null;
-      _connectedPath = null;
-      _prepareFuture = null;
-      _prepareKey = null;
+    final transport = _transport;
+    if (transport != null) {
+      await transport.disconnect();
+      _clearConnection();
       return;
     }
 
     final result = await FFIBridge.disconnect();
     _require(result, 'disconnect');
-    _connectedRemote = null;
-    _connectedPath = null;
-    _prepareFuture = null;
-    _prepareKey = null;
+    _clearConnection();
   }
 
   /// Registers a new rclone remote by writing [config] key-value pairs to the
@@ -982,8 +654,8 @@ class FFIRepository {
     final result = await FFIBridge.registerRemote(remoteName, config);
     _require(result, 'registerRemote');
     final serialized = jsonEncode(config);
-    _effectiveRemoteConfigs[remoteName] = serialized;
-    _registeredRemoteConfigs[remoteName] = serialized;
+    _bridgeRemoteConfigState.effectiveRemoteConfigs[remoteName] = serialized;
+    _bridgeRemoteConfigState.registeredRemoteConfigs[remoteName] = serialized;
   }
 
   /// Lists entries in [browseDir] inside [snapshotID].
@@ -993,80 +665,9 @@ class FFIRepository {
     String browseDir,
     String password,
   ) async {
-    final stopwatch = Stopwatch()..start();
-    if (_usesConnectedEmbeddedLocalServer) {
-      final result = await _invokeEmbeddedLocal(
-        'listDir',
-        payload: {
-          'path': _requireConnectedPath('listDir'),
-          'snapshotID': snapshotID,
-          'browseDir': browseDir,
-          'password': password,
-        },
-      );
-      _require(result, 'listDir');
-      final data = result['data'];
-      String? treeId;
-      List<Map<String, dynamic>> entries;
-      if (data is Map) {
-        treeId = (data['tree_id'] as String?)?.trim();
-        final rawEntries = data['entries'];
-        entries = List<Map<String, dynamic>>.from(
-          (rawEntries as List? ?? const []).map(
-            (entry) => Map<String, dynamic>.from(entry as Map),
-          ),
-        );
-      } else {
-        entries = List<Map<String, dynamic>>.from(
-          (data as List? ?? const []).map(
-            (entry) => Map<String, dynamic>.from(entry as Map),
-          ),
-        );
-      }
-      if ((treeId == null || treeId.isEmpty) && entries.isNotEmpty) {
-        final inferredTreeId = (entries.first['_parent_tree_id'] as String?)
-            ?.trim();
-        if (inferredTreeId != null && inferredTreeId.isNotEmpty) {
-          treeId = inferredTreeId;
-        }
-      }
-      _repoLog(
-        'embedded-local listDir snapshot=$snapshotID dir=$browseDir elapsed=${stopwatch.elapsedMilliseconds}ms treeId=${treeId ?? ''}',
-      );
-      return DirectoryEntriesResult(entries: entries, treeId: treeId);
-    }
-
-    final result = await FFIBridge.listDir(snapshotID, browseDir, password);
-    _require(result, 'listDir');
-    final data = result['data'];
-    String? treeId;
-    List<Map<String, dynamic>> entries;
-    if (data is Map) {
-      treeId = (data['tree_id'] as String?)?.trim();
-      final rawEntries = data['entries'];
-      entries = List<Map<String, dynamic>>.from(
-        (rawEntries as List? ?? const []).map(
-          (entry) => Map<String, dynamic>.from(entry as Map),
-        ),
-      );
-    } else {
-      entries = List<Map<String, dynamic>>.from(
-        (data as List? ?? const []).map(
-          (entry) => Map<String, dynamic>.from(entry as Map),
-        ),
-      );
-    }
-    if ((treeId == null || treeId.isEmpty) && entries.isNotEmpty) {
-      final inferredTreeId = (entries.first['_parent_tree_id'] as String?)
-          ?.trim();
-      if (inferredTreeId != null && inferredTreeId.isNotEmpty) {
-        treeId = inferredTreeId;
-      }
-    }
-    _repoLog(
-      'listDir snapshot=$snapshotID dir=$browseDir elapsed=${stopwatch.elapsedMilliseconds}ms treeId=${treeId ?? ''}',
-    );
-    return DirectoryEntriesResult(entries: entries, treeId: treeId);
+    return _requireConnectedTransport(
+      'listDir',
+    ).listDir(snapshotID, browseDir, password);
   }
 
   /// Extracts [filePath] from [snapshotID] to a temp location and returns the
@@ -1076,23 +677,9 @@ class FFIRepository {
     String filePath,
     String password,
   ) async {
-    if (_usesConnectedEmbeddedLocalServer) {
-      final result = await _invokeEmbeddedLocal(
-        'extractFile',
-        payload: {
-          'path': _requireConnectedPath('extractFile'),
-          'snapshotID': snapshotID,
-          'filePath': filePath,
-          'password': password,
-        },
-      );
-      _require(result, 'extractFile');
-      return (result['data'] as Map<String, dynamic>)['local_path'] as String;
-    }
-
-    final result = await FFIBridge.extractFile(snapshotID, filePath, password);
-    _require(result, 'extractFile');
-    return (result['data'] as Map<String, dynamic>)['local_path'] as String;
+    return _requireConnectedTransport(
+      'extractFile',
+    ).extractFile(snapshotID, filePath, password);
   }
 
   // ========================================================================
@@ -1106,27 +693,11 @@ class FFIRepository {
     required String snapshotId2,
     required String password,
   }) async {
-    if (_usesConnectedEmbeddedLocalServer) {
-      final result = await _invokeEmbeddedLocal(
-        'diffSnapshots',
-        payload: {
-          'path': _requireConnectedPath('diffSnapshots'),
-          'snapshotId1': snapshotId1,
-          'snapshotId2': snapshotId2,
-          'password': password,
-        },
-      );
-      _require(result, 'diffSnapshots');
-      return result['data'] as Map<String, dynamic>;
-    }
-
-    final result = await FFIBridge.diffSnapshots(
+    return _requireConnectedTransport('diffSnapshots').diffSnapshots(
       snapshotId1: snapshotId1,
       snapshotId2: snapshotId2,
       password: password,
     );
-    _require(result, 'diffSnapshots');
-    return result['data'] as Map<String, dynamic>;
   }
 
   /// Forget (delete) specific snapshots by their IDs.
@@ -1134,27 +705,9 @@ class FFIRepository {
     required List<String> snapshotIds,
     required String password,
   }) async {
-    if (_usesConnectedEmbeddedLocalServer) {
-      final result = await _invokeEmbeddedLocal(
-        'forgetSnapshots',
-        payload: {
-          'path': _requireConnectedPath('forgetSnapshots'),
-          'snapshotIds': snapshotIds,
-          'password': password,
-        },
-      );
-      _require(result, 'forgetSnapshots');
-      final data = result['data'] as Map<String, dynamic>;
-      return List<String>.from(data['forgotten'] ?? []);
-    }
-
-    final result = await FFIBridge.forgetSnapshots(
-      snapshotIds: snapshotIds,
-      password: password,
-    );
-    _require(result, 'forgetSnapshots');
-    final data = result['data'] as Map<String, dynamic>;
-    return List<String>.from(data['forgotten'] ?? []);
+    return _requireConnectedTransport(
+      'forgetSnapshots',
+    ).forgetSnapshots(snapshotIds: snapshotIds, password: password);
   }
 
   /// Forget snapshots according to a retention policy.
@@ -1165,29 +718,12 @@ class FFIRepository {
     Map<String, bool>? groupBy,
     bool dryRun = false,
   }) async {
-    if (_usesConnectedEmbeddedLocalServer) {
-      final result = await _invokeEmbeddedLocal(
-        'forgetByPolicy',
-        payload: {
-          'path': _requireConnectedPath('forgetByPolicy'),
-          'password': password,
-          'policy': policy,
-          if (groupBy != null) 'groupBy': groupBy,
-          'dryRun': dryRun,
-        },
-      );
-      _require(result, 'forgetByPolicy');
-      return result['data'] as Map<String, dynamic>;
-    }
-
-    final result = await FFIBridge.forgetByPolicy(
+    return _requireConnectedTransport('forgetByPolicy').forgetByPolicy(
       password: password,
       policy: policy,
       groupBy: groupBy,
       dryRun: dryRun,
     );
-    _require(result, 'forgetByPolicy');
-    return result['data'] as Map<String, dynamic>;
   }
 
   /// Rewrite a snapshot by excluding the given paths. Returns `{new_snapshot_id,
@@ -1197,27 +733,11 @@ class FFIRepository {
     required List<String> excludePaths,
     required String password,
   }) async {
-    if (_usesConnectedEmbeddedLocalServer) {
-      final result = await _invokeEmbeddedLocal(
-        'rewriteSnapshot',
-        payload: {
-          'path': _requireConnectedPath('rewriteSnapshot'),
-          'snapshotId': snapshotId,
-          'excludePaths': excludePaths,
-          'password': password,
-        },
-      );
-      _require(result, 'rewriteSnapshot');
-      return result['data'] as Map<String, dynamic>;
-    }
-
-    final result = await FFIBridge.rewriteSnapshot(
+    return _requireConnectedTransport('rewriteSnapshot').rewriteSnapshot(
       snapshotId: snapshotId,
       excludePaths: excludePaths,
       password: password,
     );
-    _require(result, 'rewriteSnapshot');
-    return result['data'] as Map<String, dynamic>;
   }
 
   /// Extract a single file with progress tracking (restorer-based).
@@ -1227,42 +747,21 @@ class FFIRepository {
     required String password,
     String? parentTreeId,
   }) async {
-    if (_usesConnectedEmbeddedLocalServer) {
-      final result = await _invokeEmbeddedLocal(
-        'extractFileWithProgress',
-        payload: {
-          'path': _requireConnectedPath('extractFileWithProgress'),
-          'snapshotID': snapshotId,
-          'filePath': filePath,
-          'password': password,
-          if (parentTreeId != null) 'parentTreeId': parentTreeId,
-        },
-      );
-      _require(result, 'extractFileWithProgress');
-      return (result['data'] as Map<String, dynamic>)['local_path'] as String;
-    }
-
-    final result = await FFIBridge.extractFileWithProgress(
+    return _requireConnectedTransport(
+      'extractFileWithProgress',
+    ).extractFileWithProgress(
       snapshotId: snapshotId,
       filePath: filePath,
       password: password,
       parentTreeId: parentTreeId,
     );
-    _require(result, 'extractFileWithProgress');
-    return (result['data'] as Map<String, dynamic>)['local_path'] as String;
   }
 
   /// Poll the current extract/restore progress.
   Future<Map<String, dynamic>> getExtractProgress() async {
-    if (_usesConnectedEmbeddedLocalServer) {
-      final result = await _invokeEmbeddedLocal('getExtractProgress');
-      _require(result, 'getExtractProgress');
-      return result['data'] as Map<String, dynamic>;
-    }
-
-    final result = await FFIBridge.getExtractProgress();
-    _require(result, 'getExtractProgress');
-    return result['data'] as Map<String, dynamic>;
+    return _requireConnectedTransport(
+      'getExtractProgress',
+    ).getExtractProgress();
   }
 
   /// Extract multiple files/folders to a destination path.
@@ -1272,72 +771,55 @@ class FFIRepository {
     required String password,
     String? destPath,
   }) async {
-    if (_usesConnectedEmbeddedLocalServer) {
-      final result = await _invokeEmbeddedLocal(
-        'extractSelection',
-        payload: {
-          'path': _requireConnectedPath('extractSelection'),
-          'snapshotID': snapshotId,
-          'paths': paths,
-          'password': password,
-          if (destPath != null) 'destPath': destPath,
-        },
-      );
-      _require(result, 'extractSelection');
-      return result['data'] as Map<String, dynamic>;
-    }
-
-    final result = await FFIBridge.extractSelection(
+    return _requireConnectedTransport('extractSelection').extractSelection(
       snapshotId: snapshotId,
       paths: paths,
       password: password,
       destPath: destPath,
     );
-    _require(result, 'extractSelection');
-    return result['data'] as Map<String, dynamic>;
   }
 
   Future<Map<String, dynamic>> extractSnapshotArchive({
     required String snapshotId,
     required String password,
   }) async {
-    if (_usesConnectedEmbeddedLocalServer) {
-      throw const FfiException(
-        'Browser snapshot archive downloads are not available for embedded local repositories.',
-        code: 'UNSUPPORTED_PLATFORM',
-      );
-    }
-    if (!AppRuntime.isWeb) {
-      throw const FfiException(
-        'Browser snapshot archive downloads are only available in the web build.',
-        code: 'UNSUPPORTED_PLATFORM',
-      );
-    }
+    return _requireConnectedTransport(
+      'extractSnapshotArchive',
+    ).extractSnapshotArchive(snapshotId: snapshotId, password: password);
+  }
 
-    final result = await FFIBridge.extractSnapshotArchive(
+  Future<Map<String, dynamic>> restoreSnapshotToDirectory({
+    required String snapshotId,
+    required String password,
+    required String directoryHandleToken,
+    String? destPath,
+  }) async {
+    return _requireConnectedTransport(
+      'restoreSnapshotToDirectory',
+    ).restoreSnapshotToDirectory(
       snapshotId: snapshotId,
       password: password,
+      directoryHandleToken: directoryHandleToken,
+      destPath: destPath,
     );
-    _require(result, 'extractSnapshotArchive');
-    return result['data'] as Map<String, dynamic>? ?? result;
+  }
+
+  Future<Map<String, dynamic>> exportSnapshotArchive({
+    required String snapshotId,
+    required String password,
+    required String outputPath,
+  }) async {
+    return _requireConnectedTransport(
+      'exportSnapshotArchive',
+    ).exportSnapshotArchive(
+      snapshotId: snapshotId,
+      password: password,
+      outputPath: outputPath,
+    );
   }
 
   Future<Map<String, dynamic>> getRepoStats(String password) async {
-    if (_usesConnectedEmbeddedLocalServer) {
-      final result = await _invokeEmbeddedLocal(
-        'getRepoStats',
-        payload: {
-          'path': _requireConnectedPath('getRepoStats'),
-          'password': password,
-        },
-      );
-      _require(result, 'getRepoStats');
-      return result['data'] as Map<String, dynamic>? ?? result;
-    }
-
-    final result = await FFIBridge.getRepoStats(password);
-    _require(result, 'getRepoStats');
-    return result['data'] as Map<String, dynamic>? ?? result;
+    return _requireConnectedTransport('getRepoStats').getRepoStats(password);
   }
 }
 

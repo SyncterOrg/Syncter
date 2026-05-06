@@ -3,7 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/ffi/repository.dart';
-import '../../../core/platform/app_runtime.dart';
+import '../../../core/ffi/selected_repository_session.dart';
+import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/platform/browser_upload_picker.dart';
 import '../../../core/platform/browser_upload_registry.dart';
 import '../../../core/theme/app_theme.dart';
@@ -57,11 +58,11 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     r'^\d+(?:\.\d+)?\s*(?:[kKmMgGtTpP]i?[bB]?|[bB])?$',
   );
 
-  bool get _usesBrowserUploadMode {
-    final repository = _resolvedRepository ?? widget.repository;
-    return AppRuntime.isStandaloneWeb &&
-        (repository == null || repository.type != 'local');
-  }
+  BackupUiCapabilities get _backupUi => RepositoryCapabilities.backupUiFor(
+    _resolvedRepository ?? widget.repository,
+  );
+
+  bool get _usesBrowserUploadMode => _backupUi.usesBrowserUploadMode;
 
   int get _selectedSourceCount =>
       _usesBrowserUploadMode ? _browserUploadFiles.length : _sources.length;
@@ -169,11 +170,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   Future<void> _addExcludeFolder() async {
     if (_usesBrowserUploadMode) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Folder picking is not available in the standalone web build. Use file selection or the native app for folder-based backups.',
-          ),
-        ),
+        SnackBar(content: Text(_backupUi.excludeFolderUnavailableReason)),
       );
       return;
     }
@@ -208,15 +205,10 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     try {
       final repoConfig = await _getActiveRepository();
       if (repoConfig == null) return;
-      final effectiveRemote = repoConfig.remoteName.isNotEmpty
-          ? repoConfig.remoteName
-          : (repoConfig.type == 'local' ? '' : repoConfig.type);
-      final repo = ref.read(ffiRepositoryProvider);
-      await repo.connectWithStoredConfig(
-        effectiveRemote,
-        repoConfig.path,
-        serializedRemoteConfig: repoConfig.rcloneConfig,
-      );
+      final session = await ref
+          .read(selectedRepositorySessionFacadeProvider)
+          .connectRepository(repoConfig);
+      final repo = session.ffiRepository;
 
       final snapshotIds = await repo.listSnapshots();
       final foundTags = <String>{};

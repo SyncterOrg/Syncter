@@ -1,6 +1,5 @@
 import 'package:riverpod_annotation/riverpod_annotation.dart';
-import '../../../core/ffi/repository.dart';
-import '../../dashboard/data/repository_config_service.dart';
+import '../../../core/ffi/selected_repository_session.dart';
 
 part 'restore_controller.g.dart';
 
@@ -18,28 +17,13 @@ class RestoreController extends _$RestoreController {
   ) async {
     state = const AsyncLoading();
     state = await AsyncValue.guard(() async {
-      final configService = ref.read(repositoryConfigServiceProvider);
-      final repository = await configService.getSelectedRepository();
-      if (repository == null) {
-        throw const FfiException(
-          'No repository configured. Please select a repository first.',
-          code: 'NO_REPO',
-        );
-      }
-
-      final effectiveRemote = repository.remoteName.isNotEmpty
-          ? repository.remoteName
-          : (repository.type == 'local' ? '' : repository.type);
-      await ref
-          .read(ffiRepositoryProvider)
-          .connectWithStoredConfig(
-            effectiveRemote,
-            repository.path,
-            serializedRemoteConfig: repository.rcloneConfig,
+      final session = await ref
+          .read(selectedRepositorySessionFacadeProvider)
+          .connectSelectedRepository(
+            missingRepositoryMessage:
+                'No repository configured. Please select a repository first.',
           );
-      await ref
-          .read(ffiRepositoryProvider)
-          .restore(snapshotID, destPath, password);
+      await session.ffiRepository.restore(snapshotID, destPath, password);
     });
   }
 
@@ -49,28 +33,70 @@ class RestoreController extends _$RestoreController {
   ) async {
     state = const AsyncLoading();
     try {
-      final configService = ref.read(repositoryConfigServiceProvider);
-      final repository = await configService.getSelectedRepository();
-      if (repository == null) {
-        throw const FfiException(
-          'No repository configured. Please select a repository first.',
-          code: 'NO_REPO',
-        );
-      }
-
-      final effectiveRemote = repository.remoteName.isNotEmpty
-          ? repository.remoteName
-          : (repository.type == 'local' ? '' : repository.type);
-      await ref
-          .read(ffiRepositoryProvider)
-          .connectWithStoredConfig(
-            effectiveRemote,
-            repository.path,
-            serializedRemoteConfig: repository.rcloneConfig,
+      final session = await ref
+          .read(selectedRepositorySessionFacadeProvider)
+          .connectSelectedRepository(
+            missingRepositoryMessage:
+                'No repository configured. Please select a repository first.',
           );
-      final result = await ref
-          .read(ffiRepositoryProvider)
-          .extractSnapshotArchive(snapshotId: snapshotID, password: password);
+      final result = await session.ffiRepository.extractSnapshotArchive(
+        snapshotId: snapshotID,
+        password: password,
+      );
+      state = const AsyncData(null);
+      return result;
+    } catch (error, stackTrace) {
+      state = AsyncError(error, stackTrace);
+      rethrow;
+    }
+  }
+
+  Future<Map<String, dynamic>> restoreToDirectory({
+    required String snapshotId,
+    required String password,
+    required String directoryHandleToken,
+    String? destPath,
+  }) async {
+    state = const AsyncLoading();
+    try {
+      final session = await ref
+          .read(selectedRepositorySessionFacadeProvider)
+          .connectSelectedRepository(
+            missingRepositoryMessage:
+                'No repository configured. Please select a repository first.',
+          );
+      final result = await session.ffiRepository.restoreSnapshotToDirectory(
+        snapshotId: snapshotId,
+        password: password,
+        directoryHandleToken: directoryHandleToken,
+        destPath: destPath,
+      );
+      state = const AsyncData(null);
+      return result;
+    } catch (error, stackTrace) {
+      state = AsyncError(error, stackTrace);
+      rethrow;
+    }
+  }
+
+  Future<Map<String, dynamic>> exportSnapshotArchive({
+    required String snapshotId,
+    required String password,
+    required String outputPath,
+  }) async {
+    state = const AsyncLoading();
+    try {
+      final session = await ref
+          .read(selectedRepositorySessionFacadeProvider)
+          .connectSelectedRepository(
+            missingRepositoryMessage:
+                'No repository configured. Please select a repository first.',
+          );
+      final result = await session.ffiRepository.exportSnapshotArchive(
+        snapshotId: snapshotId,
+        password: password,
+        outputPath: outputPath,
+      );
       state = const AsyncData(null);
       return result;
     } catch (error, stackTrace) {
@@ -82,20 +108,11 @@ class RestoreController extends _$RestoreController {
 
 @riverpod
 Future<List<String>> availableSnapshots(Ref ref) async {
-  final repo = ref.watch(ffiRepositoryProvider);
-  final configService = ref.watch(repositoryConfigServiceProvider);
-  final repository = await configService.getSelectedRepository();
-  if (repository == null) {
+  final session = await ref
+      .watch(selectedRepositorySessionFacadeProvider)
+      .maybeConnectSelectedRepository();
+  if (session == null) {
     return [];
   }
-
-  final effectiveRemote = repository.remoteName.isNotEmpty
-      ? repository.remoteName
-      : (repository.type == 'local' ? '' : repository.type);
-  await repo.connectWithStoredConfig(
-    effectiveRemote,
-    repository.path,
-    serializedRemoteConfig: repository.rcloneConfig,
-  );
-  return repo.listSnapshots();
+  return session.ffiRepository.listSnapshots();
 }
