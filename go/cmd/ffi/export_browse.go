@@ -1,0 +1,316 @@
+//go:build !js
+
+package main
+
+import (
+	"C"
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/restic/restic/pkg/client_adapter"
+)
+
+// ============================================================================
+// SNAPSHOT BROWSER EXPORTS
+// ============================================================================
+
+// RcloneListDir lists the entries of a directory inside a snapshot.
+// snapshotID: full hex ID; browseDir: absolute path inside snapshot (e.g. "/" or "/home/user");
+// password: repo password.
+// Returns JSON array of {name, type ("file"|"dir"), size, mtime} under data.
+//
+//export RcloneListDir
+func RcloneListDir(snapshotID *C.char, browseDir *C.char, password *C.char) *C.char {
+	startedAt := time.Now()
+	sID := C.GoString(snapshotID)
+	dir := C.GoString(browseDir)
+	pwd := C.GoString(password)
+	ctx := context.Background()
+
+	repo, err := initRepo(ctx, pwd)
+	if err != nil {
+		return encodeResticError(err, err.Error(), "REPO_ERROR")
+	}
+
+	parsedID, err := client_adapter.ParseID(sID)
+	if err != nil {
+		return encodeResponse(false, nil, fmt.Sprintf("invalid id: %v", err), "INVALID_ID")
+	}
+	sn, err := getOrLoadSnapshot(ctx, repo, sID, parsedID)
+	if err != nil {
+		return encodeResponse(false, nil, fmt.Sprintf("load snapshot: %v", err), "LOAD_ERROR")
+	}
+
+	// Walk tree to the requested directory
+	tree, err := loadTreeAtPath(ctx, repo, sID, sn.Tree, dir)
+	if err != nil {
+		return encodeResponse(false, nil, fmt.Sprintf("list dir: %v", err), "TREE_ERROR")
+	}
+
+	requestedTreeID := *sn.Tree
+	if normalizedDir := normalizeBrowsePath(dir); normalizedDir != "/" {
+		parts := splitPath(normalizedDir)
+		currentTreeID := *sn.Tree
+		currentTree, loadErr := cachedLoadTree(ctx, repo, currentTreeID)
+		if loadErr == nil {
+			for _, part := range parts {
+				var next *client_adapter.ID
+				for _, n := range currentTree.Nodes {
+					if n.Name == part && n.Type == "dir" && n.Subtree != nil {
+						next = n.Subtree
+						break
+					}
+				}
+				if next == nil {
+					break
+				}
+				requestedTreeID = *next
+				currentTreeID = *next
+				currentTree, loadErr = cachedLoadTree(ctx, repo, currentTreeID)
+				if loadErr != nil {
+					break
+				}
+			}
+		}
+	}
+	debugElapsed(startedAt, "RcloneListDir", "snapshot=%q dir=%q entries=%d", sID, dir, len(tree.Nodes))
+	return encodeResponse(true, directoryDataForTree(requestedTreeID, tree), "", "")
+}
+
+//
+//export RcloneExtractFile
+func RcloneExtractFile(snapshotID *C.char, filePath *C.char, password *C.char) *C.char {
+	sID := C.GoString(snapshotID)
+	fPath := C.GoString(filePath)
+	pwd := C.GoString(password)
+	ctx := context.Background()
+
+	// Fast path: return previously extracted file if it still exists on disk.
+	if cached, ok := lookupExtractedFile(sID, fPath); ok {
+		fmt.Fprintf(os.Stderr, "[DEBUG RcloneExtractFile] cache hit: %s\n", cached)
+		return encodeResponse(true, map[string]string{"local_path": cached}, "", "")
+	}
+
+	repo, err := initRepo(ctx, pwd)
+	if err != nil {
+		return encodeResticError(err, err.Error(), "REPO_ERROR")
+	}
+
+	parsedID, err := client_adapter.ParseID(sID)
+	if err != nil {
+		return encodeResponse(false, nil, fmt.Sprintf("invalid id: %v", err), "INVALID_ID")
+	}
+	sn, err := getOrLoadSnapshot(ctx, repo, sID, parsedID)
+	if err != nil {
+		return encodeResponse(false, nil, fmt.Sprintf("load snapshot: %v", err), "LOAD_ERROR")
+	}
+
+	result, code, err := extractSingleFileToTemp(ctx, repo, sID, sn, fPath, "restic-preview-*", false)
+	if err != nil {
+		return encodeResponse(false, nil, err.Error(), code)
+	}
+
+	fmt.Fprintf(os.Stderr, "[DEBUG RcloneExtractFile] OK: blobs=%d path=%s\n", result.blobCount, result.path)
+	return encodeResponse(true, map[string]string{"local_path": result.path}, "", "")
+}
+
+// ============================================================================
+// RESTORE / EXTRACT WITH PROGRESS
+// ============================================================================
+
+//export RcloneExtractFileWithProgress
+func RcloneExtractFileWithProgress(inputJSON *C.char) *C.char {
+	startedAt := time.Now()
+	var req struct {
+		SnapshotID   string `json:"snapshot_id"`
+		FilePath     string `json:"file_path"`
+		Password     string `json:"password"`
+		ParentTreeID string `json:"parent_tree_id"`
+	}
+	if err := json.Unmarshal([]byte(C.GoString(inputJSON)), &req); err != nil {
+		return encodeResponse(false, nil, fmt.Sprintf("json: %v", err), "INVALID_INPUT")
+	}
+
+	ctx := context.Background()
+	sID := req.SnapshotID
+	fPath := req.FilePath
+
+	// Fast path: cache hit
+	if cached, ok := lookupExtractedFile(sID, fPath); ok {
+		setExtractProgressCurrentPath(fPath)
+		updateExtractProgress(1, 1, 0, 0)
+		setExtractProgressInactive()
+		return encodeResponse(true, map[string]string{"local_path": cached}, "", "")
+	}
+
+	resetExtractProgress()
+	repo, err := initRepo(ctx, req.Password)
+	if err != nil {
+		setExtractProgressInactive()
+		return encodeResticError(err, err.Error(), "REPO_ERROR")
+	}
+
+	usedParentTreeHint := false
+	if parentTreeIDText := strings.TrimSpace(req.ParentTreeID); parentTreeIDText != "" {
+		parentTreeID, parseErr := client_adapter.ParseID(parentTreeIDText)
+		if parseErr != nil {
+			fmt.Fprintf(os.Stderr, "[DEBUG RcloneExtractFileWithProgress] ignore invalid parent_tree_id=%q err=%v\n", parentTreeIDText, parseErr)
+		} else {
+			result, code, hintErr := extractSingleFileToTempFromParentTree(
+				ctx,
+				repo,
+				sID,
+				fPath,
+				parentTreeID,
+				"restic-extract-progress-*",
+				true,
+			)
+			if hintErr == nil {
+				usedParentTreeHint = true
+				debugElapsed(startedAt, "RcloneExtractFileWithProgress", "snapshot=%q file=%q blobs=%d parent_tree_hint=true", sID, fPath, result.blobCount)
+				setExtractProgressInactive()
+				return encodeResponse(true, map[string]string{"local_path": result.path}, "", "")
+			}
+
+			if code != "TREE_ERROR" && code != "NOT_FOUND" && code != "NOT_A_FILE" {
+				setExtractProgressInactive()
+				return encodeResponse(false, nil, hintErr.Error(), code)
+			}
+
+			fmt.Fprintf(os.Stderr, "[DEBUG RcloneExtractFileWithProgress] parent tree hint fallback file=%q code=%s err=%v\n", fPath, code, hintErr)
+		}
+	}
+
+	parsedID, err := client_adapter.ParseID(sID)
+	if err != nil {
+		setExtractProgressInactive()
+		return encodeResponse(false, nil, fmt.Sprintf("invalid id: %v", err), "INVALID_ID")
+	}
+	sn, err := getOrLoadSnapshot(ctx, repo, sID, parsedID)
+	if err != nil {
+		setExtractProgressInactive()
+		return encodeResponse(false, nil, fmt.Sprintf("load snapshot: %v", err), "LOAD_ERROR")
+	}
+
+	result, code, err := extractSingleFileToTemp(
+		ctx,
+		repo,
+		sID,
+		sn,
+		fPath,
+		"restic-extract-progress-*",
+		true,
+	)
+	if err != nil {
+		setExtractProgressInactive()
+		return encodeResponse(false, nil, err.Error(), code)
+	}
+
+	debugElapsed(startedAt, "RcloneExtractFileWithProgress", "snapshot=%q file=%q blobs=%d parent_tree_hint=%v", sID, fPath, result.blobCount, usedParentTreeHint)
+	setExtractProgressInactive()
+	return encodeResponse(true, map[string]string{"local_path": result.path}, "", "")
+}
+
+//export RcloneGetExtractProgress
+func RcloneGetExtractProgress() *C.char {
+	extractProgressMu.Lock()
+	state := struct {
+		Active        bool   `json:"active"`
+		FilesFinished uint64 `json:"files_finished"`
+		FilesTotal    uint64 `json:"files_total"`
+		BytesWritten  uint64 `json:"bytes_written"`
+		BytesTotal    uint64 `json:"bytes_total"`
+		CurrentPath   string `json:"current_path,omitempty"`
+	}{
+		Active:        extractProgressState.Active,
+		FilesFinished: extractProgressState.FilesFinished,
+		FilesTotal:    extractProgressState.FilesTotal,
+		BytesWritten:  extractProgressState.BytesWritten,
+		BytesTotal:    extractProgressState.BytesTotal,
+		CurrentPath:   extractProgressState.CurrentPath,
+	}
+	extractProgressMu.Unlock()
+	return encodeResponse(true, state, "", "")
+}
+
+//export RcloneExtractSelection
+func RcloneExtractSelection(inputJSON *C.char) *C.char {
+	var req struct {
+		SnapshotID string   `json:"snapshot_id"`
+		Paths      []string `json:"paths"`
+		DestPath   string   `json:"dest_path"`
+		Password   string   `json:"password"`
+	}
+	if err := json.Unmarshal([]byte(C.GoString(inputJSON)), &req); err != nil {
+		return encodeResponse(false, nil, fmt.Sprintf("json: %v", err), "INVALID_INPUT")
+	}
+
+	ctx := context.Background()
+
+	repo, err := initRepo(ctx, req.Password)
+	if err != nil {
+		return encodeResticError(err, err.Error(), "REPO_ERROR")
+	}
+
+	parsedID, err := client_adapter.ParseID(req.SnapshotID)
+	if err != nil {
+		return encodeResponse(false, nil, fmt.Sprintf("invalid id: %v", err), "INVALID_ID")
+	}
+	sn, err := getOrLoadSnapshot(ctx, repo, req.SnapshotID, parsedID)
+	if err != nil {
+		return encodeResponse(false, nil, fmt.Sprintf("load snapshot: %v", err), "LOAD_ERROR")
+	}
+
+	selectedSet := make(map[string]bool, len(req.Paths))
+	ancestorSet := make(map[string]bool)
+	for _, p := range req.Paths {
+		clean := strings.TrimPrefix(filepath.Clean(p), "/")
+		selectedSet[clean] = true
+		dir := filepath.Dir(clean)
+		for dir != "." && dir != "" {
+			ancestorSet[dir] = true
+			dir = filepath.Dir(dir)
+		}
+	}
+
+	resetExtractProgress()
+	prog := client_adapter.NewRestoreProgress(&extractProgressPrinter{}, 250*time.Millisecond)
+
+	res := client_adapter.NewRestorer(repo, sn, client_adapter.RestoreOptions{
+		Progress: prog,
+	})
+	res.SelectFilter = func(item string, isDir bool) (bool, bool) {
+		item = strings.TrimPrefix(item, "/")
+		if selectedSet[item] {
+			return true, isDir
+		}
+		if isDir && ancestorSet[item] {
+			return false, true
+		}
+		return false, false
+	}
+	res.Error = func(_ string, err error) error { return err }
+
+	destPath := req.DestPath
+	if destPath == "" {
+		destPath, err = os.MkdirTemp("", "restic-selection-*")
+		if err != nil {
+			return encodeResponse(false, nil, fmt.Sprintf("mktemp: %v", err), "IO_ERROR")
+		}
+	}
+
+	fileCount, err := res.RestoreTo(ctx, destPath)
+	if err != nil {
+		return encodeResponse(false, nil, fmt.Sprintf("restore: %v", err), "RESTORE_ERROR")
+	}
+
+	return encodeResponse(true, map[string]interface{}{
+		"dest_path":  destPath,
+		"file_count": fileCount,
+	}, "", "")
+}
