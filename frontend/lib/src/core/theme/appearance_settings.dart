@@ -14,7 +14,7 @@ class AppearanceSettings {
   const AppearanceSettings({required this.presetId, required this.themeMode});
 
   static const defaults = AppearanceSettings(
-    presetId: AppThemePresetId.obsidianGraphite,
+    presetId: AppThemePresetId.infraMonochrome,
     themeMode: ThemeMode.dark,
   );
 

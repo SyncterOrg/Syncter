@@ -270,7 +270,7 @@ class _RepositoryHero extends StatelessWidget {
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         gradient: appTheme.heroGradient,
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(appTheme.cardRadius),
         border: Border.all(
           color: colorScheme.outlineVariant.withValues(
             alpha: appTheme.borderOpacity,
@@ -384,7 +384,7 @@ class _EmptySnapshotState extends StatelessWidget {
       padding: const EdgeInsets.all(28),
       decoration: BoxDecoration(
         color: colorScheme.surfaceContainer,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(appTheme.cardRadius),
       ),
       child: Column(
         children: [
@@ -452,20 +452,14 @@ class _SnapshotGroupTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final appTheme = context.appTheme;
     final latest = group.latest;
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       child: Card(
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-          side: BorderSide(
-            color: colorScheme.outlineVariant.withValues(alpha: 0.45),
-          ),
-        ),
         child: InkWell(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(appTheme.cardRadius),
           onTap: () => _openLatestSnapshot(context),
           child: ListTile(
             contentPadding: const EdgeInsets.symmetric(
@@ -711,11 +705,12 @@ class _SnapshotSkeletonCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final appTheme = context.appTheme;
     return Container(
       height: 82,
       decoration: BoxDecoration(
         color: colorScheme.surfaceContainer,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(appTheme.cardRadius),
       ),
       padding: const EdgeInsets.all(16),
       child: Row(
@@ -725,7 +720,7 @@ class _SnapshotSkeletonCard extends StatelessWidget {
             height: 40,
             decoration: BoxDecoration(
               color: colorScheme.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(appTheme.iconContainerRadius),
             ),
           ),
           const SizedBox(width: 14),
@@ -781,11 +776,12 @@ class _StatSkeletonCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final appTheme = context.appTheme;
     return Container(
       height: 124,
       decoration: BoxDecoration(
         color: colorScheme.surfaceContainer,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(appTheme.cardRadius),
       ),
     );
   }
@@ -813,7 +809,7 @@ class _StatCard extends StatelessWidget {
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
           color: colorScheme.surface,
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(appTheme.cardRadius),
           border: Border.all(color: color.withValues(alpha: 0.26)),
         ),
         child: Column(

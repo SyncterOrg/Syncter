@@ -3,9 +3,12 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:window_manager/window_manager.dart';
+
 import 'core/notifications/local_notification_service.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/appearance_settings.dart';
+import 'core/widgets/desktop_titlebar.dart';
 import 'features/backup/application/backup_queue_controller.dart';
 import 'features/dashboard/presentation/dashboard_screen.dart';
 import 'features/setup/presentation/setup_screen.dart';
@@ -16,6 +19,34 @@ import 'features/settings/data/backup_defaults_service.dart';
 import 'features/settings/data/sync_preferences_service.dart';
 import 'features/sync/data/mirrored_repository_sync_service.dart';
 import 'features/sync/data/synced_settings_sync_service.dart';
+
+// ---------------------------------------------------------------------------
+// Desktop-platform detection
+// ---------------------------------------------------------------------------
+
+bool _isDesktopPlatform() {
+  if (kIsWeb) return false;
+  switch (defaultTargetPlatform) {
+    case TargetPlatform.linux:
+    case TargetPlatform.macOS:
+    case TargetPlatform.windows:
+      return true;
+    default:
+      return false;
+  }
+}
+
+bool _usesVirtualWindowFrame() {
+  if (kIsWeb) return false;
+  return defaultTargetPlatform == TargetPlatform.windows;
+}
+
+bool _usesLinuxResizeFrame() {
+  if (kIsWeb) return false;
+  return defaultTargetPlatform == TargetPlatform.linux;
+}
+
+// ---------------------------------------------------------------------------
 
 class MyApp extends ConsumerWidget {
   const MyApp({super.key});
@@ -29,6 +60,7 @@ class MyApp extends ConsumerWidget {
 
     return MaterialApp(
       title: 'Syncter',
+      debugShowCheckedModeBanner: false,
       theme: AppThemeBuilder.build(
         preset: preset,
         brightness: Brightness.light,
@@ -38,7 +70,42 @@ class MyApp extends ConsumerWidget {
         brightness: Brightness.dark,
       ),
       themeMode: appearance.themeMode,
+      builder: (context, child) {
+        final content = child ?? const SizedBox.shrink();
+
+        if (!_isDesktopPlatform()) {
+          return content;
+        }
+
+        // Wrap every page with the custom title bar on desktop.
+        Widget framed = _DesktopWindowChrome(child: content);
+
+        if (_usesVirtualWindowFrame()) {
+          framed = VirtualWindowFrame(child: framed);
+        } else if (_usesLinuxResizeFrame()) {
+          framed = DragToResizeArea(child: framed);
+        }
+
+        return framed;
+      },
       home: const AppRoot(),
+    );
+  }
+}
+
+/// Wraps a child widget with the custom [DesktopTitleBar] above it.
+class _DesktopWindowChrome extends StatelessWidget {
+  const _DesktopWindowChrome({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        const DesktopTitleBar(title: 'Syncter'),
+        Expanded(child: child),
+      ],
     );
   }
 }

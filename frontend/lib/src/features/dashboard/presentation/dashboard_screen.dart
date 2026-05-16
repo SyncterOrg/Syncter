@@ -270,7 +270,7 @@ class _RepositoryCard extends ConsumerWidget {
           color: isSelected
               ? colorScheme.primary.withValues(alpha: 0.14)
               : colorScheme.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: BorderRadius.circular(appTheme.cardRadius),
           border: Border.all(
             color: isSelected
                 ? colorScheme.primary.withValues(
@@ -289,7 +289,7 @@ class _RepositoryCard extends ConsumerWidget {
           ],
         ),
         child: InkWell(
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: BorderRadius.circular(appTheme.cardRadius),
           onTap: isAvailable
               ? onOpen
               : () {

@@ -10,6 +10,7 @@ enum AppThemePresetId {
   slateCopper,
   onyxCyan,
   eclipseRose,
+  infraMonochrome,
 }
 
 enum AppStatusTone { accent, success, warning, info, danger }
@@ -19,11 +20,13 @@ class AppTypographyProfile {
   final String displayFontFamily;
   final String bodyFontFamily;
   final String codeFontFamily;
+  final bool brandingUppercaseTracking;
 
   const AppTypographyProfile({
     required this.displayFontFamily,
     required this.bodyFontFamily,
     required this.codeFontFamily,
+    this.brandingUppercaseTracking = false,
   });
 
   TextTheme buildTextTheme(Brightness brightness) {
@@ -55,14 +58,43 @@ class AppTypographyProfile {
       );
     }
 
+    final dW = brandingUppercaseTracking ? FontWeight.w500 : FontWeight.w700;
     return base.copyWith(
-      displayLarge: display(base.displayLarge, FontWeight.w700, -1.8),
-      displayMedium: display(base.displayMedium, FontWeight.w700, -1.4),
-      displaySmall: display(base.displaySmall, FontWeight.w700, -1.0),
-      headlineLarge: display(base.headlineLarge, FontWeight.w700, -1.1),
-      headlineMedium: display(base.headlineMedium, FontWeight.w700, -0.8),
-      headlineSmall: display(base.headlineSmall, FontWeight.w700, -0.5),
-      titleLarge: display(base.titleLarge, FontWeight.w700, -0.4),
+      displayLarge: display(
+        base.displayLarge,
+        dW,
+        brandingUppercaseTracking ? 2.4 : -1.8,
+      ),
+      displayMedium: display(
+        base.displayMedium,
+        dW,
+        brandingUppercaseTracking ? 2.0 : -1.4,
+      ),
+      displaySmall: display(
+        base.displaySmall,
+        dW,
+        brandingUppercaseTracking ? 1.6 : -1.0,
+      ),
+      headlineLarge: display(
+        base.headlineLarge,
+        dW,
+        brandingUppercaseTracking ? 1.4 : -1.1,
+      ),
+      headlineMedium: display(
+        base.headlineMedium,
+        dW,
+        brandingUppercaseTracking ? 1.2 : -0.8,
+      ),
+      headlineSmall: display(
+        base.headlineSmall,
+        dW,
+        brandingUppercaseTracking ? 1.0 : -0.5,
+      ),
+      titleLarge: display(
+        base.titleLarge,
+        dW,
+        brandingUppercaseTracking ? 0.9 : -0.4,
+      ),
       titleMedium: body(base.titleMedium, FontWeight.w700, -0.2),
       titleSmall: body(base.titleSmall, FontWeight.w700, -0.1),
       bodyLarge: body(base.bodyLarge, FontWeight.w500, -0.1),
@@ -81,12 +113,14 @@ class AppIconProfile {
   final double containerRadius;
   final double containerOpacity;
   final double emphasisOpacity;
+  final double cardRadius;
 
   const AppIconProfile({
     required this.sizeScale,
     required this.containerRadius,
     required this.containerOpacity,
     required this.emphasisOpacity,
+    this.cardRadius = 20,
   });
 }
 
@@ -119,23 +153,69 @@ class AppPaletteVariant {
   });
 
   ColorScheme toColorScheme() {
+    final isDark = brightness == Brightness.dark;
+
+    // Common high-contrast text colors (near black/white).
+    const onSurfaceDark = Color(0xFFE8EDF2);
+    const onSurfaceLight = Color(0xFF0B0F14);
+    const onSurfaceVariantDark = Color(0xFF9AA4B2);
+    const onSurfaceVariantLight = Color(0xFF4A5568);
+
+    final onSurfaceValue = isDark ? onSurfaceDark : onSurfaceLight;
+    final onSurfaceVariantValue = isDark
+        ? onSurfaceVariantDark
+        : onSurfaceVariantLight;
+
+    // Container backgrounds: subtle tint of the surface, NOT saturated.
+    Color container(Color accent) =>
+        Color.lerp(surface, accent, isDark ? 0.18 : 0.10)!;
+
+    Color onContainer(Color accent) =>
+        Color.lerp(accent, surface, isDark ? 0.35 : 0.20)!;
+
+    // Start from a pure desaturated seed to avoid fromSeed adding saturation.
     final base = ColorScheme.fromSeed(
-      seedColor: primary,
+      seedColor: isDark ? const Color(0xFF546E7A) : const Color(0xFF455A64),
       brightness: brightness,
     );
 
     return base.copyWith(
       primary: primary,
+      onPrimary: isDark ? const Color(0xFF0B0F14) : const Color(0xFFFFFFFF),
+      primaryContainer: container(primary),
+      onPrimaryContainer: onContainer(primary),
       secondary: secondary,
+      onSecondary: isDark ? const Color(0xFF0B0F14) : const Color(0xFFFFFFFF),
+      secondaryContainer: container(secondary),
+      onSecondaryContainer: onContainer(secondary),
       tertiary: tertiary,
+      onTertiary: isDark ? const Color(0xFF0B0F14) : const Color(0xFFFFFFFF),
+      tertiaryContainer: container(tertiary),
+      onTertiaryContainer: onContainer(tertiary),
       surface: surface,
-      surfaceContainerLowest: surface,
+      onSurface: onSurfaceValue,
+      onSurfaceVariant: onSurfaceVariantValue,
+      surfaceContainerLowest: isDark
+          ? Color.lerp(surface, Colors.black, 0.5)!
+          : const Color(0xFFFFFFFF),
       surfaceContainerLow: surfaceContainerLow,
       surfaceContainer: surfaceContainer,
       surfaceContainerHigh: surfaceContainerHigh,
       surfaceContainerHighest: surfaceContainerHighest,
+      surfaceDim: isDark ? surface : Color.lerp(surface, Colors.black, 0.12)!,
+      surfaceBright: isDark
+          ? Color.lerp(surface, Colors.white, 0.08)!
+          : surface,
       outlineVariant: outlineVariant,
+      outline: isDark
+          ? Color.lerp(outlineVariant, Colors.white, 0.25)!
+          : Color.lerp(outlineVariant, Colors.black, 0.30)!,
       error: error,
+      onError: const Color(0xFFFFFFFF),
+      errorContainer: isDark
+          ? Color.lerp(error, Colors.black, 0.60)!
+          : Color.lerp(error, Colors.white, 0.40)!,
+      onErrorContainer: onSurfaceValue,
       shadow: Colors.black,
       surfaceTint: primary,
     );
@@ -189,6 +269,10 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
   final Color infoSurface;
   final Color danger;
   final Color dangerSurface;
+  final double glassBlurSigma;
+  final LinearGradient glassBorderGradient;
+  final double glassCardOpacity;
+  final double cardRadius;
 
   const AppThemeTokens({
     required this.presetId,
@@ -211,6 +295,12 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
     required this.infoSurface,
     required this.danger,
     required this.dangerSurface,
+    this.glassBlurSigma = 0.0,
+    this.glassBorderGradient = const LinearGradient(
+      colors: [Colors.transparent, Colors.transparent],
+    ),
+    this.glassCardOpacity = 1.0,
+    this.cardRadius = 20.0,
   });
 
   Color toneColor(AppStatusTone tone, ColorScheme colorScheme) {
@@ -255,6 +345,10 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
     Color? infoSurface,
     Color? danger,
     Color? dangerSurface,
+    double? glassBlurSigma,
+    LinearGradient? glassBorderGradient,
+    double? glassCardOpacity,
+    double? cardRadius,
   }) {
     return AppThemeTokens(
       presetId: presetId ?? this.presetId,
@@ -277,6 +371,10 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
       infoSurface: infoSurface ?? this.infoSurface,
       danger: danger ?? this.danger,
       dangerSurface: dangerSurface ?? this.dangerSurface,
+      glassBlurSigma: glassBlurSigma ?? this.glassBlurSigma,
+      glassBorderGradient: glassBorderGradient ?? this.glassBorderGradient,
+      glassCardOpacity: glassCardOpacity ?? this.glassCardOpacity,
+      cardRadius: cardRadius ?? this.cardRadius,
     );
   }
 
@@ -320,6 +418,19 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
       danger: Color.lerp(danger, other.danger, t) ?? danger,
       dangerSurface:
           Color.lerp(dangerSurface, other.dangerSurface, t) ?? dangerSurface,
+      glassBlurSigma:
+          lerpDouble(glassBlurSigma, other.glassBlurSigma, t) ?? glassBlurSigma,
+      glassBorderGradient:
+          LinearGradient.lerp(
+            glassBorderGradient,
+            other.glassBorderGradient,
+            t,
+          ) ??
+          glassBorderGradient,
+      glassCardOpacity:
+          lerpDouble(glassCardOpacity, other.glassCardOpacity, t) ??
+          glassCardOpacity,
+      cardRadius: lerpDouble(cardRadius, other.cardRadius, t) ?? cardRadius,
     );
   }
 }
@@ -338,8 +449,9 @@ class AppThemeCatalog {
       icons: const AppIconProfile(
         sizeScale: 1.0,
         containerRadius: 18,
-        containerOpacity: 0.16,
-        emphasisOpacity: 0.22,
+        containerOpacity: 0.22,
+        emphasisOpacity: 0.30,
+        cardRadius: 22,
       ),
       light: AppPaletteVariant(
         brightness: Brightness.light,
@@ -359,13 +471,13 @@ class AppThemeCatalog {
         primary: const Color(0xFF8AB4FF),
         secondary: const Color(0xFF68D6C2),
         tertiary: const Color(0xFFFFB66E),
-        surface: const Color(0xFF090B0E),
-        surfaceContainerLow: const Color(0xFF12161A),
-        surfaceContainer: const Color(0xFF161B20),
-        surfaceContainerHigh: const Color(0xFF1E242C),
-        surfaceContainerHighest: const Color(0xFF27303A),
-        outlineVariant: const Color(0xFF36414D),
-        error: const Color(0xFFFF8B84),
+        surface: const Color(0xFF030405),
+        surfaceContainerLow: const Color(0xFF0B0E12),
+        surfaceContainer: const Color(0xFF101418),
+        surfaceContainerHigh: const Color(0xFF181E24),
+        surfaceContainerHighest: const Color(0xFF212A32),
+        outlineVariant: const Color(0xFF2A3542),
+        error: const Color(0xFFFF6B6B),
       ),
     ),
     AppThemePreset(
@@ -380,8 +492,9 @@ class AppThemeCatalog {
       icons: const AppIconProfile(
         sizeScale: 1.02,
         containerRadius: 16,
-        containerOpacity: 0.18,
-        emphasisOpacity: 0.24,
+        containerOpacity: 0.24,
+        emphasisOpacity: 0.32,
+        cardRadius: 20,
       ),
       light: AppPaletteVariant(
         brightness: Brightness.light,
@@ -401,13 +514,13 @@ class AppThemeCatalog {
         primary: const Color(0xFF77A4FF),
         secondary: const Color(0xFF5B87D6),
         tertiary: const Color(0xFF64D5FF),
-        surface: const Color(0xFF070A12),
-        surfaceContainerLow: const Color(0xFF101523),
-        surfaceContainer: const Color(0xFF151B2B),
-        surfaceContainerHigh: const Color(0xFF1C2436),
-        surfaceContainerHighest: const Color(0xFF243047),
-        outlineVariant: const Color(0xFF34415B),
-        error: const Color(0xFFFF8B8B),
+        surface: const Color(0xFF030509),
+        surfaceContainerLow: const Color(0xFF0B0F1A),
+        surfaceContainer: const Color(0xFF101523),
+        surfaceContainerHigh: const Color(0xFF181E2E),
+        surfaceContainerHighest: const Color(0xFF212A3E),
+        outlineVariant: const Color(0xFF2A354F),
+        error: const Color(0xFFFF6B6B),
       ),
     ),
     AppThemePreset(
@@ -422,8 +535,9 @@ class AppThemeCatalog {
       icons: const AppIconProfile(
         sizeScale: 1.0,
         containerRadius: 20,
-        containerOpacity: 0.15,
-        emphasisOpacity: 0.2,
+        containerOpacity: 0.22,
+        emphasisOpacity: 0.28,
+        cardRadius: 24,
       ),
       light: AppPaletteVariant(
         brightness: Brightness.light,
@@ -443,13 +557,13 @@ class AppThemeCatalog {
         primary: const Color(0xFF4EE0B4),
         secondary: const Color(0xFF57C8C1),
         tertiary: const Color(0xFF9BD76A),
-        surface: const Color(0xFF080C0B),
-        surfaceContainerLow: const Color(0xFF101715),
-        surfaceContainer: const Color(0xFF151D1A),
-        surfaceContainerHigh: const Color(0xFF1B2622),
-        surfaceContainerHighest: const Color(0xFF24322D),
-        outlineVariant: const Color(0xFF33413C),
-        error: const Color(0xFFFF8F87),
+        surface: const Color(0xFF030504),
+        surfaceContainerLow: const Color(0xFF0A100E),
+        surfaceContainer: const Color(0xFF0F1614),
+        surfaceContainerHigh: const Color(0xFF16201C),
+        surfaceContainerHighest: const Color(0xFF1E2B26),
+        outlineVariant: const Color(0xFF283833),
+        error: const Color(0xFFFF6B6B),
       ),
     ),
     AppThemePreset(
@@ -464,8 +578,9 @@ class AppThemeCatalog {
       icons: const AppIconProfile(
         sizeScale: 0.98,
         containerRadius: 14,
-        containerOpacity: 0.16,
-        emphasisOpacity: 0.22,
+        containerOpacity: 0.22,
+        emphasisOpacity: 0.30,
+        cardRadius: 18,
       ),
       light: AppPaletteVariant(
         brightness: Brightness.light,
@@ -485,13 +600,13 @@ class AppThemeCatalog {
         primary: const Color(0xFFFFB680),
         secondary: const Color(0xFFD69E84),
         tertiary: const Color(0xFFF3CB75),
-        surface: const Color(0xFF0C0907),
-        surfaceContainerLow: const Color(0xFF16110E),
-        surfaceContainer: const Color(0xFF1D1612),
-        surfaceContainerHigh: const Color(0xFF261E19),
-        surfaceContainerHighest: const Color(0xFF312721),
-        outlineVariant: const Color(0xFF45362D),
-        error: const Color(0xFFFF8D88),
+        surface: const Color(0xFF050302),
+        surfaceContainerLow: const Color(0xFF0D0906),
+        surfaceContainer: const Color(0xFF120E0A),
+        surfaceContainerHigh: const Color(0xFF1A1510),
+        surfaceContainerHighest: const Color(0xFF241D17),
+        outlineVariant: const Color(0xFF342923),
+        error: const Color(0xFFFF6B6B),
       ),
     ),
     AppThemePreset(
@@ -506,8 +621,9 @@ class AppThemeCatalog {
       icons: const AppIconProfile(
         sizeScale: 1.04,
         containerRadius: 18,
-        containerOpacity: 0.17,
-        emphasisOpacity: 0.26,
+        containerOpacity: 0.24,
+        emphasisOpacity: 0.34,
+        cardRadius: 22,
       ),
       light: AppPaletteVariant(
         brightness: Brightness.light,
@@ -527,13 +643,13 @@ class AppThemeCatalog {
         primary: const Color(0xFF52D8E6),
         secondary: const Color(0xFF5AAED7),
         tertiary: const Color(0xFF86F4FF),
-        surface: const Color(0xFF060C0D),
-        surfaceContainerLow: const Color(0xFF0E1719),
-        surfaceContainer: const Color(0xFF131D20),
-        surfaceContainerHigh: const Color(0xFF1A262B),
-        surfaceContainerHighest: const Color(0xFF223338),
-        outlineVariant: const Color(0xFF304449),
-        error: const Color(0xFFFF8D88),
+        surface: const Color(0xFF020506),
+        surfaceContainerLow: const Color(0xFF080F11),
+        surfaceContainer: const Color(0xFF0D1618),
+        surfaceContainerHigh: const Color(0xFF141F23),
+        surfaceContainerHighest: const Color(0xFF1C2A2F),
+        outlineVariant: const Color(0xFF25373D),
+        error: const Color(0xFFFF6B6B),
       ),
     ),
     AppThemePreset(
@@ -548,8 +664,9 @@ class AppThemeCatalog {
       icons: const AppIconProfile(
         sizeScale: 0.96,
         containerRadius: 22,
-        containerOpacity: 0.14,
-        emphasisOpacity: 0.2,
+        containerOpacity: 0.20,
+        emphasisOpacity: 0.28,
+        cardRadius: 26,
       ),
       light: AppPaletteVariant(
         brightness: Brightness.light,
@@ -569,13 +686,58 @@ class AppThemeCatalog {
         primary: const Color(0xFFFF9BC1),
         secondary: const Color(0xFFC38BFF),
         tertiary: const Color(0xFFFF7FAD),
-        surface: const Color(0xFF0B090D),
-        surfaceContainerLow: const Color(0xFF15111A),
-        surfaceContainer: const Color(0xFF1B1520),
-        surfaceContainerHigh: const Color(0xFF241C2B),
-        surfaceContainerHighest: const Color(0xFF2E2437),
-        outlineVariant: const Color(0xFF40324A),
-        error: const Color(0xFFFF8F8F),
+        surface: const Color(0xFF050306),
+        surfaceContainerLow: const Color(0xFF0C0912),
+        surfaceContainer: const Color(0xFF120E18),
+        surfaceContainerHigh: const Color(0xFF191423),
+        surfaceContainerHighest: const Color(0xFF221B2E),
+        outlineVariant: const Color(0xFF322840),
+        error: const Color(0xFFFF6B6B),
+      ),
+    ),
+    AppThemePreset(
+      id: AppThemePresetId.infraMonochrome,
+      label: 'Infra Monochrome',
+      description:
+          'Dark monochrome infrastructure aesthetic with sky-blue accent.',
+      typography: const AppTypographyProfile(
+        displayFontFamily: 'Orbitron',
+        bodyFontFamily: 'Inter',
+        codeFontFamily: 'JetBrains Mono',
+        brandingUppercaseTracking: true,
+      ),
+      icons: const AppIconProfile(
+        sizeScale: 1.0,
+        containerRadius: 10,
+        containerOpacity: 0.14,
+        emphasisOpacity: 0.22,
+        cardRadius: 12,
+      ),
+      light: AppPaletteVariant(
+        brightness: Brightness.light,
+        primary: const Color(0xFF0369A1),
+        secondary: const Color(0xFF64748B),
+        tertiary: const Color(0xFF0EA5E9),
+        surface: const Color(0xFFF1F5F9),
+        surfaceContainerLow: const Color(0xFFFFFFFF),
+        surfaceContainer: const Color(0xFFE8EDF2),
+        surfaceContainerHigh: const Color(0xFFDDE3EA),
+        surfaceContainerHighest: const Color(0xFFCDD5DF),
+        outlineVariant: const Color(0xFF9AA4B2),
+        error: const Color(0xFFB91C1C),
+      ),
+      dark: AppPaletteVariant(
+        brightness: Brightness.dark,
+        primary: const Color(0xFF7DD3FC),
+        secondary: const Color(0xFF9AA4B2),
+        tertiary: const Color(0xFFBAE6FD),
+        surface: const Color(0xFF030509),
+        surfaceContainerLow: const Color(0xFF0A0D14),
+        surfaceContainer: const Color(0xFF0E121A),
+        surfaceContainerHigh: const Color(0xFF151A24),
+        surfaceContainerHighest: const Color(0xFF1D2430),
+        outlineVariant: const Color(0xFF1E2738),
+        error: const Color(0xFFF87171),
       ),
     ),
   ];
@@ -631,7 +793,7 @@ class AppThemeBuilder {
         elevation: 0,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(22),
+          borderRadius: BorderRadius.circular(preset.icons.cardRadius),
           side: BorderSide(
             color: colorScheme.outlineVariant.withValues(alpha: 0.45),
           ),
@@ -644,7 +806,9 @@ class AppThemeBuilder {
         secondarySelectedColor: colorScheme.secondary.withValues(alpha: 0.18),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(
+            (preset.icons.containerRadius - 4).clamp(6.0, 20.0),
+          ),
           side: BorderSide.none,
         ),
         labelStyle: textTheme.labelSmall?.copyWith(
@@ -656,7 +820,7 @@ class AppThemeBuilder {
         backgroundColor: colorScheme.surfaceContainerLow,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: BorderRadius.circular(preset.icons.cardRadius + 4),
           side: BorderSide(
             color: colorScheme.outlineVariant.withValues(alpha: 0.5),
           ),
@@ -668,7 +832,9 @@ class AppThemeBuilder {
           color: colorScheme.onSurface,
         ),
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(preset.icons.cardRadius),
+        ),
       ),
       dividerTheme: DividerThemeData(
         color: colorScheme.outlineVariant.withValues(alpha: 0.45),
@@ -681,7 +847,9 @@ class AppThemeBuilder {
       ),
       listTileTheme: ListTileThemeData(
         iconColor: colorScheme.primary,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(preset.icons.cardRadius),
+        ),
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       ),
       inputDecorationTheme: InputDecorationTheme(
@@ -692,27 +860,27 @@ class AppThemeBuilder {
           vertical: 16,
         ),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(preset.icons.cardRadius),
           borderSide: BorderSide(
             color: colorScheme.outlineVariant.withValues(alpha: 0.55),
           ),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(preset.icons.cardRadius),
           borderSide: BorderSide(
             color: colorScheme.outlineVariant.withValues(alpha: 0.55),
           ),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(preset.icons.cardRadius),
           borderSide: BorderSide(color: colorScheme.primary, width: 1.4),
         ),
         errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(preset.icons.cardRadius),
           borderSide: BorderSide(color: colorScheme.error),
         ),
         focusedErrorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(preset.icons.cardRadius),
           borderSide: BorderSide(color: colorScheme.error, width: 1.4),
         ),
         labelStyle: textTheme.bodyMedium?.copyWith(
@@ -729,7 +897,7 @@ class AppThemeBuilder {
           elevation: 0,
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(preset.icons.cardRadius),
           ),
           textStyle: textTheme.labelLarge,
         ),
@@ -742,7 +910,7 @@ class AppThemeBuilder {
           ),
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(preset.icons.cardRadius),
           ),
           textStyle: textTheme.labelLarge,
         ),
@@ -761,7 +929,9 @@ class AppThemeBuilder {
         backgroundColor: colorScheme.primary,
         foregroundColor: colorScheme.onPrimary,
         elevation: 0,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(preset.icons.cardRadius),
+        ),
       ),
       extensions: [tokens],
     );
@@ -773,23 +943,33 @@ class AppThemeBuilder {
     ColorScheme colorScheme,
   ) {
     final isDark = palette.brightness == Brightness.dark;
+    final isInfra = preset.id == AppThemePresetId.infraMonochrome;
     return AppThemeTokens(
       presetId: preset.id,
       presetLabel: preset.label,
       presetDescription: preset.description,
       codeFontFamily: preset.typography.codeFontFamily,
-      heroGradient: LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [
-          colorScheme.primary.withValues(alpha: isDark ? 0.34 : 0.18),
-          colorScheme.secondary.withValues(alpha: isDark ? 0.16 : 0.10),
-          colorScheme.tertiary.withValues(alpha: isDark ? 0.28 : 0.12),
-        ],
-      ),
-      mutedHigh: isDark ? 0.84 : 0.78,
-      mutedMedium: isDark ? 0.66 : 0.60,
-      mutedLow: isDark ? 0.42 : 0.38,
+      heroGradient: isInfra
+          ? LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                colorScheme.primary.withValues(alpha: isDark ? 0.14 : 0.10),
+                colorScheme.surface,
+              ],
+            )
+          : LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                colorScheme.primary.withValues(alpha: isDark ? 0.34 : 0.18),
+                colorScheme.secondary.withValues(alpha: isDark ? 0.16 : 0.10),
+                colorScheme.tertiary.withValues(alpha: isDark ? 0.28 : 0.12),
+              ],
+            ),
+      mutedHigh: isDark ? 0.92 : 0.85,
+      mutedMedium: isDark ? 0.76 : 0.68,
+      mutedLow: isDark ? 0.52 : 0.46,
       borderOpacity: isDark ? 0.42 : 0.35,
       strongBorderOpacity: isDark ? 0.62 : 0.52,
       iconContainerRadius: preset.icons.containerRadius,
@@ -808,6 +988,23 @@ class AppThemeBuilder {
       ).withValues(alpha: isDark ? 0.18 : 0.12),
       danger: colorScheme.error,
       dangerSurface: colorScheme.error.withValues(alpha: isDark ? 0.18 : 0.12),
+      glassBlurSigma: isInfra ? 14.0 : 0.0,
+      glassBorderGradient: isInfra
+          ? LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                colorScheme.primary.withValues(alpha: isDark ? 0.30 : 0.22),
+                colorScheme.primary.withValues(alpha: isDark ? 0.10 : 0.07),
+                Colors.transparent,
+              ],
+              stops: const [0.0, 0.45, 1.0],
+            )
+          : const LinearGradient(
+              colors: [Colors.transparent, Colors.transparent],
+            ),
+      glassCardOpacity: isInfra ? (isDark ? 0.82 : 0.90) : 1.0,
+      cardRadius: preset.icons.cardRadius,
     );
   }
 }
@@ -818,8 +1015,8 @@ extension AppThemeContextX on BuildContext {
   AppThemeTokens get appTheme =>
       Theme.of(this).extension<AppThemeTokens>() ??
       const AppThemeTokens(
-        presetId: AppThemePresetId.obsidianGraphite,
-        presetLabel: 'Obsidian Graphite',
+        presetId: AppThemePresetId.infraMonochrome,
+        presetLabel: 'Infra Monochrome',
         presetDescription: 'Default appearance tokens.',
         codeFontFamily: 'JetBrains Mono',
         heroGradient: LinearGradient(
@@ -840,6 +1037,7 @@ extension AppThemeContextX on BuildContext {
         infoSurface: Color(0x1F65C7FF),
         danger: Color(0xFFFF8B84),
         dangerSurface: Color(0x1FFF8B84),
+        cardRadius: 12,
       );
 
   TextStyle? codeTextStyle(
