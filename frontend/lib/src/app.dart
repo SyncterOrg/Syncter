@@ -3,11 +3,13 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/services.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'core/notifications/local_notification_service.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/appearance_settings.dart';
+import 'core/widgets/command_palette.dart';
 import 'core/widgets/desktop_title_bar.dart';
 import 'core/platform_detection.dart';
 import 'features/backup/application/backup_queue_controller.dart';
@@ -18,6 +20,7 @@ import 'features/setup/application/oauth_controller.dart';
 import 'features/setup/data/pending_oauth_session_service.dart';
 import 'features/settings/data/backup_defaults_service.dart';
 import 'features/settings/data/sync_preferences_service.dart';
+import 'features/settings/presentation/settings_screen.dart';
 import 'features/sync/data/mirrored_repository_sync_service.dart';
 import 'features/sync/data/synced_settings_sync_service.dart';
 
@@ -63,7 +66,7 @@ class MyApp extends ConsumerWidget {
 
         return framed;
       },
-      home: const AppRoot(),
+      home: const _KeyboardShell(child: AppRoot()),
     );
   }
 }
@@ -81,6 +84,216 @@ class _DesktopWindowChrome extends StatelessWidget {
         const DesktopTitleBar(),
         Expanded(child: child),
       ],
+    );
+  }
+}
+
+/// Wraps the entire app with a keyboard shortcut shell that intercepts
+/// Cmd/Ctrl+P for the command palette and other system-level shortcuts.
+class _KeyboardShell extends StatefulWidget {
+  const _KeyboardShell({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_KeyboardShell> createState() => _KeyboardShellState();
+}
+
+class _KeyboardShellState extends State<_KeyboardShell> {
+  void _openCommandPalette() {
+    final navigator = Navigator.of(context);
+    if (navigator.canPop()) {
+      final topRoute = ModalRoute.of(context);
+      if (topRoute?.settings.name == 'commandPalette') return;
+    }
+
+    Navigator.of(context).push(
+      PageRouteBuilder(
+        opaque: false,
+        barrierDismissible: true,
+        settings: const RouteSettings(name: 'commandPalette'),
+        pageBuilder: (_, _, _) => _buildPalette(context),
+        transitionsBuilder: (_, animation, _, child) {
+          return FadeTransition(opacity: animation, child: child);
+        },
+        transitionDuration: const Duration(milliseconds: 120),
+      ),
+    );
+  }
+
+  Widget _buildPalette(BuildContext context) {
+    return CommandPalette(
+      commands: [
+        PaletteCommand(
+          id: 'new-backup',
+          label: 'New Backup',
+          category: 'Backup',
+          icon: Icons.backup_rounded,
+          keywords: ['backup', 'snapshot', 'create'],
+          onInvoke: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const SetupScreen()),
+          ),
+        ),
+        PaletteCommand(
+          id: 'add-repository',
+          label: 'Add Repository',
+          category: 'Repository',
+          icon: Icons.add_circle_outline_rounded,
+          keywords: ['add', 'new', 'create', 'repo'],
+          onInvoke: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const SetupScreen()),
+          ),
+        ),
+        PaletteCommand(
+          id: 'refresh-dashboard',
+          label: 'Refresh Repositories',
+          category: 'Repository',
+          icon: Icons.refresh_rounded,
+          keywords: ['refresh', 'reload', 'sync'],
+          onInvoke: () {
+            Navigator.of(context).popUntil((route) => route.isFirst);
+          },
+        ),
+        PaletteCommand(
+          id: 'open-settings',
+          label: 'Open Settings',
+          category: 'Navigate',
+          icon: Icons.settings_rounded,
+          keywords: ['settings', 'preferences', 'config'],
+          onInvoke: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const SettingsScreen()),
+          ),
+        ),
+        PaletteCommand(
+          id: 'go-dashboard',
+          label: 'Go to Dashboard',
+          category: 'Navigate',
+          icon: Icons.dashboard_rounded,
+          keywords: ['home', 'dashboard', 'repos'],
+          onInvoke: () {
+            Navigator.of(context).popUntil((route) => route.isFirst);
+          },
+        ),
+        PaletteCommand(
+          id: 'sync-now',
+          label: 'Sync Now',
+          category: 'Sync',
+          icon: Icons.sync_rounded,
+          keywords: ['sync', 'push', 'pull', 'mirror'],
+          onInvoke: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const SettingsScreen()),
+          ),
+        ),
+        PaletteCommand(
+          id: 'logout',
+          label: 'Log Out',
+          category: 'Account',
+          icon: Icons.logout_rounded,
+          keywords: ['logout', 'sign out', 'disconnect'],
+          onInvoke: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const SettingsScreen()),
+          ),
+        ),
+        PaletteCommand(
+          id: 'dark-mode',
+          label: 'Switch to Dark Mode',
+          category: 'Appearance',
+          icon: Icons.dark_mode_rounded,
+          keywords: ['dark', 'theme', 'mode', 'appearance'],
+          onInvoke: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const SettingsScreen()),
+          ),
+        ),
+        PaletteCommand(
+          id: 'light-mode',
+          label: 'Switch to Light Mode',
+          category: 'Appearance',
+          icon: Icons.light_mode_rounded,
+          keywords: ['light', 'theme', 'mode', 'appearance'],
+          onInvoke: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const SettingsScreen()),
+          ),
+        ),
+        PaletteCommand(
+          id: 'restore',
+          label: 'Restore Snapshot',
+          category: 'Backup',
+          icon: Icons.restore_rounded,
+          keywords: ['restore', 'recover', 'extract'],
+          onInvoke: () {
+            Navigator.of(context).popUntil((route) => route.isFirst);
+          },
+        ),
+        PaletteCommand(
+          id: 'browse-snapshots',
+          label: 'Browse Snapshots',
+          category: 'Backup',
+          icon: Icons.folder_open_rounded,
+          keywords: ['browse', 'snapshot', 'files', 'explore'],
+          onInvoke: () {
+            Navigator.of(context).popUntil((route) => route.isFirst);
+          },
+        ),
+        PaletteCommand(
+          id: 'queue-panel',
+          label: 'View Backup Queue',
+          category: 'Backup',
+          icon: Icons.queue_rounded,
+          keywords: ['queue', 'jobs', 'running', 'pending'],
+          onInvoke: () {
+            Navigator.of(context).popUntil((route) => route.isFirst);
+          },
+        ),
+        PaletteCommand(
+          id: 'conflicts',
+          label: 'Review Sync Conflicts',
+          category: 'Sync',
+          icon: Icons.rule_folder_rounded,
+          keywords: ['conflict', 'merge', 'review', 'sync'],
+          onInvoke: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const SettingsScreen()),
+          ),
+        ),
+        PaletteCommand(
+          id: 'prune',
+          label: 'Prune Repository',
+          category: 'Repository',
+          icon: Icons.cleaning_services_rounded,
+          keywords: ['prune', 'clean', 'forget', 'remove'],
+          onInvoke: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const SettingsScreen()),
+          ),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!isDesktopPlatform()) return widget.child;
+
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyP, control: true): _openCommandPalette,
+        const SingleActivator(LogicalKeyboardKey.keyN, control: true): () {
+          Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const SetupScreen()),
+          );
+        },
+        const SingleActivator(LogicalKeyboardKey.keyR, control: true): () {
+          Navigator.of(context).popUntil((route) => route.isFirst);
+        },
+        const SingleActivator(LogicalKeyboardKey.comma, control: true): () {
+          Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const SettingsScreen()),
+          );
+        },
+      },
+      child: Focus(
+        autofocus: true,
+        canRequestFocus: true,
+        child: widget.child,
+      ),
     );
   }
 }

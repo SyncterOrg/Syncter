@@ -60,7 +60,7 @@ class DashboardScreen extends ConsumerWidget {
               foregroundColor: colorScheme.onSurface,
               flexibleSpace: FlexibleSpaceBar(
                 title: Text(
-                  'Hello, ${userAsync.value?.name ?? 'User'}!',
+                  'Hello, ${userAsync.value?.name ?? 'User'}',
                   style: theme.textTheme.titleLarge?.copyWith(
                     fontWeight: FontWeight.w700,
                     color: colorScheme.onSurface,

@@ -2,6 +2,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../theme/app_theme.dart';
@@ -144,23 +145,19 @@ class _MacTitleBarLayout extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        const SizedBox(width: 12),
-        // Traffic-light buttons.
+        // Traffic-light buttons — hit areas provide their own padding.
         _MacDot(
           color: _trafficLightRed(context),
           onPressed: () => windowManager.close(),
         ),
-        const SizedBox(width: 5),
         _MacDot(
           color: _trafficLightOrange(context),
           onPressed: () => windowManager.minimize(),
         ),
-        const SizedBox(width: 5),
         _MacDot(
           color: _trafficLightGreen(context),
           onPressed: onToggleMaximize,
         ),
-        const SizedBox(width: 12),
         // Branding — drag-to-move.
         Expanded(child: _DragBranding(onDoubleTap: onToggleMaximize)),
         const SizedBox(width: 12),
@@ -211,7 +208,7 @@ class _WinTitleBarLayout extends StatelessWidget {
 // Shared sub-widgets
 // ═══════════════════════════════════════════════════════════════════════════════
 
-/// macOS traffic-light dot.
+/// macOS traffic-light dot. Visual dot is 12×12px; hit area expanded to 44×44.
 class _MacDot extends StatelessWidget {
   const _MacDot({required this.color, required this.onPressed});
 
@@ -220,12 +217,18 @@ class _MacDot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onPressed,
-      child: Container(
-        width: 12,
-        height: 12,
-        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+    return SizedBox(
+      width: 44,
+      height: 44,
+      child: Center(
+        child: GestureDetector(
+          onTap: onPressed,
+          child: Container(
+            width: 12,
+            height: 12,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          ),
+        ),
       ),
     );
   }
@@ -301,11 +304,11 @@ class _AppBranding extends StatelessWidget {
         const SizedBox(width: 8),
         Text(
           'SYNCER',
-          style: TextStyle(
-            fontFamily: 'Inter',
+          style: GoogleFonts.getFont(
+            'Syne',
             fontSize: 13,
             fontWeight: FontWeight.w500,
-            letterSpacing: 0.08 * 13,
+            letterSpacing: 1.04,
             color: colorScheme.onSurface,
           ),
         ),

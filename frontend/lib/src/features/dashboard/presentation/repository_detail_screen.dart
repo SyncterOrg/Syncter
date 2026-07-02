@@ -226,6 +226,7 @@ class RepositoryDetailScreen extends ConsumerWidget {
         ),
       ),
       floatingActionButton: FloatingActionButton.extended(
+        tooltip: 'New Backup (⌘N)',
         onPressed: backupSupport.isAvailable
             ? () async {
                 await ref

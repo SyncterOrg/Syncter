@@ -1,0 +1,93 @@
+services:
+  minio:
+    image: minio/minio:latest
+    container_name: syncter-test-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 2s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  sftp:
+    build:
+      context: ./docker/sftp
+      dockerfile: Dockerfile
+    container_name: syncter-test-sftp
+    ports:
+      - "2222:22"
+    volumes:
+      - sftp_home:/home/backup-user
+    healthcheck:
+      test: ["CMD", "bash", "-c", "echo > /dev/tcp/localhost/22"]
+      interval: 2s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  webdav:
+    build:
+      context: ./docker/webdav
+      dockerfile: Dockerfile
+    container_name: syncter-test-webdav
+    ports:
+      - "8080:80"
+    volumes:
+      - webdav_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "-X", "PROPFIND", "-u", "webdav-user:webdav123", "http://localhost/"]
+      interval: 2s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  smb:
+    build:
+      context: ./docker/smb
+      dockerfile: Dockerfile
+    container_name: syncter-test-smb
+    ports:
+      - "445:445"
+      - "139:139"
+    volumes:
+      - smb_share:/share
+    healthcheck:
+      test: ["CMD", "smbclient", "-L", "//localhost/backup", "-U", "backup-user%backup123", "-p", "445"]
+      interval: 5s
+      timeout: 10s
+      retries: 15
+      start_period: 10s
+    cap_add:
+      - NET_ADMIN
+      - SYS_ADMIN
+
+  restserver:
+    image: restic/rest-server:latest
+    container_name: syncter-test-restserver
+    command: rest-server --no-auth --path /data --listen 0.0.0.0:8000
+    ports:
+      - "8000:8000"
+    volumes:
+      - restserver_data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:8000/"]
+      interval: 2s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+volumes:
+  minio_data:
+  sftp_home:
+  webdav_data:
+  smb_share:
+  restserver_data:

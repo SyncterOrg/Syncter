@@ -66,6 +66,7 @@ frontend/macos/Flutter/Flutter-Release.xcconfig
 frontend/macos/Flutter/ephemeral/
 
 # ─── IDE & OS artifacts ───────────────────────────────────────────────────────
+.commandcode/
 .idea/
 .vscode/
 *.iml

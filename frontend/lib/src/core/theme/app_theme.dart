@@ -26,18 +26,6 @@ class AppTypographyProfile {
         ? ThemeData.dark(useMaterial3: true).textTheme
         : ThemeData.light(useMaterial3: true).textTheme;
 
-    TextStyle? display(TextStyle? style, FontWeight weight, double spacing) {
-      if (style == null) return null;
-      return GoogleFonts.getFont(
-        displayFontFamily,
-        textStyle: style.copyWith(
-          fontWeight: weight,
-          letterSpacing: spacing,
-          height: 1.05,
-        ),
-      );
-    }
-
     TextStyle? body(TextStyle? style, FontWeight weight, double spacing) {
       if (style == null) return null;
       return GoogleFonts.getFont(
@@ -51,6 +39,27 @@ class AppTypographyProfile {
     }
 
     final dW = brandingUppercaseTracking ? FontWeight.w500 : FontWeight.w700;
+
+    // Dark mode compensation: light type on dark reads thinner and brighter.
+    // Bump body weight and add a touch of letter-spacing.
+    final isDark = brightness == Brightness.dark;
+    final bodyWeight = isDark ? FontWeight.w600 : FontWeight.w500;
+    final bodySpacing = isDark ? 0.02 : -0.1;
+
+    // Syne at display sizes — a geometric technical sans for headings.
+    // Tracked tighter because Syne's default spacing is generous.
+    TextStyle? display(TextStyle? style, FontWeight weight, double spacing) {
+      if (style == null) return null;
+      return GoogleFonts.getFont(
+        displayFontFamily,
+        textStyle: style.copyWith(
+          fontWeight: weight,
+          letterSpacing: spacing,
+          height: 1.08,
+        ),
+      );
+    }
+
     return base.copyWith(
       displayLarge: display(
         base.displayLarge,
@@ -82,16 +91,12 @@ class AppTypographyProfile {
         dW,
         brandingUppercaseTracking ? 1.0 : -0.5,
       ),
-      titleLarge: display(
-        base.titleLarge,
-        dW,
-        brandingUppercaseTracking ? 0.9 : -0.4,
-      ),
+      titleLarge: body(base.titleLarge, FontWeight.w700, -0.4),
       titleMedium: body(base.titleMedium, FontWeight.w700, -0.2),
       titleSmall: body(base.titleSmall, FontWeight.w700, -0.1),
-      bodyLarge: body(base.bodyLarge, FontWeight.w500, -0.1),
-      bodyMedium: body(base.bodyMedium, FontWeight.w500, -0.05),
-      bodySmall: body(base.bodySmall, FontWeight.w500, 0.0),
+      bodyLarge: body(base.bodyLarge, bodyWeight, bodySpacing),
+      bodyMedium: body(base.bodyMedium, bodyWeight, bodySpacing),
+      bodySmall: body(base.bodySmall, bodyWeight, bodySpacing),
       labelLarge: body(base.labelLarge, FontWeight.w700, 0.1),
       labelMedium: body(base.labelMedium, FontWeight.w700, 0.12),
       labelSmall: body(base.labelSmall, FontWeight.w700, 0.16),
@@ -434,10 +439,10 @@ class AppThemeCatalog {
       label: 'Syncter Midnight',
       description:
           'Near-black canvas with white-outline pill buttons and a deep-saturated '
-          'accent palette. Inter for display, JetBrains Mono for mono labels. '
+          'accent palette. Syne for display, Inter for body, JetBrains Mono for code. '
           'See DESIGN.md for the full token reference.',
       typography: const AppTypographyProfile(
-        displayFontFamily: 'Inter',
+        displayFontFamily: 'Syne',
         bodyFontFamily: 'Inter',
         codeFontFamily: 'JetBrains Mono',
       ),
@@ -510,6 +515,7 @@ class AppThemeBuilder {
       colorScheme: colorScheme,
       scaffoldBackgroundColor: colorScheme.surface,
       canvasColor: colorScheme.surface,
+      focusColor: colorScheme.primary.withValues(alpha: 0.25),
       splashFactory: InkRipple.splashFactory,
       textTheme: textTheme,
       primaryTextTheme: textTheme.apply(

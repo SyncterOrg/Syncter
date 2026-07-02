@@ -52,6 +52,8 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   bool _loadingTags = false;
   bool _submitting = false;
   bool _showSourceRequirement = false;
+  bool _showAdvanced = false;
+  int _currentStep = 0;
   RepositoryConfig? _resolvedRepository;
 
   static final RegExp _sizeValuePattern = RegExp(
@@ -555,382 +557,450 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     final theme = Theme.of(context);
     final appTheme = context.appTheme;
     final isLoading = _submitting;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('New Backup')),
+      body: Form(
+        key: _formKey,
+        autovalidateMode: AutovalidateMode.onUserInteraction,
+        child: Stepper(
+          currentStep: _currentStep,
+          onStepContinue: () {
+            if (_currentStep == 2 && !_showAdvanced) {
+              _submit();
+              return;
+            }
+            if (_currentStep == 0) {
+              final error = _validateSourceSelection();
+              if (error != null) {
+                setState(() => _showSourceRequirement = true);
+                return;
+              }
+            }
+            setState(() => _currentStep += 1);
+          },
+          onStepCancel: () {
+            if (_currentStep > 0) setState(() => _currentStep -= 1);
+          },
+          onStepTapped: (step) => setState(() => _currentStep = step),
+          controlsBuilder: (context, details) {
+            final isLast = _currentStep == 2 && !_showAdvanced;
+            return Padding(
+              padding: const EdgeInsets.only(top: 20),
+              child: Row(
+                children: [
+                  if (_currentStep == 2 && !_showAdvanced)
+                    TextButton(
+                      onPressed: () => setState(() => _showAdvanced = !_showAdvanced),
+                      child: Text(_showAdvanced ? 'Hide advanced' : 'Show advanced options'),
+                    ),
+                  const Spacer(),
+                  if (_currentStep > 0)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 12),
+                      child: OutlinedButton(
+                        onPressed: isLoading ? null : details.onStepCancel,
+                        child: const Text('Back'),
+                      ),
+                    ),
+                  FilledButton(
+                    onPressed: isLoading ? null : details.onStepContinue,
+                    child: isLoading
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : Text(isLast ? 'Add to Queue' : 'Continue'),
+                  ),
+                ],
+              ),
+            );
+          },
+          steps: _buildSteps(cs, theme, appTheme, isLoading),
+        ),
+      ),
+    );
+  }
+
+  List<Step> _buildSteps(
+    ColorScheme cs,
+    ThemeData theme,
+    AppThemeTokens appTheme,
+    bool isLoading,
+  ) {
     final inclusionSummary = _buildInclusionSummary();
     final effectiveExclusions = _buildEffectiveExclusionSummary();
     final snapshotBehavior = _buildSnapshotBehaviorSummary();
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('New Backup')),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Form(
-          key: _formKey,
-          autovalidateMode: AutovalidateMode.onUserInteraction,
+    final allSteps = <Step>[
+      Step(
+        title: const Text('Sources'),
+        subtitle: Text(
+          _sources.isNotEmpty
+              ? '${_sources.length} source${_sources.length == 1 ? '' : 's'}'
+              : 'Select paths',
+          style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: appTheme.mutedMedium)),
+        ),
+        isActive: _currentStep >= 0,
+        state: _currentStep > 0 ? StepState.complete : StepState.indexed,
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _SectionCard(
+              title: 'Backup sources',
+              subtitle: _usesBrowserUploadMode
+                  ? 'Pick one or more local files. They are uploaded from this browser session and backed up to the connected remote repository.'
+                  : 'Pick one or more folders to back up.',
+              titleAction: _InfoIconButton(
+                isOpen: _isInfoPanelOpen('sources'),
+                onPressed: () => _toggleInfoPanel('sources'),
+              ),
+              action: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  FilledButton.tonalIcon(
+                    onPressed: isLoading ? null : _addSource,
+                    icon: Icon(
+                      _usesBrowserUploadMode
+                          ? Icons.upload_file_rounded
+                          : Icons.add_rounded,
+                    ),
+                    label: Text(
+                      _usesBrowserUploadMode ? 'Add files' : 'Add folder',
+                    ),
+                  ),
+                  if (_usesBrowserUploadMode) ...[
+                    const SizedBox(width: 8),
+                    FilledButton.tonalIcon(
+                      onPressed: isLoading ? null : _addBrowserUploadFolder,
+                      icon: const Icon(Icons.drive_folder_upload_rounded),
+                      label: const Text('Add folder'),
+                    ),
+                  ],
+                ],
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  FormField<int>(
+                    key: _sourceFieldKey,
+                    initialValue: _sources.length,
+                    validator: (_) => _validateSourceSelection(),
+                    builder: (field) => const SizedBox.shrink(),
+                  ),
+                  if (_isInfoPanelOpen('sources')) ...[
+                    const SizedBox(height: 8),
+                    _InlineInfoNote(
+                      icon: _usesBrowserUploadMode
+                          ? Icons.cloud_upload_rounded
+                          : Icons.layers_outlined,
+                      title: _usesBrowserUploadMode
+                          ? 'Browser uploads'
+                          : 'Backup roots',
+                      message: _usesBrowserUploadMode
+                          ? 'Standalone web backups use uploaded local files via the WASM bridge.'
+                          : 'Add multiple folders when one snapshot should cover separate locations.',
+                    ),
+                  ],
+                  if (_showSourceRequirement) ...[
+                    const SizedBox(height: 8),
+                    _InlineInfoNote(
+                      icon: Icons.error_outline_rounded,
+                      title: 'Source required',
+                      message: _validateSourceSelection()!,
+                      tone: _InlineInfoTone.warning,
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  _ChipList(
+                    values: _sources,
+                    emptyLabel: _usesBrowserUploadMode
+                        ? 'No local files selected yet'
+                        : 'No source paths added yet',
+                    onDeleted: isLoading
+                        ? null
+                        : (value) => _usesBrowserUploadMode
+                              ? _removeBrowserUploadValue(value)
+                              : _removeValue(_sources, value),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            _SectionCard(
+              title: 'Tags',
+              subtitle: 'Select existing tags or create new ones.',
+              titleAction: _InfoIconButton(
+                isOpen: _isInfoPanelOpen('tags'),
+                onPressed: () => _toggleInfoPanel('tags'),
+              ),
+              action: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _loadingTags
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : IconButton(
+                          onPressed: isLoading
+                              ? null
+                              : () => _loadTagSuggestions(_passwordController.text),
+                          tooltip: 'Reload tag suggestions',
+                          icon: const Icon(Icons.refresh_rounded),
+                        ),
+                ],
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_isInfoPanelOpen('tags')) ...[
+                    const _InlineInfoNote(
+                      icon: Icons.sell_outlined,
+                      title: 'Tagging',
+                      message: 'Tags make it easier to filter snapshots later.',
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextFormField(
+                          controller: _tagController,
+                          enabled: !isLoading,
+                          validator: (value) => _validatePendingAddField(
+                            value,
+                            label: 'tag',
+                            actionLabel: 'Add',
+                            validateValue: _validateTagValue,
+                          ),
+                          textInputAction: TextInputAction.done,
+                          onFieldSubmitted: (_) => _tryAddTagValue(),
+                          decoration: InputDecoration(
+                            labelText: 'Tag',
+                            hintText: 'Select an existing tag or type a new one',
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            suffixIcon: PopupMenuButton<String>(
+                              tooltip: 'Choose existing tag',
+                              enabled: !isLoading && _availableTags.isNotEmpty,
+                              onSelected: _tryAddTagValue,
+                              itemBuilder: (context) {
+                                final sorted = _availableTags.toList()..sort(
+                                  (a, b) => a.toLowerCase().compareTo(b.toLowerCase()),
+                                );
+                                return sorted.map((tag) => PopupMenuItem<String>(
+                                  value: tag,
+                                  child: Text(tag),
+                                )).toList();
+                              },
+                              icon: const Icon(Icons.arrow_drop_down_rounded),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      FilledButton.tonal(
+                        onPressed: isLoading ? null : _tryAddTagValue,
+                        child: const Text('Add'),
+                      ),
+                    ],
+                  ),
+                  if (_selectedTags.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    _ChipList(
+                      values: _selectedTags,
+                      emptyLabel: 'No tags selected',
+                      onDeleted: isLoading
+                          ? null
+                          : (value) => _removeValue(_selectedTags, value),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+      Step(
+        title: const Text('Filters'),
+        subtitle: Text(
+          _excludePatterns.isEmpty && _excludePaths.isEmpty && _includePatterns.isEmpty
+              ? 'None'
+              : '${_includePatterns.length + _excludePatterns.length + _excludePaths.length} rule${_includePatterns.length + _excludePatterns.length + _excludePaths.length == 1 ? '' : 's'}',
+          style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: appTheme.mutedMedium)),
+        ),
+        isActive: _currentStep >= 1,
+        state: _currentStep > 1 ? StepState.complete : StepState.indexed,
+        content: _SectionCard(
+          title: 'Matching rules',
+          subtitle: 'Use restic-style patterns to narrow or exclude paths inside the selected sources.',
+          titleAction: _InfoIconButton(
+            isOpen: _isInfoPanelOpen('matching'),
+            onPressed: () => _toggleInfoPanel('matching'),
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // ── Header ────────────────────────────────────────────────────
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  gradient: appTheme.heroGradient,
-                  borderRadius: BorderRadius.circular(16),
+              if (_isInfoPanelOpen('matching')) ...[
+                const _InlineInfoNote(
+                  icon: Icons.rule_folder_outlined,
+                  title: 'Pattern behavior',
+                  message: 'Include rules keep matching paths and the folders needed to reach them. Exclude rules remove matches and their descendants. Use ** for recursive matches.',
                 ),
-                child: Row(
-                  children: [
-                    Icon(Icons.backup_rounded, size: 36, color: cs.primary),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Create Backup',
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            _resolvedRepository == null
-                                ? _usesBrowserUploadMode
-                                      ? 'Upload selected local files from this browser and back them up to the connected remote repository.'
-                                      : 'Build a backup set with multiple sources, filters, and tags.'
-                                : 'Target repository: ${_resolvedRepository!.name}',
-                            style: TextStyle(
-                              color: cs.onSurface.withValues(
-                                alpha: appTheme.mutedMedium,
-                              ),
-                              fontSize: 13,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+                const SizedBox(height: 12),
+              ],
+              _PatternEditor(
+                controller: _includePatternController,
+                label: 'Include patterns',
+                hintText: '/home/user/projects/** or !**/*.tmp',
+                values: _includePatterns,
+                enabled: !isLoading,
+                validator: (value) => _validatePendingAddField(
+                  value,
+                  label: 'include pattern',
+                  actionLabel: 'Add',
+                  validateValue: _validatePatternValue,
                 ),
+                onAdd: () => _tryAddControllerValue(
+                  _includePatterns,
+                  _includePatternController,
+                  _validatePatternValue,
+                ),
+                onDelete: (value) => _removeValue(_includePatterns, value),
               ),
-              const SizedBox(height: 24),
-
-              _SectionCard(
-                title: 'Included Paths',
-                subtitle: _usesBrowserUploadMode
-                    ? 'Pick one or more local files. They are uploaded from this browser session and backed up to the connected remote repository.'
-                    : 'Pick one or more folders to back up. Each path becomes a backup root.',
-                titleAction: _InfoIconButton(
-                  isOpen: _isInfoPanelOpen('sources'),
-                  onPressed: () => _toggleInfoPanel('sources'),
+              const SizedBox(height: 12),
+              _PatternEditor(
+                controller: _excludePatternController,
+                label: 'Exclude patterns',
+                hintText: '**/*.log or /home/user/cache/**',
+                values: _excludePatterns,
+                enabled: !isLoading,
+                validator: (value) => _validatePendingAddField(
+                  value,
+                  label: 'exclude pattern',
+                  actionLabel: 'Add',
+                  validateValue: _validatePatternValue,
                 ),
-                action: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    FilledButton.tonalIcon(
-                      onPressed: isLoading ? null : _addSource,
-                      icon: Icon(
-                        _usesBrowserUploadMode
-                            ? Icons.upload_file_rounded
-                            : Icons.add_rounded,
-                      ),
-                      label: Text(
-                        _usesBrowserUploadMode ? 'Add files' : 'Add folder',
-                      ),
-                    ),
-                    if (_usesBrowserUploadMode) ...[
-                      const SizedBox(width: 8),
-                      FilledButton.tonalIcon(
-                        onPressed: isLoading ? null : _addBrowserUploadFolder,
-                        icon: const Icon(Icons.drive_folder_upload_rounded),
-                        label: const Text('Add folder'),
-                      ),
-                    ],
-                  ],
+                onAdd: () => _tryAddControllerValue(
+                  _excludePatterns,
+                  _excludePatternController,
+                  _validatePatternValue,
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    FormField<int>(
-                      key: _sourceFieldKey,
-                      initialValue: _sources.length,
-                      validator: (_) => _validateSourceSelection(),
-                      builder: (field) {
-                        final hasSourceError = field.hasError;
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            if (hasSourceError && !_showSourceRequirement)
-                              const SizedBox.shrink(),
-                          ],
-                        );
-                      },
-                    ),
-                    if (_isInfoPanelOpen('sources')) ...[
-                      _InlineInfoNote(
-                        icon: _usesBrowserUploadMode
-                            ? Icons.cloud_upload_rounded
-                            : Icons.layers_outlined,
-                        title: _usesBrowserUploadMode
-                            ? 'Browser uploads'
-                            : 'Backup roots',
-                        message: _usesBrowserUploadMode
-                            ? 'Standalone web backups use uploaded local files and folders through the WASM bridge. Full snapshot restore is available as a browser download, while direct filesystem restores still require the native app.'
-                            : 'Add multiple folders when one snapshot should cover separate locations. Each selected path is backed up as its own root.',
-                      ),
-                      const SizedBox(height: 12),
-                    ],
-                    if (_showSourceRequirement) ...[
-                      _InlineInfoNote(
-                        icon: Icons.error_outline_rounded,
-                        title: 'Source required',
-                        message: _validateSourceSelection()!,
-                        tone: _InlineInfoTone.warning,
-                      ),
-                      const SizedBox(height: 12),
-                    ],
-                    _ChipList(
-                      values: _sources,
-                      emptyLabel: _usesBrowserUploadMode
-                          ? 'No local files selected yet.'
-                          : 'No source paths added yet.',
-                      onDeleted: isLoading
-                          ? null
-                          : (value) => _usesBrowserUploadMode
-                                ? _removeBrowserUploadValue(value)
-                                : _removeValue(_sources, value),
-                    ),
-                  ],
-                ),
+                onDelete: (value) => _removeValue(_excludePatterns, value),
               ),
-              const SizedBox(height: 16),
-
-              _SectionCard(
-                title: 'Tags',
-                subtitle:
-                    'Select existing tags or create new ones for this backup.',
-                titleAction: _InfoIconButton(
-                  isOpen: _isInfoPanelOpen('tags'),
-                  onPressed: () => _toggleInfoPanel('tags'),
-                ),
-                action: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _loadingTags
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : IconButton(
-                            onPressed: isLoading
-                                ? null
-                                : () => _loadTagSuggestions(
-                                    _passwordController.text,
-                                  ),
-                            tooltip: 'Reload tag suggestions',
-                            icon: const Icon(Icons.refresh_rounded),
-                          ),
-                  ],
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (_isInfoPanelOpen('tags')) ...[
-                      const _InlineInfoNote(
-                        icon: Icons.sell_outlined,
-                        title: 'Tagging',
-                        message:
-                            'Tags make it easier to filter snapshots later. You can reuse existing tags or create new ones directly here.',
-                      ),
-                      const SizedBox(height: 12),
-                    ],
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextFormField(
-                            controller: _tagController,
-                            enabled: !isLoading,
-                            validator: (value) => _validatePendingAddField(
-                              value,
-                              label: 'tag',
-                              actionLabel: 'Add',
-                              validateValue: _validateTagValue,
-                            ),
-                            textInputAction: TextInputAction.done,
-                            onFieldSubmitted: (_) => _tryAddTagValue(),
-                            decoration: InputDecoration(
-                              labelText: 'Tag',
-                              hintText:
-                                  'Select an existing tag or type a new one',
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              suffixIcon: PopupMenuButton<String>(
-                                tooltip: 'Choose existing tag',
-                                enabled:
-                                    !isLoading && _availableTags.isNotEmpty,
-                                onSelected: _tryAddTagValue,
-                                itemBuilder: (context) {
-                                  final sortedTags = _availableTags.toList()
-                                    ..sort(
-                                      (a, b) => a.toLowerCase().compareTo(
-                                        b.toLowerCase(),
-                                      ),
-                                    );
-                                  return sortedTags
-                                      .map(
-                                        (tag) => PopupMenuItem<String>(
-                                          value: tag,
-                                          child: Text(tag),
-                                        ),
-                                      )
-                                      .toList();
-                                },
-                                icon: const Icon(Icons.arrow_drop_down_rounded),
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        FilledButton.tonal(
-                          onPressed: isLoading ? null : _tryAddTagValue,
-                          child: const Text('Add'),
-                        ),
-                      ],
-                    ),
-                    if (_selectedTags.isNotEmpty) ...[
-                      const SizedBox(height: 12),
-                      _ChipList(
-                        values: _selectedTags,
-                        emptyLabel: 'No tags selected.',
-                        onDeleted: isLoading
-                            ? null
-                            : (value) => _removeValue(_selectedTags, value),
-                      ),
-                    ],
-                  ],
-                ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(child: Text('Excluded explicit paths', style: theme.textTheme.titleSmall)),
+                  TextButton.icon(
+                    onPressed: isLoading ? null : _addExcludeFolder,
+                    icon: const Icon(Icons.folder_off_rounded),
+                    label: const Text('Folder'),
+                  ),
+                  TextButton.icon(
+                    onPressed: isLoading ? null : _addExcludeFiles,
+                    icon: const Icon(Icons.note_add_rounded),
+                    label: const Text('Files'),
+                  ),
+                ],
               ),
-              const SizedBox(height: 16),
-
-              _SectionCard(
-                title: 'Matching Rules',
-                subtitle:
-                    'Use restic-style patterns to narrow or exclude paths inside the selected sources.',
-                titleAction: _InfoIconButton(
-                  isOpen: _isInfoPanelOpen('matching'),
-                  onPressed: () => _toggleInfoPanel('matching'),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (_isInfoPanelOpen('matching')) ...[
-                      const _InlineInfoNote(
-                        icon: Icons.rule_folder_outlined,
-                        title: 'Pattern behavior',
-                        message:
-                            'Include rules keep matching paths and the folders needed to reach them. Exclude rules remove matches and their descendants. Use ** for recursive matches.',
-                      ),
-                      const SizedBox(height: 16),
-                    ],
-                    _PatternEditor(
-                      controller: _includePatternController,
-                      label: 'Include patterns',
-                      hintText: '/home/user/projects/** or !**/*.tmp',
-                      values: _includePatterns,
-                      enabled: !isLoading,
-                      validator: (value) => _validatePendingAddField(
-                        value,
-                        label: 'include pattern',
-                        actionLabel: 'Add',
-                        validateValue: _validatePatternValue,
-                      ),
-                      onAdd: () => _tryAddControllerValue(
-                        _includePatterns,
-                        _includePatternController,
-                        _validatePatternValue,
-                      ),
-                      onDelete: (value) =>
-                          _removeValue(_includePatterns, value),
-                    ),
-                    const SizedBox(height: 16),
-                    _PatternEditor(
-                      controller: _excludePatternController,
-                      label: 'Exclude patterns',
-                      hintText: '**/*.log or /home/user/cache/**',
-                      values: _excludePatterns,
-                      enabled: !isLoading,
-                      validator: (value) => _validatePendingAddField(
-                        value,
-                        label: 'exclude pattern',
-                        actionLabel: 'Add',
-                        validateValue: _validatePatternValue,
-                      ),
-                      onAdd: () => _tryAddControllerValue(
-                        _excludePatterns,
-                        _excludePatternController,
-                        _validatePatternValue,
-                      ),
-                      onDelete: (value) =>
-                          _removeValue(_excludePatterns, value),
-                    ),
-                    const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Excluded explicit paths',
-                            style: theme.textTheme.titleSmall,
-                          ),
-                        ),
-                        TextButton.icon(
-                          onPressed: isLoading ? null : _addExcludeFolder,
-                          icon: const Icon(Icons.folder_off_rounded),
-                          label: const Text('Folder'),
-                        ),
-                        TextButton.icon(
-                          onPressed: isLoading ? null : _addExcludeFiles,
-                          icon: const Icon(Icons.note_add_rounded),
-                          label: const Text('Files'),
-                        ),
-                      ],
+              const SizedBox(height: 4),
+              _ChipList(
+                values: _excludePaths,
+                emptyLabel: 'No explicit exclusions added',
+                onDeleted: isLoading ? null : (value) => _removeValue(_excludePaths, value),
+              ),
+            ],
+          ),
+        ),
+      ),
+      Step(
+        title: const Text('Review'),
+        subtitle: Text(
+          'Password + summary',
+          style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: appTheme.mutedMedium)),
+        ),
+        isActive: _currentStep >= 2,
+        state: _currentStep > 2 ? StepState.complete : StepState.indexed,
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _SectionCard(
+              title: 'Summary',
+              subtitle: 'Review the exact scope that will apply when this job runs.',
+              titleAction: _InfoIconButton(
+                isOpen: _isInfoPanelOpen('filterSummary'),
+                onPressed: () => _toggleInfoPanel('filterSummary'),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_isInfoPanelOpen('filterSummary')) ...[
+                    const _InlineInfoNote(
+                      icon: Icons.preview_rounded,
+                      title: 'Pre-queue verification',
+                      message: 'This summary combines your source roots, include/exclude rules, and snapshot flags.',
+                      compact: true,
                     ),
                     const SizedBox(height: 8),
-                    _ChipList(
-                      values: _excludePaths,
-                      emptyLabel: 'No explicit exclusions added.',
-                      onDeleted: isLoading
-                          ? null
-                          : (value) => _removeValue(_excludePaths, value),
-                    ),
                   ],
+                  _SummaryGroup(title: 'Included scope', entries: inclusionSummary),
+                  const SizedBox(height: 10),
+                  _SummaryGroup(title: 'Effective exclusions', entries: effectiveExclusions, emptyLabel: 'No exclusions configured'),
+                  const SizedBox(height: 10),
+                  _SummaryGroup(title: 'Snapshot behavior', entries: snapshotBehavior),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            TextFormField(
+              controller: _passwordController,
+              obscureText: _obscurePassword,
+              enabled: !isLoading,
+              validator: (value) => _validateRequiredValue(value, 'Repository password'),
+              onChanged: (value) {
+                if (_availableTags.isEmpty && value.trim().isNotEmpty) {
+                  _loadTagSuggestions(value);
+                }
+              },
+              decoration: InputDecoration(
+                labelText: 'Repository password',
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                prefixIcon: const Icon(Icons.lock_outline),
+                suffixIcon: IconButton(
+                  icon: Icon(_obscurePassword ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+                  onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
                 ),
               ),
-              const SizedBox(height: 16),
-
+            ),
+            if (_showAdvanced) ...[
+              const SizedBox(height: 20),
               _SectionCard(
-                title: 'Advanced Options',
-                subtitle:
-                    'Fine-tune snapshot creation, filesystem boundaries, and exclusion markers.',
+                title: 'Advanced options',
+                subtitle: 'Fine-tune snapshot creation, filesystem boundaries, and exclusion markers.',
                 child: Column(
                   children: [
                     _OptionSwitchTile(
                       title: 'Skip snapshot if unchanged',
-                      subtitle:
-                          'Avoid creating a new snapshot when the latest matching snapshot has the same tree.',
-                      info:
-                          'This compares the current backup against the latest matching snapshot and avoids writing a duplicate snapshot when nothing changed.',
+                      subtitle: 'Avoid creating a new snapshot when nothing has changed.',
+                      info: 'Compares the current backup against the latest matching snapshot.',
                       infoVisible: _isInfoPanelOpen('skipIfUnchanged'),
                       value: _skipIfUnchanged,
                       enabled: !isLoading,
                       onToggleInfo: () => _toggleInfoPanel('skipIfUnchanged'),
-                      onChanged: (value) =>
-                          setState(() => _skipIfUnchanged = value),
+                      onChanged: (value) => setState(() => _skipIfUnchanged = value),
                     ),
                     _OptionSwitchTile(
                       title: 'Dry run',
-                      subtitle:
-                          'Test the backup configuration without writing a snapshot to the repository.',
-                      info:
-                          'Dry runs still scan files and validate your filters, but the repository stays in no-write mode so no snapshot is created.',
+                      subtitle: 'Test configuration without writing a snapshot.',
+                      info: 'Dry runs scan files and validate filters without writing to the repository.',
                       infoVisible: _isInfoPanelOpen('dryRun'),
                       value: _dryRun,
                       enabled: !isLoading,
@@ -939,50 +1009,40 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                     ),
                     _OptionSwitchTile(
                       title: 'Stay on one filesystem',
-                      subtitle:
-                          'Do not cross mount points when traversing the selected source paths.',
-                      info:
-                          'Use this when a source folder contains mounted drives or bind mounts that should not be included in the backup.',
+                      subtitle: 'Do not cross mount points when traversing source paths.',
+                      info: 'Use when a source folder contains mounted drives that should not be included.',
                       infoVisible: _isInfoPanelOpen('oneFileSystem'),
                       value: _oneFileSystem,
                       enabled: !isLoading,
                       onToggleInfo: () => _toggleInfoPanel('oneFileSystem'),
-                      onChanged: (value) =>
-                          setState(() => _oneFileSystem = value),
+                      onChanged: (value) => setState(() => _oneFileSystem = value),
                     ),
                     _OptionSwitchTile(
-                      title: 'Case-insensitive pattern matching',
-                      subtitle:
-                          'Apply include and exclude patterns without considering filename casing.',
-                      info:
-                          'This only affects pattern-based matching. Explicitly selected include and exclude paths remain exact.',
+                      title: 'Case-insensitive matching',
+                      subtitle: 'Apply patterns without considering filename casing.',
+                      info: 'Only affects pattern-based matching, not explicit paths.',
                       infoVisible: _isInfoPanelOpen('caseInsensitive'),
                       value: _caseInsensitiveMatch,
                       enabled: !isLoading,
                       onToggleInfo: () => _toggleInfoPanel('caseInsensitive'),
-                      onChanged: (value) =>
-                          setState(() => _caseInsensitiveMatch = value),
+                      onChanged: (value) => setState(() => _caseInsensitiveMatch = value),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 8),
                     DropdownButtonFormField<String>(
                       initialValue: _compression,
                       decoration: InputDecoration(
                         labelText: 'Compression',
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                         suffixIcon: _InfoIconButton(
                           isOpen: _isInfoPanelOpen('compression'),
                           onPressed: () => _toggleInfoPanel('compression'),
                         ),
                       ),
                       items: backupCompressionModes
-                          .map(
-                            (mode) => DropdownMenuItem<String>(
-                              value: mode,
-                              child: Text(backupCompressionLabel(mode)),
-                            ),
-                          )
+                          .map((mode) => DropdownMenuItem<String>(
+                                value: mode,
+                                child: Text(backupCompressionLabel(mode)),
+                              ))
                           .toList(),
                       onChanged: isLoading
                           ? null
@@ -992,16 +1052,15 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                             },
                     ),
                     if (_isInfoPanelOpen('compression')) ...[
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 8),
                       const _InlineInfoNote(
                         icon: Icons.compress_rounded,
                         title: 'Compression mode',
-                        message:
-                            'Applies to this backup run only. Auto is the default. Higher compression uses more CPU but can save storage space and upload bandwidth.',
+                        message: 'Higher compression uses more CPU but saves storage space.',
                         compact: true,
                       ),
                     ],
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 8),
                     TextFormField(
                       controller: _excludeLargerThanController,
                       enabled: !isLoading,
@@ -1009,9 +1068,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                       decoration: InputDecoration(
                         labelText: 'Exclude files larger than',
                         hintText: '10M, 500K, 2G',
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                         suffixIcon: _InfoIconButton(
                           isOpen: _isInfoPanelOpen('sizeFilter'),
                           onPressed: () => _toggleInfoPanel('sizeFilter'),
@@ -1019,16 +1076,15 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                       ),
                     ),
                     if (_isInfoPanelOpen('sizeFilter')) ...[
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 8),
                       const _InlineInfoNote(
                         icon: Icons.straighten_rounded,
                         title: 'Size filter',
-                        message:
-                            'Use restic byte suffixes like K, M, or G. Files larger than this threshold are skipped during backup.',
+                        message: 'Use restic byte suffixes. Files larger than this threshold are skipped.',
                         compact: true,
                       ),
                     ],
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 12),
                     _PatternEditor(
                       controller: _excludeIfPresentController,
                       label: 'Exclude if marker file is present',
@@ -1042,8 +1098,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                         validateValue: _validateMarkerFileValue,
                       ),
                       infoVisible: _isInfoPanelOpen('markerFiles'),
-                      infoMessage:
-                          'Marker files let you skip whole directories when a specific file exists inside them. Examples include CACHEDIR.TAG for cache folders or a custom file like .backup-ignore for generated data.',
+                      infoMessage: 'Marker files let you skip whole directories when a specific file exists inside them.',
                       infoTitle: 'Marker files',
                       onToggleInfo: () => _toggleInfoPanel('markerFiles'),
                       onAdd: () => _tryAddControllerValue(
@@ -1051,113 +1106,18 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                         _excludeIfPresentController,
                         _validateMarkerFileValue,
                       ),
-                      onDelete: (value) =>
-                          _removeValue(_excludeIfPresent, value),
+                      onDelete: (value) => _removeValue(_excludeIfPresent, value),
                     ),
                   ],
-                ),
-              ),
-              const SizedBox(height: 16),
-
-              _SectionCard(
-                title: 'Effective Filter Summary',
-                subtitle:
-                    'Review the exact scope and exclusions that will apply when this job runs.',
-                titleAction: _InfoIconButton(
-                  isOpen: _isInfoPanelOpen('filterSummary'),
-                  onPressed: () => _toggleInfoPanel('filterSummary'),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (_isInfoPanelOpen('filterSummary')) ...[
-                      const _InlineInfoNote(
-                        icon: Icons.preview_rounded,
-                        title: 'Pre-queue verification',
-                        message:
-                            'This summary combines your source roots, include rules, exclusion rules, and snapshot flags so you can confirm the effective backup shape before adding the job to the queue.',
-                        compact: true,
-                      ),
-                      const SizedBox(height: 12),
-                    ],
-                    _SummaryGroup(
-                      title: 'Included scope',
-                      entries: inclusionSummary,
-                    ),
-                    const SizedBox(height: 14),
-                    _SummaryGroup(
-                      title: 'Effective exclusions',
-                      entries: effectiveExclusions,
-                      emptyLabel:
-                          'No exclusions configured. All files under the selected scope remain eligible.',
-                    ),
-                    const SizedBox(height: 14),
-                    _SummaryGroup(
-                      title: 'Snapshot behavior',
-                      entries: snapshotBehavior,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-
-              // ── Password field ────────────────────────────────────────────
-              TextFormField(
-                controller: _passwordController,
-                obscureText: _obscurePassword,
-                enabled: !isLoading,
-                validator: (value) =>
-                    _validateRequiredValue(value, 'Repository password'),
-                onChanged: (value) {
-                  if (_availableTags.isEmpty && value.trim().isNotEmpty) {
-                    _loadTagSuggestions(value);
-                  }
-                },
-                decoration: InputDecoration(
-                  labelText: 'Repository Password',
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  prefixIcon: const Icon(Icons.lock_outline),
-                  suffixIcon: IconButton(
-                    icon: Icon(
-                      _obscurePassword
-                          ? Icons.visibility_off_outlined
-                          : Icons.visibility_outlined,
-                    ),
-                    onPressed: () =>
-                        setState(() => _obscurePassword = !_obscurePassword),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 32),
-
-              // ── Submit button ─────────────────────────────────────────────
-              FilledButton.icon(
-                onPressed: isLoading ? null : _submit,
-                icon: isLoading
-                    ? const SizedBox(
-                        height: 18,
-                        width: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : const Icon(Icons.queue_rounded),
-                label: Text(isLoading ? 'Adding to queue…' : 'Add To Queue'),
-                style: FilledButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
                 ),
               ),
             ],
-          ),
+          ],
         ),
       ),
-    );
+    ];
+
+    return allSteps;
   }
 }
 
