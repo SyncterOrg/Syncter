@@ -1,5 +1,8 @@
 # Syncter Storage Backend Integration Test Plan
 
+> **Status**: ✅ Phases 1–4 implemented (Infrastructure, Local, Docker backends, Adapter/Backend unit tests).
+> **Phases 5–7**: Optional real-account tests, FFI layer, advanced cases — documented here for future work.
+
 ## 1. Executive Summary
 
 **Problem**: The Syncter Go application layer (`go/`) has **zero tests** — no unit tests, no integration tests. The rclone-based storage backends (S3, SFTP, SMB, WebDAV, etc.) have never been validated against real or containerized service instances. Credentials, auth mechanisms, connection failures, and edge cases are untested.
@@ -53,30 +56,30 @@ go/tests/integration/
 ├── docker/
 │   ├── sftp/
 │   │   ├── Dockerfile           # SFTP server with password + key auth
-│   │   ├── ssh_host_rsa_key     # Generated host key
-│   │   ├── ssh_user_rsa_key     # User key for key auth tests
-│   │   └── ssh_user_rsa_key.pub
+│   │   └── sshd_config         # SSH daemon configuration
 │   ├── webdav/
-│   │   ├── Dockerfile           # nginx WebDAV server
-│   │   └── nginx.conf
+│   │   └── Dockerfile           # nginx WebDAV server
 │   └── smb/
 │       ├── Dockerfile           # Samba/SMB server
 │       └── smb.conf
 ├── helpers/
 │   ├── containers.go            # Container lifecycle management
 │   ├── rclone_config.go         # Dynamic rclone config for tests
-│   ├── mock_backend.go          # Fake fs.Fs implementations for OAuth backends
-│   └── fixtures.go              # Test data generation
+│   ├── fixtures.go              # Test data generation
+│   └── setup.go                 # Test suite setup / config
+├── suite.go                    # BackendTestSuite — shared test runner
 ├── service_test.go              # Common test runner / `TestMain`
 ├── backend_local_test.go        # Local filesystem backend tests
 ├── backend_s3_test.go           # S3/MinIO backend tests
 ├── backend_sftp_test.go         # SFTP backend tests (password + key)
 ├── backend_smb_test.go          # SMB backend tests
 ├── backend_webdav_test.go       # WebDAV backend tests
-├── backend_drive_mock_test.go   # Google Drive mock tests
-├── backend_onedrive_mock_test.go # OneDrive mock tests
-├── backend_dropbox_mock_test.go  # Dropbox mock tests
-├── adapter_test.go             # RESTAdapter unit/integration tests
+├── backend_optional_test.go     # Optional real-account backend tests (B2, Drive, OneDrive, Dropbox)
+└── adapter_test.go             # RESTAdapter unit/integration tests
+```
+
+**Not yet implemented** (future phases):
+```
 ├── ffi_adapter_test.go         # FFI export tests (RcloneConnect, RcloneInit, etc.)
 ├── concurrent_test.go          # Concurrent access tests
 ├── error_handling_test.go      # Error handling and recovery tests
@@ -1179,46 +1182,43 @@ Tests should output structured information for debugging:
 
 ## 13. Implementation Order
 
-### Phase 1: Infrastructure (No tests yet)
-1. Create `go/tests/integration/` directory structure
-2. Write `docker-compose.yml`
-3. Create SFTP Dockerfile, WebDAV Dockerfile, SMB Dockerfile
-4. Write `helpers/containers.go` (container lifecycle)
-5. Write `helpers/rclone_config.go` (config management)
-6. Write `helpers/optional_backends.go` (env-var backed optional test scaffolding)
-7. Test that `docker compose up` works and all services are healthy
+### ✅ Phase 1: Infrastructure (No tests yet)
+1. ✅ Create `go/tests/integration/` directory structure
+2. ✅ Write `docker-compose.yml`
+3. ✅ Create SFTP Dockerfile, WebDAV Dockerfile, SMB Dockerfile
+4. ✅ Write `helpers/containers.go` (container lifecycle)
+5. ✅ Write `helpers/rclone_config.go` (config management)
+6. ✅ Write `helpers/setup.go` (test suite setup / config)
+7. ✅ Test that `docker compose up` works and all services are healthy
 
-### Phase 2: Local Backend Tests (First pass)
-8. Write `backend_local_test.go` — all LCL-xxx tests (30 tests)
-9. Run and fix issues
-10. This validates the test harness and adapter works
+### ✅ Phase 2: Local Backend Tests (First pass)
+8. ✅ Write `backend_local_test.go` — all LCL-xxx tests (30 tests)
+9. ✅ Run and fix issues
+10. ✅ This validates the test harness and adapter works
 
-### Phase 3: Docker Backend Tests
-11. Write `backend_s3_test.go` — all S3-xxx tests (20 tests)
-12. Write `backend_sftp_test.go` — all FTP-xxx and FKEY-xxx tests (22 tests)
-13. Write `backend_webdav_test.go` — all DAV-xxx tests (13 tests)
-14. Write `backend_smb_test.go` — all SMB-xxx tests (9 tests)
-15. Run all, fix issues
+### ✅ Phase 3: Docker Backend Tests
+11. ✅ Write `backend_s3_test.go` — all S3-xxx tests (20 tests)
+12. ✅ Write `backend_sftp_test.go` — all FTP-xxx and FKEY-xxx tests (22 tests)
+13. ✅ Write `backend_webdav_test.go` — all DAV-xxx tests (13 tests)
+14. ✅ Write `backend_smb_test.go` — all SMB-xxx tests (9 tests)
+15. ✅ Run all, fix issues
 
-### Phase 4: Adapter/Backend Unit Tests
-16. Write `adapter_test.go` — all ADP-xxx tests (21 tests)
-17. Write backend interface compliance tests (BCK-xxx, 18 tests)
-18. This can use any Docker backend (MinIO is default)
+### ✅ Phase 4: Adapter/Backend Unit Tests
+16. ✅ Write `adapter_test.go` — all ADP-xxx tests (21 tests)
+17. ✅ Write backend interface compliance tests (BCK-xxx, 18 tests)
+18. ✅ This can use any Docker backend (MinIO is default)
 
-### Phase 5: Optional Real-Account Tests
-19. Write `backend_b2_test.go` — real B2 tests (7 tests, skipped-by-default)
-20. Write `backend_drive_test.go` — real Drive tests (7 tests, skipped-by-default)
-21. Write `backend_onedrive_test.go` — real OneDrive tests (5 tests, skipped-by-default)
-22. Write `backend_dropbox_test.go` — real Dropbox tests (5 tests, skipped-by-default)
+### ✅ Phase 5: Optional Real-Account Tests (consolidated)
+19. ✅ Write `backend_optional_test.go` — combined tests for B2, Drive, OneDrive, Dropbox (24 tests, skipped-by-default)
 
-### Phase 6: FFI Layer
-23. Set up CGo FFI test build infrastructure
-24. Write `ffi_adapter_test.go` — all FFI-xxx tests (36 tests)
+### ⬜ Phase 6: FFI Layer
+20. ⬜ Set up CGo FFI test build infrastructure
+21. ⬜ Write `ffi_adapter_test.go` — all FFI-xxx tests (36 tests)
 
-### Phase 7: Advanced Cases
-25. Write `concurrent_test.go` — CNC-xxx (7 tests)
-26. Write `error_handling_test.go` — ERR-xxx (15 tests)
-27. Write `performance_test.go` — PERF-xxx (8 tests)
+### ⬜ Phase 7: Advanced Cases
+22. ⬜ Write `concurrent_test.go` — CNC-xxx (7 tests)
+23. ⬜ Write `error_handling_test.go` — ERR-xxx (15 tests)
+24. ⬜ Write `performance_test.go` — PERF-xxx (8 tests)
 
 ---
 

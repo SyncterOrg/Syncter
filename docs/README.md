@@ -8,6 +8,7 @@ These docs describe the implementation that is currently in this repository.
 - [Build And Run](./build-and-run.md)
 - [Sync Server](./sync-server.md)
 - [Web Feature Report](./web-feature-report.md)
+- [Integration Test Plan](./integration-test-plan.md) — Docker-based backend integration tests (Phases 1–5 implemented, 6–7 planned)
 
 ## Archived material
 
