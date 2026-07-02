@@ -2977,6 +2977,875 @@ class RepositoryStatsRecordsCompanion
   }
 }
 
+class $SyncJobsTable extends SyncJobs with TableInfo<$SyncJobsTable, SyncJob> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SyncJobsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _repositoryIdMeta = const VerificationMeta(
+    'repositoryId',
+  );
+  @override
+  late final GeneratedColumn<String> repositoryId = GeneratedColumn<String>(
+    'repository_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _syncModeMeta = const VerificationMeta(
+    'syncMode',
+  );
+  @override
+  late final GeneratedColumn<String> syncMode = GeneratedColumn<String>(
+    'sync_mode',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('backup'),
+  );
+  static const VerificationMeta _triggerTypeMeta = const VerificationMeta(
+    'triggerType',
+  );
+  @override
+  late final GeneratedColumn<String> triggerType = GeneratedColumn<String>(
+    'trigger_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('manual'),
+  );
+  static const VerificationMeta _statusMeta = const VerificationMeta('status');
+  @override
+  late final GeneratedColumn<String> status = GeneratedColumn<String>(
+    'status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('queued'),
+  );
+  static const VerificationMeta _progressMeta = const VerificationMeta(
+    'progress',
+  );
+  @override
+  late final GeneratedColumn<double> progress = GeneratedColumn<double>(
+    'progress',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _filesCheckedMeta = const VerificationMeta(
+    'filesChecked',
+  );
+  @override
+  late final GeneratedColumn<int> filesChecked = GeneratedColumn<int>(
+    'files_checked',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _filesChangedMeta = const VerificationMeta(
+    'filesChanged',
+  );
+  @override
+  late final GeneratedColumn<int> filesChanged = GeneratedColumn<int>(
+    'files_changed',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _bytesTransferredMeta = const VerificationMeta(
+    'bytesTransferred',
+  );
+  @override
+  late final GeneratedColumn<int> bytesTransferred = GeneratedColumn<int>(
+    'bytes_transferred',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _snapshotIdMeta = const VerificationMeta(
+    'snapshotId',
+  );
+  @override
+  late final GeneratedColumn<String> snapshotId = GeneratedColumn<String>(
+    'snapshot_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _errorMessageMeta = const VerificationMeta(
+    'errorMessage',
+  );
+  @override
+  late final GeneratedColumn<String> errorMessage = GeneratedColumn<String>(
+    'error_message',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _retryCountMeta = const VerificationMeta(
+    'retryCount',
+  );
+  @override
+  late final GeneratedColumn<int> retryCount = GeneratedColumn<int>(
+    'retry_count',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _startedAtMeta = const VerificationMeta(
+    'startedAt',
+  );
+  @override
+  late final GeneratedColumn<int> startedAt = GeneratedColumn<int>(
+    'started_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _finishedAtMeta = const VerificationMeta(
+    'finishedAt',
+  );
+  @override
+  late final GeneratedColumn<int> finishedAt = GeneratedColumn<int>(
+    'finished_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<int> createdAt = GeneratedColumn<int>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    repositoryId,
+    syncMode,
+    triggerType,
+    status,
+    progress,
+    filesChecked,
+    filesChanged,
+    bytesTransferred,
+    snapshotId,
+    errorMessage,
+    retryCount,
+    startedAt,
+    finishedAt,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'sync_jobs';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SyncJob> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('repository_id')) {
+      context.handle(
+        _repositoryIdMeta,
+        repositoryId.isAcceptableOrUnknown(
+          data['repository_id']!,
+          _repositoryIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_repositoryIdMeta);
+    }
+    if (data.containsKey('sync_mode')) {
+      context.handle(
+        _syncModeMeta,
+        syncMode.isAcceptableOrUnknown(data['sync_mode']!, _syncModeMeta),
+      );
+    }
+    if (data.containsKey('trigger_type')) {
+      context.handle(
+        _triggerTypeMeta,
+        triggerType.isAcceptableOrUnknown(
+          data['trigger_type']!,
+          _triggerTypeMeta,
+        ),
+      );
+    }
+    if (data.containsKey('status')) {
+      context.handle(
+        _statusMeta,
+        status.isAcceptableOrUnknown(data['status']!, _statusMeta),
+      );
+    }
+    if (data.containsKey('progress')) {
+      context.handle(
+        _progressMeta,
+        progress.isAcceptableOrUnknown(data['progress']!, _progressMeta),
+      );
+    }
+    if (data.containsKey('files_checked')) {
+      context.handle(
+        _filesCheckedMeta,
+        filesChecked.isAcceptableOrUnknown(
+          data['files_checked']!,
+          _filesCheckedMeta,
+        ),
+      );
+    }
+    if (data.containsKey('files_changed')) {
+      context.handle(
+        _filesChangedMeta,
+        filesChanged.isAcceptableOrUnknown(
+          data['files_changed']!,
+          _filesChangedMeta,
+        ),
+      );
+    }
+    if (data.containsKey('bytes_transferred')) {
+      context.handle(
+        _bytesTransferredMeta,
+        bytesTransferred.isAcceptableOrUnknown(
+          data['bytes_transferred']!,
+          _bytesTransferredMeta,
+        ),
+      );
+    }
+    if (data.containsKey('snapshot_id')) {
+      context.handle(
+        _snapshotIdMeta,
+        snapshotId.isAcceptableOrUnknown(data['snapshot_id']!, _snapshotIdMeta),
+      );
+    }
+    if (data.containsKey('error_message')) {
+      context.handle(
+        _errorMessageMeta,
+        errorMessage.isAcceptableOrUnknown(
+          data['error_message']!,
+          _errorMessageMeta,
+        ),
+      );
+    }
+    if (data.containsKey('retry_count')) {
+      context.handle(
+        _retryCountMeta,
+        retryCount.isAcceptableOrUnknown(data['retry_count']!, _retryCountMeta),
+      );
+    }
+    if (data.containsKey('started_at')) {
+      context.handle(
+        _startedAtMeta,
+        startedAt.isAcceptableOrUnknown(data['started_at']!, _startedAtMeta),
+      );
+    }
+    if (data.containsKey('finished_at')) {
+      context.handle(
+        _finishedAtMeta,
+        finishedAt.isAcceptableOrUnknown(data['finished_at']!, _finishedAtMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  SyncJob map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SyncJob(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      repositoryId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}repository_id'],
+      )!,
+      syncMode: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sync_mode'],
+      )!,
+      triggerType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}trigger_type'],
+      )!,
+      status: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}status'],
+      )!,
+      progress: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}progress'],
+      )!,
+      filesChecked: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}files_checked'],
+      )!,
+      filesChanged: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}files_changed'],
+      )!,
+      bytesTransferred: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}bytes_transferred'],
+      )!,
+      snapshotId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}snapshot_id'],
+      ),
+      errorMessage: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}error_message'],
+      ),
+      retryCount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}retry_count'],
+      )!,
+      startedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}started_at'],
+      ),
+      finishedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}finished_at'],
+      ),
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $SyncJobsTable createAlias(String alias) {
+    return $SyncJobsTable(attachedDatabase, alias);
+  }
+}
+
+class SyncJob extends DataClass implements Insertable<SyncJob> {
+  final String id;
+  final String repositoryId;
+  final String syncMode;
+  final String triggerType;
+  final String status;
+  final double progress;
+  final int filesChecked;
+  final int filesChanged;
+  final int bytesTransferred;
+  final String? snapshotId;
+  final String? errorMessage;
+  final int retryCount;
+  final int? startedAt;
+  final int? finishedAt;
+  final int createdAt;
+  const SyncJob({
+    required this.id,
+    required this.repositoryId,
+    required this.syncMode,
+    required this.triggerType,
+    required this.status,
+    required this.progress,
+    required this.filesChecked,
+    required this.filesChanged,
+    required this.bytesTransferred,
+    this.snapshotId,
+    this.errorMessage,
+    required this.retryCount,
+    this.startedAt,
+    this.finishedAt,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['repository_id'] = Variable<String>(repositoryId);
+    map['sync_mode'] = Variable<String>(syncMode);
+    map['trigger_type'] = Variable<String>(triggerType);
+    map['status'] = Variable<String>(status);
+    map['progress'] = Variable<double>(progress);
+    map['files_checked'] = Variable<int>(filesChecked);
+    map['files_changed'] = Variable<int>(filesChanged);
+    map['bytes_transferred'] = Variable<int>(bytesTransferred);
+    if (!nullToAbsent || snapshotId != null) {
+      map['snapshot_id'] = Variable<String>(snapshotId);
+    }
+    if (!nullToAbsent || errorMessage != null) {
+      map['error_message'] = Variable<String>(errorMessage);
+    }
+    map['retry_count'] = Variable<int>(retryCount);
+    if (!nullToAbsent || startedAt != null) {
+      map['started_at'] = Variable<int>(startedAt);
+    }
+    if (!nullToAbsent || finishedAt != null) {
+      map['finished_at'] = Variable<int>(finishedAt);
+    }
+    map['created_at'] = Variable<int>(createdAt);
+    return map;
+  }
+
+  SyncJobsCompanion toCompanion(bool nullToAbsent) {
+    return SyncJobsCompanion(
+      id: Value(id),
+      repositoryId: Value(repositoryId),
+      syncMode: Value(syncMode),
+      triggerType: Value(triggerType),
+      status: Value(status),
+      progress: Value(progress),
+      filesChecked: Value(filesChecked),
+      filesChanged: Value(filesChanged),
+      bytesTransferred: Value(bytesTransferred),
+      snapshotId: snapshotId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(snapshotId),
+      errorMessage: errorMessage == null && nullToAbsent
+          ? const Value.absent()
+          : Value(errorMessage),
+      retryCount: Value(retryCount),
+      startedAt: startedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(startedAt),
+      finishedAt: finishedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(finishedAt),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory SyncJob.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SyncJob(
+      id: serializer.fromJson<String>(json['id']),
+      repositoryId: serializer.fromJson<String>(json['repositoryId']),
+      syncMode: serializer.fromJson<String>(json['syncMode']),
+      triggerType: serializer.fromJson<String>(json['triggerType']),
+      status: serializer.fromJson<String>(json['status']),
+      progress: serializer.fromJson<double>(json['progress']),
+      filesChecked: serializer.fromJson<int>(json['filesChecked']),
+      filesChanged: serializer.fromJson<int>(json['filesChanged']),
+      bytesTransferred: serializer.fromJson<int>(json['bytesTransferred']),
+      snapshotId: serializer.fromJson<String?>(json['snapshotId']),
+      errorMessage: serializer.fromJson<String?>(json['errorMessage']),
+      retryCount: serializer.fromJson<int>(json['retryCount']),
+      startedAt: serializer.fromJson<int?>(json['startedAt']),
+      finishedAt: serializer.fromJson<int?>(json['finishedAt']),
+      createdAt: serializer.fromJson<int>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'repositoryId': serializer.toJson<String>(repositoryId),
+      'syncMode': serializer.toJson<String>(syncMode),
+      'triggerType': serializer.toJson<String>(triggerType),
+      'status': serializer.toJson<String>(status),
+      'progress': serializer.toJson<double>(progress),
+      'filesChecked': serializer.toJson<int>(filesChecked),
+      'filesChanged': serializer.toJson<int>(filesChanged),
+      'bytesTransferred': serializer.toJson<int>(bytesTransferred),
+      'snapshotId': serializer.toJson<String?>(snapshotId),
+      'errorMessage': serializer.toJson<String?>(errorMessage),
+      'retryCount': serializer.toJson<int>(retryCount),
+      'startedAt': serializer.toJson<int?>(startedAt),
+      'finishedAt': serializer.toJson<int?>(finishedAt),
+      'createdAt': serializer.toJson<int>(createdAt),
+    };
+  }
+
+  SyncJob copyWith({
+    String? id,
+    String? repositoryId,
+    String? syncMode,
+    String? triggerType,
+    String? status,
+    double? progress,
+    int? filesChecked,
+    int? filesChanged,
+    int? bytesTransferred,
+    Value<String?> snapshotId = const Value.absent(),
+    Value<String?> errorMessage = const Value.absent(),
+    int? retryCount,
+    Value<int?> startedAt = const Value.absent(),
+    Value<int?> finishedAt = const Value.absent(),
+    int? createdAt,
+  }) => SyncJob(
+    id: id ?? this.id,
+    repositoryId: repositoryId ?? this.repositoryId,
+    syncMode: syncMode ?? this.syncMode,
+    triggerType: triggerType ?? this.triggerType,
+    status: status ?? this.status,
+    progress: progress ?? this.progress,
+    filesChecked: filesChecked ?? this.filesChecked,
+    filesChanged: filesChanged ?? this.filesChanged,
+    bytesTransferred: bytesTransferred ?? this.bytesTransferred,
+    snapshotId: snapshotId.present ? snapshotId.value : this.snapshotId,
+    errorMessage: errorMessage.present ? errorMessage.value : this.errorMessage,
+    retryCount: retryCount ?? this.retryCount,
+    startedAt: startedAt.present ? startedAt.value : this.startedAt,
+    finishedAt: finishedAt.present ? finishedAt.value : this.finishedAt,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  SyncJob copyWithCompanion(SyncJobsCompanion data) {
+    return SyncJob(
+      id: data.id.present ? data.id.value : this.id,
+      repositoryId: data.repositoryId.present
+          ? data.repositoryId.value
+          : this.repositoryId,
+      syncMode: data.syncMode.present ? data.syncMode.value : this.syncMode,
+      triggerType: data.triggerType.present
+          ? data.triggerType.value
+          : this.triggerType,
+      status: data.status.present ? data.status.value : this.status,
+      progress: data.progress.present ? data.progress.value : this.progress,
+      filesChecked: data.filesChecked.present
+          ? data.filesChecked.value
+          : this.filesChecked,
+      filesChanged: data.filesChanged.present
+          ? data.filesChanged.value
+          : this.filesChanged,
+      bytesTransferred: data.bytesTransferred.present
+          ? data.bytesTransferred.value
+          : this.bytesTransferred,
+      snapshotId: data.snapshotId.present
+          ? data.snapshotId.value
+          : this.snapshotId,
+      errorMessage: data.errorMessage.present
+          ? data.errorMessage.value
+          : this.errorMessage,
+      retryCount: data.retryCount.present
+          ? data.retryCount.value
+          : this.retryCount,
+      startedAt: data.startedAt.present ? data.startedAt.value : this.startedAt,
+      finishedAt: data.finishedAt.present
+          ? data.finishedAt.value
+          : this.finishedAt,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SyncJob(')
+          ..write('id: $id, ')
+          ..write('repositoryId: $repositoryId, ')
+          ..write('syncMode: $syncMode, ')
+          ..write('triggerType: $triggerType, ')
+          ..write('status: $status, ')
+          ..write('progress: $progress, ')
+          ..write('filesChecked: $filesChecked, ')
+          ..write('filesChanged: $filesChanged, ')
+          ..write('bytesTransferred: $bytesTransferred, ')
+          ..write('snapshotId: $snapshotId, ')
+          ..write('errorMessage: $errorMessage, ')
+          ..write('retryCount: $retryCount, ')
+          ..write('startedAt: $startedAt, ')
+          ..write('finishedAt: $finishedAt, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    repositoryId,
+    syncMode,
+    triggerType,
+    status,
+    progress,
+    filesChecked,
+    filesChanged,
+    bytesTransferred,
+    snapshotId,
+    errorMessage,
+    retryCount,
+    startedAt,
+    finishedAt,
+    createdAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SyncJob &&
+          other.id == this.id &&
+          other.repositoryId == this.repositoryId &&
+          other.syncMode == this.syncMode &&
+          other.triggerType == this.triggerType &&
+          other.status == this.status &&
+          other.progress == this.progress &&
+          other.filesChecked == this.filesChecked &&
+          other.filesChanged == this.filesChanged &&
+          other.bytesTransferred == this.bytesTransferred &&
+          other.snapshotId == this.snapshotId &&
+          other.errorMessage == this.errorMessage &&
+          other.retryCount == this.retryCount &&
+          other.startedAt == this.startedAt &&
+          other.finishedAt == this.finishedAt &&
+          other.createdAt == this.createdAt);
+}
+
+class SyncJobsCompanion extends UpdateCompanion<SyncJob> {
+  final Value<String> id;
+  final Value<String> repositoryId;
+  final Value<String> syncMode;
+  final Value<String> triggerType;
+  final Value<String> status;
+  final Value<double> progress;
+  final Value<int> filesChecked;
+  final Value<int> filesChanged;
+  final Value<int> bytesTransferred;
+  final Value<String?> snapshotId;
+  final Value<String?> errorMessage;
+  final Value<int> retryCount;
+  final Value<int?> startedAt;
+  final Value<int?> finishedAt;
+  final Value<int> createdAt;
+  final Value<int> rowid;
+  const SyncJobsCompanion({
+    this.id = const Value.absent(),
+    this.repositoryId = const Value.absent(),
+    this.syncMode = const Value.absent(),
+    this.triggerType = const Value.absent(),
+    this.status = const Value.absent(),
+    this.progress = const Value.absent(),
+    this.filesChecked = const Value.absent(),
+    this.filesChanged = const Value.absent(),
+    this.bytesTransferred = const Value.absent(),
+    this.snapshotId = const Value.absent(),
+    this.errorMessage = const Value.absent(),
+    this.retryCount = const Value.absent(),
+    this.startedAt = const Value.absent(),
+    this.finishedAt = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SyncJobsCompanion.insert({
+    required String id,
+    required String repositoryId,
+    this.syncMode = const Value.absent(),
+    this.triggerType = const Value.absent(),
+    this.status = const Value.absent(),
+    this.progress = const Value.absent(),
+    this.filesChecked = const Value.absent(),
+    this.filesChanged = const Value.absent(),
+    this.bytesTransferred = const Value.absent(),
+    this.snapshotId = const Value.absent(),
+    this.errorMessage = const Value.absent(),
+    this.retryCount = const Value.absent(),
+    this.startedAt = const Value.absent(),
+    this.finishedAt = const Value.absent(),
+    required int createdAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       repositoryId = Value(repositoryId),
+       createdAt = Value(createdAt);
+  static Insertable<SyncJob> custom({
+    Expression<String>? id,
+    Expression<String>? repositoryId,
+    Expression<String>? syncMode,
+    Expression<String>? triggerType,
+    Expression<String>? status,
+    Expression<double>? progress,
+    Expression<int>? filesChecked,
+    Expression<int>? filesChanged,
+    Expression<int>? bytesTransferred,
+    Expression<String>? snapshotId,
+    Expression<String>? errorMessage,
+    Expression<int>? retryCount,
+    Expression<int>? startedAt,
+    Expression<int>? finishedAt,
+    Expression<int>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (repositoryId != null) 'repository_id': repositoryId,
+      if (syncMode != null) 'sync_mode': syncMode,
+      if (triggerType != null) 'trigger_type': triggerType,
+      if (status != null) 'status': status,
+      if (progress != null) 'progress': progress,
+      if (filesChecked != null) 'files_checked': filesChecked,
+      if (filesChanged != null) 'files_changed': filesChanged,
+      if (bytesTransferred != null) 'bytes_transferred': bytesTransferred,
+      if (snapshotId != null) 'snapshot_id': snapshotId,
+      if (errorMessage != null) 'error_message': errorMessage,
+      if (retryCount != null) 'retry_count': retryCount,
+      if (startedAt != null) 'started_at': startedAt,
+      if (finishedAt != null) 'finished_at': finishedAt,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SyncJobsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? repositoryId,
+    Value<String>? syncMode,
+    Value<String>? triggerType,
+    Value<String>? status,
+    Value<double>? progress,
+    Value<int>? filesChecked,
+    Value<int>? filesChanged,
+    Value<int>? bytesTransferred,
+    Value<String?>? snapshotId,
+    Value<String?>? errorMessage,
+    Value<int>? retryCount,
+    Value<int?>? startedAt,
+    Value<int?>? finishedAt,
+    Value<int>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return SyncJobsCompanion(
+      id: id ?? this.id,
+      repositoryId: repositoryId ?? this.repositoryId,
+      syncMode: syncMode ?? this.syncMode,
+      triggerType: triggerType ?? this.triggerType,
+      status: status ?? this.status,
+      progress: progress ?? this.progress,
+      filesChecked: filesChecked ?? this.filesChecked,
+      filesChanged: filesChanged ?? this.filesChanged,
+      bytesTransferred: bytesTransferred ?? this.bytesTransferred,
+      snapshotId: snapshotId ?? this.snapshotId,
+      errorMessage: errorMessage ?? this.errorMessage,
+      retryCount: retryCount ?? this.retryCount,
+      startedAt: startedAt ?? this.startedAt,
+      finishedAt: finishedAt ?? this.finishedAt,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (repositoryId.present) {
+      map['repository_id'] = Variable<String>(repositoryId.value);
+    }
+    if (syncMode.present) {
+      map['sync_mode'] = Variable<String>(syncMode.value);
+    }
+    if (triggerType.present) {
+      map['trigger_type'] = Variable<String>(triggerType.value);
+    }
+    if (status.present) {
+      map['status'] = Variable<String>(status.value);
+    }
+    if (progress.present) {
+      map['progress'] = Variable<double>(progress.value);
+    }
+    if (filesChecked.present) {
+      map['files_checked'] = Variable<int>(filesChecked.value);
+    }
+    if (filesChanged.present) {
+      map['files_changed'] = Variable<int>(filesChanged.value);
+    }
+    if (bytesTransferred.present) {
+      map['bytes_transferred'] = Variable<int>(bytesTransferred.value);
+    }
+    if (snapshotId.present) {
+      map['snapshot_id'] = Variable<String>(snapshotId.value);
+    }
+    if (errorMessage.present) {
+      map['error_message'] = Variable<String>(errorMessage.value);
+    }
+    if (retryCount.present) {
+      map['retry_count'] = Variable<int>(retryCount.value);
+    }
+    if (startedAt.present) {
+      map['started_at'] = Variable<int>(startedAt.value);
+    }
+    if (finishedAt.present) {
+      map['finished_at'] = Variable<int>(finishedAt.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<int>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SyncJobsCompanion(')
+          ..write('id: $id, ')
+          ..write('repositoryId: $repositoryId, ')
+          ..write('syncMode: $syncMode, ')
+          ..write('triggerType: $triggerType, ')
+          ..write('status: $status, ')
+          ..write('progress: $progress, ')
+          ..write('filesChecked: $filesChecked, ')
+          ..write('filesChanged: $filesChanged, ')
+          ..write('bytesTransferred: $bytesTransferred, ')
+          ..write('snapshotId: $snapshotId, ')
+          ..write('errorMessage: $errorMessage, ')
+          ..write('retryCount: $retryCount, ')
+          ..write('startedAt: $startedAt, ')
+          ..write('finishedAt: $finishedAt, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -2991,6 +3860,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
       $SnapshotDirectoryTreesTable(this);
   late final $RepositoryStatsRecordsTable repositoryStatsRecords =
       $RepositoryStatsRecordsTable(this);
+  late final $SyncJobsTable syncJobs = $SyncJobsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -3003,6 +3873,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     snapshotDirectoryRecords,
     snapshotDirectoryTrees,
     repositoryStatsRecords,
+    syncJobs,
   ];
 }
 
@@ -4635,6 +5506,408 @@ typedef $$RepositoryStatsRecordsTableProcessedTableManager =
       RepositoryStatsRecord,
       PrefetchHooks Function()
     >;
+typedef $$SyncJobsTableCreateCompanionBuilder =
+    SyncJobsCompanion Function({
+      required String id,
+      required String repositoryId,
+      Value<String> syncMode,
+      Value<String> triggerType,
+      Value<String> status,
+      Value<double> progress,
+      Value<int> filesChecked,
+      Value<int> filesChanged,
+      Value<int> bytesTransferred,
+      Value<String?> snapshotId,
+      Value<String?> errorMessage,
+      Value<int> retryCount,
+      Value<int?> startedAt,
+      Value<int?> finishedAt,
+      required int createdAt,
+      Value<int> rowid,
+    });
+typedef $$SyncJobsTableUpdateCompanionBuilder =
+    SyncJobsCompanion Function({
+      Value<String> id,
+      Value<String> repositoryId,
+      Value<String> syncMode,
+      Value<String> triggerType,
+      Value<String> status,
+      Value<double> progress,
+      Value<int> filesChecked,
+      Value<int> filesChanged,
+      Value<int> bytesTransferred,
+      Value<String?> snapshotId,
+      Value<String?> errorMessage,
+      Value<int> retryCount,
+      Value<int?> startedAt,
+      Value<int?> finishedAt,
+      Value<int> createdAt,
+      Value<int> rowid,
+    });
+
+class $$SyncJobsTableFilterComposer
+    extends Composer<_$AppDatabase, $SyncJobsTable> {
+  $$SyncJobsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get repositoryId => $composableBuilder(
+    column: $table.repositoryId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get syncMode => $composableBuilder(
+    column: $table.syncMode,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get triggerType => $composableBuilder(
+    column: $table.triggerType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get progress => $composableBuilder(
+    column: $table.progress,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get filesChecked => $composableBuilder(
+    column: $table.filesChecked,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get filesChanged => $composableBuilder(
+    column: $table.filesChanged,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get bytesTransferred => $composableBuilder(
+    column: $table.bytesTransferred,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get snapshotId => $composableBuilder(
+    column: $table.snapshotId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get errorMessage => $composableBuilder(
+    column: $table.errorMessage,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get retryCount => $composableBuilder(
+    column: $table.retryCount,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get startedAt => $composableBuilder(
+    column: $table.startedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get finishedAt => $composableBuilder(
+    column: $table.finishedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$SyncJobsTableOrderingComposer
+    extends Composer<_$AppDatabase, $SyncJobsTable> {
+  $$SyncJobsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get repositoryId => $composableBuilder(
+    column: $table.repositoryId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get syncMode => $composableBuilder(
+    column: $table.syncMode,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get triggerType => $composableBuilder(
+    column: $table.triggerType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get progress => $composableBuilder(
+    column: $table.progress,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get filesChecked => $composableBuilder(
+    column: $table.filesChecked,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get filesChanged => $composableBuilder(
+    column: $table.filesChanged,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get bytesTransferred => $composableBuilder(
+    column: $table.bytesTransferred,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get snapshotId => $composableBuilder(
+    column: $table.snapshotId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get errorMessage => $composableBuilder(
+    column: $table.errorMessage,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get retryCount => $composableBuilder(
+    column: $table.retryCount,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get startedAt => $composableBuilder(
+    column: $table.startedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get finishedAt => $composableBuilder(
+    column: $table.finishedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$SyncJobsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SyncJobsTable> {
+  $$SyncJobsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get repositoryId => $composableBuilder(
+    column: $table.repositoryId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get syncMode =>
+      $composableBuilder(column: $table.syncMode, builder: (column) => column);
+
+  GeneratedColumn<String> get triggerType => $composableBuilder(
+    column: $table.triggerType,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => column);
+
+  GeneratedColumn<double> get progress =>
+      $composableBuilder(column: $table.progress, builder: (column) => column);
+
+  GeneratedColumn<int> get filesChecked => $composableBuilder(
+    column: $table.filesChecked,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get filesChanged => $composableBuilder(
+    column: $table.filesChanged,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get bytesTransferred => $composableBuilder(
+    column: $table.bytesTransferred,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get snapshotId => $composableBuilder(
+    column: $table.snapshotId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get errorMessage => $composableBuilder(
+    column: $table.errorMessage,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get retryCount => $composableBuilder(
+    column: $table.retryCount,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get startedAt =>
+      $composableBuilder(column: $table.startedAt, builder: (column) => column);
+
+  GeneratedColumn<int> get finishedAt => $composableBuilder(
+    column: $table.finishedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+}
+
+class $$SyncJobsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SyncJobsTable,
+          SyncJob,
+          $$SyncJobsTableFilterComposer,
+          $$SyncJobsTableOrderingComposer,
+          $$SyncJobsTableAnnotationComposer,
+          $$SyncJobsTableCreateCompanionBuilder,
+          $$SyncJobsTableUpdateCompanionBuilder,
+          (SyncJob, BaseReferences<_$AppDatabase, $SyncJobsTable, SyncJob>),
+          SyncJob,
+          PrefetchHooks Function()
+        > {
+  $$SyncJobsTableTableManager(_$AppDatabase db, $SyncJobsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SyncJobsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$SyncJobsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$SyncJobsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> repositoryId = const Value.absent(),
+                Value<String> syncMode = const Value.absent(),
+                Value<String> triggerType = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                Value<double> progress = const Value.absent(),
+                Value<int> filesChecked = const Value.absent(),
+                Value<int> filesChanged = const Value.absent(),
+                Value<int> bytesTransferred = const Value.absent(),
+                Value<String?> snapshotId = const Value.absent(),
+                Value<String?> errorMessage = const Value.absent(),
+                Value<int> retryCount = const Value.absent(),
+                Value<int?> startedAt = const Value.absent(),
+                Value<int?> finishedAt = const Value.absent(),
+                Value<int> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SyncJobsCompanion(
+                id: id,
+                repositoryId: repositoryId,
+                syncMode: syncMode,
+                triggerType: triggerType,
+                status: status,
+                progress: progress,
+                filesChecked: filesChecked,
+                filesChanged: filesChanged,
+                bytesTransferred: bytesTransferred,
+                snapshotId: snapshotId,
+                errorMessage: errorMessage,
+                retryCount: retryCount,
+                startedAt: startedAt,
+                finishedAt: finishedAt,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String repositoryId,
+                Value<String> syncMode = const Value.absent(),
+                Value<String> triggerType = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                Value<double> progress = const Value.absent(),
+                Value<int> filesChecked = const Value.absent(),
+                Value<int> filesChanged = const Value.absent(),
+                Value<int> bytesTransferred = const Value.absent(),
+                Value<String?> snapshotId = const Value.absent(),
+                Value<String?> errorMessage = const Value.absent(),
+                Value<int> retryCount = const Value.absent(),
+                Value<int?> startedAt = const Value.absent(),
+                Value<int?> finishedAt = const Value.absent(),
+                required int createdAt,
+                Value<int> rowid = const Value.absent(),
+              }) => SyncJobsCompanion.insert(
+                id: id,
+                repositoryId: repositoryId,
+                syncMode: syncMode,
+                triggerType: triggerType,
+                status: status,
+                progress: progress,
+                filesChecked: filesChecked,
+                filesChanged: filesChanged,
+                bytesTransferred: bytesTransferred,
+                snapshotId: snapshotId,
+                errorMessage: errorMessage,
+                retryCount: retryCount,
+                startedAt: startedAt,
+                finishedAt: finishedAt,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$SyncJobsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SyncJobsTable,
+      SyncJob,
+      $$SyncJobsTableFilterComposer,
+      $$SyncJobsTableOrderingComposer,
+      $$SyncJobsTableAnnotationComposer,
+      $$SyncJobsTableCreateCompanionBuilder,
+      $$SyncJobsTableUpdateCompanionBuilder,
+      (SyncJob, BaseReferences<_$AppDatabase, $SyncJobsTable, SyncJob>),
+      SyncJob,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -4665,4 +5938,6 @@ class $AppDatabaseManager {
         _db,
         _db.repositoryStatsRecords,
       );
+  $$SyncJobsTableTableManager get syncJobs =>
+      $$SyncJobsTableTableManager(_db, _db.syncJobs);
 }

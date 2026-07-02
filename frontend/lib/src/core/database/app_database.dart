@@ -110,6 +110,27 @@ class RepositoryStatsRecords extends Table {
   Set<Column<Object>> get primaryKey => {repositoryId};
 }
 
+class SyncJobs extends Table {
+  TextColumn get id => text()();
+  TextColumn get repositoryId => text()();
+  TextColumn get syncMode => text().withDefault(const Constant('backup'))();
+  TextColumn get triggerType => text().withDefault(const Constant('manual'))();
+  TextColumn get status => text().withDefault(const Constant('queued'))();
+  RealColumn get progress => real().withDefault(const Constant(0))();
+  IntColumn get filesChecked => integer().withDefault(const Constant(0))();
+  IntColumn get filesChanged => integer().withDefault(const Constant(0))();
+  IntColumn get bytesTransferred => integer().withDefault(const Constant(0))();
+  TextColumn get snapshotId => text().nullable()();
+  TextColumn get errorMessage => text().nullable()();
+  IntColumn get retryCount => integer().withDefault(const Constant(0))();
+  IntColumn get startedAt => integer().nullable()();
+  IntColumn get finishedAt => integer().nullable()();
+  IntColumn get createdAt => integer()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
 @DriftDatabase(
   tables: [
     Repositories,
@@ -119,13 +140,14 @@ class RepositoryStatsRecords extends Table {
     SnapshotDirectoryRecords,
     SnapshotDirectoryTrees,
     RepositoryStatsRecords,
+    SyncJobs,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(_openConnection());
 
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -212,6 +234,9 @@ class AppDatabase extends _$AppDatabase {
         await customStatement('DELETE FROM snapshot_directory_store');
         await customStatement('DELETE FROM snapshot_directory_tree_store');
         await customStatement('DELETE FROM repository_stats_store');
+      }
+      if (from < 8) {
+        await migrator.createTable(syncJobs);
       }
     },
   );

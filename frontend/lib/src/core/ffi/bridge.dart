@@ -1105,4 +1105,92 @@ class FFIBridge {
       malloc.free(configPtr);
     }
   }
+
+  // ── Sync operations (rclone sync/copy/bisync) ──
+
+  static Future<Map<String, dynamic>> rcloneSync({
+    required String sourcePath,
+    required String destPath,
+    bool deleteAtDest = true,
+    bool copyEmptyDirs = false,
+  }) async {
+    final requestJson = jsonEncode({
+      'source_path': sourcePath,
+      'dest_path': destPath,
+      'delete_mode': deleteAtDest ? 'delete' : 'keep',
+      'copy_empty_dirs': copyEmptyDirs,
+    });
+    return _callSyncFFI('RcloneSync', requestJson);
+  }
+
+  static Future<Map<String, dynamic>> rcloneCopy({
+    required String sourcePath,
+    required String destPath,
+    bool copyEmptyDirs = false,
+  }) async {
+    final requestJson = jsonEncode({
+      'source_path': sourcePath,
+      'dest_path': destPath,
+      'delete_mode': 'keep',
+      'copy_empty_dirs': copyEmptyDirs,
+    });
+    return _callSyncFFI('RcloneSync', requestJson);
+  }
+
+  static Future<Map<String, dynamic>> rcloneBisync({
+    required String path1,
+    required String path2,
+    String conflictResolve = 'newer',
+    bool dryRun = false,
+  }) async {
+    final requestJson = jsonEncode({
+      'path1': path1,
+      'path2': path2,
+      'conflict_resolve': conflictResolve,
+      'dry_run': dryRun,
+    });
+    return _callSyncFFI('RcloneBisync', requestJson);
+  }
+
+  static Future<Map<String, dynamic>> rcloneCheckRemote({
+    required String sourcePath,
+    required String destPath,
+  }) async {
+    final requestJson = jsonEncode({
+      'source_path': sourcePath,
+      'dest_path': destPath,
+    });
+    return _callSyncFFI('RcloneCheckRemote', requestJson);
+  }
+
+  static Map<String, dynamic> rcloneGetSyncProgress() {
+    try {
+      final lib = loadLibrary();
+      final fn = lib
+          .lookup<NativeFunction<Pointer<Utf8> Function()>>('RcloneGetSyncProgress')
+          .asFunction<Pointer<Utf8> Function()>();
+      return _decodeJsonResponse(fn());
+    } catch (e, st) {
+      _ffiLogError('RcloneGetSyncProgress', e, st);
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  static Map<String, dynamic> _callSyncFFI(String functionName, String inputJson) {
+    try {
+      final lib = loadLibrary();
+      final fn = lib
+          .lookup<NativeFunction<Pointer<Utf8> Function(Pointer<Utf8>)>>(functionName)
+          .asFunction<Pointer<Utf8> Function(Pointer<Utf8>)>();
+      final inputPtr = inputJson.toNativeUtf8();
+      try {
+        return _decodeJsonResponse(fn(inputPtr));
+      } finally {
+        malloc.free(inputPtr);
+      }
+    } catch (e, st) {
+      _ffiLogError(functionName, e, st);
+      return {'success': false, 'error': e.toString(), 'code': 'FFI_ERROR'};
+    }
+  }
 }
