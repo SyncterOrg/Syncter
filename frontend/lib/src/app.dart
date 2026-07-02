@@ -8,7 +8,8 @@ import 'package:window_manager/window_manager.dart';
 import 'core/notifications/local_notification_service.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/appearance_settings.dart';
-import 'core/widgets/desktop_titlebar.dart';
+import 'core/widgets/desktop_title_bar.dart';
+import 'core/platform_detection.dart';
 import 'features/backup/application/backup_queue_controller.dart';
 import 'features/dashboard/presentation/dashboard_screen.dart';
 import 'features/setup/presentation/setup_screen.dart';
@@ -19,32 +20,6 @@ import 'features/settings/data/backup_defaults_service.dart';
 import 'features/settings/data/sync_preferences_service.dart';
 import 'features/sync/data/mirrored_repository_sync_service.dart';
 import 'features/sync/data/synced_settings_sync_service.dart';
-
-// ---------------------------------------------------------------------------
-// Desktop-platform detection
-// ---------------------------------------------------------------------------
-
-bool _isDesktopPlatform() {
-  if (kIsWeb) return false;
-  switch (defaultTargetPlatform) {
-    case TargetPlatform.linux:
-    case TargetPlatform.macOS:
-    case TargetPlatform.windows:
-      return true;
-    default:
-      return false;
-  }
-}
-
-bool _usesVirtualWindowFrame() {
-  if (kIsWeb) return false;
-  return defaultTargetPlatform == TargetPlatform.windows;
-}
-
-bool _usesLinuxResizeFrame() {
-  if (kIsWeb) return false;
-  return defaultTargetPlatform == TargetPlatform.linux;
-}
 
 // ---------------------------------------------------------------------------
 
@@ -73,16 +48,16 @@ class MyApp extends ConsumerWidget {
       builder: (context, child) {
         final content = child ?? const SizedBox.shrink();
 
-        if (!_isDesktopPlatform()) {
+        if (!isDesktopPlatform()) {
           return content;
         }
 
         // Wrap every page with the custom title bar on desktop.
         Widget framed = _DesktopWindowChrome(child: content);
 
-        if (_usesVirtualWindowFrame()) {
+        if (usesVirtualWindowFrame()) {
           framed = VirtualWindowFrame(child: framed);
-        } else if (_usesLinuxResizeFrame()) {
+        } else if (usesLinuxResizeFrame()) {
           framed = DragToResizeArea(child: framed);
         }
 
@@ -103,7 +78,7 @@ class _DesktopWindowChrome extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        const DesktopTitleBar(title: 'Syncter'),
+        const DesktopTitleBar(),
         Expanded(child: child),
       ],
     );
@@ -121,18 +96,22 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
   bool? _hasRepos;
   bool _showSetupForOAuthResume = false;
   Timer? _periodicSyncTimer;
+  ProviderSubscription<AsyncValue<SyncPreferences>>?
+  _syncPreferencesSubscription;
   bool _syncInFlight = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _configureSyncListeners();
     unawaited(_initializeServices());
   }
 
   @override
   void dispose() {
     _periodicSyncTimer?.cancel();
+    _syncPreferencesSubscription?.close();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -147,7 +126,6 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
   Future<void> _initializeServices() async {
     ref.read(backupQueueControllerProvider.notifier);
     await ref.read(localNotificationServiceProvider).ensureInitialized();
-    _configureSyncListeners();
     await _resumePendingWebOAuthIfNeeded();
     final preferences = await ref
         .read(syncPreferencesServiceProvider)
@@ -160,16 +138,18 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
   }
 
   void _configureSyncListeners() {
-    ref.listen<AsyncValue<SyncPreferences>>(syncPreferencesControllerProvider, (
-      previous,
-      next,
-    ) {
-      final settings = next.asData?.value;
-      if (settings == null) {
-        return;
-      }
-      _configurePeriodicSync(settings);
-    });
+    _syncPreferencesSubscription?.close();
+    _syncPreferencesSubscription = ref
+        .listenManual<AsyncValue<SyncPreferences>>(
+          syncPreferencesControllerProvider,
+          (previous, next) {
+            final settings = next.asData?.value;
+            if (settings == null) {
+              return;
+            }
+            _configurePeriodicSync(settings);
+          },
+        );
   }
 
   void _configurePeriodicSync(SyncPreferences preferences) {

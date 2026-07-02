@@ -13,12 +13,6 @@ final repositoryMetadataStoreProvider = Provider<RepositoryMetadataStore>((
   return RepositoryMetadataStore(ref.watch(appDatabaseProvider));
 });
 
-@Deprecated('Use repositoryMetadataStoreProvider instead.')
-final repositoryMetadataCacheServiceProvider =
-    Provider<RepositoryMetadataStore>((ref) {
-      return ref.watch(repositoryMetadataStoreProvider);
-    });
-
 class StoredRepositorySnapshotData {
   final String repositoryId;
   final String snapshotIdsFingerprint;
@@ -41,9 +35,6 @@ class StoredRepositorySnapshotData {
     return currentTime.difference(lastValidatedAt) <= maxAge;
   }
 }
-
-@Deprecated('Use StoredRepositorySnapshotData instead.')
-typedef CachedRepositorySnapshotBundle = StoredRepositorySnapshotData;
 
 const _emptyDirectoryEntriesJson = '[]';
 
@@ -140,13 +131,6 @@ class RepositoryMetadataStore {
     }
   }
 
-  @Deprecated('Use getRepositorySnapshotData instead.')
-  Future<StoredRepositorySnapshotData?> getRepositorySnapshotCache(
-    String repositoryId,
-  ) {
-    return getRepositorySnapshotData(repositoryId);
-  }
-
   Future<void> upsertRepositorySnapshotData(
     String repositoryId,
     List<String> snapshotIds,
@@ -186,15 +170,6 @@ class RepositoryMetadataStore {
             lastValidatedAt: now,
           ),
         );
-  }
-
-  @Deprecated('Use upsertRepositorySnapshotData instead.')
-  Future<void> putRepositorySnapshotCache(
-    String repositoryId,
-    List<String> snapshotIds,
-    List<SnapshotSummary> summaries,
-  ) {
-    return upsertRepositorySnapshotData(repositoryId, snapshotIds, summaries);
   }
 
   /// Appends a single new snapshot to the store without a full re-fetch.
@@ -275,11 +250,6 @@ class RepositoryMetadataStore {
     await (_database.delete(
       _database.repositorySnapshotRecords,
     )..where((table) => table.repositoryId.equals(repositoryId))).go();
-  }
-
-  @Deprecated('Use removeRepositorySnapshotData instead.')
-  Future<void> invalidateRepositorySnapshotCache(String repositoryId) {
-    return removeRepositorySnapshotData(repositoryId);
   }
 
   Future<List<Map<String, dynamic>>?> readDirectoryEntries(

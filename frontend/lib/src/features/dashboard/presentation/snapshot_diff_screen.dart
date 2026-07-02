@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:syncter/src/features/dashboard/application/snapshot_version_controller.dart';
 
+import '../../../core/platform_detection.dart';
 import '../../../core/theme/app_theme.dart';
-import '../application/snapshot_version_controller.dart';
 import '../domain/diff_result.dart';
 import '../domain/repository_config.dart';
 import '../domain/snapshot_summary.dart';
@@ -19,6 +20,14 @@ class SnapshotDiffScreen extends ConsumerWidget {
     required this.snapshotNew,
   });
 
+  /// Returns a platform-aware app bar for this screen.
+  /// On desktop, returns `null` (the [DesktopTitleBar] replaces window chrome).
+  AppBar? _snapshotDiffAppBar(BuildContext context) {
+    if (isDesktopPlatform()) return null;
+
+    return AppBar(title: const Text('Snapshot Diff'));
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
@@ -33,7 +42,7 @@ class SnapshotDiffScreen extends ConsumerWidget {
     );
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Snapshot Diff')),
+      appBar: _snapshotDiffAppBar(context),
       body: diffAsync.when(
         data: (diff) => _DiffContent(
           diff: diff,

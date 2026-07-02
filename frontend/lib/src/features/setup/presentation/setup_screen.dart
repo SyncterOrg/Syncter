@@ -4,11 +4,12 @@ import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uuid/uuid.dart';
 import '../../../core/ffi/selected_repository_session.dart';
 import '../../../core/platform/repository_capabilities.dart';
+import '../../../core/platform_detection.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../dashboard/presentation/dashboard_screen.dart';
-import 'package:uuid/uuid.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../../core/ffi/repository.dart';
@@ -16,6 +17,7 @@ import '../application/oauth_controller.dart';
 import '../../auth/data/sync_client_service.dart';
 import '../../settings/data/sync_preferences_service.dart';
 import '../../sync/data/mirrored_repository_sync_service.dart';
+import 'brand_icons.dart';
 
 // ── Root screen ───────────────────────────────────────────────────────────────
 
@@ -34,10 +36,10 @@ class SetupScreen extends ConsumerStatefulWidget {
 }
 
 class _SetupScreenState extends ConsumerState<SetupScreen> {
-  String? _activeMode; // null | 'create' | 'connect'
   bool _handledOAuthCompletion = false;
   bool _startedReconnect = false;
 
+  @override
   @override
   void initState() {
     super.initState();
@@ -61,6 +63,37 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
             ),
       );
     });
+  }
+
+  Future<void> _showManualSetupSheet({
+    required bool isCreate,
+    String? presetBackend,
+  }) async {
+    final hostNavigator = Navigator.of(context);
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) {
+        return _ManualSetupSheet(
+          isCreate: isCreate,
+          presetBackend: presetBackend,
+          ref: ref,
+          onDone: () => Navigator.of(sheetContext).pop(),
+          onCompleted: () async {
+            Navigator.of(sheetContext).pop();
+            if (!mounted) {
+              return;
+            }
+            hostNavigator.pushReplacement(
+              MaterialPageRoute(builder: (_) => const DashboardScreen()),
+            );
+          },
+        );
+      },
+    );
   }
 
   @override
@@ -134,91 +167,170 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
 
     return CustomScrollView(
       slivers: [
-        // ── Hero ──────────────────────────────────────────────────────────
-        SliverAppBar(
-          expandedHeight: 160,
-          pinned: true,
-          backgroundColor: cs.surface,
-          surfaceTintColor: Colors.transparent,
-          flexibleSpace: FlexibleSpaceBar(
-            background: _HeroHeader(),
-            collapseMode: CollapseMode.parallax,
-          ),
-          title: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(5),
-                decoration: BoxDecoration(
-                  gradient: appTheme.heroGradient,
-                  borderRadius: BorderRadius.circular(7),
+        // ── Hero (mobile/web only) ────────────────────────────────────────
+        if (!isDesktopPlatform())
+          SliverAppBar(
+            expandedHeight: 160,
+            pinned: true,
+            backgroundColor: cs.surface,
+            surfaceTintColor: Colors.transparent,
+            flexibleSpace: FlexibleSpaceBar(
+              background: _HeroHeader(),
+              collapseMode: CollapseMode.parallax,
+            ),
+            title: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(5),
+                  decoration: BoxDecoration(
+                    gradient: appTheme.heroGradient,
+                    borderRadius: BorderRadius.circular(7),
+                  ),
+                  child: Icon(
+                    Icons.backup_rounded,
+                    color: cs.onPrimary,
+                    size: 16,
+                  ),
                 ),
-                child: Icon(
-                  Icons.backup_rounded,
-                  color: cs.onPrimary,
-                  size: 16,
+                const SizedBox(width: 8),
+                const Text(
+                  'Syncter',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 15,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              const Text(
-                'Syncter',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-              ),
-            ],
-          ),
-        ),
-
-        // ── Cloud providers ────────────────────────────────────────────────
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 24, 20, 14),
-            child: _SectionLabel(
-              icon: Icons.bolt_rounded,
-              label: 'Quick Connect',
-              description: 'One-click cloud storage setup',
+              ],
+            ),
+          )
+        else
+          // On desktop, show a subtle inline header instead.
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 4),
+              child: _DesktopSetupHeader(),
             ),
           ),
-        ),
-        SliverPadding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          sliver: SliverList(
-            delegate: SliverChildListDelegate([
-              _ProviderCard(
-                icon: Icons.drive_file_rename_outline_rounded,
-                iconColor: const Color(0xFF4285F4),
-                gradientColors: const [Color(0xFF4285F4), Color(0xFF34A853)],
-                title: 'Google Drive',
-                subtitle: 'Sign in with your Google account',
-                onConnect: () => _showProviderSheet(context, ref, 'google'),
-              ),
-              const SizedBox(height: 10),
-              _ProviderCard(
-                icon: Icons.cloud_queue_rounded,
-                iconColor: const Color(0xFF0078D4),
-                gradientColors: const [Color(0xFF0078D4), Color(0xFF00BCF2)],
-                title: 'Microsoft OneDrive',
-                subtitle: 'Sign in with your Microsoft account',
-                onConnect: () => _showProviderSheet(context, ref, 'onedrive'),
-              ),
-              const SizedBox(height: 10),
-              _ProviderCard(
-                icon: Icons.inventory_2_rounded,
-                iconColor: const Color(0xFF0061FF),
-                gradientColors: const [Color(0xFF0061FF), Color(0xFF3A8DFF)],
-                title: 'Dropbox',
-                subtitle: 'Sign in with your Dropbox account',
-                onConnect: () => _showProviderSheet(context, ref, 'dropbox'),
-              ),
-              const SizedBox(height: 10),
-              _ProviderCard(
-                icon: Icons.storage_rounded,
-                iconColor: const Color(0xFFF6821F),
-                gradientColors: const [Color(0xFFF6821F), Color(0xFFFF6B35)],
-                title: 'Cloudflare R2',
-                subtitle: 'S3-compatible object storage',
-                onConnect: () => _showProviderSheet(context, ref, 'cloudflare'),
-              ),
-            ]),
+
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+            child: _QuickConnectPanel(
+              oauthCards: [
+                _ProviderGridCard(
+                  brandIcon: const GoogleDriveIcon(size: 28),
+                  iconColor: const Color(0xFF4285F4),
+                  gradientColors: const [Color(0xFF4285F4), Color(0xFF34A853)],
+                  title: 'Google Drive',
+                  subtitle: 'Browser sign-in with folder picker.',
+                  badgeLabel: 'OAuth',
+                  ctaLabel: 'Sign in',
+                  onConnect: () => _showProviderSheet(context, ref, 'google'),
+                ),
+                _ProviderGridCard(
+                  brandIcon: const OneDriveIcon(size: 28),
+                  iconColor: const Color(0xFF0078D4),
+                  gradientColors: const [Color(0xFF0078D4), Color(0xFF00BCF2)],
+                  title: 'Microsoft OneDrive',
+                  subtitle: 'Microsoft account auth and folder selection.',
+                  badgeLabel: 'OAuth',
+                  ctaLabel: 'Sign in',
+                  onConnect: () => _showProviderSheet(context, ref, 'onedrive'),
+                ),
+                _ProviderGridCard(
+                  icon: Icons.inventory_2_rounded,
+                  iconColor: const Color(0xFF0061FF),
+                  gradientColors: const [Color(0xFF0061FF), Color(0xFF3A8DFF)],
+                  title: 'Dropbox',
+                  subtitle: 'Dropbox OAuth with guided folder setup.',
+                  badgeLabel: 'OAuth',
+                  ctaLabel: 'Sign in',
+                  onConnect: () => _showProviderSheet(context, ref, 'dropbox'),
+                ),
+              ],
+              objectStorageCards: [
+                _ProviderGridCard(
+                  icon: Icons.storage_rounded,
+                  iconColor: const Color(0xFFF6821F),
+                  gradientColors: const [Color(0xFFF6821F), Color(0xFFFF6B35)],
+                  title: 'Cloudflare R2',
+                  subtitle: 'Guided bucket flow using your Cloudflare token.',
+                  badgeLabel: 'Guided',
+                  ctaLabel: 'Open flow',
+                  onConnect: () =>
+                      _showProviderSheet(context, ref, 'cloudflare'),
+                ),
+                _ProviderGridCard(
+                  icon: Icons.cloud_outlined,
+                  iconColor: const Color(0xFF9327C4),
+                  gradientColors: const [Color(0xFF9327C4), Color(0xFFD439E0)],
+                  title: 'Backblaze B2',
+                  subtitle: 'Pre-fills the manual form for B2 credentials.',
+                  badgeLabel: 'Keys',
+                  ctaLabel: 'Open form',
+                  onConnect: () => _showManualSetupSheet(
+                    isCreate: false,
+                    presetBackend: 'b2',
+                  ),
+                ),
+                _ProviderGridCard(
+                  icon: Icons.dns_outlined,
+                  iconColor: const Color(0xFFF7B731),
+                  gradientColors: const [Color(0xFFF7B731), Color(0xFFFF8A21)],
+                  title: 'S3 Compatible',
+                  subtitle: 'Use AWS S3 or any compatible object endpoint.',
+                  badgeLabel: 'Keys',
+                  ctaLabel: 'Open form',
+                  onConnect: () => _showManualSetupSheet(
+                    isCreate: false,
+                    presetBackend: 's3',
+                  ),
+                ),
+              ],
+              selfHostedCards: [
+                _ProviderGridCard(
+                  icon: Icons.computer_rounded,
+                  iconColor: const Color(0xFF22C55E),
+                  gradientColors: const [Color(0xFF22C55E), Color(0xFF16A34A)],
+                  title: 'SFTP',
+                  subtitle:
+                      'Jump straight into the SSH-backed repository form.',
+                  badgeLabel: 'Manual',
+                  ctaLabel: 'Open form',
+                  onConnect: () => _showManualSetupSheet(
+                    isCreate: false,
+                    presetBackend: 'sftp',
+                  ),
+                ),
+                _ProviderGridCard(
+                  icon: Icons.lan_rounded,
+                  iconColor: const Color(0xFF3B82F6),
+                  gradientColors: const [Color(0xFF3B82F6), Color(0xFF6366F1)],
+                  title: 'SMB / CIFS',
+                  subtitle: 'Connect directly to a network share repository.',
+                  badgeLabel: 'Manual',
+                  ctaLabel: 'Open form',
+                  onConnect: () => _showManualSetupSheet(
+                    isCreate: false,
+                    presetBackend: 'smb',
+                  ),
+                ),
+                _ProviderGridCard(
+                  icon: Icons.web_rounded,
+                  iconColor: const Color(0xFF8B5CF6),
+                  gradientColors: const [Color(0xFF8B5CF6), Color(0xFF7C3AED)],
+                  title: 'WebDAV',
+                  subtitle: 'Use Nextcloud, SharePoint, or a generic endpoint.',
+                  badgeLabel: 'Manual',
+                  ctaLabel: 'Open form',
+                  onConnect: () => _showManualSetupSheet(
+                    isCreate: false,
+                    presetBackend: 'webdav',
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
 
@@ -247,58 +359,13 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
             ),
           ),
 
-        // Mode selector cards
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Row(
-              children: [
-                Expanded(
-                  child: _ModeCard(
-                    icon: Icons.add_circle_rounded,
-                    iconColor: const Color(0xFF22C55E),
-                    title: 'Create New',
-                    subtitle: 'Initialise a fresh repository',
-                    isSelected: _activeMode == 'create',
-                    onTap: () => setState(() {
-                      _activeMode = _activeMode == 'create' ? null : 'create';
-                    }),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _ModeCard(
-                    icon: Icons.link_rounded,
-                    iconColor: cs.primary,
-                    title: 'Connect',
-                    subtitle: 'Link existing repository',
-                    isSelected: _activeMode == 'connect',
-                    onTap: () => setState(() {
-                      _activeMode = _activeMode == 'connect' ? null : 'connect';
-                    }),
-                  ),
-                ),
-              ],
+            child: _ManualSetupLauncherPanel(
+              onCreate: () => _showManualSetupSheet(isCreate: true),
+              onConnect: () => _showManualSetupSheet(isCreate: false),
             ),
-          ),
-        ),
-
-        // Inline form (animated open/close)
-        SliverToBoxAdapter(
-          child: AnimatedSize(
-            duration: const Duration(milliseconds: 280),
-            curve: Curves.easeInOut,
-            child: _activeMode == null
-                ? const SizedBox.shrink()
-                : Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
-                    child: _ManualForm(
-                      key: ValueKey(_activeMode),
-                      isCreate: _activeMode == 'create',
-                      ref: ref,
-                      onDone: () => setState(() => _activeMode = null),
-                    ),
-                  ),
           ),
         ),
 
@@ -308,7 +375,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
   }
 }
 
-// ── Hero header ───────────────────────────────────────────────────────────────
+// ── Hero header (mobile/web) ─────────────────────────────────────────────────
 
 class _HeroHeader extends StatelessWidget {
   @override
@@ -371,6 +438,97 @@ class _HeroHeader extends StatelessWidget {
   }
 }
 
+// ── Desktop inline header (subtle glow, no heavy gradient) ────────────────────
+
+class _DesktopSetupHeader extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final appTheme = context.appTheme;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(appTheme.cardRadius + 2),
+        border: Border.all(
+          color: cs.outlineVariant.withValues(alpha: appTheme.borderOpacity),
+        ),
+      ),
+      child: Stack(
+        children: [
+          // Subtle radial glow (same pattern as _ProviderGridCard)
+          Positioned(
+            top: -28,
+            right: -20,
+            child: IgnorePointer(
+              child: Container(
+                width: 120,
+                height: 120,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      cs.primary.withValues(alpha: 0.15),
+                      cs.primary.withValues(alpha: 0.0),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: cs.primary.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: cs.primary.withValues(alpha: 0.20),
+                  ),
+                ),
+                child: Icon(
+                  Icons.backup_rounded,
+                  color: cs.primary,
+                  size: 24,
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'SYNCER',
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w500,
+                        letterSpacing: 0.08 * 20, // +8% tracking
+                        color: cs.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Encrypted backups, anywhere',
+                      style: TextStyle(
+                        color: cs.onSurface.withValues(
+                          alpha: appTheme.mutedMedium,
+                        ),
+                        fontSize: 13,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 // ── Section label ─────────────────────────────────────────────────────────────
 
 class _SectionLabel extends StatelessWidget {
@@ -420,22 +578,452 @@ class _SectionLabel extends StatelessWidget {
   }
 }
 
-// ── Provider card ─────────────────────────────────────────────────────────────
+// ── Quick connect panel ───────────────────────────────────────────────────────
 
-class _ProviderCard extends StatelessWidget {
+class _QuickConnectPanel extends StatelessWidget {
+  final List<Widget> oauthCards;
+  final List<Widget> objectStorageCards;
+  final List<Widget> selfHostedCards;
+
+  const _QuickConnectPanel({
+    required this.oauthCards,
+    required this.objectStorageCards,
+    required this.selfHostedCards,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final appTheme = context.appTheme;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _SectionLabel(
+          icon: Icons.bolt_rounded,
+          label: 'Quick Connect',
+          description: 'Pick a provider and land in the right flow immediately',
+        ),
+        const SizedBox(height: 14),
+        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(appTheme.cardRadius + 4),
+            border: Border.all(
+              color: cs.outlineVariant.withValues(
+                alpha: appTheme.borderOpacity,
+              ),
+            ),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                cs.primary.withValues(alpha: 0.12),
+                cs.surfaceContainerLow,
+              ],
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Guided cloud setup without the clutter.',
+                style: Theme.of(
+                  context,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'OAuth providers open browser sign-in. Infrastructure backends jump straight to a pre-filled manual form below.',
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.45,
+                  color: cs.onSurface.withValues(alpha: 0.7),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: const [
+                  _QuickConnectTag(
+                    icon: Icons.login_rounded,
+                    label: 'OAuth sign-in',
+                  ),
+                  _QuickConnectTag(
+                    icon: Icons.key_rounded,
+                    label: 'API-key flows',
+                  ),
+                  _QuickConnectTag(
+                    icon: Icons.router_rounded,
+                    label: 'Self-hosted endpoints',
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        _QuickConnectGroup(
+          icon: Icons.cloud_done_rounded,
+          title: 'Cloud Accounts',
+          description:
+              'Google Drive, OneDrive, and Dropbox with folder pickers.',
+          children: oauthCards,
+        ),
+        const SizedBox(height: 12),
+        _QuickConnectGroup(
+          icon: Icons.storage_rounded,
+          title: 'Object Storage',
+          description:
+              'R2 guided setup plus direct B2 and S3-compatible forms.',
+          children: objectStorageCards,
+        ),
+        const SizedBox(height: 12),
+        _QuickConnectGroup(
+          icon: Icons.apartment_rounded,
+          title: 'Self-Hosted Endpoints',
+          description: 'Open the exact manual flow for SFTP, SMB, or WebDAV.',
+          children: selfHostedCards,
+        ),
+      ],
+    );
+  }
+}
+
+class _QuickConnectTag extends StatelessWidget {
   final IconData icon;
+  final String label;
+
+  const _QuickConnectTag({required this.icon, required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: cs.surface.withValues(alpha: 0.72),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: cs.outlineVariant),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: cs.primary),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: cs.onSurface.withValues(alpha: 0.8),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _QuickConnectGroup extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String description;
+  final List<Widget> children;
+
+  const _QuickConnectGroup({
+    required this.icon,
+    required this.title,
+    required this.description,
+    required this.children,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final appTheme = context.appTheme;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(appTheme.cardRadius + 2),
+        border: Border.all(
+          color: cs.outlineVariant.withValues(alpha: appTheme.borderOpacity),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(9),
+                decoration: BoxDecoration(
+                  color: cs.primary.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(icon, size: 18, color: cs.primary),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      description,
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.4,
+                        color: cs.onSurface.withValues(alpha: 0.62),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              const spacing = 12.0;
+              final columnCount = constraints.maxWidth >= 760 ? 2 : 1;
+              final cardWidth = columnCount == 1
+                  ? constraints.maxWidth
+                  : (constraints.maxWidth - spacing) / 2;
+
+              return Wrap(
+                spacing: spacing,
+                runSpacing: spacing,
+                children: [
+                  for (final child in children)
+                    SizedBox(width: cardWidth, child: child),
+                ],
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Provider grid card ────────────────────────────────────────────────────────
+
+class _ProviderGridCard extends StatelessWidget {
+  final IconData? icon;
+  final Widget? brandIcon;
   final Color iconColor;
   final List<Color> gradientColors;
   final String title;
   final String subtitle;
+  final String badgeLabel;
+  final String ctaLabel;
   final VoidCallback onConnect;
 
-  const _ProviderCard({
-    required this.icon,
+  const _ProviderGridCard({
+    this.icon,
+    this.brandIcon,
     required this.iconColor,
     required this.gradientColors,
     required this.title,
     required this.subtitle,
+    required this.badgeLabel,
+    this.ctaLabel = 'Continue',
+    required this.onConnect,
+  }) : assert(
+         icon != null || brandIcon != null,
+         'Either icon or brandIcon must be provided',
+       );
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final appTheme = context.appTheme;
+
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(appTheme.cardRadius - 2),
+      child: InkWell(
+        onTap: onConnect,
+        borderRadius: BorderRadius.circular(appTheme.cardRadius - 2),
+        child: Ink(
+          decoration: BoxDecoration(
+            color: cs.surfaceContainer,
+            borderRadius: BorderRadius.circular(appTheme.cardRadius - 2),
+            border: Border.all(
+              color: cs.outlineVariant.withValues(
+                alpha: appTheme.borderOpacity,
+              ),
+            ),
+          ),
+          child: Stack(
+            children: [
+              Positioned(
+                top: -28,
+                right: -20,
+                child: IgnorePointer(
+                  child: Container(
+                    width: 110,
+                    height: 110,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: RadialGradient(
+                        colors: [
+                          gradientColors.first.withValues(alpha: 0.22),
+                          gradientColors.last.withValues(alpha: 0.02),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                top: 12,
+                left: 16,
+                right: 16,
+                child: Container(
+                  height: 3,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(999),
+                    gradient: LinearGradient(colors: gradientColors),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 20, 16, 16),
+                child: SizedBox(
+                  height: 156,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 46,
+                            height: 46,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(14),
+                              gradient: LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: [
+                                  gradientColors.first.withValues(alpha: 0.22),
+                                  gradientColors.last.withValues(alpha: 0.10),
+                                ],
+                              ),
+                              border: Border.all(
+                                color: iconColor.withValues(alpha: 0.24),
+                              ),
+                            ),
+                            child: Center(
+                              child:
+                                  brandIcon ??
+                                  Icon(icon, color: iconColor, size: 22),
+                            ),
+                          ),
+                          const Spacer(),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: cs.surface.withValues(alpha: 0.82),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(color: cs.outlineVariant),
+                            ),
+                            child: Text(
+                              badgeLabel,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: cs.onSurface.withValues(alpha: 0.72),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      Text(
+                        title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          height: 1.15,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        subtitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: cs.onSurface.withValues(alpha: 0.64),
+                          fontSize: 12,
+                          height: 1.4,
+                        ),
+                      ),
+                      const Spacer(),
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 7,
+                            ),
+                            decoration: BoxDecoration(
+                              color: iconColor.withValues(alpha: 0.10),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              ctaLabel,
+                              style: TextStyle(
+                                color: iconColor,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          const Spacer(),
+                          Icon(
+                            Icons.arrow_forward_rounded,
+                            size: 18,
+                            color: cs.onSurface.withValues(alpha: 0.42),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── Manual setup launcher ─────────────────────────────────────────────────────
+
+class _ManualSetupLauncherPanel extends StatelessWidget {
+  final VoidCallback onCreate;
+  final VoidCallback onConnect;
+
+  const _ManualSetupLauncherPanel({
+    required this.onCreate,
     required this.onConnect,
   });
 
@@ -443,63 +1031,348 @@ class _ProviderCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final appTheme = context.appTheme;
-    return Material(
-      color: cs.surfaceContainer,
-      borderRadius: BorderRadius.circular(16),
-      child: InkWell(
-        onTap: onConnect,
-        borderRadius: BorderRadius.circular(16),
-        child: Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: cs.outlineVariant),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          child: Row(
+
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainer,
+        borderRadius: BorderRadius.circular(appTheme.cardRadius + 4),
+        border: Border.all(
+          color: cs.outlineVariant.withValues(alpha: appTheme.borderOpacity),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
               Container(
-                width: 48,
-                height: 48,
+                padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: iconColor.withValues(
-                    alpha: appTheme.iconContainerOpacity,
-                  ),
-                  borderRadius: BorderRadius.circular(
-                    appTheme.iconContainerRadius,
-                  ),
+                  color: cs.primary.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(14),
                 ),
-                child: Icon(icon, color: iconColor, size: 24),
+                child: Icon(Icons.tune_rounded, size: 18, color: cs.primary),
               ),
-              const SizedBox(width: 14),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      title,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w600,
-                        fontSize: 15,
+                      'Guided Manual Setup',
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
+                    const SizedBox(height: 2),
                     Text(
-                      subtitle,
+                      'Open a focused sheet for create or connect flows without crowding the setup page.',
                       style: TextStyle(
-                        color: cs.onSurface.withValues(alpha: 0.55),
-                        fontSize: 13,
+                        fontSize: 12,
+                        height: 1.4,
+                        color: cs.onSurface.withValues(alpha: 0.62),
                       ),
                     ),
                   ],
                 ),
               ),
-              Icon(
-                Icons.arrow_forward_ios_rounded,
-                size: 14,
-                color: cs.onSurface.withValues(alpha: 0.35),
+            ],
+          ),
+          const SizedBox(height: 16),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              const spacing = 12.0;
+              final stacked = constraints.maxWidth < 560;
+              final itemWidth = stacked
+                  ? constraints.maxWidth
+                  : (constraints.maxWidth - spacing) / 2;
+
+              return Wrap(
+                spacing: spacing,
+                runSpacing: spacing,
+                children: [
+                  SizedBox(
+                    width: itemWidth,
+                    child: _ModeCard(
+                      icon: Icons.add_circle_rounded,
+                      iconColor: const Color(0xFF22C55E),
+                      title: 'Create New',
+                      subtitle: 'Open the guided repository creation sheet.',
+                      isSelected: false,
+                      onTap: onCreate,
+                    ),
+                  ),
+                  SizedBox(
+                    width: itemWidth,
+                    child: _ModeCard(
+                      icon: Icons.link_rounded,
+                      iconColor: cs.primary,
+                      title: 'Connect Existing',
+                      subtitle: 'Enter remote credentials in the guided flow.',
+                      isSelected: false,
+                      onTap: onConnect,
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: cs.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: cs.outlineVariant),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.shield_outlined, size: 16, color: cs.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Backend coverage is unchanged: local path, S3, B2, SFTP, SMB, and WebDAV still use the same repository creation and connection logic.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.4,
+                      color: cs.onSurface.withValues(alpha: 0.72),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ManualSetupSheet extends StatelessWidget {
+  final bool isCreate;
+  final String? presetBackend;
+  final WidgetRef ref;
+  final VoidCallback onDone;
+  final Future<void> Function() onCompleted;
+
+  const _ManualSetupSheet({
+    required this.isCreate,
+    required this.presetBackend,
+    required this.ref,
+    required this.onDone,
+    required this.onCompleted,
+  });
+
+  String _backendLabel(String backend) {
+    return switch (backend) {
+      'local' => 'Local filesystem',
+      's3' => 'S3-compatible storage',
+      'b2' => 'Backblaze B2',
+      'sftp' => 'SFTP',
+      'smb' => 'SMB / CIFS',
+      'webdav' => 'WebDAV',
+      _ => backend,
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final appTheme = context.appTheme;
+    final title = isCreate ? 'Create Repository' : 'Connect Repository';
+    final subtitle = presetBackend == null
+        ? 'Step through backend selection, endpoint details, and encryption in one focused flow.'
+        : 'Starting from ${_backendLabel(presetBackend!)}. You can still switch backend before submitting.';
+
+    return AnimatedPadding(
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOut,
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.of(context).viewInsets.bottom,
+      ),
+      child: FractionallySizedBox(
+        heightFactor: 0.92,
+        child: Container(
+          decoration: BoxDecoration(
+            color: cs.surface,
+            borderRadius: BorderRadius.circular(appTheme.cardRadius + 8),
+            border: Border.all(
+              color: cs.outlineVariant.withValues(
+                alpha: appTheme.borderOpacity,
+              ),
+            ),
+          ),
+          child: Column(
+            children: [
+              const SizedBox(height: 10),
+              Container(
+                width: 42,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: cs.outlineVariant,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(11),
+                          decoration: BoxDecoration(
+                            color:
+                                (isCreate
+                                        ? const Color(0xFF22C55E)
+                                        : cs.primary)
+                                    .withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Icon(
+                            isCreate
+                                ? Icons.rocket_launch_rounded
+                                : Icons.link_rounded,
+                            size: 20,
+                            color: isCreate
+                                ? const Color(0xFF22C55E)
+                                : cs.primary,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                title,
+                                style: Theme.of(context).textTheme.titleLarge
+                                    ?.copyWith(fontWeight: FontWeight.w700),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                subtitle,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  height: 1.45,
+                                  color: cs.onSurface.withValues(alpha: 0.68),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: onDone,
+                          icon: const Icon(Icons.close_rounded),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: const [
+                        _ManualStepPill(
+                          step: '1',
+                          label: 'Backend',
+                          icon: Icons.storage_rounded,
+                        ),
+                        _ManualStepPill(
+                          step: '2',
+                          label: 'Endpoint',
+                          icon: Icons.route_rounded,
+                        ),
+                        _ManualStepPill(
+                          step: '3',
+                          label: 'Security',
+                          icon: Icons.lock_rounded,
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1),
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
+                  child: _ManualForm(
+                    isCreate: isCreate,
+                    presetBackend: presetBackend,
+                    ref: ref,
+                    onDone: onDone,
+                    onCompleted: onCompleted,
+                    showHeader: false,
+                  ),
+                ),
               ),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _ManualStepPill extends StatelessWidget {
+  final String step;
+  final String label;
+  final IconData icon;
+
+  const _ManualStepPill({
+    required this.step,
+    required this.label,
+    required this.icon,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: cs.outlineVariant),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 18,
+            height: 18,
+            decoration: BoxDecoration(
+              color: cs.primary,
+              shape: BoxShape.circle,
+            ),
+            child: Center(
+              child: Text(
+                step,
+                style: TextStyle(
+                  color: cs.onPrimary,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Icon(icon, size: 14, color: cs.primary),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: cs.onSurface.withValues(alpha: 0.8),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -590,18 +1463,23 @@ class _ModeCard extends StatelessWidget {
   }
 }
 
-// ── Manual form (inline) ──────────────────────────────────────────────────────
+// ── Manual form ───────────────────────────────────────────────────────────────
 
 class _ManualForm extends StatefulWidget {
   final bool isCreate;
+  final String? presetBackend;
   final WidgetRef ref;
   final VoidCallback onDone;
+  final Future<void> Function()? onCompleted;
+  final bool showHeader;
 
   const _ManualForm({
-    super.key,
     required this.isCreate,
+    this.presetBackend,
     required this.ref,
     required this.onDone,
+    this.onCompleted,
+    this.showHeader = true,
   });
 
   @override
@@ -631,6 +1509,16 @@ class _ManualFormState extends State<_ManualForm> {
   bool _rememberPassword = true;
 
   @override
+  void initState() {
+    super.initState();
+    final presetBackend = widget.presetBackend;
+    if (presetBackend != null && presetBackend.isNotEmpty) {
+      _repoType = presetBackend;
+      _applyRepoTypeDefaults(presetBackend);
+    }
+  }
+
+  @override
   void dispose() {
     _pathCtrl.dispose();
     _passwordCtrl.dispose();
@@ -648,15 +1536,42 @@ class _ManualFormState extends State<_ManualForm> {
   void _setRepoType(String value) {
     setState(() {
       _repoType = value;
-      if (value == 'sftp' && _portCtrl.text.trim().isEmpty) {
-        _portCtrl.text = '22';
-      } else if (value == 'smb' && _portCtrl.text.trim().isEmpty) {
-        _portCtrl.text = '445';
-      }
-      if (value != 'webdav') {
-        _webdavVendor = 'other';
-      }
+      _applyRepoTypeDefaults(value);
     });
+  }
+
+  void _applyRepoTypeDefaults(String value) {
+    if (value == 'sftp' && _portCtrl.text.trim().isEmpty) {
+      _portCtrl.text = '22';
+    } else if (value == 'smb' && _portCtrl.text.trim().isEmpty) {
+      _portCtrl.text = '445';
+    }
+
+    if (value != 'webdav') {
+      _webdavVendor = 'other';
+    }
+
+    if (value != 'local' && _remoteCtrl.text.trim().isEmpty) {
+      _remoteCtrl.text = switch (value) {
+        'b2' => 'b2remote',
+        'sftp' => 'sftpremote',
+        'smb' => 'smbremote',
+        'webdav' => 'webdavremote',
+        _ => 's3remote',
+      };
+    }
+  }
+
+  String _repoTypeLabel(String repoType) {
+    return switch (repoType) {
+      'local' => 'Local filesystem',
+      's3' => 'S3-compatible storage',
+      'b2' => 'Backblaze B2',
+      'sftp' => 'SFTP',
+      'smb' => 'SMB / CIFS',
+      'webdav' => 'WebDAV',
+      _ => repoType,
+    };
   }
 
   String get _pathLabel {
@@ -803,33 +1718,69 @@ class _ManualFormState extends State<_ManualForm> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Header row
-          Row(
-            children: [
-              Icon(
-                widget.isCreate ? Icons.add_circle_rounded : Icons.link_rounded,
-                color: accentColor,
-                size: 20,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                widget.isCreate
-                    ? 'Create New Repository'
-                    : 'Connect Repository',
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 15,
+          if (widget.showHeader) ...[
+            Row(
+              children: [
+                Icon(
+                  widget.isCreate
+                      ? Icons.add_circle_rounded
+                      : Icons.link_rounded,
+                  color: accentColor,
+                  size: 20,
                 ),
+                const SizedBox(width: 8),
+                Text(
+                  widget.isCreate
+                      ? 'Create New Repository'
+                      : 'Connect Repository',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 15,
+                  ),
+                ),
+                const Spacer(),
+                IconButton(
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                  onPressed: widget.onDone,
+                  visualDensity: VisualDensity.compact,
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+          ],
+
+          if (widget.presetBackend != null) ...[
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: accentColor.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: accentColor.withValues(alpha: 0.25)),
               ),
-              const Spacer(),
-              IconButton(
-                icon: const Icon(Icons.close_rounded, size: 18),
-                onPressed: widget.onDone,
-                visualDensity: VisualDensity.compact,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.auto_awesome_rounded,
+                    size: 16,
+                    color: accentColor,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Quick Connect opened the ${_repoTypeLabel(_repoType)} flow. You can still change the backend or edit any field before continuing.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.4,
+                        color: cs.onSurface.withValues(alpha: 0.78),
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ],
-          ),
-          const SizedBox(height: 16),
+            ),
+            const SizedBox(height: 14),
+          ],
 
           DropdownButtonFormField<String>(
             initialValue: _repoType,
@@ -1448,7 +2399,10 @@ class _ManualFormState extends State<_ManualForm> {
         }
       }
 
-      if (mounted) {
+      final onCompleted = widget.onCompleted;
+      if (onCompleted != null) {
+        await onCompleted();
+      } else if (mounted) {
         Navigator.of(context).pushReplacement(
           MaterialPageRoute(builder: (_) => const DashboardScreen()),
         );

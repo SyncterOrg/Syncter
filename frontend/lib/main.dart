@@ -4,9 +4,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'src/app.dart';
+import 'src/core/observers/riverpod_observer.dart';
 
-/// Whether the current runtime is a native desktop platform (not web, not
-/// mobile).
+/// Whether the app is running on a native desktop platform.
+///
+/// Used to decide whether to initialise [windowManager] and hide the
+/// native title bar.
 bool get _isDesktopPlatform {
   if (kIsWeb) return false;
   switch (defaultTargetPlatform) {
@@ -41,5 +44,7 @@ Future<void> main() async {
     });
   }
 
-  runApp(const ProviderScope(child: MyApp()));
+  runApp(
+    ProviderScope(observers: [SyncterRiverpodObserver()], child: const MyApp()),
+  );
 }

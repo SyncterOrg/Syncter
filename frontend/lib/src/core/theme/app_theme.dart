@@ -3,15 +3,7 @@ import 'dart:ui' show lerpDouble;
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-enum AppThemePresetId {
-  obsidianGraphite,
-  carbonBlue,
-  noirEmerald,
-  slateCopper,
-  onyxCyan,
-  eclipseRose,
-  infraMonochrome,
-}
+enum AppThemePresetId { syncterMidnight }
 
 enum AppStatusTone { accent, success, warning, info, danger }
 
@@ -438,305 +430,58 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
 class AppThemeCatalog {
   static final List<AppThemePreset> presets = [
     AppThemePreset(
-      id: AppThemePresetId.obsidianGraphite,
-      label: 'Obsidian Graphite',
-      description: 'Minimal black glass with steel-blue highlights.',
-      typography: const AppTypographyProfile(
-        displayFontFamily: 'Manrope',
-        bodyFontFamily: 'Plus Jakarta Sans',
-        codeFontFamily: 'JetBrains Mono',
-      ),
-      icons: const AppIconProfile(
-        sizeScale: 1.0,
-        containerRadius: 18,
-        containerOpacity: 0.22,
-        emphasisOpacity: 0.30,
-        cardRadius: 22,
-      ),
-      light: AppPaletteVariant(
-        brightness: Brightness.light,
-        primary: const Color(0xFF1F4ACB),
-        secondary: const Color(0xFF0F766E),
-        tertiary: const Color(0xFFC46E24),
-        surface: const Color(0xFFF4F6F8),
-        surfaceContainerLow: const Color(0xFFFFFFFF),
-        surfaceContainer: const Color(0xFFF0F3F6),
-        surfaceContainerHigh: const Color(0xFFE7ECF1),
-        surfaceContainerHighest: const Color(0xFFDCE4EC),
-        outlineVariant: const Color(0xFFBCC8D5),
-        error: const Color(0xFFB3261E),
-      ),
-      dark: AppPaletteVariant(
-        brightness: Brightness.dark,
-        primary: const Color(0xFF8AB4FF),
-        secondary: const Color(0xFF68D6C2),
-        tertiary: const Color(0xFFFFB66E),
-        surface: const Color(0xFF030405),
-        surfaceContainerLow: const Color(0xFF0B0E12),
-        surfaceContainer: const Color(0xFF101418),
-        surfaceContainerHigh: const Color(0xFF181E24),
-        surfaceContainerHighest: const Color(0xFF212A32),
-        outlineVariant: const Color(0xFF2A3542),
-        error: const Color(0xFFFF6B6B),
-      ),
-    ),
-    AppThemePreset(
-      id: AppThemePresetId.carbonBlue,
-      label: 'Carbon Blue',
-      description: 'Cold graphite surfaces with electric blue emphasis.',
-      typography: const AppTypographyProfile(
-        displayFontFamily: 'Sora',
-        bodyFontFamily: 'Inter',
-        codeFontFamily: 'JetBrains Mono',
-      ),
-      icons: const AppIconProfile(
-        sizeScale: 1.02,
-        containerRadius: 16,
-        containerOpacity: 0.24,
-        emphasisOpacity: 0.32,
-        cardRadius: 20,
-      ),
-      light: AppPaletteVariant(
-        brightness: Brightness.light,
-        primary: const Color(0xFF0057FF),
-        secondary: const Color(0xFF2F6CB3),
-        tertiary: const Color(0xFF3A95C9),
-        surface: const Color(0xFFF5F7FB),
-        surfaceContainerLow: const Color(0xFFFFFFFF),
-        surfaceContainer: const Color(0xFFEEF2F8),
-        surfaceContainerHigh: const Color(0xFFE4EAF3),
-        surfaceContainerHighest: const Color(0xFFD7E0EC),
-        outlineVariant: const Color(0xFFB8C5D7),
-        error: const Color(0xFFBA1A1A),
-      ),
-      dark: AppPaletteVariant(
-        brightness: Brightness.dark,
-        primary: const Color(0xFF77A4FF),
-        secondary: const Color(0xFF5B87D6),
-        tertiary: const Color(0xFF64D5FF),
-        surface: const Color(0xFF030509),
-        surfaceContainerLow: const Color(0xFF0B0F1A),
-        surfaceContainer: const Color(0xFF101523),
-        surfaceContainerHigh: const Color(0xFF181E2E),
-        surfaceContainerHighest: const Color(0xFF212A3E),
-        outlineVariant: const Color(0xFF2A354F),
-        error: const Color(0xFFFF6B6B),
-      ),
-    ),
-    AppThemePreset(
-      id: AppThemePresetId.noirEmerald,
-      label: 'Noir Emerald',
-      description: 'Black stone with restrained emerald signal colors.',
-      typography: const AppTypographyProfile(
-        displayFontFamily: 'Outfit',
-        bodyFontFamily: 'DM Sans',
-        codeFontFamily: 'IBM Plex Mono',
-      ),
-      icons: const AppIconProfile(
-        sizeScale: 1.0,
-        containerRadius: 20,
-        containerOpacity: 0.22,
-        emphasisOpacity: 0.28,
-        cardRadius: 24,
-      ),
-      light: AppPaletteVariant(
-        brightness: Brightness.light,
-        primary: const Color(0xFF0F8F6B),
-        secondary: const Color(0xFF0A6B70),
-        tertiary: const Color(0xFF4B7E2B),
-        surface: const Color(0xFFF6F8F6),
-        surfaceContainerLow: const Color(0xFFFFFFFF),
-        surfaceContainer: const Color(0xFFEEF4F0),
-        surfaceContainerHigh: const Color(0xFFE4ECE7),
-        surfaceContainerHighest: const Color(0xFFD9E4DC),
-        outlineVariant: const Color(0xFFB8C9C0),
-        error: const Color(0xFFBA1A1A),
-      ),
-      dark: AppPaletteVariant(
-        brightness: Brightness.dark,
-        primary: const Color(0xFF4EE0B4),
-        secondary: const Color(0xFF57C8C1),
-        tertiary: const Color(0xFF9BD76A),
-        surface: const Color(0xFF030504),
-        surfaceContainerLow: const Color(0xFF0A100E),
-        surfaceContainer: const Color(0xFF0F1614),
-        surfaceContainerHigh: const Color(0xFF16201C),
-        surfaceContainerHighest: const Color(0xFF1E2B26),
-        outlineVariant: const Color(0xFF283833),
-        error: const Color(0xFFFF6B6B),
-      ),
-    ),
-    AppThemePreset(
-      id: AppThemePresetId.slateCopper,
-      label: 'Slate Copper',
-      description: 'Matte charcoal with warm copper edges and accents.',
-      typography: const AppTypographyProfile(
-        displayFontFamily: 'Space Grotesk',
-        bodyFontFamily: 'Manrope',
-        codeFontFamily: 'Fira Code',
-      ),
-      icons: const AppIconProfile(
-        sizeScale: 0.98,
-        containerRadius: 14,
-        containerOpacity: 0.22,
-        emphasisOpacity: 0.30,
-        cardRadius: 18,
-      ),
-      light: AppPaletteVariant(
-        brightness: Brightness.light,
-        primary: const Color(0xFF9C572A),
-        secondary: const Color(0xFF7C4B39),
-        tertiary: const Color(0xFFB88432),
-        surface: const Color(0xFFF7F4F1),
-        surfaceContainerLow: const Color(0xFFFFFFFF),
-        surfaceContainer: const Color(0xFFF1EBE5),
-        surfaceContainerHigh: const Color(0xFFE7DDD5),
-        surfaceContainerHighest: const Color(0xFFDACCBF),
-        outlineVariant: const Color(0xFFC8B7AA),
-        error: const Color(0xFFBA1A1A),
-      ),
-      dark: AppPaletteVariant(
-        brightness: Brightness.dark,
-        primary: const Color(0xFFFFB680),
-        secondary: const Color(0xFFD69E84),
-        tertiary: const Color(0xFFF3CB75),
-        surface: const Color(0xFF050302),
-        surfaceContainerLow: const Color(0xFF0D0906),
-        surfaceContainer: const Color(0xFF120E0A),
-        surfaceContainerHigh: const Color(0xFF1A1510),
-        surfaceContainerHighest: const Color(0xFF241D17),
-        outlineVariant: const Color(0xFF342923),
-        error: const Color(0xFFFF6B6B),
-      ),
-    ),
-    AppThemePreset(
-      id: AppThemePresetId.onyxCyan,
-      label: 'Onyx Cyan',
-      description: 'Deep onyx with bright cyan technical accents.',
-      typography: const AppTypographyProfile(
-        displayFontFamily: 'Urbanist',
-        bodyFontFamily: 'Plus Jakarta Sans',
-        codeFontFamily: 'JetBrains Mono',
-      ),
-      icons: const AppIconProfile(
-        sizeScale: 1.04,
-        containerRadius: 18,
-        containerOpacity: 0.24,
-        emphasisOpacity: 0.34,
-        cardRadius: 22,
-      ),
-      light: AppPaletteVariant(
-        brightness: Brightness.light,
-        primary: const Color(0xFF007A86),
-        secondary: const Color(0xFF226A88),
-        tertiary: const Color(0xFF00A5C4),
-        surface: const Color(0xFFF3F8FA),
-        surfaceContainerLow: const Color(0xFFFFFFFF),
-        surfaceContainer: const Color(0xFFECF3F7),
-        surfaceContainerHigh: const Color(0xFFE2EDF2),
-        surfaceContainerHighest: const Color(0xFFD6E5EB),
-        outlineVariant: const Color(0xFFB5C8D0),
-        error: const Color(0xFFBA1A1A),
-      ),
-      dark: AppPaletteVariant(
-        brightness: Brightness.dark,
-        primary: const Color(0xFF52D8E6),
-        secondary: const Color(0xFF5AAED7),
-        tertiary: const Color(0xFF86F4FF),
-        surface: const Color(0xFF020506),
-        surfaceContainerLow: const Color(0xFF080F11),
-        surfaceContainer: const Color(0xFF0D1618),
-        surfaceContainerHigh: const Color(0xFF141F23),
-        surfaceContainerHighest: const Color(0xFF1C2A2F),
-        outlineVariant: const Color(0xFF25373D),
-        error: const Color(0xFFFF6B6B),
-      ),
-    ),
-    AppThemePreset(
-      id: AppThemePresetId.eclipseRose,
-      label: 'Eclipse Rose',
-      description: 'Dark lunar surfaces with restrained rose and plum accents.',
-      typography: const AppTypographyProfile(
-        displayFontFamily: 'Playfair Display',
-        bodyFontFamily: 'Inter',
-        codeFontFamily: 'Space Mono',
-      ),
-      icons: const AppIconProfile(
-        sizeScale: 0.96,
-        containerRadius: 22,
-        containerOpacity: 0.20,
-        emphasisOpacity: 0.28,
-        cardRadius: 26,
-      ),
-      light: AppPaletteVariant(
-        brightness: Brightness.light,
-        primary: const Color(0xFFA14673),
-        secondary: const Color(0xFF7B4A8B),
-        tertiary: const Color(0xFFCB5F7E),
-        surface: const Color(0xFFF9F4F7),
-        surfaceContainerLow: const Color(0xFFFFFFFF),
-        surfaceContainer: const Color(0xFFF4EBF1),
-        surfaceContainerHigh: const Color(0xFFEBDDE6),
-        surfaceContainerHighest: const Color(0xFFE0CEDA),
-        outlineVariant: const Color(0xFFD1B8C8),
-        error: const Color(0xFFBA1A1A),
-      ),
-      dark: AppPaletteVariant(
-        brightness: Brightness.dark,
-        primary: const Color(0xFFFF9BC1),
-        secondary: const Color(0xFFC38BFF),
-        tertiary: const Color(0xFFFF7FAD),
-        surface: const Color(0xFF050306),
-        surfaceContainerLow: const Color(0xFF0C0912),
-        surfaceContainer: const Color(0xFF120E18),
-        surfaceContainerHigh: const Color(0xFF191423),
-        surfaceContainerHighest: const Color(0xFF221B2E),
-        outlineVariant: const Color(0xFF322840),
-        error: const Color(0xFFFF6B6B),
-      ),
-    ),
-    AppThemePreset(
-      id: AppThemePresetId.infraMonochrome,
-      label: 'Infra Monochrome',
+      id: AppThemePresetId.syncterMidnight,
+      label: 'Syncter Midnight',
       description:
-          'Dark monochrome infrastructure aesthetic with sky-blue accent.',
+          'Near-black canvas with white-outline pill buttons and a deep-saturated '
+          'accent palette. Inter for display, JetBrains Mono for mono labels. '
+          'See DESIGN.md for the full token reference.',
       typography: const AppTypographyProfile(
-        displayFontFamily: 'Orbitron',
+        displayFontFamily: 'Inter',
         bodyFontFamily: 'Inter',
         codeFontFamily: 'JetBrains Mono',
-        brandingUppercaseTracking: true,
       ),
       icons: const AppIconProfile(
         sizeScale: 1.0,
         containerRadius: 10,
-        containerOpacity: 0.14,
-        emphasisOpacity: 0.22,
+        containerOpacity: 0.10,
+        emphasisOpacity: 0.18,
         cardRadius: 12,
       ),
       light: AppPaletteVariant(
         brightness: Brightness.light,
-        primary: const Color(0xFF0369A1),
-        secondary: const Color(0xFF64748B),
-        tertiary: const Color(0xFF0EA5E9),
-        surface: const Color(0xFFF1F5F9),
-        surfaceContainerLow: const Color(0xFFFFFFFF),
-        surfaceContainer: const Color(0xFFE8EDF2),
-        surfaceContainerHigh: const Color(0xFFDDE3EA),
-        surfaceContainerHighest: const Color(0xFFCDD5DF),
-        outlineVariant: const Color(0xFF9AA4B2),
-        error: const Color(0xFFB91C1C),
+        // Primary stays close to ink — the brand reads as monochrome on either canvas.
+        primary: const Color(0xFF1A1A1A),
+        // Secondary = cool slate supporting the monochrome base.
+        secondary: const Color(0xFF475569),
+        // Tertiary = sky/dawn — replaces the old "infra sky" but reads deeper.
+        tertiary: const Color(0xFF1E40AF),
+        // Warm off-white "engineering paper" surface — explicitly NOT pure white.
+        // This is the "darker shades for light mode" choice: warmer, ink-tinted,
+        // never washed-out.
+        surface: const Color(0xFFEDEAE3),
+        surfaceContainerLow: const Color(0xFFF6F4EF),
+        surfaceContainer: const Color(0xFFE4E0D8),
+        surfaceContainerHigh: const Color(0xFFDAD5CB),
+        surfaceContainerHighest: const Color(0xFFCFC9BD),
+        // Hairline = darker than containers so it still reads on the warm surface.
+        outlineVariant: const Color(0xFF8A8478),
+        // Deep red — saturated, not pastel.
+        error: const Color(0xFF991B1B),
       ),
       dark: AppPaletteVariant(
         brightness: Brightness.dark,
-        primary: const Color(0xFF7DD3FC),
-        secondary: const Color(0xFF9AA4B2),
-        tertiary: const Color(0xFFBAE6FD),
-        surface: const Color(0xFF030509),
-        surfaceContainerLow: const Color(0xFF0A0D14),
-        surfaceContainer: const Color(0xFF0E121A),
-        surfaceContainerHigh: const Color(0xFF151A24),
-        surfaceContainerHighest: const Color(0xFF1D2430),
-        outlineVariant: const Color(0xFF1E2738),
+        // Pure white as the "primary" — the brand's signature surface flip.
+        primary: const Color(0xFFFFFFFF),
+        secondary: const Color(0xFFB8BCC2),
+        tertiary: const Color(0xFF7DD3FC),
+        // Near-black canvas with a hint of cool tint — the xAI #0a0a0a reference.
+        surface: const Color(0xFF0A0A0A),
+        surfaceContainerLow: const Color(0xFF131316),
+        surfaceContainer: const Color(0xFF1A1C20),
+        surfaceContainerHigh: const Color(0xFF23262B),
+        surfaceContainerHighest: const Color(0xFF2D3138),
+        outlineVariant: const Color(0xFF212327),
         error: const Color(0xFFF87171),
       ),
     ),
@@ -943,35 +688,27 @@ class AppThemeBuilder {
     ColorScheme colorScheme,
   ) {
     final isDark = palette.brightness == Brightness.dark;
-    final isInfra = preset.id == AppThemePresetId.infraMonochrome;
     return AppThemeTokens(
       presetId: preset.id,
       presetLabel: preset.label,
       presetDescription: preset.description,
       codeFontFamily: preset.typography.codeFontFamily,
-      heroGradient: isInfra
-          ? LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                colorScheme.primary.withValues(alpha: isDark ? 0.14 : 0.10),
-                colorScheme.surface,
-              ],
-            )
-          : LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                colorScheme.primary.withValues(alpha: isDark ? 0.34 : 0.18),
-                colorScheme.secondary.withValues(alpha: isDark ? 0.16 : 0.10),
-                colorScheme.tertiary.withValues(alpha: isDark ? 0.28 : 0.12),
-              ],
-            ),
-      mutedHigh: isDark ? 0.92 : 0.85,
-      mutedMedium: isDark ? 0.76 : 0.68,
-      mutedLow: isDark ? 0.52 : 0.46,
-      borderOpacity: isDark ? 0.42 : 0.35,
-      strongBorderOpacity: isDark ? 0.62 : 0.52,
+      // Hero gradient: a subtle vertical wash from primary-tinted surface to pure
+      // surface. Replaces the old 3-color "diagonal" gradient with something that
+      // reads as engineered restraint on either canvas.
+      heroGradient: LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          colorScheme.primary.withValues(alpha: isDark ? 0.06 : 0.04),
+          colorScheme.surface,
+        ],
+      ),
+      mutedHigh: isDark ? 0.92 : 0.88,
+      mutedMedium: isDark ? 0.72 : 0.66,
+      mutedLow: isDark ? 0.46 : 0.42,
+      borderOpacity: isDark ? 0.42 : 0.38,
+      strongBorderOpacity: isDark ? 0.62 : 0.56,
       iconContainerRadius: preset.icons.containerRadius,
       iconContainerOpacity: preset.icons.containerOpacity,
       success: const Color(0xFF3ED38C),
@@ -988,22 +725,21 @@ class AppThemeBuilder {
       ).withValues(alpha: isDark ? 0.18 : 0.12),
       danger: colorScheme.error,
       dangerSurface: colorScheme.error.withValues(alpha: isDark ? 0.18 : 0.12),
-      glassBlurSigma: isInfra ? 14.0 : 0.0,
-      glassBorderGradient: isInfra
-          ? LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                colorScheme.primary.withValues(alpha: isDark ? 0.30 : 0.22),
-                colorScheme.primary.withValues(alpha: isDark ? 0.10 : 0.07),
-                Colors.transparent,
-              ],
-              stops: const [0.0, 0.45, 1.0],
-            )
-          : const LinearGradient(
-              colors: [Colors.transparent, Colors.transparent],
-            ),
-      glassCardOpacity: isInfra ? (isDark ? 0.82 : 0.90) : 1.0,
+      // Glassmorphism enabled by default — the xAI "engineered-cosmic" vibe carries
+      // over even to a desktop app context. Disabling it would lose the surface
+      // tension that makes the canvas feel inhabited.
+      glassBlurSigma: 14.0,
+      glassBorderGradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          colorScheme.primary.withValues(alpha: isDark ? 0.30 : 0.22),
+          colorScheme.primary.withValues(alpha: isDark ? 0.10 : 0.07),
+          Colors.transparent,
+        ],
+        stops: const [0.0, 0.45, 1.0],
+      ),
+      glassCardOpacity: isDark ? 0.82 : 0.90,
       cardRadius: preset.icons.cardRadius,
     );
   }
@@ -1015,8 +751,8 @@ extension AppThemeContextX on BuildContext {
   AppThemeTokens get appTheme =>
       Theme.of(this).extension<AppThemeTokens>() ??
       const AppThemeTokens(
-        presetId: AppThemePresetId.infraMonochrome,
-        presetLabel: 'Infra Monochrome',
+        presetId: AppThemePresetId.syncterMidnight,
+        presetLabel: 'Syncter Midnight',
         presetDescription: 'Default appearance tokens.',
         codeFontFamily: 'JetBrains Mono',
         heroGradient: LinearGradient(

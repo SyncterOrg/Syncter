@@ -192,8 +192,13 @@ class OAuthController extends _$OAuthController {
   List<CloudFolder> _pendingFolders = [];
 
   @override
-  AsyncValue<OAuthProgressState> build() =>
-      const AsyncData(OAuthProgressState.idle());
+  AsyncValue<OAuthProgressState> build() {
+    ref.onDispose(() {
+      _linkSub?.cancel();
+      _loopbackServer?.close();
+    });
+    return const AsyncData(OAuthProgressState.idle());
+  }
 
   // --------------------------------------------------------------------------
   // Public API: start OAuth flow (Google / OneDrive / Dropbox)
