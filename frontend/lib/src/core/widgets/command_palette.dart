@@ -14,6 +14,7 @@ class PaletteCommand {
   final IconData icon;
   final List<String> keywords;
   final VoidCallback onInvoke;
+  final String? shortcut;
 
   const PaletteCommand({
     required this.id,
@@ -22,6 +23,7 @@ class PaletteCommand {
     required this.icon,
     this.keywords = const [],
     required this.onInvoke,
+    this.shortcut,
   });
 }
 
@@ -47,6 +49,8 @@ class _CommandPaletteState extends State<CommandPalette> {
   final _focusNode = FocusNode();
   int _selectedIndex = 0;
   List<PaletteCommand> _filtered = [];
+  final _itemKeys = <String, GlobalKey>{};
+  final _scrollController = ScrollController();
 
   @override
   void initState() {
@@ -59,6 +63,7 @@ class _CommandPaletteState extends State<CommandPalette> {
   void dispose() {
     _controller.dispose();
     _focusNode.dispose();
+    _scrollController.dispose();
     super.dispose();
   }
 
@@ -77,36 +82,55 @@ class _CommandPaletteState extends State<CommandPalette> {
             }).toList();
       _selectedIndex = 0;
     });
+    _itemKeys.removeWhere((id, _) => !_filtered.any((c) => c.id == id));
+    _scrollToSelected();
   }
-
   void _invokeSelected() {
     if (_filtered.isEmpty) return;
     final cmd = _filtered[_selectedIndex];
     Navigator.of(context).maybePop();
     cmd.onInvoke();
   }
-
   void _navigateUp() {
     if (_filtered.isEmpty) return;
     setState(() {
       _selectedIndex = (_selectedIndex - 1).clamp(0, _filtered.length - 1);
     });
+    _scrollToSelected();
   }
-
+  
   void _navigateDown() {
     if (_filtered.isEmpty) return;
     setState(() {
       _selectedIndex = (_selectedIndex + 1).clamp(0, _filtered.length - 1);
     });
+    _scrollToSelected();
   }
+
 
   void _dismiss() {
     widget.onDismiss?.call();
     Navigator.of(context).maybePop();
   }
 
+  void _scrollToSelected() {
+    if (!mounted || _filtered.isEmpty) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _filtered.isEmpty) return;
+      final itemKey = _itemKeys[_filtered[_selectedIndex].id];
+      if (itemKey?.currentContext != null) {
+        Scrollable.ensureVisible(
+          itemKey!.currentContext!,
+          duration: const Duration(milliseconds: 80),
+          curve: Curves.easeOut,
+          alignment: 0.15,
+        );
+      }
+    });
+  }
+
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
-    if (event is KeyRepeatEvent) return KeyEventResult.ignored;
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
     if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
       _navigateDown();
       return KeyEventResult.handled;
@@ -134,7 +158,6 @@ class _CommandPaletteState extends State<CommandPalette> {
 
     return Focus(
       autofocus: true,
-      focusNode: _focusNode,
       onKeyEvent: _onKey,
       child: GestureDetector(
         onTap: _dismiss,
@@ -250,6 +273,8 @@ class _CommandPaletteState extends State<CommandPalette> {
                                           _filtered[index - 1].category != cmd.category;
 
                                       return Column(
+                                        key: _itemKeys.putIfAbsent(
+                                            cmd.id, () => GlobalKey()),
                                         crossAxisAlignment: CrossAxisAlignment.start,
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
@@ -268,53 +293,59 @@ class _CommandPaletteState extends State<CommandPalette> {
                                                 ),
                                               ),
                                             ),
-                                          Container(
-                                            margin: const EdgeInsets.symmetric(
+                                          Padding(
+                                            padding: const EdgeInsets.symmetric(
                                               horizontal: 6,
                                               vertical: 1,
                                             ),
-                                            decoration: BoxDecoration(
-                                              color: selected
-                                                  ? colorScheme.primary
-                                                      .withValues(alpha: 0.12)
-                                                  : Colors.transparent,
-                                              borderRadius: BorderRadius.circular(10),
-                                            ),
-                                            child: ListTile(
-                                              dense: true,
-                                              leading: Container(
-                                                width: 32,
-                                                height: 32,
-                                                decoration: BoxDecoration(
-                                                  color: selected
-                                                      ? colorScheme.primary
-                                                          .withValues(alpha: 0.18)
-                                                      : colorScheme.surfaceContainer,
-                                                  borderRadius: BorderRadius.circular(8),
-                                                ),
-                                                child: Icon(
-                                                  cmd.icon,
-                                                  size: 16,
-                                                  color: selected
-                                                      ? colorScheme.primary
-                                                      : colorScheme.onSurface
-                                                          .withValues(alpha: 0.62),
-                                                ),
+                                            child: Ink(
+                                              decoration: BoxDecoration(
+                                                color: selected
+                                                    ? colorScheme.primary
+                                                        .withValues(alpha: 0.12)
+                                                    : Colors.transparent,
+                                                borderRadius: BorderRadius.circular(10),
                                               ),
-                                              title: Text(
-                                                cmd.label,
-                                                style: TextStyle(
-                                                  fontSize: 14,
-                                                  fontWeight: selected
-                                                      ? FontWeight.w600
-                                                      : FontWeight.w500,
-                                                  color: colorScheme.onSurface,
+                                              child: ListTile(
+                                                dense: true,
+                                                leading: Container(
+                                                  width: 32,
+                                                  height: 32,
+                                                  decoration: BoxDecoration(
+                                                    color: selected
+                                                        ? colorScheme.primary
+                                                            .withValues(alpha: 0.18)
+                                                        : colorScheme.surfaceContainer,
+                                                    borderRadius: BorderRadius.circular(8),
+                                                  ),
+                                                  child: Icon(
+                                                    cmd.icon,
+                                                    size: 16,
+                                                    color: selected
+                                                        ? colorScheme.primary
+                                                        : colorScheme.onSurface
+                                                            .withValues(alpha: 0.62),
+                                                  ),
                                                 ),
+                                                title: Text(
+                                                  cmd.label,
+                                                  style: TextStyle(
+                                                    fontSize: 14,
+                                                    fontWeight: selected
+                                                        ? FontWeight.w600
+                                                        : FontWeight.w500,
+                                                    color: colorScheme.onSurface,
+                                                  ),
+                                                ),
+                                                trailing: cmd.shortcut != null
+                                                    ? _ShortcutBadge(
+                                                        shortcut: cmd.shortcut!)
+                                                    : null,
+                                                onTap: () {
+                                                  Navigator.of(context).maybePop();
+                                                  cmd.onInvoke();
+                                                },
                                               ),
-                                              onTap: () {
-                                                Navigator.of(context).maybePop();
-                                                cmd.onInvoke();
-                                              },
                                             ),
                                           ),
                                         ],
@@ -330,6 +361,96 @@ class _CommandPaletteState extends State<CommandPalette> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Renders a platform-appropriate keyboard shortcut badge for palette items.
+///
+/// On macOS each modifier is rendered as a key-cap icon (⌘ ⇧ ⌥ ⌃) with the
+/// macOS symbol. On other platforms the modifier label is shown as text
+/// (Ctrl / Shift / Alt).
+class _ShortcutBadge extends StatelessWidget {
+  const _ShortcutBadge({required this.shortcut});
+
+  final String shortcut;
+
+  static const _macosMap = <String, String>{
+    'Ctrl': '\u{2318}',   // ⌘ Command
+    'Shift': '\u{21E7}',  // ⇧
+    'Alt': '\u{2325}',    // ⌥ Option
+    'Meta': '\u{2318}',   // ⌘
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final isMacOS = Theme.of(context).platform == TargetPlatform.macOS;
+    final colorScheme = Theme.of(context).colorScheme;
+
+    final parts = shortcut.split('+');
+
+    return Padding(
+      padding: const EdgeInsets.only(left: 8),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (int i = 0; i < parts.length; i++) ...[
+            if (i > 0)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 1),
+                child: Text(
+                  '+',
+                  style: TextStyle(
+                    fontSize: 9,
+                    color: colorScheme.onSurface.withValues(alpha: 0.30),
+                  ),
+                ),
+              ),
+            _KeyCap(
+              label: isMacOS
+                  ? (_macosMap[parts[i]] ?? parts[i])
+                  : parts[i],
+              colorScheme: colorScheme,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// A single key cap rendered as a small rounded rect, matching the macOS
+/// key-cap aesthetic on all platforms.
+class _KeyCap extends StatelessWidget {
+  const _KeyCap({required this.label, required this.colorScheme});
+
+  final String label;
+  final ColorScheme colorScheme;
+
+  @override
+  Widget build(BuildContext context) {
+    final isSymbol = label.length == 1;
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: isSymbol ? 4 : 5,
+        vertical: 1,
+      ),
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainer.withValues(alpha: 0.80),
+        borderRadius: BorderRadius.circular(3),
+        border: Border.all(
+          color: colorScheme.outlineVariant.withValues(alpha: 0.30),
+          width: 0.5,
+        ),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: isSymbol ? 11 : 10,
+          fontWeight: FontWeight.w500,
+          color: colorScheme.onSurface.withValues(alpha: 0.50),
         ),
       ),
     );

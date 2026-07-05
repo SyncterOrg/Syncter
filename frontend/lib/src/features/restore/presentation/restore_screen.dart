@@ -661,7 +661,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
               Container(
                 padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
-                  gradient: appTheme.heroGradient,
+                  color: colorScheme.surfaceContainer,
                   borderRadius: BorderRadius.circular(16),
                 ),
                 child: Row(

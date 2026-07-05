@@ -270,7 +270,7 @@ class _RepositoryHero extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        gradient: appTheme.heroGradient,
+        color: colorScheme.surfaceContainer,
         borderRadius: BorderRadius.circular(appTheme.cardRadius),
         border: Border.all(
           color: colorScheme.outlineVariant.withValues(

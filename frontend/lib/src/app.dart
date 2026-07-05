@@ -130,6 +130,7 @@ class _KeyboardShellState extends State<_KeyboardShell> {
           category: 'Backup',
           icon: Icons.backup_rounded,
           keywords: ['backup', 'snapshot', 'create'],
+          shortcut: 'Ctrl+N',
           onInvoke: () => Navigator.of(context).push(
             MaterialPageRoute(builder: (_) => const SetupScreen()),
           ),
@@ -150,6 +151,7 @@ class _KeyboardShellState extends State<_KeyboardShell> {
           category: 'Repository',
           icon: Icons.refresh_rounded,
           keywords: ['refresh', 'reload', 'sync'],
+          shortcut: 'Ctrl+R',
           onInvoke: () {
             Navigator.of(context).popUntil((route) => route.isFirst);
           },
@@ -160,6 +162,7 @@ class _KeyboardShellState extends State<_KeyboardShell> {
           category: 'Navigate',
           icon: Icons.settings_rounded,
           keywords: ['settings', 'preferences', 'config'],
+          shortcut: 'Ctrl+,',
           onInvoke: () => Navigator.of(context).push(
             MaterialPageRoute(builder: (_) => const SettingsScreen()),
           ),

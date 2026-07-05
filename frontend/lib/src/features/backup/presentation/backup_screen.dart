@@ -566,7 +566,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
         child: Stepper(
           currentStep: _currentStep,
           onStepContinue: () {
-            if (_currentStep == 2 && !_showAdvanced) {
+            if (_currentStep == 2) {
               _submit();
               return;
             }
@@ -584,12 +584,12 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
           },
           onStepTapped: (step) => setState(() => _currentStep = step),
           controlsBuilder: (context, details) {
-            final isLast = _currentStep == 2 && !_showAdvanced;
+            final isLast = _currentStep == 2;
             return Padding(
               padding: const EdgeInsets.only(top: 20),
               child: Row(
                 children: [
-                  if (_currentStep == 2 && !_showAdvanced)
+                  if (_currentStep == 2)
                     TextButton(
                       onPressed: () => setState(() => _showAdvanced = !_showAdvanced),
                       child: Text(_showAdvanced ? 'Hide advanced' : 'Show advanced options'),
@@ -1422,17 +1422,20 @@ class _OptionSwitchTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        SwitchListTile.adaptive(
-          contentPadding: EdgeInsets.zero,
-          value: value,
-          onChanged: enabled ? onChanged : null,
-          title: Row(
-            children: [
-              Expanded(child: Text(title)),
-              _InfoIconButton(isOpen: infoVisible, onPressed: onToggleInfo),
-            ],
+        Material(
+          color: Colors.transparent,
+          child: SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            value: value,
+            onChanged: enabled ? onChanged : null,
+            title: Row(
+              children: [
+                Expanded(child: Text(title)),
+                _InfoIconButton(isOpen: infoVisible, onPressed: onToggleInfo),
+              ],
+            ),
+            subtitle: Text(subtitle),
           ),
-          subtitle: Text(subtitle),
         ),
         if (infoVisible)
           Padding(

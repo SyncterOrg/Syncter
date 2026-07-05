@@ -6,7 +6,6 @@ import '../../../core/theme/app_theme.dart';
 import '../application/repository_browser_controller.dart';
 import '../data/repository_config_service.dart';
 import '../domain/repository_config.dart';
-import '../../auth/application/auth_controller.dart';
 import '../../settings/presentation/settings_screen.dart';
 import '../../setup/presentation/setup_screen.dart';
 import 'repository_detail_screen.dart';
@@ -16,14 +15,12 @@ class DashboardScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final userAsync = ref.watch(authControllerProvider);
     final repositoriesAsync = ref.watch(repositoriesProvider);
     final storedSelectedRepositoryIdAsync = ref.watch(
       storedSelectedRepositoryIdProvider,
     );
     final selectedRepositoryId = ref.watch(selectedRepositoryIdProvider);
     final theme = Theme.of(context);
-    final appTheme = context.appTheme;
     final colorScheme = theme.colorScheme;
 
     repositoriesAsync.whenData((repositories) {
@@ -55,19 +52,15 @@ class DashboardScreen extends ConsumerWidget {
         child: CustomScrollView(
           slivers: [
             SliverAppBar(
-              expandedHeight: 148,
               pinned: true,
+              floating: true,
               foregroundColor: colorScheme.onSurface,
-              flexibleSpace: FlexibleSpaceBar(
-                title: Text(
-                  'Hello, ${userAsync.value?.name ?? 'User'}',
-                  style: theme.textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: colorScheme.onSurface,
-                  ),
-                ),
-                background: Container(
-                  decoration: BoxDecoration(gradient: appTheme.heroGradient),
+              backgroundColor: colorScheme.surface,
+              title: Text(
+                'Syncter',
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: colorScheme.onSurface,
                 ),
               ),
               actions: [
@@ -268,8 +261,8 @@ class _RepositoryCard extends ConsumerWidget {
         duration: const Duration(milliseconds: 180),
         decoration: BoxDecoration(
           color: isSelected
-              ? colorScheme.primary.withValues(alpha: 0.14)
-              : colorScheme.surfaceContainerLow,
+              ? colorScheme.primary.withValues(alpha: 0.10)
+              : colorScheme.surfaceContainer,
           borderRadius: BorderRadius.circular(appTheme.cardRadius),
           border: Border.all(
             color: isSelected
@@ -280,13 +273,6 @@ class _RepositoryCard extends ConsumerWidget {
                     alpha: appTheme.borderOpacity,
                   ),
           ),
-          boxShadow: [
-            BoxShadow(
-              color: colorScheme.shadow.withValues(alpha: 0.14),
-              blurRadius: 18,
-              offset: const Offset(0, 10),
-            ),
-          ],
         ),
         child: InkWell(
           borderRadius: BorderRadius.circular(appTheme.cardRadius),

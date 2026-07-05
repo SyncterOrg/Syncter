@@ -324,7 +324,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 width: 42,
                 height: 42,
                 decoration: BoxDecoration(
-                  gradient: appTheme.heroGradient,
+                  color: colorScheme.surfaceContainer,
                   borderRadius: BorderRadius.circular(
                     appTheme.iconContainerRadius,
                   ),

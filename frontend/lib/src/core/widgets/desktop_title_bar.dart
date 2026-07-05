@@ -160,6 +160,7 @@ class _MacTitleBarLayout extends StatelessWidget {
         ),
         // Branding — drag-to-move.
         Expanded(child: _DragBranding(onDoubleTap: onToggleMaximize)),
+        _CommandPaletteHint(),
         const SizedBox(width: 12),
       ],
     );
@@ -185,6 +186,7 @@ class _WinTitleBarLayout extends StatelessWidget {
       children: [
         // Branding — drag-to-move.
         Expanded(child: _DragBranding(onDoubleTap: onToggleMaximize)),
+        _CommandPaletteHint(),
         // Window buttons.
         _WinButton(
           icon: Icons.minimize,
@@ -272,7 +274,7 @@ class _WinButton extends StatelessWidget {
   }
 }
 
-/// App branding: the SVG mark + "SYNCER" wordmark.
+/// App branding: the SVG mark + "SYNCTER" wordmark.
 ///
 /// The mark is a vector "S" with two horizontal sync arrows — see DESIGN.md.
 /// On dark canvas the mark is rendered in primary (white); on light canvas
@@ -287,7 +289,7 @@ class _AppBranding extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final markColor = isDark ? Colors.white : const Color(0xFF1A1A1A);
+    final markColor = isDark ? AppBrandColors.brandMarkDark : AppBrandColors.brandMarkLight;
 
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -303,7 +305,7 @@ class _AppBranding extends StatelessWidget {
         ),
         const SizedBox(width: 8),
         Text(
-          'SYNCER',
+          'SYNCTER',
           style: GoogleFonts.getFont(
             'Syne',
             fontSize: 13,
@@ -344,16 +346,62 @@ class _DragBranding extends StatelessWidget {
 
 Color _trafficLightRed(BuildContext context) {
   return Theme.of(context).brightness == Brightness.dark
-      ? const Color(0xFFFF5F56)
-      : const Color(0xFFFE5F57);
+      ? AppBrandColors.trafficRedDark
+      : AppBrandColors.trafficRedLight;
 }
 
 Color _trafficLightOrange(BuildContext context) {
   return Theme.of(context).brightness == Brightness.dark
-      ? const Color(0xFFFFBD2E)
-      : const Color(0xFFFEBC2E);
+      ? AppBrandColors.trafficOrangeDark
+      : AppBrandColors.trafficOrangeLight;
 }
 
 Color _trafficLightGreen(BuildContext context) {
-  return const Color(0xFF28C840);
+  return Theme.of(context).brightness == Brightness.dark
+      ? AppBrandColors.trafficGreenDark
+      : AppBrandColors.trafficGreenLight;
+}
+
+/// A small pill showing "⌘P" (macOS) or "Ctrl+P" (other desktop) to hint
+/// at the command palette keyboard shortcut.
+class _CommandPaletteHint extends StatelessWidget {
+  const _CommandPaletteHint();
+
+  @override
+  Widget build(BuildContext context) {
+    final isMacOS = Theme.of(context).platform == TargetPlatform.macOS;
+    final colorScheme = Theme.of(context).colorScheme;
+
+    final label = isMacOS ? '\u{2318}P' : 'Ctrl+P';
+
+    return Padding(
+      padding: const EdgeInsets.only(right: 10),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        decoration: BoxDecoration(
+          color: colorScheme.primary.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(4),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.search_rounded,
+              size: 11,
+              color: colorScheme.onSurface.withValues(alpha: 0.45),
+            ),
+            const SizedBox(width: 3),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w500,
+                color: colorScheme.onSurface.withValues(alpha: 0.45),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

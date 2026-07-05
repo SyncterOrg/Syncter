@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../../core/theme/app_theme.dart';
+
 // ---------------------------------------------------------------------------
 // Google Drive icon – lightweight widget-based approximation
 // ---------------------------------------------------------------------------
@@ -31,10 +33,10 @@ class _GoogleDrivePainter extends CustomPainter {
 
   final Color tint;
 
-  // Google Drive brand palette (tinted)
-  Color _yellow(Color base) => Color.lerp(base, const Color(0xFFFFDD00), 0.2)!;
-  Color _green(Color base) => Color.lerp(base, const Color(0xFF34A853), 0.2)!;
-  Color _blue(Color base) => Color.lerp(base, const Color(0xFF4285F4), 0.2)!;
+  // Google Drive brand palette (tinted for OLED)
+  Color _yellow(Color base) => Color.lerp(base, AppBrandColors.googleDriveYellow, 0.2)!;
+  Color _green(Color base) => Color.lerp(base, AppBrandColors.googleDriveAlt, 0.2)!;
+  Color _blue(Color base) => Color.lerp(base, AppBrandColors.googleDrive, 0.2)!;
 
   @override
   void paint(Canvas canvas, Size s) {
@@ -153,7 +155,7 @@ class _OneDrivePainter extends CustomPainter {
 
   // OneDrive brand blue (tinted)
   Color _brandBlue(Color base) =>
-      Color.lerp(base, const Color(0xFF0078D4), 0.25)!;
+      Color.lerp(base, AppBrandColors.oneDrive, 0.25)!;
 
   @override
   void paint(Canvas canvas, Size s) {

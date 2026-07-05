@@ -94,7 +94,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     width: 72,
                     height: 72,
                     decoration: BoxDecoration(
-                      gradient: appTheme.heroGradient,
+                      color: colorScheme.surfaceContainer,
                       borderRadius: BorderRadius.circular(
                         appTheme.iconContainerRadius,
                       ),
