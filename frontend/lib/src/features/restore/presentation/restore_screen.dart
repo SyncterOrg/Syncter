@@ -599,13 +599,14 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
     }
 
     if (mounted && ref.read(restoreControllerProvider).hasError == false) {
+      final cs = Theme.of(context).colorScheme;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Row(
             children: [
-              Icon(Icons.check_circle, color: Colors.white),
+              Icon(Icons.check_circle, color: cs.onSurface),
               SizedBox(width: 8),
-              Text('Restore completed successfully!'),
+              const Text('Restore completed successfully!'),
             ],
           ),
         ),
@@ -811,12 +812,12 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
               FilledButton.icon(
                 onPressed: isLoading ? null : _submit,
                 icon: isLoading
-                    ? const SizedBox(
+                    ? SizedBox(
                         height: 18,
                         width: 18,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          color: Colors.white,
+                          color: colorScheme.onSurface,
                         ),
                       )
                     : Icon(

@@ -7,7 +7,7 @@ import '../application/repository_browser_controller.dart';
 import '../data/repository_config_service.dart';
 import '../domain/repository_config.dart';
 import '../../settings/presentation/settings_screen.dart';
-import '../../setup/presentation/setup_screen.dart';
+import '../../connections/presentation/connect_screen.dart';
 import 'repository_detail_screen.dart';
 
 class DashboardScreen extends ConsumerWidget {
@@ -68,7 +68,7 @@ class DashboardScreen extends ConsumerWidget {
                   tooltip: 'Add Repository',
                   onPressed: () => Navigator.of(context)
                       .push(
-                        MaterialPageRoute(builder: (_) => const SetupScreen()),
+                        MaterialPageRoute(builder: (_) => const ConnectScreen()),
                       )
                       .then((_) => ref.invalidate(repositoriesProvider)),
                   icon: const Icon(Icons.add_circle_outline_rounded),
@@ -104,7 +104,7 @@ class DashboardScreen extends ConsumerWidget {
                           onAddRepository: () => Navigator.of(context)
                               .push(
                                 MaterialPageRoute(
-                                  builder: (_) => const SetupScreen(),
+                                  builder: (_) => const ConnectScreen(),
                                 ),
                               )
                               .then(

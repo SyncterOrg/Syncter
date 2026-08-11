@@ -288,7 +288,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     ).showSnackBar(const SnackBar(content: Text('Logged out')));
                   }
                 },
-                icon: const Icon(Icons.logout, color: Colors.red),
+                icon: Icon(Icons.logout, color: colorScheme.error),
                 label: Text('Logout', style: TextStyle(color: appTheme.danger)),
                 style: OutlinedButton.styleFrom(
                   side: BorderSide(color: appTheme.danger),
@@ -384,6 +384,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ),
       ),
     );
+  }
+
+  String _themeModeLabel(ThemeMode mode) {
+    switch (mode) {
+      case ThemeMode.system:
+        return 'System';
+      case ThemeMode.light:
+        return 'Light';
+      case ThemeMode.dark:
+        return 'Dark';
+    }
   }
 
   Widget _buildSyncSettingsCard(
@@ -644,17 +655,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
   }
 
-  String _themeModeLabel(ThemeMode mode) {
-    switch (mode) {
-      case ThemeMode.system:
-        return 'System';
-      case ThemeMode.light:
-        return 'Light';
-      case ThemeMode.dark:
-        return 'Dark';
-    }
-  }
-
   Future<void> _showSyncServerDialog(
     BuildContext context,
     WidgetRef ref,
@@ -804,15 +804,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     await showDialog<void>(
       context: context,
       builder: (dialogContext) {
+        final colorScheme = Theme.of(dialogContext).colorScheme;
         return AlertDialog(
           title: const Text('Browse Cache Memory'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text(
+              Text(
                 'Maximum memory budget for the snapshot-browser LRUs in the Go backend. '
                 'Higher values keep more snapshot trees hot and make repeat navigation faster.',
-                style: TextStyle(fontSize: 13, color: Colors.grey),
+                style: TextStyle(fontSize: 13, color: colorScheme.onSurfaceVariant),
               ),
               const SizedBox(height: 16),
               TextField(

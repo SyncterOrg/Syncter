@@ -13,14 +13,14 @@ import 'core/widgets/command_palette.dart';
 import 'core/widgets/desktop_title_bar.dart';
 import 'core/platform_detection.dart';
 import 'features/backup/application/backup_queue_controller.dart';
-import 'features/dashboard/presentation/dashboard_screen.dart';
-import 'features/setup/presentation/setup_screen.dart';
+import 'features/connections/application/connect_controller.dart';
+import 'features/connections/presentation/connect_screen.dart';
 import 'features/dashboard/data/repository_config_service.dart';
-import 'features/setup/application/oauth_controller.dart';
-import 'features/setup/data/pending_oauth_session_service.dart';
+import 'features/dashboard/presentation/dashboard_screen.dart';
 import 'features/settings/data/backup_defaults_service.dart';
 import 'features/settings/data/sync_preferences_service.dart';
 import 'features/settings/presentation/settings_screen.dart';
+import 'features/setup/data/pending_oauth_session_service.dart';
 import 'features/sync/data/mirrored_repository_sync_service.dart';
 import 'features/sync/data/synced_settings_sync_service.dart';
 
@@ -36,6 +36,9 @@ class MyApp extends ConsumerWidget {
         appearanceAsync.asData?.value ?? AppearanceSettings.defaults;
     final preset = AppThemeCatalog.resolve(appearance.presetId);
 
+    // Syncter Mono ships two palettes — the dark noir (#000 canvas +
+    // white accent) and the light noir inversion (#FFF canvas + black accent).
+    // ThemeMode lets the user pick; we build both and let Material select.
     return MaterialApp(
       title: 'Syncter',
       debugShowCheckedModeBanner: false,
@@ -132,7 +135,7 @@ class _KeyboardShellState extends State<_KeyboardShell> {
           keywords: ['backup', 'snapshot', 'create'],
           shortcut: 'Ctrl+N',
           onInvoke: () => Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const SetupScreen()),
+            MaterialPageRoute(builder: (_) => const ConnectScreen()),
           ),
         ),
         PaletteCommand(
@@ -142,7 +145,7 @@ class _KeyboardShellState extends State<_KeyboardShell> {
           icon: Icons.add_circle_outline_rounded,
           keywords: ['add', 'new', 'create', 'repo'],
           onInvoke: () => Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const SetupScreen()),
+            MaterialPageRoute(builder: (_) => const ConnectScreen()),
           ),
         ),
         PaletteCommand(
@@ -280,7 +283,7 @@ class _KeyboardShellState extends State<_KeyboardShell> {
         const SingleActivator(LogicalKeyboardKey.keyP, control: true): _openCommandPalette,
         const SingleActivator(LogicalKeyboardKey.keyN, control: true): () {
           Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const SetupScreen()),
+            MaterialPageRoute(builder: (_) => const ConnectScreen()),
           );
         },
         const SingleActivator(LogicalKeyboardKey.keyR, control: true): () {
@@ -477,7 +480,7 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
     }
 
     await ref
-        .read(oAuthControllerProvider.notifier)
+        .read(connectControllerProvider.notifier)
         .resumeFromWebCallback(Uri.base);
   }
 
@@ -499,11 +502,11 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
     }
 
     if (_showSetupForOAuthResume) {
-      return const SetupScreen();
+      return const ConnectScreen();
     }
 
     if (_hasRepos == false) {
-      return const SetupScreen();
+      return const ConnectScreen();
     }
 
     return const DashboardScreen();

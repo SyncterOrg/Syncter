@@ -313,6 +313,7 @@ class RepositoryConfigService {
       type: row.type,
       remoteName: row.remoteName,
       defaultCompression: row.defaultCompression,
+      connectionId: row.connectionId,
     );
   }
 
@@ -326,6 +327,7 @@ class RepositoryConfigService {
       type: drift.Value(repo.type),
       remoteName: drift.Value(repo.remoteName),
       defaultCompression: drift.Value(repo.defaultCompression),
+      connectionId: drift.Value(repo.connectionId),
     );
   }
 }

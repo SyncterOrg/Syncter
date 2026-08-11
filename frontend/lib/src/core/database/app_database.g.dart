@@ -92,6 +92,17 @@ class $RepositoriesTable extends Repositories
         requiredDuringInsert: false,
         defaultValue: const Constant(''),
       );
+  static const VerificationMeta _connectionIdMeta = const VerificationMeta(
+    'connectionId',
+  );
+  @override
+  late final GeneratedColumn<String> connectionId = GeneratedColumn<String>(
+    'connection_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -102,6 +113,7 @@ class $RepositoriesTable extends Repositories
     type,
     remoteName,
     defaultCompression,
+    connectionId,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -174,6 +186,15 @@ class $RepositoriesTable extends Repositories
         ),
       );
     }
+    if (data.containsKey('connection_id')) {
+      context.handle(
+        _connectionIdMeta,
+        connectionId.isAcceptableOrUnknown(
+          data['connection_id']!,
+          _connectionIdMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -215,6 +236,10 @@ class $RepositoriesTable extends Repositories
         DriftSqlType.string,
         data['${effectivePrefix}default_compression'],
       )!,
+      connectionId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}connection_id'],
+      ),
     );
   }
 
@@ -233,6 +258,7 @@ class Repository extends DataClass implements Insertable<Repository> {
   final String type;
   final String remoteName;
   final String defaultCompression;
+  final String? connectionId;
   const Repository({
     required this.id,
     required this.name,
@@ -242,6 +268,7 @@ class Repository extends DataClass implements Insertable<Repository> {
     required this.type,
     required this.remoteName,
     required this.defaultCompression,
+    this.connectionId,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -256,6 +283,9 @@ class Repository extends DataClass implements Insertable<Repository> {
     map['type'] = Variable<String>(type);
     map['remote_name'] = Variable<String>(remoteName);
     map['default_compression'] = Variable<String>(defaultCompression);
+    if (!nullToAbsent || connectionId != null) {
+      map['connection_id'] = Variable<String>(connectionId);
+    }
     return map;
   }
 
@@ -271,6 +301,9 @@ class Repository extends DataClass implements Insertable<Repository> {
       type: Value(type),
       remoteName: Value(remoteName),
       defaultCompression: Value(defaultCompression),
+      connectionId: connectionId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(connectionId),
     );
   }
 
@@ -290,6 +323,7 @@ class Repository extends DataClass implements Insertable<Repository> {
       defaultCompression: serializer.fromJson<String>(
         json['defaultCompression'],
       ),
+      connectionId: serializer.fromJson<String?>(json['connectionId']),
     );
   }
   @override
@@ -304,6 +338,7 @@ class Repository extends DataClass implements Insertable<Repository> {
       'type': serializer.toJson<String>(type),
       'remoteName': serializer.toJson<String>(remoteName),
       'defaultCompression': serializer.toJson<String>(defaultCompression),
+      'connectionId': serializer.toJson<String?>(connectionId),
     };
   }
 
@@ -316,6 +351,7 @@ class Repository extends DataClass implements Insertable<Repository> {
     String? type,
     String? remoteName,
     String? defaultCompression,
+    Value<String?> connectionId = const Value.absent(),
   }) => Repository(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -325,6 +361,7 @@ class Repository extends DataClass implements Insertable<Repository> {
     type: type ?? this.type,
     remoteName: remoteName ?? this.remoteName,
     defaultCompression: defaultCompression ?? this.defaultCompression,
+    connectionId: connectionId.present ? connectionId.value : this.connectionId,
   );
   Repository copyWithCompanion(RepositoriesCompanion data) {
     return Repository(
@@ -342,6 +379,9 @@ class Repository extends DataClass implements Insertable<Repository> {
       defaultCompression: data.defaultCompression.present
           ? data.defaultCompression.value
           : this.defaultCompression,
+      connectionId: data.connectionId.present
+          ? data.connectionId.value
+          : this.connectionId,
     );
   }
 
@@ -355,7 +395,8 @@ class Repository extends DataClass implements Insertable<Repository> {
           ..write('rcloneConfig: $rcloneConfig, ')
           ..write('type: $type, ')
           ..write('remoteName: $remoteName, ')
-          ..write('defaultCompression: $defaultCompression')
+          ..write('defaultCompression: $defaultCompression, ')
+          ..write('connectionId: $connectionId')
           ..write(')'))
         .toString();
   }
@@ -370,6 +411,7 @@ class Repository extends DataClass implements Insertable<Repository> {
     type,
     remoteName,
     defaultCompression,
+    connectionId,
   );
   @override
   bool operator ==(Object other) =>
@@ -382,7 +424,8 @@ class Repository extends DataClass implements Insertable<Repository> {
           other.rcloneConfig == this.rcloneConfig &&
           other.type == this.type &&
           other.remoteName == this.remoteName &&
-          other.defaultCompression == this.defaultCompression);
+          other.defaultCompression == this.defaultCompression &&
+          other.connectionId == this.connectionId);
 }
 
 class RepositoriesCompanion extends UpdateCompanion<Repository> {
@@ -394,6 +437,7 @@ class RepositoriesCompanion extends UpdateCompanion<Repository> {
   final Value<String> type;
   final Value<String> remoteName;
   final Value<String> defaultCompression;
+  final Value<String?> connectionId;
   final Value<int> rowid;
   const RepositoriesCompanion({
     this.id = const Value.absent(),
@@ -404,6 +448,7 @@ class RepositoriesCompanion extends UpdateCompanion<Repository> {
     this.type = const Value.absent(),
     this.remoteName = const Value.absent(),
     this.defaultCompression = const Value.absent(),
+    this.connectionId = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   RepositoriesCompanion.insert({
@@ -415,6 +460,7 @@ class RepositoriesCompanion extends UpdateCompanion<Repository> {
     this.type = const Value.absent(),
     this.remoteName = const Value.absent(),
     this.defaultCompression = const Value.absent(),
+    this.connectionId = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        name = Value(name),
@@ -429,6 +475,7 @@ class RepositoriesCompanion extends UpdateCompanion<Repository> {
     Expression<String>? type,
     Expression<String>? remoteName,
     Expression<String>? defaultCompression,
+    Expression<String>? connectionId,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -440,6 +487,7 @@ class RepositoriesCompanion extends UpdateCompanion<Repository> {
       if (type != null) 'type': type,
       if (remoteName != null) 'remote_name': remoteName,
       if (defaultCompression != null) 'default_compression': defaultCompression,
+      if (connectionId != null) 'connection_id': connectionId,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -453,6 +501,7 @@ class RepositoriesCompanion extends UpdateCompanion<Repository> {
     Value<String>? type,
     Value<String>? remoteName,
     Value<String>? defaultCompression,
+    Value<String?>? connectionId,
     Value<int>? rowid,
   }) {
     return RepositoriesCompanion(
@@ -464,6 +513,7 @@ class RepositoriesCompanion extends UpdateCompanion<Repository> {
       type: type ?? this.type,
       remoteName: remoteName ?? this.remoteName,
       defaultCompression: defaultCompression ?? this.defaultCompression,
+      connectionId: connectionId ?? this.connectionId,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -495,6 +545,9 @@ class RepositoriesCompanion extends UpdateCompanion<Repository> {
     if (defaultCompression.present) {
       map['default_compression'] = Variable<String>(defaultCompression.value);
     }
+    if (connectionId.present) {
+      map['connection_id'] = Variable<String>(connectionId.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -512,6 +565,7 @@ class RepositoriesCompanion extends UpdateCompanion<Repository> {
           ..write('type: $type, ')
           ..write('remoteName: $remoteName, ')
           ..write('defaultCompression: $defaultCompression, ')
+          ..write('connectionId: $connectionId, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -3846,6 +3900,542 @@ class SyncJobsCompanion extends UpdateCompanion<SyncJob> {
   }
 }
 
+class $ConnectionsTable extends Connections
+    with TableInfo<$ConnectionsTable, Connection> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ConnectionsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _providerMeta = const VerificationMeta(
+    'provider',
+  );
+  @override
+  late final GeneratedColumn<String> provider = GeneratedColumn<String>(
+    'provider',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _displayNameMeta = const VerificationMeta(
+    'displayName',
+  );
+  @override
+  late final GeneratedColumn<String> displayName = GeneratedColumn<String>(
+    'display_name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _rcloneConfigMeta = const VerificationMeta(
+    'rcloneConfig',
+  );
+  @override
+  late final GeneratedColumn<String> rcloneConfig = GeneratedColumn<String>(
+    'rclone_config',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _refreshTokenMeta = const VerificationMeta(
+    'refreshToken',
+  );
+  @override
+  late final GeneratedColumn<String> refreshToken = GeneratedColumn<String>(
+    'refresh_token',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _tokenExpiresAtMeta = const VerificationMeta(
+    'tokenExpiresAt',
+  );
+  @override
+  late final GeneratedColumn<int> tokenExpiresAt = GeneratedColumn<int>(
+    'token_expires_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<int> createdAt = GeneratedColumn<int>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<int> updatedAt = GeneratedColumn<int>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    provider,
+    displayName,
+    rcloneConfig,
+    refreshToken,
+    tokenExpiresAt,
+    createdAt,
+    updatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'connections';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<Connection> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('provider')) {
+      context.handle(
+        _providerMeta,
+        provider.isAcceptableOrUnknown(data['provider']!, _providerMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_providerMeta);
+    }
+    if (data.containsKey('display_name')) {
+      context.handle(
+        _displayNameMeta,
+        displayName.isAcceptableOrUnknown(
+          data['display_name']!,
+          _displayNameMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_displayNameMeta);
+    }
+    if (data.containsKey('rclone_config')) {
+      context.handle(
+        _rcloneConfigMeta,
+        rcloneConfig.isAcceptableOrUnknown(
+          data['rclone_config']!,
+          _rcloneConfigMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_rcloneConfigMeta);
+    }
+    if (data.containsKey('refresh_token')) {
+      context.handle(
+        _refreshTokenMeta,
+        refreshToken.isAcceptableOrUnknown(
+          data['refresh_token']!,
+          _refreshTokenMeta,
+        ),
+      );
+    }
+    if (data.containsKey('token_expires_at')) {
+      context.handle(
+        _tokenExpiresAtMeta,
+        tokenExpiresAt.isAcceptableOrUnknown(
+          data['token_expires_at']!,
+          _tokenExpiresAtMeta,
+        ),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  Connection map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return Connection(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      provider: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}provider'],
+      )!,
+      displayName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}display_name'],
+      )!,
+      rcloneConfig: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}rclone_config'],
+      )!,
+      refreshToken: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}refresh_token'],
+      ),
+      tokenExpiresAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}token_expires_at'],
+      ),
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}created_at'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $ConnectionsTable createAlias(String alias) {
+    return $ConnectionsTable(attachedDatabase, alias);
+  }
+}
+
+class Connection extends DataClass implements Insertable<Connection> {
+  final String id;
+  final String provider;
+  final String displayName;
+  final String rcloneConfig;
+  final String? refreshToken;
+  final int? tokenExpiresAt;
+  final int createdAt;
+  final int updatedAt;
+  const Connection({
+    required this.id,
+    required this.provider,
+    required this.displayName,
+    required this.rcloneConfig,
+    this.refreshToken,
+    this.tokenExpiresAt,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['provider'] = Variable<String>(provider);
+    map['display_name'] = Variable<String>(displayName);
+    map['rclone_config'] = Variable<String>(rcloneConfig);
+    if (!nullToAbsent || refreshToken != null) {
+      map['refresh_token'] = Variable<String>(refreshToken);
+    }
+    if (!nullToAbsent || tokenExpiresAt != null) {
+      map['token_expires_at'] = Variable<int>(tokenExpiresAt);
+    }
+    map['created_at'] = Variable<int>(createdAt);
+    map['updated_at'] = Variable<int>(updatedAt);
+    return map;
+  }
+
+  ConnectionsCompanion toCompanion(bool nullToAbsent) {
+    return ConnectionsCompanion(
+      id: Value(id),
+      provider: Value(provider),
+      displayName: Value(displayName),
+      rcloneConfig: Value(rcloneConfig),
+      refreshToken: refreshToken == null && nullToAbsent
+          ? const Value.absent()
+          : Value(refreshToken),
+      tokenExpiresAt: tokenExpiresAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(tokenExpiresAt),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory Connection.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return Connection(
+      id: serializer.fromJson<String>(json['id']),
+      provider: serializer.fromJson<String>(json['provider']),
+      displayName: serializer.fromJson<String>(json['displayName']),
+      rcloneConfig: serializer.fromJson<String>(json['rcloneConfig']),
+      refreshToken: serializer.fromJson<String?>(json['refreshToken']),
+      tokenExpiresAt: serializer.fromJson<int?>(json['tokenExpiresAt']),
+      createdAt: serializer.fromJson<int>(json['createdAt']),
+      updatedAt: serializer.fromJson<int>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'provider': serializer.toJson<String>(provider),
+      'displayName': serializer.toJson<String>(displayName),
+      'rcloneConfig': serializer.toJson<String>(rcloneConfig),
+      'refreshToken': serializer.toJson<String?>(refreshToken),
+      'tokenExpiresAt': serializer.toJson<int?>(tokenExpiresAt),
+      'createdAt': serializer.toJson<int>(createdAt),
+      'updatedAt': serializer.toJson<int>(updatedAt),
+    };
+  }
+
+  Connection copyWith({
+    String? id,
+    String? provider,
+    String? displayName,
+    String? rcloneConfig,
+    Value<String?> refreshToken = const Value.absent(),
+    Value<int?> tokenExpiresAt = const Value.absent(),
+    int? createdAt,
+    int? updatedAt,
+  }) => Connection(
+    id: id ?? this.id,
+    provider: provider ?? this.provider,
+    displayName: displayName ?? this.displayName,
+    rcloneConfig: rcloneConfig ?? this.rcloneConfig,
+    refreshToken: refreshToken.present ? refreshToken.value : this.refreshToken,
+    tokenExpiresAt: tokenExpiresAt.present
+        ? tokenExpiresAt.value
+        : this.tokenExpiresAt,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  Connection copyWithCompanion(ConnectionsCompanion data) {
+    return Connection(
+      id: data.id.present ? data.id.value : this.id,
+      provider: data.provider.present ? data.provider.value : this.provider,
+      displayName: data.displayName.present
+          ? data.displayName.value
+          : this.displayName,
+      rcloneConfig: data.rcloneConfig.present
+          ? data.rcloneConfig.value
+          : this.rcloneConfig,
+      refreshToken: data.refreshToken.present
+          ? data.refreshToken.value
+          : this.refreshToken,
+      tokenExpiresAt: data.tokenExpiresAt.present
+          ? data.tokenExpiresAt.value
+          : this.tokenExpiresAt,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('Connection(')
+          ..write('id: $id, ')
+          ..write('provider: $provider, ')
+          ..write('displayName: $displayName, ')
+          ..write('rcloneConfig: $rcloneConfig, ')
+          ..write('refreshToken: $refreshToken, ')
+          ..write('tokenExpiresAt: $tokenExpiresAt, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    provider,
+    displayName,
+    rcloneConfig,
+    refreshToken,
+    tokenExpiresAt,
+    createdAt,
+    updatedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is Connection &&
+          other.id == this.id &&
+          other.provider == this.provider &&
+          other.displayName == this.displayName &&
+          other.rcloneConfig == this.rcloneConfig &&
+          other.refreshToken == this.refreshToken &&
+          other.tokenExpiresAt == this.tokenExpiresAt &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt);
+}
+
+class ConnectionsCompanion extends UpdateCompanion<Connection> {
+  final Value<String> id;
+  final Value<String> provider;
+  final Value<String> displayName;
+  final Value<String> rcloneConfig;
+  final Value<String?> refreshToken;
+  final Value<int?> tokenExpiresAt;
+  final Value<int> createdAt;
+  final Value<int> updatedAt;
+  final Value<int> rowid;
+  const ConnectionsCompanion({
+    this.id = const Value.absent(),
+    this.provider = const Value.absent(),
+    this.displayName = const Value.absent(),
+    this.rcloneConfig = const Value.absent(),
+    this.refreshToken = const Value.absent(),
+    this.tokenExpiresAt = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  ConnectionsCompanion.insert({
+    required String id,
+    required String provider,
+    required String displayName,
+    required String rcloneConfig,
+    this.refreshToken = const Value.absent(),
+    this.tokenExpiresAt = const Value.absent(),
+    required int createdAt,
+    required int updatedAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       provider = Value(provider),
+       displayName = Value(displayName),
+       rcloneConfig = Value(rcloneConfig),
+       createdAt = Value(createdAt),
+       updatedAt = Value(updatedAt);
+  static Insertable<Connection> custom({
+    Expression<String>? id,
+    Expression<String>? provider,
+    Expression<String>? displayName,
+    Expression<String>? rcloneConfig,
+    Expression<String>? refreshToken,
+    Expression<int>? tokenExpiresAt,
+    Expression<int>? createdAt,
+    Expression<int>? updatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (provider != null) 'provider': provider,
+      if (displayName != null) 'display_name': displayName,
+      if (rcloneConfig != null) 'rclone_config': rcloneConfig,
+      if (refreshToken != null) 'refresh_token': refreshToken,
+      if (tokenExpiresAt != null) 'token_expires_at': tokenExpiresAt,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  ConnectionsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? provider,
+    Value<String>? displayName,
+    Value<String>? rcloneConfig,
+    Value<String?>? refreshToken,
+    Value<int?>? tokenExpiresAt,
+    Value<int>? createdAt,
+    Value<int>? updatedAt,
+    Value<int>? rowid,
+  }) {
+    return ConnectionsCompanion(
+      id: id ?? this.id,
+      provider: provider ?? this.provider,
+      displayName: displayName ?? this.displayName,
+      rcloneConfig: rcloneConfig ?? this.rcloneConfig,
+      refreshToken: refreshToken ?? this.refreshToken,
+      tokenExpiresAt: tokenExpiresAt ?? this.tokenExpiresAt,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (provider.present) {
+      map['provider'] = Variable<String>(provider.value);
+    }
+    if (displayName.present) {
+      map['display_name'] = Variable<String>(displayName.value);
+    }
+    if (rcloneConfig.present) {
+      map['rclone_config'] = Variable<String>(rcloneConfig.value);
+    }
+    if (refreshToken.present) {
+      map['refresh_token'] = Variable<String>(refreshToken.value);
+    }
+    if (tokenExpiresAt.present) {
+      map['token_expires_at'] = Variable<int>(tokenExpiresAt.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<int>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<int>(updatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ConnectionsCompanion(')
+          ..write('id: $id, ')
+          ..write('provider: $provider, ')
+          ..write('displayName: $displayName, ')
+          ..write('rcloneConfig: $rcloneConfig, ')
+          ..write('refreshToken: $refreshToken, ')
+          ..write('tokenExpiresAt: $tokenExpiresAt, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -3861,6 +4451,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $RepositoryStatsRecordsTable repositoryStatsRecords =
       $RepositoryStatsRecordsTable(this);
   late final $SyncJobsTable syncJobs = $SyncJobsTable(this);
+  late final $ConnectionsTable connections = $ConnectionsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -3874,6 +4465,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     snapshotDirectoryTrees,
     repositoryStatsRecords,
     syncJobs,
+    connections,
   ];
 }
 
@@ -3887,6 +4479,7 @@ typedef $$RepositoriesTableCreateCompanionBuilder =
       Value<String> type,
       Value<String> remoteName,
       Value<String> defaultCompression,
+      Value<String?> connectionId,
       Value<int> rowid,
     });
 typedef $$RepositoriesTableUpdateCompanionBuilder =
@@ -3899,6 +4492,7 @@ typedef $$RepositoriesTableUpdateCompanionBuilder =
       Value<String> type,
       Value<String> remoteName,
       Value<String> defaultCompression,
+      Value<String?> connectionId,
       Value<int> rowid,
     });
 
@@ -3948,6 +4542,11 @@ class $$RepositoriesTableFilterComposer
 
   ColumnFilters<String> get defaultCompression => $composableBuilder(
     column: $table.defaultCompression,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get connectionId => $composableBuilder(
+    column: $table.connectionId,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -4000,6 +4599,11 @@ class $$RepositoriesTableOrderingComposer
     column: $table.defaultCompression,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get connectionId => $composableBuilder(
+    column: $table.connectionId,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$RepositoriesTableAnnotationComposer
@@ -4038,6 +4642,11 @@ class $$RepositoriesTableAnnotationComposer
 
   GeneratedColumn<String> get defaultCompression => $composableBuilder(
     column: $table.defaultCompression,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get connectionId => $composableBuilder(
+    column: $table.connectionId,
     builder: (column) => column,
   );
 }
@@ -4081,6 +4690,7 @@ class $$RepositoriesTableTableManager
                 Value<String> type = const Value.absent(),
                 Value<String> remoteName = const Value.absent(),
                 Value<String> defaultCompression = const Value.absent(),
+                Value<String?> connectionId = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => RepositoriesCompanion(
                 id: id,
@@ -4091,6 +4701,7 @@ class $$RepositoriesTableTableManager
                 type: type,
                 remoteName: remoteName,
                 defaultCompression: defaultCompression,
+                connectionId: connectionId,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -4103,6 +4714,7 @@ class $$RepositoriesTableTableManager
                 Value<String> type = const Value.absent(),
                 Value<String> remoteName = const Value.absent(),
                 Value<String> defaultCompression = const Value.absent(),
+                Value<String?> connectionId = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => RepositoriesCompanion.insert(
                 id: id,
@@ -4113,6 +4725,7 @@ class $$RepositoriesTableTableManager
                 type: type,
                 remoteName: remoteName,
                 defaultCompression: defaultCompression,
+                connectionId: connectionId,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -5908,6 +6521,271 @@ typedef $$SyncJobsTableProcessedTableManager =
       SyncJob,
       PrefetchHooks Function()
     >;
+typedef $$ConnectionsTableCreateCompanionBuilder =
+    ConnectionsCompanion Function({
+      required String id,
+      required String provider,
+      required String displayName,
+      required String rcloneConfig,
+      Value<String?> refreshToken,
+      Value<int?> tokenExpiresAt,
+      required int createdAt,
+      required int updatedAt,
+      Value<int> rowid,
+    });
+typedef $$ConnectionsTableUpdateCompanionBuilder =
+    ConnectionsCompanion Function({
+      Value<String> id,
+      Value<String> provider,
+      Value<String> displayName,
+      Value<String> rcloneConfig,
+      Value<String?> refreshToken,
+      Value<int?> tokenExpiresAt,
+      Value<int> createdAt,
+      Value<int> updatedAt,
+      Value<int> rowid,
+    });
+
+class $$ConnectionsTableFilterComposer
+    extends Composer<_$AppDatabase, $ConnectionsTable> {
+  $$ConnectionsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get provider => $composableBuilder(
+    column: $table.provider,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get displayName => $composableBuilder(
+    column: $table.displayName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get rcloneConfig => $composableBuilder(
+    column: $table.rcloneConfig,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get refreshToken => $composableBuilder(
+    column: $table.refreshToken,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get tokenExpiresAt => $composableBuilder(
+    column: $table.tokenExpiresAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$ConnectionsTableOrderingComposer
+    extends Composer<_$AppDatabase, $ConnectionsTable> {
+  $$ConnectionsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get provider => $composableBuilder(
+    column: $table.provider,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get displayName => $composableBuilder(
+    column: $table.displayName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get rcloneConfig => $composableBuilder(
+    column: $table.rcloneConfig,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get refreshToken => $composableBuilder(
+    column: $table.refreshToken,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get tokenExpiresAt => $composableBuilder(
+    column: $table.tokenExpiresAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$ConnectionsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $ConnectionsTable> {
+  $$ConnectionsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get provider =>
+      $composableBuilder(column: $table.provider, builder: (column) => column);
+
+  GeneratedColumn<String> get displayName => $composableBuilder(
+    column: $table.displayName,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get rcloneConfig => $composableBuilder(
+    column: $table.rcloneConfig,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get refreshToken => $composableBuilder(
+    column: $table.refreshToken,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get tokenExpiresAt => $composableBuilder(
+    column: $table.tokenExpiresAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<int> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+}
+
+class $$ConnectionsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $ConnectionsTable,
+          Connection,
+          $$ConnectionsTableFilterComposer,
+          $$ConnectionsTableOrderingComposer,
+          $$ConnectionsTableAnnotationComposer,
+          $$ConnectionsTableCreateCompanionBuilder,
+          $$ConnectionsTableUpdateCompanionBuilder,
+          (
+            Connection,
+            BaseReferences<_$AppDatabase, $ConnectionsTable, Connection>,
+          ),
+          Connection,
+          PrefetchHooks Function()
+        > {
+  $$ConnectionsTableTableManager(_$AppDatabase db, $ConnectionsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$ConnectionsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$ConnectionsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$ConnectionsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> provider = const Value.absent(),
+                Value<String> displayName = const Value.absent(),
+                Value<String> rcloneConfig = const Value.absent(),
+                Value<String?> refreshToken = const Value.absent(),
+                Value<int?> tokenExpiresAt = const Value.absent(),
+                Value<int> createdAt = const Value.absent(),
+                Value<int> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => ConnectionsCompanion(
+                id: id,
+                provider: provider,
+                displayName: displayName,
+                rcloneConfig: rcloneConfig,
+                refreshToken: refreshToken,
+                tokenExpiresAt: tokenExpiresAt,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String provider,
+                required String displayName,
+                required String rcloneConfig,
+                Value<String?> refreshToken = const Value.absent(),
+                Value<int?> tokenExpiresAt = const Value.absent(),
+                required int createdAt,
+                required int updatedAt,
+                Value<int> rowid = const Value.absent(),
+              }) => ConnectionsCompanion.insert(
+                id: id,
+                provider: provider,
+                displayName: displayName,
+                rcloneConfig: rcloneConfig,
+                refreshToken: refreshToken,
+                tokenExpiresAt: tokenExpiresAt,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$ConnectionsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $ConnectionsTable,
+      Connection,
+      $$ConnectionsTableFilterComposer,
+      $$ConnectionsTableOrderingComposer,
+      $$ConnectionsTableAnnotationComposer,
+      $$ConnectionsTableCreateCompanionBuilder,
+      $$ConnectionsTableUpdateCompanionBuilder,
+      (
+        Connection,
+        BaseReferences<_$AppDatabase, $ConnectionsTable, Connection>,
+      ),
+      Connection,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -5940,4 +6818,6 @@ class $AppDatabaseManager {
       );
   $$SyncJobsTableTableManager get syncJobs =>
       $$SyncJobsTableTableManager(_db, _db.syncJobs);
+  $$ConnectionsTableTableManager get connections =>
+      $$ConnectionsTableTableManager(_db, _db.connections);
 }

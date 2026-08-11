@@ -162,7 +162,7 @@ class _CommandPaletteState extends State<CommandPalette> {
       child: GestureDetector(
         onTap: _dismiss,
         child: Material(
-          color: Colors.black.withValues(alpha: 0.45),
+          color: colorScheme.surface.withValues(alpha: 0.65),
           child: Stack(
             children: [
               if (sigma > 0)
@@ -187,7 +187,7 @@ class _CommandPaletteState extends State<CommandPalette> {
                       ),
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.40),
+                          color: Colors.black,
                           blurRadius: 40,
                           offset: const Offset(0, 20),
                         ),

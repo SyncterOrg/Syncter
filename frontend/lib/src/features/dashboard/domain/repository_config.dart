@@ -13,8 +13,8 @@ abstract class RepositoryConfig with _$RepositoryConfig {
     String? rcloneConfig, // Optional rclone config content
     @Default('local') String type, // 'local', 's3', 'b2'
     @Default('') String remoteName, // Actual rclone remote name (empty = local)
-    @Default('')
-    String defaultCompression, // Empty means inherit global default
+    @Default('') String defaultCompression, // Empty means inherit global default
+    String? connectionId, // Reference to a Connection entity
   }) = _RepositoryConfig;
 
   factory RepositoryConfig.fromJson(Map<String, dynamic> json) =>

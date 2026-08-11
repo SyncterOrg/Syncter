@@ -288,8 +288,8 @@ class _AppBranding extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final markColor = isDark ? AppBrandColors.brandMarkDark : AppBrandColors.brandMarkLight;
+    // Monochrome mark: ink on canvas. White on dark, black on light.
+    final markColor = colorScheme.primary;
 
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -341,25 +341,22 @@ class _DragBranding extends StatelessWidget {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Traffic-light color helpers
+// Traffic-light color helpers — monochrome: white on dark canvas,
+// black-muted on light canvas.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 Color _trafficLightRed(BuildContext context) {
-  return Theme.of(context).brightness == Brightness.dark
-      ? AppBrandColors.trafficRedDark
-      : AppBrandColors.trafficRedLight;
+  // Pure accent (white / black) so it reads on either canvas.
+  return Theme.of(context).colorScheme.primary;
 }
 
 Color _trafficLightOrange(BuildContext context) {
-  return Theme.of(context).brightness == Brightness.dark
-      ? AppBrandColors.trafficOrangeDark
-      : AppBrandColors.trafficOrangeLight;
+  // ink-muted: #9A9A9A on dark, #5A5A5A on light.
+  return Theme.of(context).colorScheme.onSurfaceVariant;
 }
 
 Color _trafficLightGreen(BuildContext context) {
-  return Theme.of(context).brightness == Brightness.dark
-      ? AppBrandColors.trafficGreenDark
-      : AppBrandColors.trafficGreenLight;
+  return Theme.of(context).colorScheme.primary;
 }
 
 /// A small pill showing "⌘P" (macOS) or "Ctrl+P" (other desktop) to hint

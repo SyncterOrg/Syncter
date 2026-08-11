@@ -2,8 +2,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../../../core/theme/app_theme.dart';
-
 // ---------------------------------------------------------------------------
 // Google Drive icon – lightweight widget-based approximation
 // ---------------------------------------------------------------------------
@@ -33,16 +31,15 @@ class _GoogleDrivePainter extends CustomPainter {
 
   final Color tint;
 
-  // Google Drive brand palette (tinted for OLED)
-  Color _yellow(Color base) => Color.lerp(base, AppBrandColors.googleDriveYellow, 0.2)!;
-  Color _green(Color base) => Color.lerp(base, AppBrandColors.googleDriveAlt, 0.2)!;
-  Color _blue(Color base) => Color.lerp(base, AppBrandColors.googleDrive, 0.2)!;
+  // Monochrome tints derived from the base tint color.
+  Color _lighter(Color base) => Color.lerp(base, Colors.white, 0.25)!;
+  Color _darker(Color base) => Color.lerp(base, Colors.black, 0.40)!;
 
   @override
   void paint(Canvas canvas, Size s) {
-    final y = _yellow(tint);
-    final g = _green(tint);
-    final b = _blue(tint);
+    final lighter = _lighter(tint);
+    final base = tint;
+    final darker = _darker(tint);
 
     final half = s.width / 2;
 
@@ -55,34 +52,34 @@ class _GoogleDrivePainter extends CustomPainter {
       ..style = PaintingStyle.fill
       ..strokeWidth = 0;
 
-    // --- Blue panel (bottom-left trapezoid) ---
-    final bluePath = Path()
+    // --- Dark panel (bottom-left trapezoid) ---
+    final darkPath = Path()
       ..moveTo(s.width * 0.08, s.height * 0.94)
       ..lineTo(half, s.height * 0.94)
       ..lineTo(half, s.height * 0.42)
       ..lineTo(s.width * 0.08, s.height * 0.42)
       ..close();
-    paint.color = b.withValues(alpha: 0.55);
-    canvas.drawPath(bluePath, paint);
+    paint.color = darker.withValues(alpha: 0.55);
+    canvas.drawPath(darkPath, paint);
 
-    // --- Green panel (bottom-right trapezoid) ---
-    final greenPath = Path()
+    // --- Base panel (bottom-right trapezoid) ---
+    final basePath = Path()
       ..moveTo(half, s.height * 0.94)
       ..lineTo(s.width * 0.92, s.height * 0.94)
       ..lineTo(s.width * 0.92, s.height * 0.42)
       ..lineTo(half, s.height * 0.42)
       ..close();
-    paint.color = g.withValues(alpha: 0.55);
-    canvas.drawPath(greenPath, paint);
+    paint.color = base.withValues(alpha: 0.55);
+    canvas.drawPath(basePath, paint);
 
-    // --- Yellow panel (top triangle / top half) ---
-    final yellowPath = Path()
+    // --- Light panel (top triangle / top half) ---
+    final lightPath = Path()
       ..moveTo(s.width * 0.08, s.height * 0.42)
       ..lineTo(half, s.height * 0.06)
       ..lineTo(s.width * 0.92, s.height * 0.42)
       ..close();
-    paint.color = y.withValues(alpha: 0.55);
-    canvas.drawPath(yellowPath, paint);
+    paint.color = lighter.withValues(alpha: 0.55);
+    canvas.drawPath(lightPath, paint);
 
     // White divider lines
     final linePaint = Paint()
@@ -91,14 +88,14 @@ class _GoogleDrivePainter extends CustomPainter {
       ..color = tint.withValues(alpha: 0.20)
       ..strokeCap = StrokeCap.round;
 
-    // Horizontal divider (between yellow and green/blue)
+    // Horizontal divider (between top and bottom halves)
     canvas.drawLine(
       Offset(s.width * 0.08, s.height * 0.42),
       Offset(s.width * 0.92, s.height * 0.42),
       linePaint,
     );
 
-    // Vertical divider (between blue and green)
+    // Vertical divider (between left and right bottom panels)
     canvas.drawLine(
       Offset(half, s.height * 0.06),
       Offset(half, s.height * 0.94),
@@ -153,14 +150,8 @@ class _OneDrivePainter extends CustomPainter {
 
   final Color tint;
 
-  // OneDrive brand blue (tinted)
-  Color _brandBlue(Color base) =>
-      Color.lerp(base, AppBrandColors.oneDrive, 0.25)!;
-
   @override
   void paint(Canvas canvas, Size s) {
-    final blue = _brandBlue(tint);
-
     final w = s.width;
     final h = s.height;
 
@@ -170,7 +161,7 @@ class _OneDrivePainter extends CustomPainter {
 
     final fillPaint = Paint()
       ..style = PaintingStyle.fill
-      ..color = blue.withValues(alpha: 0.50);
+      ..color = tint.withValues(alpha: 0.40);
 
     final strokePaint = Paint()
       ..style = PaintingStyle.stroke
@@ -192,7 +183,7 @@ class _OneDrivePainter extends CustomPainter {
     // --- Upper layer (smaller cloud on top, slightly offset) ---
     final upperFill = Paint()
       ..style = PaintingStyle.fill
-      ..color = blue.withValues(alpha: 0.30);
+      ..color = tint.withValues(alpha: 0.20);
 
     final upperCloud = Path()
       ..moveTo(w * 0.20, h * 0.62)
@@ -211,7 +202,7 @@ class _OneDrivePainter extends CustomPainter {
 
     final blockFill = Paint()
       ..style = PaintingStyle.fill
-      ..color = blue.withValues(alpha: 0.40);
+      ..color = tint.withValues(alpha: 0.30);
 
     final blockPath = Path()
       ..addRRect(

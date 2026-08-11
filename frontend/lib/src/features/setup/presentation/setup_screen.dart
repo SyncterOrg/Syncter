@@ -219,8 +219,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
               oauthCards: [
                 _ProviderGridCard(
                   brandIcon: const GoogleDriveIcon(size: 28),
-                  iconColor: AppBrandColors.googleDrive,
-                  gradientColors: const [AppBrandColors.googleDrive, AppBrandColors.googleDriveAlt],
+                  iconColor: const Color(0xFFFFFFFF),
+                  gradientColors: const [Color(0xFF0E0E0E), Color(0xFF000000)],
                   title: 'Google Drive',
                   subtitle: 'Browser sign-in with folder picker.',
                   badgeLabel: 'OAuth',
@@ -229,8 +229,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
                 ),
                 _ProviderGridCard(
                   brandIcon: const OneDriveIcon(size: 28),
-                  iconColor: AppBrandColors.oneDrive,
-                  gradientColors: const [AppBrandColors.oneDrive, AppBrandColors.oneDriveAlt],
+                  iconColor: const Color(0xFFFFFFFF),
+                  gradientColors: const [Color(0xFF0E0E0E), Color(0xFF000000)],
                   title: 'Microsoft OneDrive',
                   subtitle: 'Microsoft account auth and folder selection.',
                   badgeLabel: 'OAuth',
@@ -239,8 +239,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
                 ),
                 _ProviderGridCard(
                   icon: Icons.inventory_2_rounded,
-                  iconColor: AppBrandColors.dropbox,
-                  gradientColors: const [AppBrandColors.dropbox, AppBrandColors.dropboxAlt],
+                  iconColor: const Color(0xFFFFFFFF),
+                  gradientColors: const [Color(0xFF0E0E0E), Color(0xFF000000)],
                   title: 'Dropbox',
                   subtitle: 'Dropbox OAuth with guided folder setup.',
                   badgeLabel: 'OAuth',
@@ -251,8 +251,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
               objectStorageCards: [
                 _ProviderGridCard(
                   icon: Icons.storage_rounded,
-                  iconColor: AppBrandColors.cloudflareR2,
-                  gradientColors: const [AppBrandColors.cloudflareR2, AppBrandColors.cloudflareR2Alt],
+                  iconColor: const Color(0xFFFFFFFF),
+                  gradientColors: const [Color(0xFF0E0E0E), Color(0xFF000000)],
                   title: 'Cloudflare R2',
                   subtitle: 'Guided bucket flow using your Cloudflare token.',
                   badgeLabel: 'Guided',
@@ -262,8 +262,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
                 ),
                 _ProviderGridCard(
                   icon: Icons.cloud_outlined,
-                  iconColor: AppBrandColors.backblazeB2,
-                  gradientColors: const [AppBrandColors.backblazeB2, AppBrandColors.backblazeB2Alt],
+                  iconColor: const Color(0xFFFFFFFF),
+                  gradientColors: const [Color(0xFF0E0E0E), Color(0xFF000000)],
                   title: 'Backblaze B2',
                   subtitle: 'Pre-fills the manual form for B2 credentials.',
                   badgeLabel: 'Keys',
@@ -275,8 +275,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
                 ),
                 _ProviderGridCard(
                   icon: Icons.dns_outlined,
-                  iconColor: AppBrandColors.s3Compatible,
-                  gradientColors: const [AppBrandColors.s3Compatible, AppBrandColors.s3CompatibleAlt],
+                  iconColor: const Color(0xFFFFFFFF),
+                  gradientColors: const [Color(0xFF0E0E0E), Color(0xFF000000)],
                   title: 'S3 Compatible',
                   subtitle: 'Use AWS S3 or any compatible object endpoint.',
                   badgeLabel: 'Keys',
@@ -290,8 +290,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
               selfHostedCards: [
                 _ProviderGridCard(
                   icon: Icons.computer_rounded,
-                  iconColor: AppBrandColors.sftp,
-                  gradientColors: const [AppBrandColors.sftp, AppBrandColors.sftpAlt],
+                  iconColor: const Color(0xFFFFFFFF),
+                  gradientColors: const [Color(0xFF0E0E0E), Color(0xFF000000)],
                   title: 'SFTP',
                   subtitle:
                       'Jump straight into the SSH-backed repository form.',
@@ -304,8 +304,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
                 ),
                 _ProviderGridCard(
                   icon: Icons.lan_rounded,
-                  iconColor: AppBrandColors.smb,
-                  gradientColors: const [AppBrandColors.smb, AppBrandColors.smbAlt],
+                  iconColor: const Color(0xFFFFFFFF),
+                  gradientColors: const [Color(0xFF0E0E0E), Color(0xFF000000)],
                   title: 'SMB / CIFS',
                   subtitle: 'Connect directly to a network share repository.',
                   badgeLabel: 'Manual',
@@ -317,8 +317,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
                 ),
                 _ProviderGridCard(
                   icon: Icons.web_rounded,
-                  iconColor: AppBrandColors.webdav,
-                  gradientColors: const [AppBrandColors.webdav, AppBrandColors.webdavAlt],
+                  iconColor: const Color(0xFFFFFFFF),
+                  gradientColors: const [Color(0xFF0E0E0E), Color(0xFF000000)],
                   title: 'WebDAV',
                   subtitle: 'Use Nextcloud, SharePoint, or a generic endpoint.',
                   badgeLabel: 'Manual',
@@ -1087,7 +1087,7 @@ class _ManualSetupLauncherPanel extends StatelessWidget {
                     width: itemWidth,
                     child: _ModeCard(
                       icon: Icons.add_circle_rounded,
-                      iconColor: AppBrandColors.createAction,
+                      iconColor: cs.primary,
                       title: 'Create New',
                       subtitle: 'Open the guided repository creation sheet.',
                       isSelected: false,
@@ -1216,11 +1216,7 @@ class _ManualSetupSheet extends StatelessWidget {
                         Container(
                           padding: const EdgeInsets.all(11),
                           decoration: BoxDecoration(
-                            color:
-                                (isCreate
-                                        ? AppBrandColors.createAction
-                                        : cs.primary)
-                                    .withValues(alpha: 0.14),
+                            color: cs.primary.withValues(alpha: 0.14),
                             borderRadius: BorderRadius.circular(14),
                           ),
                           child: Icon(
@@ -1228,9 +1224,7 @@ class _ManualSetupSheet extends StatelessWidget {
                                 ? Icons.rocket_launch_rounded
                                 : Icons.link_rounded,
                             size: 20,
-                            color: isCreate
-                                ? AppBrandColors.createAction
-                                : cs.primary,
+                            color: cs.primary,
                           ),
                         ),
                         const SizedBox(width: 12),
@@ -1679,7 +1673,7 @@ class _ManualFormState extends State<_ManualForm> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final appTheme = context.appTheme;
-    final accentColor = widget.isCreate ? AppBrandColors.createAction : cs.primary;
+    final accentColor = cs.primary;
     final localRepositoryCreationSupport =
         RepositoryCapabilities.localRepositoryCreationSupport;
     final canCreateLocalRepository = localRepositoryCreationSupport.isAvailable;

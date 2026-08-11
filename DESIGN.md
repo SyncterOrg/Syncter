@@ -4,38 +4,44 @@
 > shape, components, and the principle behind every choice. All Flutter code in
 > `frontend/lib/src/core/theme/` derives from this document.
 
-**Version:** 1.0 · **Last updated:** 2026-06-19 · **Status:** canonical
+**Pure monochrome. Clean. — premium cinema lobby menu.** Every pixel
+engineered to stay out of the way. The interface is indistinguishable from the
+content — a dark room (or a bright field of paper) where your data is the
+projection.
+
+**Version:** 2.0 · **Last updated:** 2026-07-11 · **Status:** canonical
 
 ---
 
 ## Overview
 
 Syncter is an encrypted backup client (Flutter + Go + restic + rclone) that
-ships across desktop, mobile, and web. The design language reflects the
-audience — technical users (developers, sysadmins, homelab enthusiasts) who
-want a tool that reads as **engineered, not marketed**. No glossy product
-photography, no gradient heroes, no SaaS pricing tables. The interface should
-feel like a piece of infrastructure you can trust with your data.
+ships across desktop, mobile, and web. As of v2.0 the design language commits
+to a **monochrome** palette — no gradients on surfaces, no glass, no coloured
+accent besides `#b94545` (muted red, used only for destructive actions). The
+aesthetic reference is a premium cinema lobby menu: hairline borders, near-
+seamless surfaces, sharp typography, and zero decorative effects.
 
-The system is **xAI-inspired at the brand layer** (near-black canvas,
-white-outline pill buttons, the pill as the entire shape vocabulary) and
-**deep-saturated in light mode** (warm off-white "engineering paper" surface,
-deeper-than-Material-3 accents — never washed-out pastels). The brand is a
-single canonical preset — `syncterMidnight` — implemented in
-`frontend/lib/src/core/theme/app_theme.dart`.
+The system is a single canonical preset — `syncterMono` — implemented in
+`frontend/lib/src/core/theme/app_theme.dart`. **Two palettes ship under one
+preset**: `dark` (pure black canvas, white accent) and `light` (pure white
+canvas, black accent — the inversion). The user can pick System / Dark / Light
+in Settings.
 
 **Key characteristics:**
 
-- **One canvas per mode.** Dark: `#0A0A0A` near-black. Light: `#EDEAE3` warm
-  off-white "engineering paper" — never pure white.
-- **One shape language.** Pills (`9999px`) for every interactive element.
-  Cards: `12px` rounded rectangles with `1px` hairline borders.
-- **One typeface.** Inter for display + body (already bundled). JetBrains Mono
-  for eyebrows, labels, and code.
-- **One accent philosophy.** Restraint. Most of the screen is monochrome;
-  color is reserved for state, status, and emphasis moments.
-- **One logo.** A white-on-black "S" with two horizontal sync arrows. SVG
-  source at `frontend/assets/brand/syncter-logo.svg`.
+- **Two canvases.**
+  - Dark: `#000000` (true black). Pixels off.
+  - Light: `#ffffff` (true white). Engineering paper.
+- **One shape language.** `12px` rounded rectangles for cards, `12px` for
+  inputs and buttons. No pills.
+- **One typeface.** General Sans (preferred), Inter (fallback, already bundled)
+  for display + body. JetBrains Mono for eyebrows, labels, and code.
+- **One accent philosophy.** Accent flips with canvas: white in dark, black in
+  light. The only other "color" is `#b94545` (muted red, destructive only).
+- **One logo.** A "S" with two horizontal sync arrows. Tint flips with
+  canvas: white on dark, black on light. SVG at
+  `frontend/assets/brand/syncter-logo.svg`.
 
 ---
 
@@ -54,10 +60,8 @@ bidirectional nature of every backup-and-restore operation the product performs.
   - PNG (fallback): `frontend/assets/brand/syncter-logo.png` — 936×936 RGBA,
     white strokes on transparent background. Use when SVG is unavailable
     (legacy web favicon, some social platforms).
-- **Tint rule:** the SVG ships in pure black. At runtime we apply a
-  `ColorFilter.mode(...)` tint:
-  - **Dark canvas** → mark rendered in `Colors.white` (`#FFFFFF`).
-  - **Light canvas** → mark rendered in `#1A1A1A` (the light-mode `primary`).
+- **Tint rule:** the mark is always rendered in `Colors.white` (`#ffffff`).
+  The canvas is pure black, so the mark is pure white.
 - **Minimum size:** 16 × 16 px. Below that the arrow details disappear.
 - **Clear space:** half the height of the "S" on every side.
 
@@ -77,87 +81,66 @@ the mark's height. See `_AppBranding` in
 
 ---
 
-## Colors
+## Tokens
 
-### Dark Mode (default)
+The table below shows the **dark** palette (the canonical preset). The
+**light** palette inverts each tier:
 
-A near-black canvas with white-outline pills. This is the canonical brand
-surface and ships as the default for every fresh install.
+| CSS Token | Dark (noir) | Light (noir inverted) | Material mapping | Role |
+|---|---|---|---|---|
+| `--color-canvas` | `#000000` | `#FFFFFF` | `colorScheme.surface` | Page background. |
+| `--color-surface` | `#070707` | `#FAFAFA` | `surfaceContainerLow` | Subtle lifted surface. |
+| `--color-surface-2` | `#0E0E0E` | `#F0F0F0` | `surfaceContainer` | Default card surface. |
+| `--color-elevated` | `#1A1A1A` | `#E0E0E0` | `surfaceContainerHigh` | Nested / hovered cards. |
+| `--color-raised` | `#262626` | `#CFCFCF` | `surfaceContainerHighest` | Highest elevation — modals, sheets. |
+| `--color-ink` | `#F5F5F5` | `#0A0A0A` | `colorScheme.onSurface` | Primary text. |
+| `--color-ink-muted` | `#9A9A9A` | `#5A5A5A` | `onSurfaceVariant` | Secondary text, captions. |
+| `--color-ink-subtle` | `#555555` | `#A8A8A8` | (custom `MonoTokens.inkSubtle`) | Disabled / tertiary text. |
+| `--color-edge` | `rgba(255,255,255,0.08)` | `rgba(0,0,0,0.32)` | `outlineVariant` @ 8%/32% | Hairline borders (8% on dark, 32% on light). |
+| `--color-edge-soft` | `rgba(255,255,255,0.03)` | `rgba(0,0,0,0.06)` | (custom `MonoTokens.edgeSoft`) | Dividers. |
+| `--color-accent` | `#FFFFFF` | `#000000` | `colorScheme.primary` | Accent — pure white on dark, pure black on light. |
+| `--color-accent-soft` | `rgba(255,255,255,0.10)` | `rgba(0,0,0,0.10)` | (custom `MonoTokens.accentSoft`) | Hover / selected fills. |
+| `--color-danger` | `#B94545` | `#B94545` | `colorScheme.error` | Destructive actions (the one chromatic token, same in both). |
 
-| Token | Hex | Role |
-|---|---|---|
-| `surface` | `#0A0A0A` | Page canvas. The brand's signature near-black. |
-| `surfaceContainerLow` | `#131316` | Subtle lifted surface — popovers, hover bg. |
-| `surfaceContainer` | `#1A1C20` | Default card surface. |
-| `surfaceContainerHigh` | `#23262B` | Nested card / hovered card. |
-| `surfaceContainerHighest` | `#2D3138` | Highest elevation — modals, sheets. |
-| `outlineVariant` | `#212327` | 1 px hairline borders. |
-| `primary` | `#FFFFFF` | The brand's "color" — pill outlines, primary CTAs, all display text. |
-| `onPrimary` | `#0A0A0A` | Text on `primary` (e.g. the white-filled Sign Up pill). |
-| `secondary` | `#B8BCC2` | Secondary text, less-emphatic interactive elements. |
-| `tertiary` | `#7DD3FC` | Sky-blue — used sparingly for emphasis / status. |
-| `body` | `#DADBD0` | Long-form body copy. |
-| `bodyMid` / `mute` | `#7D8187` | Captions, fine print, timestamps. |
-| `error` | `#F87171` | Validation, destructive actions. |
+**Note for Flutter devs:** The Material 3 color system maps CSS `--color-*`
+tokens to `ColorScheme` properties via `AppPaletteVariant` (one per mode) and
+`MonoTokens` (a `ThemeExtension` shared across both modes). Opaque base colors
+live in the palette; alpha values are applied at the component level via
+`.withValues(alpha: ...)`. The `MonoTokens` extension exposes alpha-baked
+convenience variants (`edgeSoft`, `accentSoft`, `dangerSurface`) for direct
+use; these flip with canvas.
 
-### Light Mode (deep-saturated)
+### Per-mode palette values
 
-The xAI spec you adapted was dark-only. Syncter's light mode is the
-deliberate inversion: **a warm off-white "engineering paper" canvas with
-deep-saturated accents**. We never use pure `#FFFFFF` for the surface — it
-reads as marketing-paper, not infrastructure-paper. The accents keep full
-saturation even at light mode weight so the brand voice remains engineered,
-not consumer-friendly.
+**Dark variant** (default):
 
-| Token | Hex | Role |
-|---|---|---|
-| `surface` | `#EDEAE3` | Warm off-white canvas — explicitly NOT pure white. |
-| `surfaceContainerLow` | `#F6F4EF` | Lifted surface — inputs, raised cards. |
-| `surfaceContainer` | `#E4E0D8` | Default card surface — darker than surface. |
-| `surfaceContainerHigh` | `#DAD5CB` | Nested card / hovered card. |
-| `surfaceContainerHighest` | `#CFC9BD` | Highest elevation. |
-| `outlineVariant` | `#8A8478` | 1 px hairline borders — must read on warm surface. |
-| `primary` | `#1A1A1A` | Near-black. Pill outlines, primary CTAs, all display text. |
-| `onPrimary` | `#FFFFFF` | Text on `primary`. |
-| `secondary` | `#475569` | Cool slate — supporting text. |
-| `tertiary` | `#1E40AF` | Deep blue — sparing emphasis. |
-| `body` | `#1F2937` | Body copy. |
-| `bodyMid` / `mute` | `#64748B` | Captions, fine print. |
-| `error` | `#991B1B` | Deep red — saturated, never pastel. |
+```
+surface:                0xFF000000
+surfaceContainerLow:    0xFF070707
+surfaceContainer:       0xFF070707
+surfaceContainerHigh:   0xFF0E0E0E
+surfaceContainerHighest:0xFF1A1A1A
+outlineVariant:         0xFF1F1F1F  (apply alpha 0.08 at use site)
+primary:                0xFFFFFFFF
+onSurface (ink):        0xFFF5F5F5
+onSurfaceVariant:       0xFF9A9A9A
+error:                  0xFFB94545
+```
 
-### Accent Palette (extended — for product illustrations + icon moments)
+**Light variant** (noir inversion):
 
-The base `primary/secondary/tertiary` triad above is what production code
-should reach for. The extended palette below is reserved for **product
-illustrations, status indicators, and accent moments inside the app**, never
-for full-screen surfaces or large text. The values are the canonical "design
-analysis" tokens inherited from the xAI aesthetic, with light-mode variants
-chosen to keep full saturation (no washed-out pastels).
-
-| Accent | Dark mode | Light mode | Use |
-|---|---|---|---|
-| Sunset (orange) | `#FF7A17` | `#B8430A` | Warm status, completion moments. |
-| Sunset soft (peach) | `#FFC285` | `#D97706` | Hover state of sunset, illustration fills. |
-| Dusk (deep purple) | `#7C3AED` | `#5B21B6` | Quiet emphasis, link hovers. |
-| Twilight (violet) | `#C4B5FD` | `#6D28D9` | Active state of dusk, illustration accents. |
-| Breeze (soft blue) | `#A0C3EC` | `#1E40AF` | Cooling emphasis, info-adjacent states. |
-| Midnight (blue-black) | `#0D1726` | `#0F172A` | Backdrop tint behind product illustrations. |
-
-### Semantic Status Colors
-
-Used for success / warning / info / danger indicators (toasts, badges,
-progress states). Independent of `colorScheme.error` so they stay readable
-against any background.
-
-| Role | Hex | Notes |
-|---|---|---|
-| `success` | `#3ED38C` | Mid-saturation green — works on both canvases. |
-| `warning` | `#FFB454` | Amber — visible on warm surface too. |
-| `info` | `#65C7FF` | Light blue — adjacent to `tertiary` in dark mode. |
-| `danger` | uses `colorScheme.error` | Dynamic per mode. |
-
-Each status color has a matching `*Surface` (the same color at α ≈ 0.18
-in dark / 0.12 in light) for chip backgrounds and pill fills.
+```
+surface:                0xFFFFFFFF
+surfaceContainerLow:    0xFFFAFAFA
+surfaceContainer:       0xFFF0F0F0
+surfaceContainerHigh:   0xFFE0E0E0
+surfaceContainerHighest:0xFFCFCFCF
+outlineVariant:         0xFF1A1A1A  (apply alpha 0.08 at use site)
+primary:                0xFF000000
+onSurface (ink):        0xFF0A0A0A
+onSurfaceVariant:       0xFF5A5A5A
+error:                  0xFFB94545
+```
 
 ---
 
@@ -165,99 +148,129 @@ in dark / 0.12 in light) for chip backgrounds and pill fills.
 
 ### Font Family
 
-Two faces carry the entire system:
+Two-and-a-half faces carry the system:
 
-1. **Inter** — display + body. Geometric sans, weight 400 default with
-   500 / 700 variants available. Already bundled at
-   `frontend/assets/fonts/inter/`.
-2. **JetBrains Mono** — eyebrows, labels, code blocks. Already bundled at
+1. **General Sans** (preferred) — display + body. Sharp geometric sans. Not
+   bundled; fallback is Inter (already bundled at
+   `frontend/assets/fonts/inter/`).
+2. **Inter** (fallback) — display + body. Already bundled, always available.
+3. **JetBrains Mono** — eyebrows, labels, code blocks. Already bundled at
    `frontend/assets/fonts/jetbrainsmono/`.
 
 ### Hierarchy
 
 | Token | Size | Weight | Line height | Tracking | Use |
 |---|---|---|---|---|---|
-| `display-xl` | 32 px | 700 | 36 px | -0.6 px | Hero headlines. |
-| `display-lg` | 28 px | 700 | 32 px | -0.5 px | Page titles. |
-| `display-md` | 22 px | 700 | 28 px | -0.4 px | Section headlines. |
-| `display-sm` | 18 px | 700 | 24 px | -0.3 px | Card cluster headings. |
-| `display-xs` | 16 px | 700 | 22 px | -0.2 px | Inline display. |
-| `body-lg` | 16 px | 500 | 24 px | -0.1 px | Lead paragraphs. |
-| `body-md` | 14 px | 500 | 20 px | -0.05 px | Default body. |
-| `body-sm` | 13 px | 500 | 18 px | 0 | Secondary body, table cells. |
+| `display-xl` | 32 px | 700 | 36 px | -1.0 px | Hero headlines. |
+| `display-lg` | 28 px | 700 | 32 px | -0.85 px | Page titles. |
+| `display-md` | 22 px | 700 | 28 px | -0.7 px | Section headlines. |
+| `display-sm` | 18 px | 700 | 24 px | -0.65 px | Card cluster headings. |
+| `display-xs` | 16 px | 700 | 22 px | -0.55 px | Inline display. |
+| `body-lg` | 16 px | 500 / 600 | 24 px | +0.02 px | Lead paragraphs. |
+| `body-md` | 14 px | 500 / 600 | 20 px | +0.02 px | Default body. |
+| `body-sm` | 13 px | 500 / 600 | 18 px | +0.02 px | Nav text, secondary body, table cells. |
 | `label-lg` | 14 px | 700 | 20 px | +0.1 px | Button labels. |
 | `label-md` | 12 px | 700 | 16 px | +0.12 px | Dense button labels. |
 | `label-sm` | 11 px | 700 | 14 px | +0.16 px | Compact UI labels. |
-| `caption-mono` | 12 px | 400 | 16 px | +1.4 px | Section eyebrow, UPPERCASE. |
+| `caption-mono` | 13.5 px | 500 | 18 px | +0.14 px | Nav text (0.01em at 13.5px). |
 | `caption-mono-sm` | 10 px | 400 | 14 px | +1.2 px | Small mono labels. |
 
 ### Principles
 
 - **Display weight: 700.** Headlines earn emphasis through size and tracking,
   not through extra-bold weights we don't ship.
-- **Negative tracking on display.** The xAI signature — `-0.6 px` at 32 px —
-  gives the type a precise, gathered look. Reverting to neutral tracking
-  loses the precision feel.
-- **Inter for everything user-facing.** No second sans face, no display-only
-  font. Restraint is part of the voice.
-- **JetBrains Mono UPPERCASE for eyebrows.** Tracked positively (`+1.4 px`)
-  so the mono reads as a code comment, not a marketing label.
-- **Section structure.** Every section starts with a `caption-mono` eyebrow,
-  then a `display-md` headline, then body content.
+- **Negative tracking on display.** The precise gathered look: `-1.0 px` at
+  32 px down to `-0.5 px` at 14 px.
+- **General Sans preferred, Inter fallback.** Both are geometric; substitution
+  preserves the character.
+- **JetBrains Mono UPPERCASE for eyebrows.** Tracked positively so the mono
+  reads as a code comment, not a marketing label.
 
 ---
 
-## Layout
+## Components
 
-### Spacing System
+### Buttons
 
-| Token | Value | Use |
-|---|---|---|
-| `xxs` | 2 px | Hairline gaps. |
-| `xs` | 4 px | Icon-to-label gap. |
-| `sm` | 8 px | Inline element gap. |
-| `md` | 12 px | Component internal padding (dense). |
-| `lg` | 16 px | Default gap between elements. |
-| `xl` | 24 px | Card interior padding. |
-| `2xl` | 32 px | Section interior padding. |
-| `3xl` | 48 px | Hero / page top padding. |
-| `4xl` | 64 px | Section breaks (desktop). |
+#### `button-primary` — white-filled CTA
 
-### Grid & Container
+The rare filled CTA — used once or twice per screen at most.
 
-- Marketing / landing content centres at ~1200 px.
-- App shell uses an `EdgeInsets.symmetric(horizontal: 16)` rail on phone,
-  24 on tablet, 32 on desktop.
-- Card grid: 1-up on phone, 2-up on tablet, 3-up on desktop.
+- Background: `primary` (white `#ffffff`).
+- Text: `onPrimary` (black `#000000`).
+- Border: none.
+- Shape: `12px` rounded rectangle.
+- Padding: `horizontal: 18px, vertical: 14px`.
+- Typography: `label-lg` (14 / 700 / +0.1 px).
+- Elevation: `0` (flat).
+- Use for: "Sign in", "Create repository", "Run backup".
 
-### Responsive Strategy
+#### `button-outline` — outline CTA
 
-#### Breakpoints
+Every non-primary CTA.
 
-| Name | Width | Key changes |
-|---|---|---|
-| Mobile | < 768 px | Hero scales `display-xl → display-md`; grids 1-up; hamburger nav. |
-| Tablet | 768 – 1199 px | 2-up grids; full nav. |
-| Desktop | ≥ 1200 px | 3-up grids; side rails; full nav; custom title bar. |
+- Background: transparent.
+- Text: `primary` (white).
+- Border: `1px solid outlineVariant` at 50% opacity.
+- Shape: `12px` rounded rectangle.
+- Padding: `horizontal: 18px, vertical: 14px`.
+- Typography: `label-lg`.
+- Elevation: `0`.
+- Use for: "Cancel", "Open", "Switch".
 
-#### Touch Targets
+#### `button-icon` — icon-only button
 
-Interactive elements render at least 44 × 44 px on touch surfaces.
-Pill buttons naturally hit this when vertical padding is `lg` or more.
+- Background: `surfaceContainerHigh` (`#0e0e0e`).
+- Hover: `primary` at 8% opacity.
+- Shape: `10px` rounded rectangle (container radius).
+- Use for: toolbar actions, table-row overflow menus.
 
----
+### Cards
 
-## Elevation & Depth
+#### `card-content` — default content card
 
-| Level | Treatment | Use |
-|---|---|---|
-| Level 0 — Flat | No shadow, no border. | Default page surface. |
-| Level 1 — Hairline | `1px` solid `outlineVariant`. | Card chrome, pill outlines. |
-| Level 2 — Glass | `BackdropFilter` blur 14 + tinted gradient border. | Modals, sheets, popovers over imagery. |
+- Background: `surface` (`#000000`).
+- Border: `1px solid outlineVariant` at 8% opacity (= edge).
+- Shape: `12px` rounded rectangle.
+- Padding: `24px` (xl).
+- Elevation: `0`. No shadow.
+- Typography: `body-md`.
 
-**There are no drop shadows.** Hairline borders carry all elevation cues.
-Glassmorphism is reserved for true overlay surfaces (the desktop title bar,
-the active settings panel, modals). Flat hairline cards do not get glass.
+### Modals / Dialogs
+
+- Background: `surface` (`#000000`).
+- Border: `1px solid outlineVariant` at 6% opacity.
+- Shape: `16px` rounded rectangle.
+- Shadow: heavy black drop shadow. `BoxShadow(color: #000000, blurRadius: 80,
+  offset: (0, 32))`.
+- Elevation: `24` (drives shadow rendering).
+
+### Nav Header
+
+- Background: `surface` (`#000000`).
+- Border-bottom: `1px solid outlineVariant` at 8% opacity.
+- Text: `onSurface` (white) at body-sm (13.5 px).
+- Nav letter-spacing: `0.01em`.
+
+### Inputs & Forms
+
+- Background: `surface` (`#000000`).
+- Text: `onSurface`.
+- Border: `1px solid outlineVariant` at 8% opacity; `1.4px solid primary`
+  when focused.
+- Shape: `12px` rounded rectangle.
+- Padding: `horizontal: 16px, vertical: 16px`.
+- Typography: `body-md`.
+
+### Dividers
+
+- Color: `outlineVariant` at 3% opacity (= edge-soft).
+- Thickness: `1px`.
+
+### Focus / Selection
+
+- Focus ring: `primary` at 25% opacity.
+- Chip selected: `primary` at 15% opacity.
 
 ---
 
@@ -268,219 +281,65 @@ the active settings panel, modals). Flat hairline cards do not get glass.
 | Token | Value | Use |
 |---|---|---|
 | `none` | 0 px | Full-bleed bands, dividers. |
-| `sm` | 12 px | Card chrome (the brand's `--radius` value). |
-| `pill` | 9999 px | Every button — the brand's universal interactive shape. |
+| `sm` | 12 px | Card chrome, inputs, buttons. |
+| `md` | 16 px | Dialogs / modals. |
+| `container` | 10 px | Icon buttons, chips. |
 | `full` | 9999 px | Circular icon containers, avatars. |
 
-The pill is the entire interactive vocabulary. Primary CTAs, secondary
-actions, chips, toggles, status badges — they are all pills. The shape
-itself signals "interactive" before any color or label does.
+---
+
+## What NOT to do
+
+- **No `backdrop-filter` (glass).** The spec explicitly disallows backdrop
+  blur. `glassBlurSigma` is `0.0` in every preset.
+- **No decorative gradients.** `heroGradient` is solid `#000000` surface.
+- **No colored accents beyond `#b94545` danger.** Success / warning / info are
+  desaturated grays (`#9a9a9a`, `#cccccc`, `#ffffff`).
+- **No light mode.** No user theme toggle. The app is always dark.
+- **No drop shadows on cards.** Hairline borders carry all elevation cues at
+  `0.08` alpha. Only modals get a heavy black shadow.
+- **No filled buttons used broadly.** Outline is the workhorse; filled white
+  is reserved for the single primary CTA per screen.
 
 ---
 
-## Components
+## Background
 
-### Buttons
-
-#### `button-primary` — white-filled pill
-
-The rare filled CTA — used once or twice per screen at most.
-
-- Background: `primary` (white in dark, near-black in light).
-- Text: `onPrimary`.
-- Border: `1px solid primary`.
-- Shape: `pill` (9999 px).
-- Padding: `xs lg` (4 px / 16 px).
-- Typography: `label-lg` (14 / 700 / +0.1 px).
-- Use for: "Sign in", "Create repository", "Run backup".
-
-#### `button-outline-on-dark` — the canonical pill
-
-Every non-primary CTA. The workhorse of the brand.
-
-- Background: transparent.
-- Text: `primary`.
-- Border: `1px solid outlineVariant` at runtime opacity ~0.55.
-- Shape: `pill`.
-- Padding: `sm lg` (8 px / 16 px).
-- Typography: `label-lg`.
-- Use for: "Cancel", "Read more", "Switch", "Open".
-
-#### `button-outline-sm` — dense variant
-
-Same chrome as `button-outline-on-dark` with `xs md` (4 px / 12 px)
-padding. Used inline in card clusters and table rows.
-
-#### `button-icon-pill` — icon-only pill
-
-- `40 × 40 px` square.
-- `pill` shape.
-- Centered icon, no label.
-- Use for: toolbar actions, table-row overflow menus.
-
-### Cards
-
-#### `card-content` — default content card
-
-- Background: `surfaceContainer`.
-- Border: `1px solid outlineVariant` at opacity 0.45.
-- Shape: `sm` (12 px).
-- Padding: `xl` (24 px).
-- Typography: `body-md`.
-
-#### `card-feature-product` — feature card
-
-Same chrome as `card-content`. Hosts an SVG illustration + `display-sm`
-headline + `body-md` body + outline pill CTA. Used in marketing surfaces and
-"what Syncter can do" panels.
-
-#### `card-stat` — metric card
-
-Tight `card-content` with a `caption-mono` eyebrow + `display-md` numeric
-counter + `body-sm` delta caption. Used in dashboard / status panels.
-
-### Inputs & Forms
-
-#### `text-input`
-
-- Background: `surfaceContainerLow`.
-- Text: `onSurface`.
-- Border: `1px solid outlineVariant` at opacity 0.55, `1.4px solid primary`
-  when focused.
-- Shape: `sm`.
-- Padding: `md lg` (12 px / 16 px).
-- Typography: `body-md`.
-
-#### `text-area` — multi-line input
-
-Same chrome as `text-input`, but with vertical-only padding scaling to
-content (`lg 2xl` minimum).
-
-#### `select-chip` — selectable chip
-
-The pill shape, used for tag/option selection. Selected state: filled with
-`primary.withValues(alpha: 0.15)`.
-
-### Navigation
-
-#### `nav-bar` — sticky top nav (mobile) / left rail (desktop)
-
-- Background: `surface`.
-- Text: `onSurface`.
-- Padding: `md lg`.
-- Border-bottom (mobile): `1px solid outlineVariant` at 0.42.
-
-#### `nav-link` — link inside nav
-
-- Text: `onSurface` at `mutedMedium` opacity (~0.72).
-- Active state: `onSurface` at full opacity, `1.5px` bottom border in
-  `primary`.
-
-#### `footer`
-
-- Background: `surface`.
-- Text: `body` (lower-emphasis copy).
-- Padding: `3xl xl`.
-
-### Signature Components
-
-#### `hero-band` — full-bleed hero
-
-- Background: `surface`.
-- Text: `onSurface`.
-- Padding: `4xl xl`.
-- Headline: `display-xl` (32 px / 700 / -0.6 px tracking).
-- Preceded by a `caption-mono` eyebrow.
-
-#### `content-band` — standard section
-
-- Background: `surface`.
-- Padding: `3xl xl`.
-- Section headline: `display-md`.
-- Preceded by a `caption-mono` eyebrow.
-
-#### `eyebrow-mono` — the section label
-
-The brand's signature label style. Always uppercase, always JetBrains Mono,
-always tracked positively.
-
-- Text: `onSurface`.
-- Typography: `caption-mono` (12 / 400 / +1.4 px).
-
-#### `divider-hairline`
-
-`1px solid outlineVariant` at opacity 0.42.
-
-#### `glass-card` — elevated surface
-
-Backdrop blur 14 + tinted gradient border (primary at α 0.30 → 0.10 →
-transparent). Used for desktop title bar, active settings panels, modals.
-
-#### `pill` — primitive
-
-The shape that everything interactive inherits from. Any focusable element
-should reach for `pill` shape before considering other radii.
+The background is a true `linear-gradient(180deg, <canvas> 0%, <canvas> 100%)`.
+`<canvas>` is `#000` in dark mode and `#FFF` in light mode. It is truly a
+no-gradient effect — pure monochrome from edge to edge. No gradient, no
+texture, no pattern. The content is the surface.
 
 ---
 
-## Motion
+## Mood
 
-| Token | Duration | Curve | Use |
-|---|---|---|---|
-| `instant` | 80 ms | `Curves.easeOut` | Color/opacity hover transitions. |
-| `fast` | 160 ms | `Curves.easeOut` | Button press, chip selection. |
-| `normal` | 240 ms | `Curves.easeInOut` | Card hover, surface elevation changes. |
-| `slow` | 360 ms | `Curves.easeInOutCubic` | Modal open, page transitions. |
-
-Never animate for longer than `slow`. Animation longer than 400 ms reads as
-"loading", not "transitioning".
+**Pure monochrome. Clean.** — premium cinema lobby menu. Every pixel
+engineered to stay out of the way. The interface is indistinguishable from
+the content — a dark room or a bright sheet of paper where your data is the
+projection.
 
 ---
 
-## Voice & Copy
+## Switching modes
 
-- **Lower-case section eyebrows in code (`caption-mono` UPPERCASE in UI).**
-  Eyebrow content is always UPPERCASE in rendered UI but written in
-  sentence case in source.
-- **Plain language.** "Run backup", not "Execute backup protocol". "Restore",
-  not "Initiate restoration sequence".
-- **Active voice.** "Backup complete" not "A backup has been completed".
-- **Mono labels for state.** "READY" / "RUNNING" / "FAILED" — status badges
-  in mono uppercase, body in sentence case.
+The user can switch between Dark / Light / System at runtime via Settings →
+Appearance → Theme mode (or via the Command Palette: `Switch to Dark Mode` /
+`Switch to Light Mode`). The setting persists through `AppearanceSettings` in
+the local DB.
 
----
-
-## Do's and Don'ts
-
-### Do
-
-- Use the **pill** shape (`9999px`) on every interactive element. The pill is
-  the brand.
-- Set display headlines with **negative tracking**. The precision is the
-  voice.
-- Pair **Inter** (sentence case) with **JetBrains Mono UPPERCASE** (eyebrows,
-  labels, metric counters).
-- Use the **deep-saturated light mode** palette — never lighten accents to
-  pastels. The brand reads as engineered in both modes.
-- Reach for **`primary` first**, accents only when `primary` can't carry the
-  meaning.
-- Render the **logo as SVG** with `ColorFilter.mode(...)` tint — never bake
-  color into a copy of the file.
-
-### Don't
-
-- Don't introduce a second preset. `syncterMidnight` is the system.
-- Don't use display weights heavier than 700. We don't ship them.
-- Don't use filled buttons broadly. Outline pills are the workhorse; filled
-  pills are reserved for the single primary CTA per screen.
-- Don't add drop shadows. Hairline borders + glassmorphism carry all
-  elevation.
-- Don't substitute Inter with a generic geometric sans without adjusting
-  letter-spacing. The negative tracking is part of the brand.
-- Don't use pure `#FFFFFF` as the light-mode surface. Use `#EDEAE3` (warm
-  off-white). Pure white reads as marketing-paper.
-- Don't introduce light pastels for the accent palette. Sunset stays
-  `#B8430A` in light mode, dusk stays `#5B21B6`, etc.
+1. `frontend/lib/src/core/theme/app_theme.dart` — single source of truth for
+   tokens, palette variants, and component themes. Builds `AppThemeTokens` and
+   `MonoTokens` ThemeExtensions.
+2. `frontend/lib/src/core/theme/appearance_settings.dart` — persistence for
+   the single preset (theme mode forced dark, ignored on read).
+3. `frontend/lib/src/app.dart` — `darkTheme` only, `themeMode: ThemeMode.dark`.
+4. `DESIGN.md` — this document. Version 2.0, status: canonical.
+5. `frontend/assets/fonts/inter/` — Inter WOFF2 files (already bundled).
+6. `frontend/assets/fonts/jetbrainsmono/` — JetBrains Mono WOFF2 files
+   (already bundled).
+7. `frontend/assets/brand/syncter-logo.svg` — SVG logo source (always
+   rendered in `Colors.white`).
 
 ---
 
@@ -490,7 +349,7 @@ Never animate for longer than `slow`. Animation longer than 400 ms reads as
 |---|---|
 | Token definitions (single source) | `frontend/lib/src/core/theme/app_theme.dart` |
 | Settings persistence | `frontend/lib/src/core/theme/appearance_settings.dart` |
-| Glass surface widget | `frontend/lib/src/core/theme/glass_card.dart` |
+| Command palette (glass surface) | `frontend/lib/src/core/widgets/command_palette.dart` |
 | Custom title bar (logo integration) | `frontend/lib/src/core/widgets/desktop_title_bar.dart` |
 | Settings UI | `frontend/lib/src/features/settings/presentation/settings_screen.dart` |
 | Brand assets | `frontend/assets/brand/syncter-logo.svg` · `frontend/assets/brand/syncter-logo.png` |

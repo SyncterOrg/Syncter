@@ -331,6 +331,7 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
     required List<(String label, T value, String subtitle)> options,
     required ValueChanged<T> onChanged,
   }) {
+    final colorScheme = Theme.of(context).colorScheme;
     return Wrap(
       spacing: 8,
       runSpacing: 8,
@@ -341,7 +342,7 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(opt.$1, style: TextStyle(fontWeight: selected ? FontWeight.bold : FontWeight.normal)),
-              Text(opt.$3, style: TextStyle(fontSize: 11, color: selected ? null : Colors.grey)),
+              Text(opt.$3, style: TextStyle(fontSize: 11, color: selected ? null : colorScheme.onSurfaceVariant)),
             ],
           ),
           selected: selected,

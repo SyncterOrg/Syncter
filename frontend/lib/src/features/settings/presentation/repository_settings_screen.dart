@@ -411,6 +411,7 @@ class _RepositorySettingsScreenState
     showDialog(
       context: context,
       builder: (dialogContext) {
+        final colorScheme = Theme.of(dialogContext).colorScheme;
         return AlertDialog(
           title: const Text('Remove Repository'),
           content: Text(deleteMessage),
@@ -420,7 +421,7 @@ class _RepositorySettingsScreenState
               child: const Text('Cancel'),
             ),
             FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: Colors.red),
+              style: FilledButton.styleFrom(backgroundColor: colorScheme.error),
               onPressed: () async {
                 await ref
                     .read(repositoryConfigServiceProvider)

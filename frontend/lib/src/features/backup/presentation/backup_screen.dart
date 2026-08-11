@@ -606,12 +606,12 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                   FilledButton(
                     onPressed: isLoading ? null : details.onStepContinue,
                     child: isLoading
-                        ? const SizedBox(
+                        ? SizedBox(
                             width: 18,
                             height: 18,
                             child: CircularProgressIndicator(
                               strokeWidth: 2,
-                              color: Colors.white,
+                              color: cs.onSurface,
                             ),
                           )
                         : Text(isLast ? 'Add to Queue' : 'Continue'),

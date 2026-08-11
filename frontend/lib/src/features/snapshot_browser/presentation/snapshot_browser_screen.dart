@@ -927,10 +927,11 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
   }
 
   Future<void> _showImagePreview(String localPath, String name) async {
+    final cs = Theme.of(context).colorScheme;
     await showDialog<void>(
       context: context,
       builder: (_) => Dialog(
-        backgroundColor: Colors.black87,
+        backgroundColor: cs.surface,
         insetPadding: const EdgeInsets.all(12),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -942,7 +943,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                 overflow: TextOverflow.ellipsis,
               ),
               backgroundColor: Colors.transparent,
-              foregroundColor: Colors.white,
+              foregroundColor: cs.onSurface,
               elevation: 0,
             ),
             Flexible(

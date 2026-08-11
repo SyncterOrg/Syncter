@@ -1,9 +1,8 @@
 import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
-enum AppThemePresetId { syncterMidnight }
+enum AppThemePresetId { syncterMono }
 
 enum AppStatusTone { accent, success, warning, info, danger }
 
@@ -28,13 +27,11 @@ class AppTypographyProfile {
 
     TextStyle? body(TextStyle? style, FontWeight weight, double spacing) {
       if (style == null) return null;
-      return GoogleFonts.getFont(
-        bodyFontFamily,
-        textStyle: style.copyWith(
-          fontWeight: weight,
-          letterSpacing: spacing,
-          height: 1.18,
-        ),
+      return style.copyWith(
+        fontFamily: bodyFontFamily,
+        fontWeight: weight,
+        letterSpacing: spacing,
+        height: 1.18,
       );
     }
 
@@ -46,17 +43,15 @@ class AppTypographyProfile {
     final bodyWeight = isDark ? FontWeight.w600 : FontWeight.w500;
     final bodySpacing = isDark ? 0.02 : -0.1;
 
-    // Syne at display sizes — a geometric technical sans for headings.
-    // Tracked tighter because Syne's default spacing is generous.
+    // Inter at display sizes — clean geometric sans for headings.
+    // Tracked tight: -0.5 to -1.0 px per monochrome spec.
     TextStyle? display(TextStyle? style, FontWeight weight, double spacing) {
       if (style == null) return null;
-      return GoogleFonts.getFont(
-        displayFontFamily,
-        textStyle: style.copyWith(
-          fontWeight: weight,
-          letterSpacing: spacing,
-          height: 1.08,
-        ),
+      return style.copyWith(
+        fontFamily: displayFontFamily,
+        fontWeight: weight,
+        letterSpacing: spacing,
+        height: 1.08,
       );
     }
 
@@ -64,38 +59,38 @@ class AppTypographyProfile {
       displayLarge: display(
         base.displayLarge,
         dW,
-        brandingUppercaseTracking ? 2.4 : -1.8,
+        brandingUppercaseTracking ? 2.4 : -1.0,
       ),
       displayMedium: display(
         base.displayMedium,
         dW,
-        brandingUppercaseTracking ? 2.0 : -1.4,
+        brandingUppercaseTracking ? 2.0 : -0.85,
       ),
       displaySmall: display(
         base.displaySmall,
         dW,
-        brandingUppercaseTracking ? 1.6 : -1.0,
+        brandingUppercaseTracking ? 1.6 : -0.7,
       ),
       headlineLarge: display(
         base.headlineLarge,
         dW,
-        brandingUppercaseTracking ? 1.4 : -1.1,
+        brandingUppercaseTracking ? 1.4 : -0.65,
       ),
       headlineMedium: display(
         base.headlineMedium,
         dW,
-        brandingUppercaseTracking ? 1.2 : -0.8,
+        brandingUppercaseTracking ? 1.2 : -0.55,
       ),
       headlineSmall: display(
         base.headlineSmall,
         dW,
         brandingUppercaseTracking ? 1.0 : -0.5,
       ),
-      // Title sizes — Syne for all heading/title hierarchy.
+      // Title sizes — Inter for all heading/title hierarchy.
       // Body sizes stay Inter for readability at small sizes.
-      titleLarge: display(base.titleLarge, FontWeight.w700, -0.4),
+      titleLarge: display(base.titleLarge, FontWeight.w700, -0.3),
       titleMedium: display(base.titleMedium, FontWeight.w700, -0.2),
-      titleSmall: display(base.titleSmall, FontWeight.w700, -0.1),
+      titleSmall: display(base.titleSmall, FontWeight.w700, 0.0),
       bodyLarge: body(base.bodyLarge, bodyWeight, bodySpacing),
       bodyMedium: body(base.bodyMedium, bodyWeight, bodySpacing),
       bodySmall: body(base.bodySmall, bodyWeight, bodySpacing),
@@ -154,12 +149,13 @@ class AppPaletteVariant {
   ColorScheme toColorScheme() {
     final isDark = brightness == Brightness.dark;
 
-    // Cool gray text on OLED: #B4B8C0 — ~72% luminance, neutral cool.
-    // Pulled back from pure white to avoid retinal burn on true black.
-    const onSurfaceDark = Color(0xFFB4B8C0);
-    const onSurfaceLight = Color(0xFF141418);
-    const onSurfaceVariantDark = Color(0xFF70747C);
-    const onSurfaceVariantLight = Color(0xFF4E5056);
+    // Ink tokens — flip per mode so contrast stays high.
+    // Dark: pure white ink (#F5F5F5), muted (#9A9A9A).
+    // Light: near-black ink (#0A0A0A), muted (#5A5A5A).
+    const onSurfaceDark = Color(0xFFF5F5F5);
+    const onSurfaceLight = Color(0xFF0A0A0A);
+    const onSurfaceVariantDark = Color(0xFF9A9A9A);
+    const onSurfaceVariantLight = Color(0xFF5A5A5A);
 
     final onSurfaceValue = isDark ? onSurfaceDark : onSurfaceLight;
     final onSurfaceVariantValue = isDark
@@ -168,28 +164,35 @@ class AppPaletteVariant {
 
     // Container backgrounds: minimal accent bleed.
     Color container(Color accent) =>
-        Color.lerp(surface, accent, isDark ? 0.05 : 0.10)!;
+        Color.lerp(surface, accent, isDark ? 0.05 : 0.08)!;
 
     Color onContainer(Color accent) =>
         Color.lerp(accent, surface, isDark ? 0.30 : 0.18)!;
 
-    // Seed from cool neutral gray so auto-generated properties stay gray.
+    // Seed from neutral gray so auto-generated properties stay gray.
     final base = ColorScheme.fromSeed(
-      seedColor: isDark ? const Color(0xFF2A2A2E) : const Color(0xFF4E5056),
+      seedColor: isDark ? const Color(0xFF2A2A2E) : const Color(0xFF6E6E6E),
       brightness: brightness,
     );
 
+    final onPrimaryValue = isDark
+        ? const Color(0xFF000000)
+        : const Color(0xFFFFFFFF);
+    final onErrorValue = isDark
+        ? const Color(0xFFFFFFFF)
+        : const Color(0xFFFFFFFF);
+
     return base.copyWith(
       primary: primary,
-      onPrimary: isDark ? const Color(0xFF0A0E12) : const Color(0xFFFFFFFF),
+      onPrimary: onPrimaryValue,
       primaryContainer: container(primary),
       onPrimaryContainer: onContainer(primary),
       secondary: secondary,
-      onSecondary: isDark ? const Color(0xFF0A0E12) : const Color(0xFFFFFFFF),
+      onSecondary: onPrimaryValue,
       secondaryContainer: container(secondary),
       onSecondaryContainer: onContainer(secondary),
       tertiary: tertiary,
-      onTertiary: isDark ? const Color(0xFF0A0E12) : const Color(0xFFFFFFFF),
+      onTertiary: onPrimaryValue,
       tertiaryContainer: container(tertiary),
       onTertiaryContainer: onContainer(tertiary),
       surface: surface,
@@ -202,7 +205,7 @@ class AppPaletteVariant {
       surfaceContainer: surfaceContainer,
       surfaceContainerHigh: surfaceContainerHigh,
       surfaceContainerHighest: surfaceContainerHighest,
-      surfaceDim: isDark ? surface : Color.lerp(surface, Colors.black, 0.12)!,
+      surfaceDim: isDark ? surface : Color.lerp(surface, Colors.black, 0.06)!,
       surfaceBright: isDark
           ? Color.lerp(surface, Colors.white, 0.06)!
           : surface,
@@ -211,13 +214,105 @@ class AppPaletteVariant {
           ? Color.lerp(outlineVariant, Colors.white, 0.15)!
           : Color.lerp(outlineVariant, Colors.black, 0.30)!,
       error: error,
-      onError: const Color(0xFFFFFFFF),
+      onError: onErrorValue,
       errorContainer: isDark
           ? Color.lerp(error, Colors.black, 0.65)!
           : Color.lerp(error, Colors.white, 0.40)!,
       onErrorContainer: onSurfaceValue,
-      shadow: Colors.black,
+      shadow: isDark ? Colors.black : const Color(0xFF1A1A1A),
       surfaceTint: primary,
+    );
+  }
+}
+
+/// Monochrome-specific custom tokens.
+///
+/// Opaque base colors — callers apply `.withValues(alpha: ...)` for variants.
+/// Alpha-baked convenience variants (edgeSoft, accentSoft, dangerSurface) are
+/// pre-multiplied for direct use at their most common opacity.
+@immutable
+class MonoTokens extends ThemeExtension<MonoTokens> {
+  /// Primary text color — pure white ink (#F5F5F5).
+  final Color ink;
+
+  /// Muted secondary text (#9A9A9A).
+  final Color inkMuted;
+
+  /// Subtle / disabled text (#555555).
+  final Color inkSubtle;
+
+  /// Hairline border base (#1F1F1F). Apply alpha 0.08–0.03.
+  final Color edge;
+
+  /// Ultra-soft border variant (white at ~3% alpha — rgba(255,255,255,0.03)).
+  final Color edgeSoft;
+
+  /// Emphatic accent — pure white (#FFFFFF).
+  final Color accent;
+
+  /// Accent at soft alpha (white at ~10% alpha).
+  final Color accentSoft;
+
+  /// Destructive / error foreground (#B94545).
+  final Color danger;
+
+  /// Destructive surface fill (danger at ~10% alpha).
+  final Color dangerSurface;
+
+  const MonoTokens({
+    required this.ink,
+    required this.inkMuted,
+    required this.inkSubtle,
+    required this.edge,
+    required this.edgeSoft,
+    required this.accent,
+    required this.accentSoft,
+    required this.danger,
+    required this.dangerSurface,
+  });
+
+  @override
+  MonoTokens copyWith({
+    Color? ink,
+    Color? inkMuted,
+    Color? inkSubtle,
+    Color? edge,
+    Color? edgeSoft,
+    Color? accent,
+    Color? accentSoft,
+    Color? danger,
+    Color? dangerSurface,
+  }) {
+    return MonoTokens(
+      ink: ink ?? this.ink,
+      inkMuted: inkMuted ?? this.inkMuted,
+      inkSubtle: inkSubtle ?? this.inkSubtle,
+      edge: edge ?? this.edge,
+      edgeSoft: edgeSoft ?? this.edgeSoft,
+      accent: accent ?? this.accent,
+      accentSoft: accentSoft ?? this.accentSoft,
+      danger: danger ?? this.danger,
+      dangerSurface: dangerSurface ?? this.dangerSurface,
+    );
+  }
+
+  @override
+  ThemeExtension<MonoTokens> lerp(
+    covariant ThemeExtension<MonoTokens>? other,
+    double t,
+  ) {
+    if (other is! MonoTokens) return this;
+    return MonoTokens(
+      ink: Color.lerp(ink, other.ink, t) ?? ink,
+      inkMuted: Color.lerp(inkMuted, other.inkMuted, t) ?? inkMuted,
+      inkSubtle: Color.lerp(inkSubtle, other.inkSubtle, t) ?? inkSubtle,
+      edge: Color.lerp(edge, other.edge, t) ?? edge,
+      edgeSoft: Color.lerp(edgeSoft, other.edgeSoft, t) ?? edgeSoft,
+      accent: Color.lerp(accent, other.accent, t) ?? accent,
+      accentSoft: Color.lerp(accentSoft, other.accentSoft, t) ?? accentSoft,
+      danger: Color.lerp(danger, other.danger, t) ?? danger,
+      dangerSurface:
+          Color.lerp(dangerSurface, other.dangerSurface, t) ?? dangerSurface,
     );
   }
 }
@@ -226,51 +321,52 @@ class AppPaletteVariant {
 class AppBrandColors {
   const AppBrandColors._();
 
-  // Provider card accent gradients — dimmed 10-15% from source brand hex
-  // for OLED restraint while keeping each service recognizable.
+  // Monochrome equivalents — all brand colors are now grayscale / white.
+  // These stubs exist for backward compat; consumers should migrate to
+  // MonoTokens / colorScheme. Values will be removed in a future cleanup.
 
-  static const Color googleDrive = Color(0xFF3A78E0);
-  static const Color googleDriveAlt = Color(0xFF2D9648);
-  static const Color googleDriveYellow = Color(0xFFDDC200);
+  static const Color googleDrive = Color(0xFFFFFFFF);
+  static const Color googleDriveAlt = Color(0xFFFFFFFF);
+  static const Color googleDriveYellow = Color(0xFFFFFFFF);
 
-  static const Color oneDrive = Color(0xFF0067B8);
-  static const Color oneDriveAlt = Color(0xFF00A0D4);
+  static const Color oneDrive = Color(0xFFFFFFFF);
+  static const Color oneDriveAlt = Color(0xFFFFFFFF);
 
-  static const Color dropbox = Color(0xFF0055E0);
-  static const Color dropboxAlt = Color(0xFF3077E0);
+  static const Color dropbox = Color(0xFFE0E0E0);
+  static const Color dropboxAlt = Color(0xFFE0E0E0);
 
-  static const Color cloudflareR2 = Color(0xFFD97116);
-  static const Color cloudflareR2Alt = Color(0xFFE55A28);
+  static const Color cloudflareR2 = Color(0xFFFFFFFF);
+  static const Color cloudflareR2Alt = Color(0xFFFFFFFF);
 
-  static const Color backblazeB2 = Color(0xFF8220B0);
-  static const Color backblazeB2Alt = Color(0xFFB430CA);
+  static const Color backblazeB2 = Color(0xFFE0E0E0);
+  static const Color backblazeB2Alt = Color(0xFFE0E0E0);
 
-  static const Color s3Compatible = Color(0xFFD9A32B);
-  static const Color s3CompatibleAlt = Color(0xFFE07A1E);
+  static const Color s3Compatible = Color(0xFFFFFFFF);
+  static const Color s3CompatibleAlt = Color(0xFFFFFFFF);
 
-  static const Color sftp = Color(0xFF3ED38C);
-  static const Color sftpAlt = Color(0xFF28A872);
+  static const Color sftp = Color(0xFFE0E0E0);
+  static const Color sftpAlt = Color(0xFFE0E0E0);
 
-  static const Color smb = Color(0xFF326FE0);
-  static const Color smbAlt = Color(0xFF5454DA);
+  static const Color smb = Color(0xFFFFFFFF);
+  static const Color smbAlt = Color(0xFFFFFFFF);
 
-  static const Color webdav = Color(0xFF7A4FE8);
-  static const Color webdavAlt = Color(0xFF6C32D4);
+  static const Color webdav = Color(0xFFE0E0E0);
+  static const Color webdavAlt = Color(0xFFE0E0E0);
 
-  // Creation / positive action — dark green, matches success tone.
-  static const Color createAction = Color(0xFF4A9C6E);
+  // Creation / positive action — white.
+  static const Color createAction = Color(0xFFFFFFFF);
 
-  // macOS traffic light chrome — macOS convention hues, dimmed ~12%.
-  static const Color trafficRedDark = Color(0xFFE04E46);
-  static const Color trafficRedLight = Color(0xFFFE5F57);
-  static const Color trafficOrangeDark = Color(0xFFDEA429);
-  static const Color trafficOrangeLight = Color(0xFFFEBC2E);
-  static const Color trafficGreenDark = Color(0xFF22B238);
-  static const Color trafficGreenLight = Color(0xFF28C840);
+  // macOS traffic light chrome — now monochrome.
+  static const Color trafficRedDark = Color(0xFFFFFFFF);
+  static const Color trafficRedLight = Color(0xFFFFFFFF);
+  static const Color trafficOrangeDark = Color(0xFFB0B0B0);
+  static const Color trafficOrangeLight = Color(0xFFB0B0B0);
+  static const Color trafficGreenDark = Color(0xFFFFFFFF);
+  static const Color trafficGreenLight = Color(0xFFFFFFFF);
 
-  // Brand mark tint — matches dark-mode onSurface text for the logo mark.
-  static const Color brandMarkDark = Color(0xFFB4B8C0);
-  static const Color brandMarkLight = Color(0xFF141418);
+  // Brand mark tint — white on black canvas, black on white.
+  static const Color brandMarkDark = Color(0xFFFFFFFF);
+  static const Color brandMarkLight = Color(0xFF000000);
 }
 
 @immutable
@@ -489,14 +585,14 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
 class AppThemeCatalog {
   static final List<AppThemePreset> presets = [
     AppThemePreset(
-      id: AppThemePresetId.syncterMidnight,
-      label: 'Syncter Midnight',
+      id: AppThemePresetId.syncterMono,
+      label: 'Syncter Mono',
       description:
-          'Pure OLED black canvas with cool gray accent and near-black '
-          'surface elevations. Syne for display, Inter for body, '
+          'Pure black monochrome canvas with white accent and near-black '
+          'surface elevations. Inter for display + body, '
           'JetBrains Mono for code.',
       typography: const AppTypographyProfile(
-        displayFontFamily: 'Syne',
+        displayFontFamily: 'Inter',
         bodyFontFamily: 'Inter',
         codeFontFamily: 'JetBrains Mono',
       ),
@@ -507,44 +603,47 @@ class AppThemeCatalog {
         emphasisOpacity: 0.18,
         cardRadius: 12,
       ),
+      // Light variant — monochrome noir inversion. White canvas, near-black
+      // ink, pure-black accent. Same monochrome aesthetic as dark.
       light: AppPaletteVariant(
         brightness: Brightness.light,
-        // Cool steel gray — understated, structural, no warmth.
-        primary: const Color(0xFF5C6573),
-        // Darker stone gray — secondary hierarchy.
-        secondary: const Color(0xFF434A54),
-        // Muted navy — tertiary info anchor, dark and calm.
-        tertiary: const Color(0xFF3D5A72),
-        // Near-white cool paper — clean, not cream.
-        surface: const Color(0xFFF4F4F6),
-        surfaceContainerLow: const Color(0xFFFCFCFD),
-        surfaceContainer: const Color(0xFFEBEBEE),
-        surfaceContainerHigh: const Color(0xFFDFDFE2),
-        surfaceContainerHighest: const Color(0xFFD2D2D6),
-        outlineVariant: const Color(0xFF9A9AA0),
-        error: const Color(0xFFC55454),
+        // Pure black accent — the only "color" in monochrome mode.
+        primary: const Color(0xFF000000),
+        // Neutral monochrome — secondary hierarchy.
+        secondary: const Color(0xFF555555),
+        // Black tertiary — same as primary, keeps downstream code working.
+        tertiary: const Color(0xFF000000),
+        // True white canvas — pixels on.
+        surface: const Color(0xFFFFFFFF),
+        // Inverted elevation steps — darker (toward black) as elevation rises.
+        surfaceContainerLow: const Color(0xFFFAFAFA),
+        surfaceContainer: const Color(0xFFF0F0F0),
+        surfaceContainerHigh: const Color(0xFFE0E0E0),
+        surfaceContainerHighest: const Color(0xFFCFCFCF),
+        // Hairline border base — opaque (dark on light); components apply 0.08 alpha.
+        outlineVariant: const Color(0xFF1A1A1A),
+        // Muted red — the one allowed color, for destructive actions.
+        error: const Color(0xFFB94545),
       ),
       dark: AppPaletteVariant(
         brightness: Brightness.dark,
-        // Cool mid-gray — structural accent on OLED black. Visible enough
-        // to identify actions, muted enough to never shout.
-        primary: const Color(0xFF828B9A),
-        // Darker cool gray — secondary hierarchy, carries surface depth.
-        secondary: const Color(0xFF5A606B),
-        // Dark steel blue — tertiary info anchor, dim authority.
-        tertiary: const Color(0xFF53758E),
-        // True OLED black — pixels off.
+        // Pure white accent — the only "color" in monochrome mode.
+        primary: const Color(0xFFFFFFFF),
+        // Neutral monochrome — secondary hierarchy.
+        secondary: const Color(0xFFCCCCCC),
+        // White tertiary — same as primary, keeps downstream code working.
+        tertiary: const Color(0xFFFFFFFF),
+        // True black canvas — pixels off.
         surface: const Color(0xFF000000),
-        // Ultra-tight elevation scale: ~0.8% lightness per step.
-        // Cards barely separate from canvas — pure OLED depth.
-        surfaceContainerLow: const Color(0xFF020202),
-        surfaceContainer: const Color(0xFF040404),
-        surfaceContainerHigh: const Color(0xFF060606),
-        surfaceContainerHighest: const Color(0xFF090909),
-        // Hairline border — barely there, just enough to define card edges.
-        outlineVariant: const Color(0xFF181818),
-        // Dark muted red — error without neon. Reads as warning, not alarm.
-        error: const Color(0xFFC55454),
+        // Tight elevation steps: ~0.4% lightness per level.
+        surfaceContainerLow: const Color(0xFF070707),
+        surfaceContainer: const Color(0xFF070707),
+        surfaceContainerHigh: const Color(0xFF0E0E0E),
+        surfaceContainerHighest: const Color(0xFF1A1A1A),
+        // Hairline border base — opaque; components apply 0.08 alpha.
+        outlineVariant: const Color(0xFF1F1F1F),
+        // Muted red — the one allowed color, for destructive actions.
+        error: const Color(0xFFB94545),
       ),
     ),
   ];
@@ -566,10 +665,13 @@ class AppThemeBuilder {
     final colorScheme = palette.toColorScheme();
     final textTheme = preset.typography.buildTextTheme(brightness);
     final tokens = _buildTokens(preset, palette, colorScheme);
+    final mono = _buildMonoTokens(palette, colorScheme);
 
     return ThemeData(
       useMaterial3: true,
       colorScheme: colorScheme,
+      // Canvas locks to palette surface per mode:
+      // dark = #000, light = #FFF. Mono spec forbids tinted scaffolds.
       scaffoldBackgroundColor: colorScheme.surface,
       canvasColor: colorScheme.surface,
       focusColor: colorScheme.primary.withValues(alpha: 0.25),
@@ -596,19 +698,20 @@ class AppThemeBuilder {
         ),
       ),
       cardTheme: CardThemeData(
-        color: colorScheme.surfaceContainerLow,
+        color: colorScheme.surface,
         margin: EdgeInsets.zero,
         elevation: 0,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(preset.icons.cardRadius),
           side: BorderSide(
-            color: colorScheme.outlineVariant.withValues(alpha: 0.45),
+            // Edge: 1px hairline at 8% opacity.
+            color: colorScheme.outlineVariant.withValues(alpha: 0.08),
           ),
         ),
       ),
       chipTheme: ChipThemeData(
-        backgroundColor: colorScheme.surfaceContainer,
+        backgroundColor: colorScheme.surfaceContainerHigh,
         disabledColor: colorScheme.surfaceContainerHigh,
         selectedColor: colorScheme.primary.withValues(alpha: 0.15),
         secondarySelectedColor: colorScheme.secondary.withValues(alpha: 0.18),
@@ -625,12 +728,15 @@ class AppThemeBuilder {
         side: BorderSide.none,
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: colorScheme.surfaceContainerLow,
+        backgroundColor: colorScheme.surface,
         surfaceTintColor: Colors.transparent,
+        elevation: 24,
+        shadowColor: Colors.black,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(preset.icons.cardRadius + 4),
           side: BorderSide(
-            color: colorScheme.outlineVariant.withValues(alpha: 0.5),
+            // Edge-soft: 1px border at 6% opacity.
+            color: colorScheme.outlineVariant.withValues(alpha: 0.06),
           ),
         ),
       ),
@@ -645,7 +751,8 @@ class AppThemeBuilder {
         ),
       ),
       dividerTheme: DividerThemeData(
-        color: colorScheme.outlineVariant.withValues(alpha: 0.45),
+        // Edge-soft: 1px at 3% opacity.
+        color: colorScheme.outlineVariant.withValues(alpha: 0.03),
         thickness: 1,
       ),
       progressIndicatorTheme: ProgressIndicatorThemeData(
@@ -654,7 +761,7 @@ class AppThemeBuilder {
         circularTrackColor: colorScheme.surfaceContainerHighest,
       ),
       listTileTheme: ListTileThemeData(
-        iconColor: colorScheme.primary,
+        iconColor: colorScheme.onSurface,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(preset.icons.cardRadius),
         ),
@@ -662,7 +769,7 @@ class AppThemeBuilder {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: colorScheme.surfaceContainerLow,
+        fillColor: colorScheme.surface,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 16,
           vertical: 16,
@@ -670,13 +777,13 @@ class AppThemeBuilder {
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(preset.icons.cardRadius),
           borderSide: BorderSide(
-            color: colorScheme.outlineVariant.withValues(alpha: 0.55),
+            color: colorScheme.outlineVariant.withValues(alpha: 0.08),
           ),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(preset.icons.cardRadius),
           borderSide: BorderSide(
-            color: colorScheme.outlineVariant.withValues(alpha: 0.55),
+            color: colorScheme.outlineVariant.withValues(alpha: 0.08),
           ),
         ),
         focusedBorder: OutlineInputBorder(
@@ -712,9 +819,9 @@ class AppThemeBuilder {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          foregroundColor: colorScheme.onSurface,
+          foregroundColor: colorScheme.primary,
           side: BorderSide(
-            color: colorScheme.outlineVariant.withValues(alpha: 0.75),
+            color: colorScheme.outlineVariant.withValues(alpha: 0.5),
           ),
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
           shape: RoundedRectangleBorder(
@@ -726,7 +833,7 @@ class AppThemeBuilder {
       iconButtonTheme: IconButtonThemeData(
         style: IconButton.styleFrom(
           foregroundColor: colorScheme.onSurface,
-          backgroundColor: colorScheme.surfaceContainerLow,
+          backgroundColor: colorScheme.surfaceContainerHigh,
           hoverColor: colorScheme.primary.withValues(alpha: 0.08),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(preset.icons.containerRadius),
@@ -741,7 +848,7 @@ class AppThemeBuilder {
           borderRadius: BorderRadius.circular(preset.icons.cardRadius),
         ),
       ),
-      extensions: [tokens],
+      extensions: [tokens, mono],
     );
   }
 
@@ -756,55 +863,72 @@ class AppThemeBuilder {
       presetLabel: preset.label,
       presetDescription: preset.description,
       codeFontFamily: preset.typography.codeFontFamily,
-      // Hero gradient: cool gray surface fade. Nearly invisible on OLED —
-      // just enough structure to feel deliberate, not decorative.
+      // Hero gradient: solid surface per monochrome spec — no decorative gradient.
       heroGradient: LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
         colors: [
-          colorScheme.primary.withValues(alpha: isDark ? 0.04 : 0.04),
+          colorScheme.surface,
           colorScheme.surface,
         ],
       ),
       mutedHigh: isDark ? 0.78 : 0.88,
-      mutedMedium: isDark ? 0.52 : 0.66,
+      mutedMedium: isDark ? 0.52 : 0.62,
       mutedLow: isDark ? 0.32 : 0.42,
-      borderOpacity: isDark ? 0.38 : 0.38,
-      strongBorderOpacity: isDark ? 0.55 : 0.56,
+      borderOpacity: isDark ? 0.38 : 0.32,
+      strongBorderOpacity: isDark ? 0.55 : 0.50,
       iconContainerRadius: preset.icons.containerRadius,
       iconContainerOpacity: preset.icons.containerOpacity,
-      // Status tones — darker, muted, proper. No pastels, no neon.
-      // Dark green — success, solid not bright.
-      success: const Color(0xFF4A9C6E),
-      successSurface: const Color(
-        0xFF4A9C6E,
-      ).withValues(alpha: isDark ? 0.14 : 0.10),
-      // Dark amber-gold — warning, reads as caution not celebration.
-      warning: const Color(0xFFC49A3C),
-      warningSurface: const Color(
-        0xFFC49A3C,
-      ).withValues(alpha: isDark ? 0.14 : 0.10),
-      // Dark steel blue — info, cool and unobtrusive.
-      info: const Color(0xFF558CA8),
-      infoSurface: const Color(
-        0xFF558CA8,
-      ).withValues(alpha: isDark ? 0.14 : 0.10),
+      // Status tones — monochrome neutral grays + muted red danger.
+      // Dark side uses brighter values; light side uses darker values to read
+      // against the white canvas.
+      success: isDark ? const Color(0xFF9A9A9A) : const Color(0xFF5A5A5A),
+      successSurface: (isDark
+              ? const Color(0xFF9A9A9A)
+              : const Color(0xFF5A5A5A))
+          .withValues(alpha: 0.10),
+      warning: isDark ? const Color(0xFFCCCCCC) : const Color(0xFF444444),
+      warningSurface: (isDark
+              ? const Color(0xFFCCCCCC)
+              : const Color(0xFF444444))
+          .withValues(alpha: 0.10),
+      // info: accent in monochrome (white in dark, black in light).
+      info: colorScheme.primary,
+      infoSurface: colorScheme.primary.withValues(alpha: 0.10),
+      // danger: muted red — the one chromatic color, same on both modes.
       danger: colorScheme.error,
-      dangerSurface: colorScheme.error.withValues(alpha: isDark ? 0.14 : 0.10),
-      // Glassmorphism: ultra-tight on OLED to avoid any milky haze.
-      glassBlurSigma: 6.0,
-      glassBorderGradient: LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [
-          colorScheme.primary.withValues(alpha: isDark ? 0.08 : 0.18),
-          colorScheme.primary.withValues(alpha: isDark ? 0.03 : 0.05),
-          Colors.transparent,
-        ],
-        stops: const [0.0, 0.45, 1.0],
+      dangerSurface: colorScheme.error.withValues(alpha: 0.10),
+      // Glassmorphism disallowed per monochrome spec.
+      glassBlurSigma: 0.0,
+      glassBorderGradient: const LinearGradient(
+        colors: [Colors.transparent, Colors.transparent],
       ),
-      glassCardOpacity: isDark ? 0.94 : 0.92,
+      glassCardOpacity: 1.0,
       cardRadius: preset.icons.cardRadius,
+    );
+  }
+
+  static MonoTokens _buildMonoTokens(
+    AppPaletteVariant palette,
+    ColorScheme colorScheme,
+  ) {
+    final isDark = palette.brightness == Brightness.dark;
+    return MonoTokens(
+      ink: colorScheme.onSurface,
+      inkMuted: colorScheme.onSurfaceVariant,
+      inkSubtle: isDark
+          ? const Color(0xFF555555)
+          : const Color(0xFFA8A8A8),
+      edge: palette.outlineVariant,
+      // edge-soft: white at 3% on dark, black at 6% on light (low-alpha opposite).
+      edgeSoft: isDark
+          ? const Color(0x08FFFFFF)
+          : const Color(0x0F000000),
+      accent: colorScheme.primary,
+      // accent-soft: 10% accent over canvas (white@10% on black, black@10% on white).
+      accentSoft: colorScheme.primary.withValues(alpha: 0.10),
+      danger: colorScheme.error,
+      dangerSurface: colorScheme.error.withValues(alpha: 0.10),
     );
   }
 }
@@ -815,29 +939,43 @@ extension AppThemeContextX on BuildContext {
   AppThemeTokens get appTheme =>
       Theme.of(this).extension<AppThemeTokens>() ??
       const AppThemeTokens(
-        presetId: AppThemePresetId.syncterMidnight,
-        presetLabel: 'Syncter Midnight',
+        presetId: AppThemePresetId.syncterMono,
+        presetLabel: 'Syncter Mono',
         presetDescription: 'Default appearance tokens.',
         codeFontFamily: 'JetBrains Mono',
         heroGradient: LinearGradient(
-          colors: [Color(0x0A828B9A), Color(0x00000000)],
+          colors: [Color(0xFF000000), Color(0xFF000000)],
         ),
         mutedHigh: 0.78,
         mutedMedium: 0.52,
         mutedLow: 0.32,
         borderOpacity: 0.38,
         strongBorderOpacity: 0.55,
-        iconContainerRadius: 18,
-        iconContainerOpacity: 0.16,
-        success: Color(0xFF4A9C6E),
-        successSurface: Color(0x1A4A9C6E),
-        warning: Color(0xFFC49A3C),
-        warningSurface: Color(0x1AC49A3C),
-        info: Color(0xFF558CA8),
-        infoSurface: Color(0x1A558CA8),
-        danger: Color(0xFFC55454),
-        dangerSurface: Color(0x1AC55454),
+        iconContainerRadius: 10,
+        iconContainerOpacity: 0.10,
+        success: Color(0xFF9A9A9A),
+        successSurface: Color(0x1A9A9A9A),
+        warning: Color(0xFFCCCCCC),
+        warningSurface: Color(0x1ACCCCCC),
+        info: Color(0xFFFFFFFF),
+        infoSurface: Color(0x1AFFFFFF),
+        danger: Color(0xFFB94545),
+        dangerSurface: Color(0x1AB94545),
         cardRadius: 12,
+      );
+
+  MonoTokens get mono =>
+      Theme.of(this).extension<MonoTokens>() ??
+      const MonoTokens(
+        ink: Color(0xFFF5F5F5),
+        inkMuted: Color(0xFF9A9A9A),
+        inkSubtle: Color(0xFF555555),
+        edge: Color(0xFF1F1F1F),
+        edgeSoft: Color(0x08FFFFFF),
+        accent: Color(0xFFFFFFFF),
+        accentSoft: Color(0x1AFFFFFF),
+        danger: Color(0xFFB94545),
+        dangerSurface: Color(0x1AB94545),
       );
 
   TextStyle? codeTextStyle(

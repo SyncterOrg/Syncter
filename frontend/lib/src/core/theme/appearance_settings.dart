@@ -14,7 +14,7 @@ class AppearanceSettings {
   const AppearanceSettings({required this.presetId, required this.themeMode});
 
   static const defaults = AppearanceSettings(
-    presetId: AppThemePresetId.syncterMidnight,
+    presetId: AppThemePresetId.syncterMono,
     themeMode: ThemeMode.dark,
   );
 

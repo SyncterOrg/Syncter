@@ -14,6 +14,21 @@ class Repositories extends Table {
   TextColumn get type => text().withDefault(const Constant('local'))();
   TextColumn get remoteName => text().withDefault(const Constant(''))();
   TextColumn get defaultCompression => text().withDefault(const Constant(''))();
+  TextColumn get connectionId => text().nullable()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+class Connections extends Table {
+  TextColumn get id => text()();
+  TextColumn get provider => text()();
+  TextColumn get displayName => text()();
+  TextColumn get rcloneConfig => text()();
+  TextColumn get refreshToken => text().nullable()();
+  IntColumn get tokenExpiresAt => integer().nullable()();
+  IntColumn get createdAt => integer()();
+  IntColumn get updatedAt => integer()();
 
   @override
   Set<Column<Object>> get primaryKey => {id};
@@ -141,13 +156,14 @@ class SyncJobs extends Table {
     SnapshotDirectoryTrees,
     RepositoryStatsRecords,
     SyncJobs,
+    Connections,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(_openConnection());
 
   @override
-  int get schemaVersion => 8;
+  int get schemaVersion => 9;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -237,6 +253,13 @@ class AppDatabase extends _$AppDatabase {
       }
       if (from < 8) {
         await migrator.createTable(syncJobs);
+      }
+      if (from < 9) {
+        await migrator.createTable(connections);
+        await migrator.addColumn(
+          repositories,
+          repositories.connectionId,
+        );
       }
     },
   );

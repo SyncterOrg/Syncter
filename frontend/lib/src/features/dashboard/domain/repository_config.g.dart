@@ -16,6 +16,7 @@ _RepositoryConfig _$RepositoryConfigFromJson(Map<String, dynamic> json) =>
       type: json['type'] as String? ?? 'local',
       remoteName: json['remoteName'] as String? ?? '',
       defaultCompression: json['defaultCompression'] as String? ?? '',
+      connectionId: json['connectionId'] as String?,
     );
 
 Map<String, dynamic> _$RepositoryConfigToJson(_RepositoryConfig instance) =>
@@ -28,4 +29,5 @@ Map<String, dynamic> _$RepositoryConfigToJson(_RepositoryConfig instance) =>
       'type': instance.type,
       'remoteName': instance.remoteName,
       'defaultCompression': instance.defaultCompression,
+      'connectionId': instance.connectionId,
     };

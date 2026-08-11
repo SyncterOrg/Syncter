@@ -32,8 +32,9 @@ class SyncSettingsScreen extends ConsumerWidget {
                     child: Text('No sync jobs yet. Configure a policy and tap "Sync Now".'),
                   );
                 }
+                final colorScheme = Theme.of(context).colorScheme;
                 return Column(
-                  children: jobs.take(10).map((job) => _jobTile(job)).toList(),
+                  children: jobs.take(10).map((job) => _jobTile(job, colorScheme)).toList(),
                 );
               },
               loading: () => const Center(child: CircularProgressIndicator()),
@@ -65,14 +66,14 @@ class SyncSettingsScreen extends ConsumerWidget {
     );
   }
 
-  Widget _jobTile(SyncJob job) {
+  Widget _jobTile(SyncJob job, ColorScheme colorScheme) {
     final statusColor = switch (job.status) {
-      SyncJobStatus.done => Colors.green,
-      SyncJobStatus.failed => Colors.red,
-      SyncJobStatus.active => Colors.blue,
-      SyncJobStatus.queued => Colors.orange,
-      SyncJobStatus.dead => Colors.red.shade700,
-      SyncJobStatus.paused => Colors.grey,
+      SyncJobStatus.done => const Color(0xFFE0E0E0),
+      SyncJobStatus.failed => colorScheme.error,
+      SyncJobStatus.active => const Color(0xFFFFFFFF),
+      SyncJobStatus.queued => const Color(0xFF9A9A9A),
+      SyncJobStatus.dead => colorScheme.error,
+      SyncJobStatus.paused => const Color(0xFF555555),
     };
 
     return ListTile(
