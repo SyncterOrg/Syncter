@@ -99,9 +99,9 @@ go/cmd/server/embedded_web/*
 !go/cmd/server/embedded_web/.gitignore
 !go/cmd/server/embedded_web/placeholder.html
 
-# ─── restic-fork is its own git repo — track as submodule reference only ──────
-# (do not track its contents here; it lives in Kallz02/restic on GitHub)
-restic-fork/
+# ─── restic-fork is a git submodule (github.com/SyncterOrg/restic) ─────────────
+# Its contents are owned by the submodule; only the gitlink is tracked here.
+# Initialize with: git submodule update --init --recursive
 
 # ─── Local agent tooling (never committed; canonical copies live in .github/) ─
 .agents/
