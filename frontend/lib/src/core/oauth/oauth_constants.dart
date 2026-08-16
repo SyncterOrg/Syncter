@@ -22,6 +22,12 @@ class OAuthConstants {
   static const localhostCallbackHost = 'localhost';
   static const localhostCallbackPath = '/oauth/callback';
 
+  /// Production web callback base. The embedded/standalone web build uses
+  /// `Uri.base` (the page it is served from) as its OAuth redirect URI, so the
+  /// registered redirect URI in each provider console must match the deployed
+  /// origin — e.g. `https://api.syncter.com/` for the api.syncter.com deploy.
+  static const productionWebOrigin = 'https://api.syncter.com';
+
   static bool isNativeCallback(Uri uri) {
     final expected = Uri.parse(nativeRedirectUri);
     return uri.scheme == expected.scheme &&

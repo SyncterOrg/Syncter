@@ -69,3 +69,38 @@ When the embedded web build is bundled into the server, the app is served from:
 - [`go/cmd/server/embedded_web/`](/go/cmd/server/embedded_web)
 
 This allows the browser client to operate against machine-local repositories on the server host where that mode is supported.
+
+## Production deployment (api.syncter.com)
+
+The current production deploy runs behind the Pangolin/Traefik reverse proxy on
+`192.0.2.1`:
+
+- **Host port:** `1916` (systemd unit `syncter-server`, user `syncter`)
+- **Binary:** `/usr/local/bin/syncter-server` (glibc-linked; built from
+  `go/cmd/server/Dockerfile.e2e` with a Debian-based `golang:1.25` build image —
+  the Alpine base produces a musl binary that fails with `status=203/EXEC` on the
+  Ubuntu host)
+- **Env file:** `/etc/syncter/env` (root-only, `0600`); keys: `PORT`, `JWT_SECRET`,
+  `DATA_ENCRYPTION_KEY`, plus the `GOOGLE_*` / `ONEDRIVE_*` / `DROPBOX_*` managed
+  OAuth credentials
+- **Working dir:** `/var/lib/syncter` (holds `sync.db`)
+- **Reverse proxy:** router blocks `syncter-redirect` (port 80 → 443) and
+  `syncter-router` (port 443, letsencrypt) added to
+  `~/pangolin/config/traefik/dynamic_config.yml`, with service
+  `syncter-service → http://172.25.0.1:1916`
+
+### Production OAuth callback URLs
+
+The web build uses `Uri.base` as its OAuth redirect URI. The provider consoles
+must therefore register the deployed origin (trailing slash included):
+
+```
+https://api.syncter.com/
+```
+
+- **Google:** add to the OAuth client's *Authorized redirect URIs*
+- **OneDrive:** add under *Authentication → Redirect URIs* (web platform)
+- **Dropbox:** add to *Redirect URIs*
+
+The native app continues to use `syncter://oauth/callback` (OneDrive) and
+`http://localhost:<port>/oauth/callback` (Google/Dropbox loopback).

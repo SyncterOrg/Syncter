@@ -168,8 +168,23 @@ class SyncClientService {
 
   SyncClientService({
     required AppDatabase database,
-    this.serverUrl = _defaultServerUrl,
-  }) : _database = database;
+    String? serverUrl,
+  })  : _database = database,
+        serverUrl = serverUrl ?? _resolveDefaultServerUrl();
+
+  /// The embedded web build is served by the sync server itself, so it talks
+  /// to the same origin (e.g. https://api.syncter.com) rather than the
+  /// compile-time localhost default. Non-embedded variants keep the dart-define
+  /// (or its `http://localhost:8080` default).
+  static String _resolveDefaultServerUrl() {
+    if (kIsWeb && AppRuntime.isEmbeddedWeb) {
+      final origin = Uri.base.origin;
+      if (origin.isNotEmpty && origin != 'null') {
+        return origin;
+      }
+    }
+    return _defaultServerUrl;
+  }
 
   Future<String> getServerUrl() async {
     await _ensureInitialized();
@@ -567,15 +582,15 @@ class SyncClientService {
           .insert(
             SyncSessionsCompanion.insert(
               id: const Value(_sessionId),
-              serverUrl: _defaultServerUrl,
+              serverUrl: _resolveDefaultServerUrl(),
             ),
           );
-      serverUrl = _defaultServerUrl;
+      serverUrl = _resolveDefaultServerUrl();
       return;
     }
 
     serverUrl = session.serverUrl.trim().isEmpty
-        ? _defaultServerUrl
+        ? _resolveDefaultServerUrl()
         : session.serverUrl;
     _token = session.token;
     _userId = session.userId;
@@ -701,7 +716,7 @@ class SyncClientService {
           SyncSessionsCompanion(
             id: const Value(_sessionId),
             serverUrl: Value(
-              nextServerUrl.isEmpty ? _defaultServerUrl : nextServerUrl,
+              nextServerUrl.isEmpty ? _resolveDefaultServerUrl() : nextServerUrl,
             ),
             token: Value(token),
             userId: Value(userId),
