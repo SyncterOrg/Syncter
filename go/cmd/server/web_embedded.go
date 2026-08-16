@@ -31,6 +31,12 @@ func (s *SyncServer) registerEmbeddedWebHandlers(mux *http.ServeMux) {
 			return
 		}
 
+		// Flutter web emits stable (unhashed) entrypoint names like
+		// main.dart.js and flutter_bootstrap.js, so browsers would otherwise
+		// heuristic-cache a stale deploy. Force revalidation on every request;
+		// conditional requests still save bandwidth via Last-Modified.
+		w.Header().Set("Cache-Control", "no-cache")
+
 		cleaned := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
 		if cleaned == "" || cleaned == "." {
 			s.serveEmbeddedWebIndex(w, webFS)
