@@ -1,8 +1,13 @@
-// ignore_for_file: deprecated_member_use
-
 import 'package:drift/drift.dart';
-import 'package:drift/web.dart';
+import 'package:drift/wasm.dart';
 
 QueryExecutor openAppDatabaseConnection() {
-  return WebDatabase('syncter');
+  return LazyDatabase(() async {
+    final result = await WasmDatabase.open(
+      databaseName: 'syncter',
+      sqlite3Uri: Uri.parse('sqlite3.wasm'),
+      driftWorkerUri: Uri.parse('drift_worker.dart.js'),
+    );
+    return result.resolvedExecutor;
+  });
 }

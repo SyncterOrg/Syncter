@@ -37,6 +37,12 @@ type invokeRequest struct {
 
 var jsFunctions []js.Func
 
+const wasmOperationTimeout = 45 * time.Second
+
+func operationContext() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), wasmOperationTimeout)
+}
+
 func main() {
 	api := js.Global().Get("Object").New()
 	invokeFunc := js.FuncOf(func(this js.Value, args []js.Value) any {
@@ -48,7 +54,10 @@ func main() {
 		if len(args) > 1 && args[1].Type() != js.TypeUndefined && args[1].Type() != js.TypeNull {
 			payload = args[1].String()
 		}
-		return invoke(method, payload)
+		// Keep long-running rclone/restic work off the synchronous JS callback.
+		// A synchronous callback blocks the browser event loop, which prevents
+		// fetch completion and even Dart's Future.timeout timer from running.
+		return invokePromise(method, payload)
 	})
 	jsFunctions = append(jsFunctions, invokeFunc)
 	api.Set("invoke", invokeFunc)
@@ -57,10 +66,45 @@ func main() {
 	select {}
 }
 
-func invoke(method, payload string) string {
+// invokePromise adapts the synchronous Go operation dispatcher to the browser
+// Promise contract. Go WASM network calls yield while their goroutine waits on
+// fetch; returning the Promise immediately keeps Chrome's event loop alive so
+// responses, timers, and cancellation diagnostics can be delivered.
+func invokePromise(method, payload string) js.Value {
+	promiseConstructor := js.Global().Get("Promise")
+	executor := js.FuncOf(func(this js.Value, args []js.Value) any {
+		resolve := args[0]
+		reject := args[1]
+		go func() {
+			defer func() {
+				if recovered := recover(); recovered != nil {
+					reject.Invoke(fmt.Sprintf("wasm panic in %s: %v", method, recovered))
+				}
+			}()
+			resolve.Invoke(invoke(method, payload))
+		}()
+		return nil
+	})
+	promise := promiseConstructor.New(executor)
+	// Promise invokes the executor synchronously during construction; the
+	// goroutine retains resolve/reject, so the executor itself can be released.
+	executor.Release()
+	return promise
+}
+
+func invoke(method, payload string) (result string) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			payload = encodeResponseJSON(false, nil, fmt.Sprintf("wasm panic in %s: %v", method, recovered), "GO_PANIC")
+			// Keep panic failures on the same JSON response contract as ordinary
+			// operation errors. Without a named result, assigning to the local
+			// payload here would recover the panic but return an empty string,
+			// causing the Dart bridge to fail later while decoding JSON.
+			result = encodeResponseJSON(
+				false,
+				nil,
+				fmt.Sprintf("wasm panic in %s: %v", method, recovered),
+				"GO_PANIC",
+			)
 		}
 	}()
 
@@ -163,7 +207,8 @@ func connectFromJSON(payload string) string {
 		return encodeResponseJSON(false, nil, fmt.Sprintf("invalid connect request: %v", err), "INVALID_INPUT")
 	}
 
-	ctx := context.Background()
+	ctx, cancel := operationContext()
+	defer cancel()
 	repoPath := strings.TrimSpace(req.Path)
 	if repoPath == "" {
 		return encodeResponseJSON(false, nil, "path is required", "INVALID_INPUT")
@@ -203,7 +248,9 @@ func listSnapshotsJSON() string {
 		return encodeResponseJSON(false, nil, "no backend connected", "NOT_CONNECTED")
 	}
 
-	snapshots, err := backendRef.ListSnapshots(context.Background())
+	ctx, cancel := operationContext()
+	defer cancel()
+	snapshots, err := backendRef.ListSnapshots(ctx)
 	if err != nil {
 		return encodeResticErrorJSON(err, fmt.Sprintf("failed to list snapshots: %v", err), "LIST_ERROR")
 	}
@@ -215,7 +262,9 @@ func prepareRepositoryFromJSON(payload string) string {
 	if err != nil {
 		return encodeResponseJSON(false, nil, fmt.Sprintf("invalid prepare request: %v", err), "INVALID_INPUT")
 	}
-	if _, err := initRepo(context.Background(), req.Password); err != nil {
+	ctx, cancel := operationContext()
+	defer cancel()
+	if _, err := initRepo(ctx, req.Password); err != nil {
 		return encodeResticErrorJSON(err, fmt.Sprintf("failed to open repo: %v", err), "REPO_ERROR")
 	}
 	return encodeResponseJSON(true, map[string]bool{"prepared": true}, "", "")
@@ -227,7 +276,8 @@ func getSnapshotFromJSON(payload string) string {
 		return encodeResponseJSON(false, nil, fmt.Sprintf("invalid snapshot request: %v", err), "INVALID_INPUT")
 	}
 
-	ctx := context.Background()
+	ctx, cancel := operationContext()
+	defer cancel()
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {
 		return encodeResticErrorJSON(err, fmt.Sprintf("failed to open repo: %v", err), "REPO_ERROR")
@@ -250,7 +300,8 @@ func getSnapshotSummariesBatchFromJSON(payload string) string {
 		return encodeResponseJSON(false, nil, fmt.Sprintf("invalid snapshot batch request: %v", err), "INVALID_INPUT")
 	}
 
-	ctx := context.Background()
+	ctx, cancel := operationContext()
+	defer cancel()
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {
 		return encodeResticErrorJSON(err, fmt.Sprintf("failed to open repo: %v", err), "REPO_ERROR")
@@ -276,7 +327,8 @@ func checkFromJSON(payload string) string {
 		return encodeResponseJSON(false, nil, "no backend connected", "NOT_CONNECTED")
 	}
 
-	ctx := context.Background()
+	ctx, cancel := operationContext()
+	defer cancel()
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {
 		return encodeResticErrorJSON(err, fmt.Sprintf("failed to open repo: %v", err), "REPO_ERROR")
@@ -334,7 +386,8 @@ func initRepositoryFromJSON(payload string) string {
 		return encodeResponseJSON(false, nil, fmt.Sprintf("invalid init request: %v", err), "INVALID_INPUT")
 	}
 
-	ctx := context.Background()
+	ctx, cancel := operationContext()
+	defer cancel()
 	effectiveRemote := normalizeRemoteName(req.Remote, req.RemoteName)
 	if effectiveRemote == "local" {
 		return localWebUnsupportedResponse()
@@ -366,7 +419,8 @@ func listDirFromJSON(payload string) string {
 		return encodeResponseJSON(false, nil, fmt.Sprintf("invalid listDir request: %v", err), "INVALID_INPUT")
 	}
 
-	ctx := context.Background()
+	ctx, cancel := operationContext()
+	defer cancel()
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {
 		return encodeResticErrorJSON(err, err.Error(), "REPO_ERROR")
@@ -431,7 +485,8 @@ func extractFileFromJSON(payload string, trackProgress bool) string {
 		return encodeResponseJSON(true, map[string]string{"local_path": cached}, "", "")
 	}
 
-	ctx := context.Background()
+	ctx, cancel := operationContext()
+	defer cancel()
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {
 		return encodeResticErrorJSON(err, err.Error(), "REPO_ERROR")
@@ -479,7 +534,8 @@ func getRepoStatsFromJSON(payload string) string {
 		return encodeResponseJSON(false, nil, fmt.Sprintf("invalid stats request: %v", err), "INVALID_INPUT")
 	}
 
-	ctx := context.Background()
+	ctx, cancel := operationContext()
+	defer cancel()
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {
 		return encodeResticErrorJSON(err, err.Error(), "REPO_ERROR")

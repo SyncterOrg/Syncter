@@ -112,79 +112,6 @@ class ConnectController extends _$ConnectController {
   }
 
   // --------------------------------------------------------------------------
-  // Token helpers
-  // --------------------------------------------------------------------------
-
-  Future<String> _ensurePendingAccessToken({bool forceRefresh = false}) async {
-    final provider = _pendingProvider;
-    final tokens = _pendingTokens;
-    if (provider == null || tokens == null || tokens.accessToken.isEmpty) {
-      throw Exception('Cloud session expired. Start the sign-in flow again.');
-    }
-
-    final service = ref.read(oAuthServiceProvider);
-    final refreshToken = tokens.refreshToken?.trim();
-    final canRefresh =
-        (provider == 'google' ||
-            provider == 'onedrive' ||
-            provider == 'dropbox') &&
-        refreshToken != null &&
-        refreshToken.isNotEmpty;
-    final needsRefresh = forceRefresh || service.shouldRefreshTokens(tokens);
-    if (!needsRefresh || !canRefresh) {
-      return tokens.accessToken;
-    }
-
-    try {
-      final refreshed = await service.refreshTokens(
-        provider: provider,
-        refreshToken: refreshToken,
-        clientIdHint:
-            _pendingRcloneConfig?['client_id']?.trim() ?? tokens.clientIdHint,
-      );
-      _pendingTokens = refreshed;
-
-      final currentConfig = _pendingRcloneConfig;
-      if (currentConfig != null) {
-        _pendingRcloneConfig = service.withTokensOnRcloneConfig(
-          currentConfig,
-          refreshed,
-        );
-      }
-
-      _log(
-        'Silently refreshed pending tokens provider=$provider expiresAt=${refreshed.expiresAt}',
-      );
-      return refreshed.accessToken;
-    } on OAuthRefreshException catch (error) {
-      _log(
-        'Pending token refresh failed provider=$provider requires_ui=${error.userInteractionRequired} error=$error',
-      );
-      if (!forceRefresh) {
-        return tokens.accessToken;
-      }
-      throw Exception(
-        'Cloud session expired. Reconnect the account and try again.',
-      );
-    }
-  }
-
-  Future<T> _runWithPendingCloudSession<T>(
-    Future<T> Function(String accessToken) action,
-  ) async {
-    var accessToken = await _ensurePendingAccessToken();
-    try {
-      return await action(accessToken);
-    } on OAuthApiException catch (error) {
-      if (!error.authRejected) {
-        rethrow;
-      }
-      accessToken = await _ensurePendingAccessToken(forceRefresh: true);
-      return action(accessToken);
-    }
-  }
-
-  // --------------------------------------------------------------------------
   // Public API: start OAuth flow
   // --------------------------------------------------------------------------
 
@@ -270,7 +197,8 @@ class ConnectController extends _$ConnectController {
         title: reconnectConnectionId == null
             ? 'Waiting for browser sign-in'
             : 'Waiting for browser re-authorization',
-        detail: 'Finish authorizing ${_providerDisplayName(provider)} in your browser.',
+        detail:
+            'Finish authorizing ${_providerDisplayName(provider)} in your browser.',
       );
       if (!_usesLoopbackCallback(provider)) {
         _log('Listening for deep-link callback for provider=$provider');
@@ -290,9 +218,7 @@ class ConnectController extends _$ConnectController {
   // Public API: start reconnect
   // --------------------------------------------------------------------------
 
-  Future<void> startReconnect({
-    required String connectionId,
-  }) async {
+  Future<void> startReconnect({required String connectionId}) async {
     final connectionService = ref.read(connectionServiceProvider);
     final connection = await connectionService.getConnection(connectionId);
     if (connection == null) {
@@ -333,9 +259,7 @@ class ConnectController extends _$ConnectController {
   // Public API: Cloudflare R2 guided flow
   // --------------------------------------------------------------------------
 
-  Future<void> startCloudflareGuided({
-    required String apiToken,
-  }) async {
+  Future<void> startCloudflareGuided({required String apiToken}) async {
     _reset();
 
     _pendingProvider = 'cloudflare';
@@ -540,7 +464,7 @@ class ConnectController extends _$ConnectController {
 
   void _onDeepLink(Uri uri) {
     _log('Deep-link callback received uri=$uri');
-    if (uri.scheme != 'restic' || uri.host != 'oauth') {
+    if (!OAuthConstants.isNativeCallback(uri)) {
       _log('Ignoring unrelated deep-link callback uri=$uri');
       return;
     }
@@ -866,7 +790,11 @@ class ConnectController extends _$ConnectController {
     await connectionService.addOrUpdateConnection(connection);
     _log('Connection saved id=${connection.id} provider=$provider');
 
-    _mirrorToServer(provider: provider, rcloneConfig: rcloneConfig, connection: connection);
+    _mirrorToServer(
+      provider: provider,
+      rcloneConfig: rcloneConfig,
+      connection: connection,
+    );
 
     _setProgress(
       ConnectStep.done,
@@ -919,7 +847,9 @@ class ConnectController extends _$ConnectController {
   Future<void> _savePendingWebSession() async {
     if (!kIsWeb || _pendingProvider == null) return;
 
-    await ref.read(pendingOAuthSessionServiceProvider).save(
+    await ref
+        .read(pendingOAuthSessionServiceProvider)
+        .save(
           PendingOAuthSession(
             provider: _pendingProvider!,
             password: '',

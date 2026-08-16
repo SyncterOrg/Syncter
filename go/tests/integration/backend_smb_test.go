@@ -7,7 +7,7 @@ import (
 )
 
 func TestSMBBackend(t *testing.T) {
-	helpers.EnsureServices(t)
+	helpers.EnsureService(t, "smb")
 	basePath := "backup/" + helpers.RandomName("syncter-smb")
 
 	suite := &BackendTestSuite{
@@ -23,7 +23,7 @@ func TestSMBBackend(t *testing.T) {
 }
 
 func TestSMBWrongPassword(t *testing.T) {
-	helpers.EnsureServices(t)
+	helpers.EnsureService(t, "smb")
 	helpers.InitTestRcloneConfig()
 
 	cfg := helpers.SMBConfig()

@@ -2,14 +2,13 @@ import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 import 'package:ffi/ffi.dart';
-import 'package:flutter/foundation.dart' show kDebugMode, compute;
+import 'package:flutter/foundation.dart' show compute, debugPrint, kDebugMode;
 import 'package:path/path.dart' as p;
 
 // ── Debug logger ─────────────────────────────────────────────────────────────
 void _ffiLog(String message) {
   if (kDebugMode) {
-    // ignore: avoid_print
-    print('[FFI] $message');
+    debugPrint('[FFI] $message');
   }
 }
 
@@ -1024,7 +1023,9 @@ class FFIBridge {
   ) async {
     _ffiLogCall('RcloneRegisterRemote', {
       'remote': remoteName,
-      'config': config,
+      // Remote configs contain passwords, API keys, and OAuth tokens. Only
+      // log the shape of the config, never its values.
+      'configKeys': config.keys.toList()..sort(),
     });
     final configJson = jsonEncode({'remoteName': remoteName, 'config': config});
     final configPtr = configJson.toNativeUtf8();
@@ -1167,7 +1168,9 @@ class FFIBridge {
     try {
       final lib = loadLibrary();
       final fn = lib
-          .lookup<NativeFunction<Pointer<Utf8> Function()>>('RcloneGetSyncProgress')
+          .lookup<NativeFunction<Pointer<Utf8> Function()>>(
+            'RcloneGetSyncProgress',
+          )
           .asFunction<Pointer<Utf8> Function()>();
       return _decodeJsonResponse(fn());
     } catch (e, st) {
@@ -1176,11 +1179,16 @@ class FFIBridge {
     }
   }
 
-  static Map<String, dynamic> _callSyncFFI(String functionName, String inputJson) {
+  static Map<String, dynamic> _callSyncFFI(
+    String functionName,
+    String inputJson,
+  ) {
     try {
       final lib = loadLibrary();
       final fn = lib
-          .lookup<NativeFunction<Pointer<Utf8> Function(Pointer<Utf8>)>>(functionName)
+          .lookup<NativeFunction<Pointer<Utf8> Function(Pointer<Utf8>)>>(
+            functionName,
+          )
           .asFunction<Pointer<Utf8> Function(Pointer<Utf8>)>();
       final inputPtr = inputJson.toNativeUtf8();
       try {

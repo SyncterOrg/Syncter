@@ -7,7 +7,6 @@ import (
 )
 
 func TestLocalBackend(t *testing.T) {
-	helpers.EnsureServices(t) // only for docker service check, not actually needed
 	baseDir := helpers.TempDir(t)
 
 	suite := &BackendTestSuite{

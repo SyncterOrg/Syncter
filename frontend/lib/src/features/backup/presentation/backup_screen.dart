@@ -560,67 +560,90 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
 
     return Scaffold(
       appBar: AppBar(title: const Text('New Backup')),
-      body: Form(
-        key: _formKey,
-        autovalidateMode: AutovalidateMode.onUserInteraction,
-        child: Stepper(
-          currentStep: _currentStep,
-          onStepContinue: () {
-            if (_currentStep == 2) {
-              _submit();
-              return;
-            }
-            if (_currentStep == 0) {
-              final error = _validateSourceSelection();
-              if (error != null) {
-                setState(() => _showSourceRequirement = true);
-                return;
-              }
-            }
-            setState(() => _currentStep += 1);
-          },
-          onStepCancel: () {
-            if (_currentStep > 0) setState(() => _currentStep -= 1);
-          },
-          onStepTapped: (step) => setState(() => _currentStep = step),
-          controlsBuilder: (context, details) {
-            final isLast = _currentStep == 2;
-            return Padding(
-              padding: const EdgeInsets.only(top: 20),
-              child: Row(
-                children: [
-                  if (_currentStep == 2)
-                    TextButton(
-                      onPressed: () => setState(() => _showAdvanced = !_showAdvanced),
-                      child: Text(_showAdvanced ? 'Hide advanced' : 'Show advanced options'),
-                    ),
-                  const Spacer(),
-                  if (_currentStep > 0)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 12),
-                      child: OutlinedButton(
-                        onPressed: isLoading ? null : details.onStepCancel,
-                        child: const Text('Back'),
-                      ),
-                    ),
-                  FilledButton(
-                    onPressed: isLoading ? null : details.onStepContinue,
-                    child: isLoading
-                        ? SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: cs.onSurface,
+      body: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 960),
+          child: Form(
+            key: _formKey,
+            autovalidateMode: AutovalidateMode.onUserInteraction,
+            child: Stepper(
+              currentStep: _currentStep,
+              onStepContinue: () {
+                if (_currentStep == 2) {
+                  _submit();
+                  return;
+                }
+                if (_currentStep == 0) {
+                  final error = _validateSourceSelection();
+                  if (error != null) {
+                    setState(() => _showSourceRequirement = true);
+                    return;
+                  }
+                }
+                setState(() => _currentStep += 1);
+              },
+              onStepCancel: () {
+                if (_currentStep > 0) setState(() => _currentStep -= 1);
+              },
+              onStepTapped: (step) => setState(() => _currentStep = step),
+              controlsBuilder: (context, details) {
+                final isLast = _currentStep == 2;
+                return Padding(
+                  padding: const EdgeInsets.only(top: 20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (_currentStep == 2)
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton(
+                            onPressed: () =>
+                                setState(() => _showAdvanced = !_showAdvanced),
+                            child: Text(
+                              _showAdvanced
+                                  ? 'Hide advanced'
+                                  : 'Show advanced options',
                             ),
-                          )
-                        : Text(isLast ? 'Add to Queue' : 'Continue'),
+                          ),
+                        ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        alignment: WrapAlignment.end,
+                        spacing: 12,
+                        runSpacing: 12,
+                        children: [
+                          if (_currentStep > 0)
+                            OutlinedButton(
+                              onPressed: isLoading
+                                  ? null
+                                  : details.onStepCancel,
+                              child: const Text('Back'),
+                            ),
+                          FilledButton(
+                            onPressed: isLoading
+                                ? null
+                                : details.onStepContinue,
+                            child: isLoading
+                                ? SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: cs.onSurface,
+                                    ),
+                                  )
+                                : Text(isLast ? 'Add to Queue' : 'Continue'),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
-                ],
-              ),
-            );
-          },
-          steps: _buildSteps(cs, theme, appTheme, isLoading),
+                );
+              },
+              steps: _buildSteps(cs, theme, appTheme, isLoading),
+            ),
+          ),
         ),
       ),
     );
@@ -643,7 +666,10 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
           _sources.isNotEmpty
               ? '${_sources.length} source${_sources.length == 1 ? '' : 's'}'
               : 'Select paths',
-          style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: appTheme.mutedMedium)),
+          style: TextStyle(
+            fontSize: 12,
+            color: cs.onSurface.withValues(alpha: appTheme.mutedMedium),
+          ),
         ),
         isActive: _currentStep >= 0,
         state: _currentStep > 0 ? StepState.complete : StepState.indexed,
@@ -659,8 +685,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                 isOpen: _isInfoPanelOpen('sources'),
                 onPressed: () => _toggleInfoPanel('sources'),
               ),
-              action: Row(
-                mainAxisSize: MainAxisSize.min,
+              action: Wrap(
+                spacing: 8,
+                runSpacing: 8,
                 children: [
                   FilledButton.tonalIcon(
                     onPressed: isLoading ? null : _addSource,
@@ -674,7 +701,6 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                     ),
                   ),
                   if (_usesBrowserUploadMode) ...[
-                    const SizedBox(width: 8),
                     FilledButton.tonalIcon(
                       onPressed: isLoading ? null : _addBrowserUploadFolder,
                       icon: const Icon(Icons.drive_folder_upload_rounded),
@@ -750,7 +776,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                       : IconButton(
                           onPressed: isLoading
                               ? null
-                              : () => _loadTagSuggestions(_passwordController.text),
+                              : () => _loadTagSuggestions(
+                                  _passwordController.text,
+                                ),
                           tooltip: 'Reload tag suggestions',
                           icon: const Icon(Icons.refresh_rounded),
                         ),
@@ -783,7 +811,8 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                           onFieldSubmitted: (_) => _tryAddTagValue(),
                           decoration: InputDecoration(
                             labelText: 'Tag',
-                            hintText: 'Select an existing tag or type a new one',
+                            hintText:
+                                'Select an existing tag or type a new one',
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(12),
                             ),
@@ -792,13 +821,20 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                               enabled: !isLoading && _availableTags.isNotEmpty,
                               onSelected: _tryAddTagValue,
                               itemBuilder: (context) {
-                                final sorted = _availableTags.toList()..sort(
-                                  (a, b) => a.toLowerCase().compareTo(b.toLowerCase()),
-                                );
-                                return sorted.map((tag) => PopupMenuItem<String>(
-                                  value: tag,
-                                  child: Text(tag),
-                                )).toList();
+                                final sorted = _availableTags.toList()
+                                  ..sort(
+                                    (a, b) => a.toLowerCase().compareTo(
+                                      b.toLowerCase(),
+                                    ),
+                                  );
+                                return sorted
+                                    .map(
+                                      (tag) => PopupMenuItem<String>(
+                                        value: tag,
+                                        child: Text(tag),
+                                      ),
+                                    )
+                                    .toList();
                               },
                               icon: const Icon(Icons.arrow_drop_down_rounded),
                             ),
@@ -831,16 +867,22 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       Step(
         title: const Text('Filters'),
         subtitle: Text(
-          _excludePatterns.isEmpty && _excludePaths.isEmpty && _includePatterns.isEmpty
+          _excludePatterns.isEmpty &&
+                  _excludePaths.isEmpty &&
+                  _includePatterns.isEmpty
               ? 'None'
               : '${_includePatterns.length + _excludePatterns.length + _excludePaths.length} rule${_includePatterns.length + _excludePatterns.length + _excludePaths.length == 1 ? '' : 's'}',
-          style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: appTheme.mutedMedium)),
+          style: TextStyle(
+            fontSize: 12,
+            color: cs.onSurface.withValues(alpha: appTheme.mutedMedium),
+          ),
         ),
         isActive: _currentStep >= 1,
         state: _currentStep > 1 ? StepState.complete : StepState.indexed,
         content: _SectionCard(
           title: 'Matching rules',
-          subtitle: 'Use restic-style patterns to narrow or exclude paths inside the selected sources.',
+          subtitle:
+              'Use restic-style patterns to narrow or exclude paths inside the selected sources.',
           titleAction: _InfoIconButton(
             isOpen: _isInfoPanelOpen('matching'),
             onPressed: () => _toggleInfoPanel('matching'),
@@ -852,7 +894,8 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                 const _InlineInfoNote(
                   icon: Icons.rule_folder_outlined,
                   title: 'Pattern behavior',
-                  message: 'Include rules keep matching paths and the folders needed to reach them. Exclude rules remove matches and their descendants. Use ** for recursive matches.',
+                  message:
+                      'Include rules keep matching paths and the folders needed to reach them. Exclude rules remove matches and their descendants. Use ** for recursive matches.',
                 ),
                 const SizedBox(height: 12),
               ],
@@ -898,7 +941,12 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
               const SizedBox(height: 12),
               Row(
                 children: [
-                  Expanded(child: Text('Excluded explicit paths', style: theme.textTheme.titleSmall)),
+                  Expanded(
+                    child: Text(
+                      'Excluded explicit paths',
+                      style: theme.textTheme.titleSmall,
+                    ),
+                  ),
                   TextButton.icon(
                     onPressed: isLoading ? null : _addExcludeFolder,
                     icon: const Icon(Icons.folder_off_rounded),
@@ -915,7 +963,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
               _ChipList(
                 values: _excludePaths,
                 emptyLabel: 'No explicit exclusions added',
-                onDeleted: isLoading ? null : (value) => _removeValue(_excludePaths, value),
+                onDeleted: isLoading
+                    ? null
+                    : (value) => _removeValue(_excludePaths, value),
               ),
             ],
           ),
@@ -925,7 +975,10 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
         title: const Text('Review'),
         subtitle: Text(
           'Password + summary',
-          style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: appTheme.mutedMedium)),
+          style: TextStyle(
+            fontSize: 12,
+            color: cs.onSurface.withValues(alpha: appTheme.mutedMedium),
+          ),
         ),
         isActive: _currentStep >= 2,
         state: _currentStep > 2 ? StepState.complete : StepState.indexed,
@@ -934,7 +987,8 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
           children: [
             _SectionCard(
               title: 'Summary',
-              subtitle: 'Review the exact scope that will apply when this job runs.',
+              subtitle:
+                  'Review the exact scope that will apply when this job runs.',
               titleAction: _InfoIconButton(
                 isOpen: _isInfoPanelOpen('filterSummary'),
                 onPressed: () => _toggleInfoPanel('filterSummary'),
@@ -946,16 +1000,27 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                     const _InlineInfoNote(
                       icon: Icons.preview_rounded,
                       title: 'Pre-queue verification',
-                      message: 'This summary combines your source roots, include/exclude rules, and snapshot flags.',
+                      message:
+                          'This summary combines your source roots, include/exclude rules, and snapshot flags.',
                       compact: true,
                     ),
                     const SizedBox(height: 8),
                   ],
-                  _SummaryGroup(title: 'Included scope', entries: inclusionSummary),
+                  _SummaryGroup(
+                    title: 'Included scope',
+                    entries: inclusionSummary,
+                  ),
                   const SizedBox(height: 10),
-                  _SummaryGroup(title: 'Effective exclusions', entries: effectiveExclusions, emptyLabel: 'No exclusions configured'),
+                  _SummaryGroup(
+                    title: 'Effective exclusions',
+                    entries: effectiveExclusions,
+                    emptyLabel: 'No exclusions configured',
+                  ),
                   const SizedBox(height: 10),
-                  _SummaryGroup(title: 'Snapshot behavior', entries: snapshotBehavior),
+                  _SummaryGroup(
+                    title: 'Snapshot behavior',
+                    entries: snapshotBehavior,
+                  ),
                 ],
               ),
             ),
@@ -964,7 +1029,8 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
               controller: _passwordController,
               obscureText: _obscurePassword,
               enabled: !isLoading,
-              validator: (value) => _validateRequiredValue(value, 'Repository password'),
+              validator: (value) =>
+                  _validateRequiredValue(value, 'Repository password'),
               onChanged: (value) {
                 if (_availableTags.isEmpty && value.trim().isNotEmpty) {
                   _loadTagSuggestions(value);
@@ -972,11 +1038,19 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
               },
               decoration: InputDecoration(
                 labelText: 'Repository password',
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
                 prefixIcon: const Icon(Icons.lock_outline),
                 suffixIcon: IconButton(
-                  icon: Icon(_obscurePassword ? Icons.visibility_off_outlined : Icons.visibility_outlined),
-                  onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                  tooltip: _obscurePassword ? 'Show password' : 'Hide password',
+                  icon: Icon(
+                    _obscurePassword
+                        ? Icons.visibility_off_outlined
+                        : Icons.visibility_outlined,
+                  ),
+                  onPressed: () =>
+                      setState(() => _obscurePassword = !_obscurePassword),
                 ),
               ),
             ),
@@ -984,23 +1058,29 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
               const SizedBox(height: 20),
               _SectionCard(
                 title: 'Advanced options',
-                subtitle: 'Fine-tune snapshot creation, filesystem boundaries, and exclusion markers.',
+                subtitle:
+                    'Fine-tune snapshot creation, filesystem boundaries, and exclusion markers.',
                 child: Column(
                   children: [
                     _OptionSwitchTile(
                       title: 'Skip snapshot if unchanged',
-                      subtitle: 'Avoid creating a new snapshot when nothing has changed.',
-                      info: 'Compares the current backup against the latest matching snapshot.',
+                      subtitle:
+                          'Avoid creating a new snapshot when nothing has changed.',
+                      info:
+                          'Compares the current backup against the latest matching snapshot.',
                       infoVisible: _isInfoPanelOpen('skipIfUnchanged'),
                       value: _skipIfUnchanged,
                       enabled: !isLoading,
                       onToggleInfo: () => _toggleInfoPanel('skipIfUnchanged'),
-                      onChanged: (value) => setState(() => _skipIfUnchanged = value),
+                      onChanged: (value) =>
+                          setState(() => _skipIfUnchanged = value),
                     ),
                     _OptionSwitchTile(
                       title: 'Dry run',
-                      subtitle: 'Test configuration without writing a snapshot.',
-                      info: 'Dry runs scan files and validate filters without writing to the repository.',
+                      subtitle:
+                          'Test configuration without writing a snapshot.',
+                      info:
+                          'Dry runs scan files and validate filters without writing to the repository.',
                       infoVisible: _isInfoPanelOpen('dryRun'),
                       value: _dryRun,
                       enabled: !isLoading,
@@ -1009,40 +1089,50 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                     ),
                     _OptionSwitchTile(
                       title: 'Stay on one filesystem',
-                      subtitle: 'Do not cross mount points when traversing source paths.',
-                      info: 'Use when a source folder contains mounted drives that should not be included.',
+                      subtitle:
+                          'Do not cross mount points when traversing source paths.',
+                      info:
+                          'Use when a source folder contains mounted drives that should not be included.',
                       infoVisible: _isInfoPanelOpen('oneFileSystem'),
                       value: _oneFileSystem,
                       enabled: !isLoading,
                       onToggleInfo: () => _toggleInfoPanel('oneFileSystem'),
-                      onChanged: (value) => setState(() => _oneFileSystem = value),
+                      onChanged: (value) =>
+                          setState(() => _oneFileSystem = value),
                     ),
                     _OptionSwitchTile(
                       title: 'Case-insensitive matching',
-                      subtitle: 'Apply patterns without considering filename casing.',
-                      info: 'Only affects pattern-based matching, not explicit paths.',
+                      subtitle:
+                          'Apply patterns without considering filename casing.',
+                      info:
+                          'Only affects pattern-based matching, not explicit paths.',
                       infoVisible: _isInfoPanelOpen('caseInsensitive'),
                       value: _caseInsensitiveMatch,
                       enabled: !isLoading,
                       onToggleInfo: () => _toggleInfoPanel('caseInsensitive'),
-                      onChanged: (value) => setState(() => _caseInsensitiveMatch = value),
+                      onChanged: (value) =>
+                          setState(() => _caseInsensitiveMatch = value),
                     ),
                     const SizedBox(height: 8),
                     DropdownButtonFormField<String>(
                       initialValue: _compression,
                       decoration: InputDecoration(
                         labelText: 'Compression',
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
                         suffixIcon: _InfoIconButton(
                           isOpen: _isInfoPanelOpen('compression'),
                           onPressed: () => _toggleInfoPanel('compression'),
                         ),
                       ),
                       items: backupCompressionModes
-                          .map((mode) => DropdownMenuItem<String>(
-                                value: mode,
-                                child: Text(backupCompressionLabel(mode)),
-                              ))
+                          .map(
+                            (mode) => DropdownMenuItem<String>(
+                              value: mode,
+                              child: Text(backupCompressionLabel(mode)),
+                            ),
+                          )
                           .toList(),
                       onChanged: isLoading
                           ? null
@@ -1056,7 +1146,8 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                       const _InlineInfoNote(
                         icon: Icons.compress_rounded,
                         title: 'Compression mode',
-                        message: 'Higher compression uses more CPU but saves storage space.',
+                        message:
+                            'Higher compression uses more CPU but saves storage space.',
                         compact: true,
                       ),
                     ],
@@ -1068,7 +1159,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                       decoration: InputDecoration(
                         labelText: 'Exclude files larger than',
                         hintText: '10M, 500K, 2G',
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
                         suffixIcon: _InfoIconButton(
                           isOpen: _isInfoPanelOpen('sizeFilter'),
                           onPressed: () => _toggleInfoPanel('sizeFilter'),
@@ -1080,7 +1173,8 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                       const _InlineInfoNote(
                         icon: Icons.straighten_rounded,
                         title: 'Size filter',
-                        message: 'Use restic byte suffixes. Files larger than this threshold are skipped.',
+                        message:
+                            'Use restic byte suffixes. Files larger than this threshold are skipped.',
                         compact: true,
                       ),
                     ],
@@ -1098,7 +1192,8 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                         validateValue: _validateMarkerFileValue,
                       ),
                       infoVisible: _isInfoPanelOpen('markerFiles'),
-                      infoMessage: 'Marker files let you skip whole directories when a specific file exists inside them.',
+                      infoMessage:
+                          'Marker files let you skip whole directories when a specific file exists inside them.',
                       infoTitle: 'Marker files',
                       onToggleInfo: () => _toggleInfoPanel('markerFiles'),
                       onAdd: () => _tryAddControllerValue(
@@ -1106,7 +1201,8 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                         _excludeIfPresentController,
                         _validateMarkerFileValue,
                       ),
-                      onDelete: (value) => _removeValue(_excludeIfPresent, value),
+                      onDelete: (value) =>
+                          _removeValue(_excludeIfPresent, value),
                     ),
                   ],
                 ),

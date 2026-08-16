@@ -67,7 +67,13 @@ class MyApp extends ConsumerWidget {
           framed = DragToResizeArea(child: framed);
         }
 
-        return framed;
+        // The builder sits above the Navigator, which owns the app's Overlay.
+        // Widgets built here (like the [DesktopTitleBar]) therefore have no
+        // Overlay ancestor, and its [Tooltip]s would throw
+        // "No Overlay widget found". Host the framed tree inside a dedicated
+        // full-screen [Overlay] so those tooltips have one to render into —
+        // layout is unchanged because the entry fills the window.
+        return _OverlayHost(child: framed);
       },
       home: const _KeyboardShell(child: AppRoot()),
     );
@@ -91,6 +97,47 @@ class _DesktopWindowChrome extends StatelessWidget {
   }
 }
 
+/// Hosts [child] inside a full-screen [Overlay].
+///
+/// [Tooltip] (and other Overlay-dependent widgets) require an [Overlay]
+/// ancestor. The [MaterialApp.builder] context is above the Navigator — which
+/// owns the app's real Overlay — so anything framed there would have none.
+/// This widget supplies one, sized to the window, without affecting layout:
+/// the sole entry fills the available space.
+class _OverlayHost extends StatefulWidget {
+  const _OverlayHost({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_OverlayHost> createState() => _OverlayHostState();
+}
+
+class _OverlayHostState extends State<_OverlayHost> {
+  // The entry is created once; [OverlayState] only reads `initialEntries` in
+  // `initState`, so recreating it per build would leave the tree stale.
+  late final OverlayEntry _entry;
+
+  @override
+  void initState() {
+    super.initState();
+    _entry = OverlayEntry(builder: (_) => widget.child);
+  }
+
+  @override
+  void didUpdateWidget(_OverlayHost oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Re-run the entry's builder so theme/navigator changes reach the framed
+    // tree instead of freezing it at the first build.
+    _entry.markNeedsBuild();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Overlay(initialEntries: [_entry]);
+  }
+}
+
 /// Wraps the entire app with a keyboard shortcut shell that intercepts
 /// Cmd/Ctrl+P for the command palette and other system-level shortcuts.
 class _KeyboardShell extends StatefulWidget {
@@ -110,16 +157,25 @@ class _KeyboardShellState extends State<_KeyboardShell> {
       if (topRoute?.settings.name == 'commandPalette') return;
     }
 
+    final reduceMotion =
+        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+
     Navigator.of(context).push(
       PageRouteBuilder(
         opaque: false,
         barrierDismissible: true,
+        barrierLabel: MaterialLocalizations.of(
+          context,
+        ).modalBarrierDismissLabel,
         settings: const RouteSettings(name: 'commandPalette'),
         pageBuilder: (_, _, _) => _buildPalette(context),
         transitionsBuilder: (_, animation, _, child) {
+          if (reduceMotion) return child;
           return FadeTransition(opacity: animation, child: child);
         },
-        transitionDuration: const Duration(milliseconds: 120),
+        transitionDuration: reduceMotion
+            ? Duration.zero
+            : const Duration(milliseconds: 120),
       ),
     );
   }
@@ -134,9 +190,9 @@ class _KeyboardShellState extends State<_KeyboardShell> {
           icon: Icons.backup_rounded,
           keywords: ['backup', 'snapshot', 'create'],
           shortcut: 'Ctrl+N',
-          onInvoke: () => Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const ConnectScreen()),
-          ),
+          onInvoke: () => Navigator.of(
+            context,
+          ).push(MaterialPageRoute(builder: (_) => const ConnectScreen())),
         ),
         PaletteCommand(
           id: 'add-repository',
@@ -144,9 +200,9 @@ class _KeyboardShellState extends State<_KeyboardShell> {
           category: 'Repository',
           icon: Icons.add_circle_outline_rounded,
           keywords: ['add', 'new', 'create', 'repo'],
-          onInvoke: () => Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const ConnectScreen()),
-          ),
+          onInvoke: () => Navigator.of(
+            context,
+          ).push(MaterialPageRoute(builder: (_) => const ConnectScreen())),
         ),
         PaletteCommand(
           id: 'refresh-dashboard',
@@ -166,9 +222,9 @@ class _KeyboardShellState extends State<_KeyboardShell> {
           icon: Icons.settings_rounded,
           keywords: ['settings', 'preferences', 'config'],
           shortcut: 'Ctrl+,',
-          onInvoke: () => Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const SettingsScreen()),
-          ),
+          onInvoke: () => Navigator.of(
+            context,
+          ).push(MaterialPageRoute(builder: (_) => const SettingsScreen())),
         ),
         PaletteCommand(
           id: 'go-dashboard',
@@ -186,9 +242,9 @@ class _KeyboardShellState extends State<_KeyboardShell> {
           category: 'Sync',
           icon: Icons.sync_rounded,
           keywords: ['sync', 'push', 'pull', 'mirror'],
-          onInvoke: () => Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const SettingsScreen()),
-          ),
+          onInvoke: () => Navigator.of(
+            context,
+          ).push(MaterialPageRoute(builder: (_) => const SettingsScreen())),
         ),
         PaletteCommand(
           id: 'logout',
@@ -196,9 +252,9 @@ class _KeyboardShellState extends State<_KeyboardShell> {
           category: 'Account',
           icon: Icons.logout_rounded,
           keywords: ['logout', 'sign out', 'disconnect'],
-          onInvoke: () => Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const SettingsScreen()),
-          ),
+          onInvoke: () => Navigator.of(
+            context,
+          ).push(MaterialPageRoute(builder: (_) => const SettingsScreen())),
         ),
         PaletteCommand(
           id: 'dark-mode',
@@ -206,9 +262,9 @@ class _KeyboardShellState extends State<_KeyboardShell> {
           category: 'Appearance',
           icon: Icons.dark_mode_rounded,
           keywords: ['dark', 'theme', 'mode', 'appearance'],
-          onInvoke: () => Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const SettingsScreen()),
-          ),
+          onInvoke: () => Navigator.of(
+            context,
+          ).push(MaterialPageRoute(builder: (_) => const SettingsScreen())),
         ),
         PaletteCommand(
           id: 'light-mode',
@@ -216,9 +272,9 @@ class _KeyboardShellState extends State<_KeyboardShell> {
           category: 'Appearance',
           icon: Icons.light_mode_rounded,
           keywords: ['light', 'theme', 'mode', 'appearance'],
-          onInvoke: () => Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const SettingsScreen()),
-          ),
+          onInvoke: () => Navigator.of(
+            context,
+          ).push(MaterialPageRoute(builder: (_) => const SettingsScreen())),
         ),
         PaletteCommand(
           id: 'restore',
@@ -256,9 +312,9 @@ class _KeyboardShellState extends State<_KeyboardShell> {
           category: 'Sync',
           icon: Icons.rule_folder_rounded,
           keywords: ['conflict', 'merge', 'review', 'sync'],
-          onInvoke: () => Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const SettingsScreen()),
-          ),
+          onInvoke: () => Navigator.of(
+            context,
+          ).push(MaterialPageRoute(builder: (_) => const SettingsScreen())),
         ),
         PaletteCommand(
           id: 'prune',
@@ -266,9 +322,9 @@ class _KeyboardShellState extends State<_KeyboardShell> {
           category: 'Repository',
           icon: Icons.cleaning_services_rounded,
           keywords: ['prune', 'clean', 'forget', 'remove'],
-          onInvoke: () => Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const SettingsScreen()),
-          ),
+          onInvoke: () => Navigator.of(
+            context,
+          ).push(MaterialPageRoute(builder: (_) => const SettingsScreen())),
         ),
       ],
     );
@@ -280,26 +336,23 @@ class _KeyboardShellState extends State<_KeyboardShell> {
 
     return CallbackShortcuts(
       bindings: {
-        const SingleActivator(LogicalKeyboardKey.keyP, control: true): _openCommandPalette,
+        const SingleActivator(LogicalKeyboardKey.keyP, control: true):
+            _openCommandPalette,
         const SingleActivator(LogicalKeyboardKey.keyN, control: true): () {
-          Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const ConnectScreen()),
-          );
+          Navigator.of(
+            context,
+          ).push(MaterialPageRoute(builder: (_) => const ConnectScreen()));
         },
         const SingleActivator(LogicalKeyboardKey.keyR, control: true): () {
           Navigator.of(context).popUntil((route) => route.isFirst);
         },
         const SingleActivator(LogicalKeyboardKey.comma, control: true): () {
-          Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const SettingsScreen()),
-          );
+          Navigator.of(
+            context,
+          ).push(MaterialPageRoute(builder: (_) => const SettingsScreen()));
         },
       },
-      child: Focus(
-        autofocus: true,
-        canRequestFocus: true,
-        child: widget.child,
-      ),
+      child: Focus(autofocus: true, canRequestFocus: true, child: widget.child),
     );
   }
 }
@@ -344,16 +397,24 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
 
   Future<void> _initializeServices() async {
     ref.read(backupQueueControllerProvider.notifier);
-    await ref.read(localNotificationServiceProvider).ensureInitialized();
     await _resumePendingWebOAuthIfNeeded();
-    final preferences = await ref
-        .read(syncPreferencesServiceProvider)
-        .getSettings();
-    _configurePeriodicSync(preferences);
-    if (!_showSetupForOAuthResume) {
-      await _runSyncOnLaunchIfNeeded(preferences);
-    }
     await _checkRepos();
+    unawaited(_initializeBackgroundServices());
+  }
+
+  Future<void> _initializeBackgroundServices() async {
+    try {
+      await ref.read(localNotificationServiceProvider).ensureInitialized();
+      final preferences = await ref
+          .read(syncPreferencesServiceProvider)
+          .getSettings();
+      _configurePeriodicSync(preferences);
+      if (!_showSetupForOAuthResume) {
+        await _runSyncOnLaunchIfNeeded(preferences);
+      }
+    } catch (error) {
+      debugPrint('[AppRoot] background initialization skipped: $error');
+    }
   }
 
   void _configureSyncListeners() {

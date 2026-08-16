@@ -54,4 +54,4 @@ final class ConnectionServiceProvider
   }
 }
 
-String _$connectionServiceHash() => r'1e7b1b7df33facf612b8d117e9c581be481e7e86';
+String _$connectionServiceHash() => r'fb029fa85309d3a9b9de508122e185e7fc16dee8';

@@ -5,18 +5,20 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
+
+import '../../../core/ffi/repository.dart';
 import '../../../core/ffi/selected_repository_session.dart';
 import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/platform_detection.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../dashboard/presentation/dashboard_screen.dart';
-import '../../dashboard/domain/repository_config.dart';
-import '../../dashboard/data/repository_config_service.dart';
-import '../../../core/ffi/repository.dart';
-import '../application/oauth_controller.dart';
+import '../../../core/widgets/accessible_modal.dart';
 import '../../auth/data/sync_client_service.dart';
+import '../../dashboard/data/repository_config_service.dart';
+import '../../dashboard/domain/repository_config.dart';
+import '../../dashboard/presentation/dashboard_screen.dart';
 import '../../settings/data/sync_preferences_service.dart';
 import '../../sync/data/mirrored_repository_sync_service.dart';
+import '../application/oauth_controller.dart';
 import 'brand_icons.dart';
 
 // ── Root screen ───────────────────────────────────────────────────────────────
@@ -39,7 +41,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
   bool _handledOAuthCompletion = false;
   bool _startedReconnect = false;
 
-  @override
   @override
   void initState() {
     super.initState();
@@ -98,6 +99,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final reduceMotion =
+        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
     ref.listen<AsyncValue<OAuthProgressState>>(oAuthControllerProvider, (
       previous,
       next,
@@ -114,33 +117,36 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
       _handledOAuthCompletion = true;
       final navigator = Navigator.of(context, rootNavigator: true);
 
-      Future.delayed(const Duration(milliseconds: 700), () {
-        if (!mounted) {
-          return;
-        }
-        ref.read(oAuthControllerProvider.notifier).cancel();
-        final reconnectRepository = widget.reconnectRepository;
-        if (reconnectRepository != null) {
-          final repositoryConfigService = ref.read(
-            repositoryConfigServiceProvider,
+      Future.delayed(
+        reduceMotion ? Duration.zero : const Duration(milliseconds: 700),
+        () {
+          if (!mounted) {
+            return;
+          }
+          ref.read(oAuthControllerProvider.notifier).cancel();
+          final reconnectRepository = widget.reconnectRepository;
+          if (reconnectRepository != null) {
+            final repositoryConfigService = ref.read(
+              repositoryConfigServiceProvider,
+            );
+            Future<void>(() async {
+              final updated =
+                  await repositoryConfigService.getRepository(
+                    reconnectRepository.id,
+                  ) ??
+                  reconnectRepository;
+              if (!mounted) {
+                return;
+              }
+              navigator.pop(updated);
+            });
+            return;
+          }
+          navigator.pushReplacement(
+            MaterialPageRoute(builder: (_) => const DashboardScreen()),
           );
-          Future<void>(() async {
-            final updated =
-                await repositoryConfigService.getRepository(
-                  reconnectRepository.id,
-                ) ??
-                reconnectRepository;
-            if (!mounted) {
-              return;
-            }
-            navigator.pop(updated);
-          });
-          return;
-        }
-        navigator.pushReplacement(
-          MaterialPageRoute(builder: (_) => const DashboardScreen()),
-        );
-      });
+        },
+      );
     });
 
     final AsyncValue<OAuthProgressState> oauthState = ref.watch(
@@ -149,13 +155,17 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
     final OAuthProgressState status =
         oauthState.value ?? const OAuthProgressState.idle();
     final step = status.step;
+    final modalActive = step != OAuthStep.idle || oauthState.hasError;
 
     return Scaffold(
       body: Stack(
         children: [
-          _buildBody(context),
-          if (step != OAuthStep.idle || oauthState.hasError)
-            _OAuthOverlay(status: status, error: oauthState.error),
+          ModalBackground(modalActive: modalActive, child: _buildBody(context)),
+          if (modalActive)
+            AccessibleModal(
+              label: 'Cloud connection setup',
+              child: _OAuthOverlay(status: status, error: oauthState.error),
+            ),
         ],
       ),
     );
@@ -163,19 +173,23 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
 
   Widget _buildBody(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final mediaQuery = MediaQuery.of(context);
+    final reduceMotion = mediaQuery.disableAnimations;
 
     return CustomScrollView(
       slivers: [
         // ── Hero (mobile/web only) ────────────────────────────────────────
         if (!isDesktopPlatform())
           SliverAppBar(
-            expandedHeight: 160,
+            expandedHeight: mediaQuery.textScaler.scale(160).clamp(160, 240),
             pinned: true,
             backgroundColor: cs.surface,
             surfaceTintColor: Colors.transparent,
             flexibleSpace: FlexibleSpaceBar(
               background: _HeroHeader(),
-              collapseMode: CollapseMode.parallax,
+              collapseMode: reduceMotion
+                  ? CollapseMode.none
+                  : CollapseMode.parallax,
             ),
             title: Row(
               mainAxisSize: MainAxisSize.min,
@@ -195,10 +209,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
                 const SizedBox(width: 8),
                 const Text(
                   'Syncter',
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 15,
-                  ),
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                 ),
               ],
             ),
@@ -475,15 +486,9 @@ class _DesktopSetupHeader extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: cs.primary.withValues(alpha: 0.10),
                   borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: cs.primary.withValues(alpha: 0.20),
-                  ),
+                  border: Border.all(color: cs.primary.withValues(alpha: 0.20)),
                 ),
-                child: Icon(
-                  Icons.backup_rounded,
-                  color: cs.primary,
-                  size: 24,
-                ),
+                child: Icon(Icons.backup_rounded, color: cs.primary, size: 24),
               ),
               const SizedBox(width: 16),
               Expanded(
@@ -893,110 +898,103 @@ class _ProviderGridCard extends StatelessWidget {
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 20, 16, 16),
-                child: SizedBox(
-                  height: 156,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            width: 46,
-                            height: 46,
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(14),
-                              gradient: LinearGradient(
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                                colors: [
-                                  gradientColors.first.withValues(alpha: 0.22),
-                                  gradientColors.last.withValues(alpha: 0.10),
-                                ],
-                              ),
-                              border: Border.all(
-                                color: iconColor.withValues(alpha: 0.24),
-                              ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 46,
+                          height: 46,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(14),
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [
+                                gradientColors.first.withValues(alpha: 0.22),
+                                gradientColors.last.withValues(alpha: 0.10),
+                              ],
                             ),
-                            child: Center(
-                              child:
-                                  brandIcon ??
-                                  Icon(icon, color: iconColor, size: 22),
+                            border: Border.all(
+                              color: iconColor.withValues(alpha: 0.24),
                             ),
                           ),
-                          const Spacer(),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 6,
-                            ),
-                            decoration: BoxDecoration(
-                              color: cs.surface.withValues(alpha: 0.82),
-                              borderRadius: BorderRadius.circular(999),
-                              border: Border.all(color: cs.outlineVariant),
-                            ),
-                            child: Text(
-                              badgeLabel,
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: cs.onSurface.withValues(alpha: 0.72),
-                              ),
-                            ),
+                          child: Center(
+                            child:
+                                brandIcon ??
+                                Icon(icon, color: iconColor, size: 22),
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      Text(
-                        title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          height: 1.15,
                         ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        subtitle,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: cs.onSurface.withValues(alpha: 0.64),
-                          fontSize: 12,
-                          height: 1.4,
+                        const Spacer(),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: cs.surface.withValues(alpha: 0.82),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: cs.outlineVariant),
+                          ),
+                          child: Text(
+                            badgeLabel,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: cs.onSurface.withValues(alpha: 0.72),
+                            ),
+                          ),
                         ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      title,
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        height: 1.15,
                       ),
-                      const Spacer(),
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 7,
-                            ),
-                            decoration: BoxDecoration(
-                              color: iconColor.withValues(alpha: 0.10),
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Text(
-                              ctaLabel,
-                              style: TextStyle(
-                                color: iconColor,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                              ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      subtitle,
+                      style: TextStyle(
+                        color: cs.onSurface.withValues(alpha: 0.64),
+                        fontSize: 12,
+                        height: 1.4,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 7,
+                          ),
+                          decoration: BoxDecoration(
+                            color: iconColor.withValues(alpha: 0.10),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            ctaLabel,
+                            style: TextStyle(
+                              color: iconColor,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
-                          const Spacer(),
-                          Icon(
-                            Icons.arrow_forward_rounded,
-                            size: 18,
-                            color: cs.onSurface.withValues(alpha: 0.42),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
+                        ),
+                        const Spacer(),
+                        Icon(
+                          Icons.arrow_forward_rounded,
+                          size: 18,
+                          color: cs.onSurface.withValues(alpha: 0.42),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -1172,13 +1170,17 @@ class _ManualSetupSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final appTheme = context.appTheme;
+    final reduceMotion =
+        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
     final title = isCreate ? 'Create Repository' : 'Connect Repository';
     final subtitle = presetBackend == null
         ? 'Step through backend selection, endpoint details, and encryption in one focused flow.'
         : 'Starting from ${_backendLabel(presetBackend!)}. You can still switch backend before submitting.';
 
     return AnimatedPadding(
-      duration: const Duration(milliseconds: 180),
+      duration: reduceMotion
+          ? Duration.zero
+          : const Duration(milliseconds: 180),
       curve: Curves.easeOut,
       padding: EdgeInsets.only(
         bottom: MediaQuery.of(context).viewInsets.bottom,
@@ -1250,6 +1252,7 @@ class _ManualSetupSheet extends StatelessWidget {
                           ),
                         ),
                         IconButton(
+                          tooltip: 'Close setup',
                           onPressed: onDone,
                           icon: const Icon(Icons.close_rounded),
                           visualDensity: VisualDensity.compact,
@@ -1386,60 +1389,69 @@ class _ModeCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final appTheme = context.appTheme;
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 200),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isSelected
-              ? iconColor
-              : cs.outlineVariant.withValues(alpha: appTheme.borderOpacity),
-          width: isSelected ? 2 : 1,
-        ),
-        color: isSelected
-            ? iconColor.withValues(alpha: 0.08)
-            : cs.surfaceContainer,
-      ),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
-          onTap: onTap,
+    final reduceMotion =
+        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      label: '$title. $subtitle',
+      child: AnimatedContainer(
+        duration: reduceMotion
+            ? Duration.zero
+            : const Duration(milliseconds: 200),
+        decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(16),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: iconColor.withValues(
-                      alpha: appTheme.iconContainerOpacity,
+          border: Border.all(
+            color: isSelected
+                ? iconColor
+                : cs.outlineVariant.withValues(alpha: appTheme.borderOpacity),
+            width: isSelected ? 2 : 1,
+          ),
+          color: isSelected
+              ? iconColor.withValues(alpha: 0.08)
+              : cs.surfaceContainer,
+        ),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(16),
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(16),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: iconColor.withValues(
+                        alpha: appTheme.iconContainerOpacity,
+                      ),
+                      borderRadius: BorderRadius.circular(
+                        appTheme.iconContainerRadius - 8,
+                      ),
                     ),
-                    borderRadius: BorderRadius.circular(
-                      appTheme.iconContainerRadius - 8,
+                    child: Icon(icon, color: iconColor, size: 22),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 14,
                     ),
                   ),
-                  child: Icon(icon, color: iconColor, size: 22),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 14,
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: TextStyle(
+                      color: cs.onSurface.withValues(alpha: appTheme.mutedLow),
+                      fontSize: 12,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  subtitle,
-                  style: TextStyle(
-                    color: cs.onSurface.withValues(alpha: 0.5),
-                    fontSize: 12,
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -1725,6 +1737,7 @@ class _ManualFormState extends State<_ManualForm> {
                 ),
                 const Spacer(),
                 IconButton(
+                  tooltip: 'Close manual setup',
                   icon: const Icon(Icons.close_rounded, size: 18),
                   onPressed: widget.onDone,
                   visualDensity: VisualDensity.compact,
@@ -1866,6 +1879,9 @@ class _ManualFormState extends State<_ManualForm> {
               icon: Icons.key_rounded,
               obscure: _obscureBackendPwd,
               suffixIcon: IconButton(
+                tooltip: _obscureBackendPwd
+                    ? 'Show backend password'
+                    : 'Hide backend password',
                 icon: Icon(
                   _obscureBackendPwd
                       ? Icons.visibility_outlined
@@ -1951,6 +1967,9 @@ class _ManualFormState extends State<_ManualForm> {
               icon: Icons.key_rounded,
               obscure: _obscureBackendPwd,
               suffixIcon: IconButton(
+                tooltip: _obscureBackendPwd
+                    ? 'Show backend password'
+                    : 'Hide backend password',
                 icon: Icon(
                   _obscureBackendPwd
                       ? Icons.visibility_outlined
@@ -1999,6 +2018,7 @@ class _ManualFormState extends State<_ManualForm> {
                   : 'Enter password',
               prefixIcon: const Icon(Icons.lock_outline_rounded),
               suffixIcon: IconButton(
+                tooltip: _obscurePwd ? 'Show password' : 'Hide password',
                 icon: Icon(
                   _obscurePwd
                       ? Icons.visibility_outlined
@@ -2026,6 +2046,9 @@ class _ManualFormState extends State<_ManualForm> {
                 hintText: 'Re-enter password',
                 prefixIcon: const Icon(Icons.lock_reset_rounded),
                 suffixIcon: IconButton(
+                  tooltip: _obscureConfirmPwd
+                      ? 'Show password confirmation'
+                      : 'Hide password confirmation',
                   icon: Icon(
                     _obscureConfirmPwd
                         ? Icons.visibility_outlined
@@ -2456,6 +2479,7 @@ void _showProviderSheet(BuildContext context, WidgetRef ref, String provider) {
   showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
+    useSafeArea: true,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
     ),
@@ -2870,28 +2894,44 @@ class _OAuthOverlay extends ConsumerWidget {
 
     return Container(
       color: cs.surface.withValues(alpha: 0.95),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 360),
-          child: Padding(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          return SingleChildScrollView(
             padding: const EdgeInsets.all(32),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (status.step == OAuthStep.selectBucket)
-                  const _BucketPicker()
-                else if (status.step == OAuthStep.selectFolder)
-                  const _FolderPicker()
-                else if (status.step == OAuthStep.done)
-                  _doneContent(context, cs, appTheme)
-                else if (status.step == OAuthStep.error || error != null)
-                  _errorContent(context, ref, cs, appTheme)
-                else
-                  _progressContent(ref, cs),
-              ],
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minHeight: (constraints.maxHeight - 64).clamp(
+                  0,
+                  double.infinity,
+                ),
+              ),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 420),
+                  child: AccessibleStatus(
+                    message: '${status.title}. ${status.detail}',
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (status.step == OAuthStep.selectBucket)
+                          const _BucketPicker()
+                        else if (status.step == OAuthStep.selectFolder)
+                          const _FolderPicker()
+                        else if (status.step == OAuthStep.done)
+                          _doneContent(context, cs, appTheme)
+                        else if (status.step == OAuthStep.error ||
+                            error != null)
+                          _errorContent(context, ref, cs, appTheme)
+                        else
+                          _progressContent(ref, cs),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }
@@ -3032,6 +3072,7 @@ class _StageTimeline extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final appTheme = context.appTheme;
     final stages = _stagesForProvider(status.provider);
 
     return Column(
@@ -3066,7 +3107,7 @@ class _StageTimeline extends StatelessWidget {
                           : FontWeight.w400,
                       color: index + 1 <= status.currentStage
                           ? cs.onSurface
-                          : cs.onSurface.withValues(alpha: 0.45),
+                          : cs.onSurface.withValues(alpha: appTheme.mutedLow),
                     ),
                   ),
                 ),
@@ -3362,7 +3403,7 @@ class _FolderPickerState extends ConsumerState<_FolderPicker> {
                               child: ListTile(
                                 leading: const Icon(Icons.folder_rounded),
                                 title: Text(f.name),
-                                onTap: () => controller.selectFolder(f.id),
+                                onTap: () => controller.selectFolder(f.path),
                               ),
                             ),
                           )

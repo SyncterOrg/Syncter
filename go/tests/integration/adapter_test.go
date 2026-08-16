@@ -23,7 +23,7 @@ func newAdapterS3(t *testing.T, remoteName, path string) *adapter.RESTAdapter {
 }
 
 func TestAdapter_GetConfig_Empty(t *testing.T) {
-	helpers.EnsureServices(t)
+	helpers.EnsureService(t, "minio")
 	a := newAdapterS3(t, "test-adapter-cfg", helpers.RandomName("syncter-adp-cfg-"))
 
 	_, err := a.GetConfig("")
@@ -34,7 +34,7 @@ func TestAdapter_GetConfig_Empty(t *testing.T) {
 }
 
 func TestAdapter_SaveAndGetConfig(t *testing.T) {
-	helpers.EnsureServices(t)
+	helpers.EnsureService(t, "minio")
 	a := newAdapterS3(t, "test-adapter-cfg2", helpers.RandomName("syncter-adp-cfg2-"))
 
 	testConfig := []byte("test repository config data")
@@ -52,7 +52,7 @@ func TestAdapter_SaveAndGetConfig(t *testing.T) {
 }
 
 func TestAdapter_CreateRepository(t *testing.T) {
-	helpers.EnsureServices(t)
+	helpers.EnsureService(t, "minio")
 	a := newAdapterS3(t, "test-adapter-repo", helpers.RandomName("syncter-adp-repo-"))
 
 	if err := a.CreateRepository(""); err != nil {
@@ -71,7 +71,7 @@ func TestAdapter_CreateRepository(t *testing.T) {
 }
 
 func TestAdapter_CreateRepositoryIdempotent(t *testing.T) {
-	helpers.EnsureServices(t)
+	helpers.EnsureService(t, "minio")
 	a := newAdapterS3(t, "test-adapter-rp2", helpers.RandomName("syncter-adp-rp2-"))
 
 	if err := a.CreateRepository(""); err != nil {
@@ -83,7 +83,7 @@ func TestAdapter_CreateRepositoryIdempotent(t *testing.T) {
 }
 
 func TestAdapter_SaveBlobCreatesDirs(t *testing.T) {
-	helpers.EnsureServices(t)
+	helpers.EnsureService(t, "minio")
 	a := newAdapterS3(t, "test-adapter-dir", helpers.RandomName("syncter-adp-dir-"))
 
 	data := []byte("autocreated directory test")
@@ -102,7 +102,7 @@ func TestAdapter_SaveBlobCreatesDirs(t *testing.T) {
 }
 
 func TestAdapter_DirCacheInvalidation(t *testing.T) {
-	helpers.EnsureServices(t)
+	helpers.EnsureService(t, "minio")
 	a := newAdapterS3(t, "test-adapter-cache", helpers.RandomName("syncter-cache-"))
 	a.CreateRepository("")
 
@@ -138,7 +138,7 @@ func TestAdapter_DirCacheInvalidation(t *testing.T) {
 }
 
 func TestAdapter_SaveBlobSameName(t *testing.T) {
-	helpers.EnsureServices(t)
+	helpers.EnsureService(t, "minio")
 	a := newAdapterS3(t, "test-adapter-ow", helpers.RandomName("syncter-ow-"))
 	a.CreateRepository("")
 

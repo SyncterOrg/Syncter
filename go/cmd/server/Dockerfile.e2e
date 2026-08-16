@@ -1,0 +1,19 @@
+FROM golang:1.25-alpine AS build
+RUN apk add --no-cache gcc git musl-dev
+WORKDIR /src/go
+COPY go/go.mod go/go.sum ./
+COPY restic-fork/go.mod /src/restic-fork/go.mod
+RUN go mod download
+COPY go /src/go
+COPY restic-fork /src/restic-fork
+RUN CGO_ENABLED=1 go build -o /syncter-server ./cmd/server
+
+FROM alpine:3.22
+RUN apk add --no-cache ca-certificates wget && \
+    adduser -D -H -u 10001 syncter
+WORKDIR /data
+COPY --from=build /syncter-server /usr/local/bin/syncter-server
+RUN chown syncter:syncter /data
+USER syncter
+EXPOSE 8080
+ENTRYPOINT ["/usr/local/bin/syncter-server"]

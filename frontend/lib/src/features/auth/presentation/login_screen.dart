@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/app_test_keys.dart';
 import '../../dashboard/presentation/dashboard_screen.dart';
 import '../application/auth_controller.dart';
 
@@ -130,6 +132,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   // Name field (sign-up only)
                   if (_isSignUp) ...[
                     TextFormField(
+                      key: AppTestKeys.loginName,
                       controller: _nameController,
                       decoration: const InputDecoration(
                         labelText: 'Name',
@@ -148,6 +151,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
                   // Email
                   TextFormField(
+                    key: AppTestKeys.loginEmail,
                     controller: _emailController,
                     decoration: const InputDecoration(
                       labelText: 'Email',
@@ -169,11 +173,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
                   // Password
                   TextFormField(
+                    key: AppTestKeys.loginPassword,
                     controller: _passwordController,
                     decoration: InputDecoration(
                       labelText: 'Password',
                       prefixIcon: const Icon(Icons.lock_outline),
                       suffixIcon: IconButton(
+                        tooltip: _obscurePassword
+                            ? 'Show password'
+                            : 'Hide password',
                         icon: Icon(
                           _obscurePassword
                               ? Icons.visibility_off_outlined
@@ -203,6 +211,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
                   // Submit Button
                   FilledButton(
+                    key: AppTestKeys.loginSubmit,
                     onPressed: authState.isLoading ? null : _submit,
                     style: FilledButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 16),
@@ -221,8 +230,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
                   // Toggle Login/SignUp
                   const SizedBox(height: 16),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Text(
                         _isSignUp
@@ -235,6 +245,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         ),
                       ),
                       TextButton(
+                        key: AppTestKeys.loginToggleMode,
                         onPressed: () {
                           setState(() {
                             _isSignUp = !_isSignUp;

@@ -294,140 +294,160 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
       ),
       body: _busy
           ? const Center(child: CircularProgressIndicator())
-          : ListView(
-              padding: const EdgeInsets.only(bottom: 80),
-              children: [
-                if (!canManageSnapshots)
-                  Card(
-                    margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                    color: cs.secondaryContainer,
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Icon(
-                            Icons.info_outline_rounded,
-                            color: cs.onSecondaryContainer,
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              _manageSnapshotsReason,
-                              style: TextStyle(color: cs.onSecondaryContainer),
+          : CustomScrollView(
+              slivers: [
+                SliverToBoxAdapter(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (!canManageSnapshots)
+                        Card(
+                          margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                          color: cs.secondaryContainer,
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Icon(
+                                  Icons.info_outline_rounded,
+                                  color: cs.onSecondaryContainer,
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Text(
+                                    _manageSnapshotsReason,
+                                    style: TextStyle(
+                                      color: cs.onSecondaryContainer,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                        ],
+                        ),
+                      // ── Snapshot list ─────────────────────────────────────
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                        child: Text(
+                          'Versions',
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
-                // ── Snapshot list ─────────────────────────────────────
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-                  child: Text(
-                    'Versions',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
+                    ],
                   ),
                 ),
-                ..._versions.map((v) {
-                  final selected = _selectedIds.contains(v.id);
-                  return CheckboxListTile(
-                    value: selected,
-                    onChanged: canManageSnapshots
-                        ? (val) {
-                            setState(() {
-                              if (val == true) {
-                                _selectedIds.add(v.id);
-                              } else {
-                                _selectedIds.remove(v.id);
-                              }
-                            });
-                          }
-                        : null,
-                    title: Text(
-                      v.id.substring(0, 8),
-                      style: context.codeTextStyle(
-                        theme.textTheme.bodyMedium,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    subtitle: Text(fmtDate(v.time)),
-                    secondary: IconButton(
-                      tooltip: 'Rewrite (exclude paths)',
-                      icon: const Icon(Icons.edit_note_rounded),
-                      onPressed: canManageSnapshots
-                          ? () => _rewriteSnapshot(v)
+                SliverList(
+                  delegate: SliverChildBuilderDelegate((context, index) {
+                    final v = _versions[index];
+                    final selected = _selectedIds.contains(v.id);
+                    return CheckboxListTile(
+                      value: selected,
+                      onChanged: canManageSnapshots
+                          ? (val) {
+                              setState(() {
+                                if (val == true) {
+                                  _selectedIds.add(v.id);
+                                } else {
+                                  _selectedIds.remove(v.id);
+                                }
+                              });
+                            }
                           : null,
-                    ),
-                  );
-                }),
-                const Divider(height: 32),
-
-                // ── Retention policy ─────────────────────────────────
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                  child: Text(
-                    'Retention Policy',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
+                      title: Text(
+                        v.id.substring(0, 8),
+                        style: context.codeTextStyle(
+                          theme.textTheme.bodyMedium,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      subtitle: Text(fmtDate(v.time)),
+                      secondary: IconButton(
+                        tooltip: 'Rewrite (exclude paths)',
+                        icon: const Icon(Icons.edit_note_rounded),
+                        onPressed: canManageSnapshots
+                            ? () => _rewriteSnapshot(v)
+                            : null,
+                      ),
+                    );
+                  }, childCount: _versions.length),
                 ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Text(
-                    'Apply a retention policy to automatically remove old snapshots.',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: cs.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                _PolicyField(
-                  label: 'Keep last',
-                  value: _keepLast,
-                  onChanged: (v) => setState(() => _keepLast = v),
-                ),
-                _PolicyField(
-                  label: 'Keep daily',
-                  value: _keepDaily,
-                  onChanged: (v) => setState(() => _keepDaily = v),
-                ),
-                _PolicyField(
-                  label: 'Keep weekly',
-                  value: _keepWeekly,
-                  onChanged: (v) => setState(() => _keepWeekly = v),
-                ),
-                _PolicyField(
-                  label: 'Keep monthly',
-                  value: _keepMonthly,
-                  onChanged: (v) => setState(() => _keepMonthly = v),
-                ),
-                _PolicyField(
-                  label: 'Keep yearly',
-                  value: _keepYearly,
-                  onChanged: (v) => setState(() => _keepYearly = v),
-                ),
-                const SizedBox(height: 16),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Row(
+                SliverToBoxAdapter(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      OutlinedButton(
-                        onPressed: canManageSnapshots
-                            ? () => _applyPolicy(dryRun: true)
-                            : null,
-                        child: const Text('Dry Run'),
+                      const Divider(height: 32),
+
+                      // ── Retention policy ─────────────────────────────────
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                        child: Text(
+                          'Retention Policy',
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                       ),
-                      const SizedBox(width: 12),
-                      FilledButton(
-                        onPressed: canManageSnapshots
-                            ? () => _applyPolicy(dryRun: false)
-                            : null,
-                        child: const Text('Apply'),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Text(
+                          'Apply a retention policy to automatically remove old snapshots.',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
                       ),
+                      const SizedBox(height: 12),
+                      _PolicyField(
+                        label: 'Keep last',
+                        value: _keepLast,
+                        onChanged: (v) => setState(() => _keepLast = v),
+                      ),
+                      _PolicyField(
+                        label: 'Keep daily',
+                        value: _keepDaily,
+                        onChanged: (v) => setState(() => _keepDaily = v),
+                      ),
+                      _PolicyField(
+                        label: 'Keep weekly',
+                        value: _keepWeekly,
+                        onChanged: (v) => setState(() => _keepWeekly = v),
+                      ),
+                      _PolicyField(
+                        label: 'Keep monthly',
+                        value: _keepMonthly,
+                        onChanged: (v) => setState(() => _keepMonthly = v),
+                      ),
+                      _PolicyField(
+                        label: 'Keep yearly',
+                        value: _keepYearly,
+                        onChanged: (v) => setState(() => _keepYearly = v),
+                      ),
+                      const SizedBox(height: 16),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Wrap(
+                          spacing: 12,
+                          runSpacing: 12,
+                          children: [
+                            OutlinedButton(
+                              onPressed: canManageSnapshots
+                                  ? () => _applyPolicy(dryRun: true)
+                                  : null,
+                              child: const Text('Dry Run'),
+                            ),
+                            FilledButton(
+                              onPressed: canManageSnapshots
+                                  ? () => _applyPolicy(dryRun: false)
+                                  : null,
+                              child: const Text('Apply'),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 80),
                     ],
                   ),
                 ),
@@ -456,15 +476,13 @@ class _PolicyField extends StatelessWidget {
       title: Text(label),
       trailing: SizedBox(
         width: 80,
-        child: TextField(
+        child: TextFormField(
+          initialValue: value == 0 ? '' : value.toString(),
           keyboardType: TextInputType.number,
           decoration: InputDecoration(
             hintText: '0',
             isDense: true,
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-          ),
-          controller: TextEditingController(
-            text: value == 0 ? '' : value.toString(),
           ),
           onChanged: (text) {
             final n = int.tryParse(text) ?? 0;

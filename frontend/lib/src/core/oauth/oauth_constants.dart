@@ -21,4 +21,11 @@ class OAuthConstants {
   static const nativeRedirectUri = 'syncter://oauth/callback';
   static const localhostCallbackHost = 'localhost';
   static const localhostCallbackPath = '/oauth/callback';
+
+  static bool isNativeCallback(Uri uri) {
+    final expected = Uri.parse(nativeRedirectUri);
+    return uri.scheme == expected.scheme &&
+        uri.host == expected.host &&
+        uri.path == expected.path;
+  }
 }

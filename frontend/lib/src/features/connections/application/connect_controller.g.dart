@@ -44,7 +44,7 @@ final class ConnectControllerProvider
   }
 }
 
-String _$connectControllerHash() => r'67d673c5e238015b3e8b2a30a2dc4c5a2629c2bd';
+String _$connectControllerHash() => r'64d541902c4c036abe135db26674ae5d7313d1cc';
 
 abstract class _$ConnectController
     extends $Notifier<AsyncValue<ConnectProgressState>> {

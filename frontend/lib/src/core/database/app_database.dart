@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../config/runtime_config.dart';
 import 'app_database_connection.dart';
 
 part 'app_database.g.dart';
@@ -169,15 +170,22 @@ class AppDatabase extends _$AppDatabase {
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (migrator) async {
       await migrator.createAll();
-      await customStatement(
-        "INSERT INTO sync_sessions (id, server_url) VALUES (1, 'http://localhost:8080')",
+      await into(syncSessions).insert(
+        SyncSessionsCompanion.insert(
+          id: const Value(1),
+          serverUrl: RuntimeConfig.syncServerUrl,
+        ),
       );
     },
     onUpgrade: (migrator, from, to) async {
       if (from < 2) {
         await migrator.createTable(syncSessions);
-        await customStatement(
-          "INSERT OR IGNORE INTO sync_sessions (id, server_url) VALUES (1, 'http://localhost:8080')",
+        await into(syncSessions).insert(
+          SyncSessionsCompanion.insert(
+            id: const Value(1),
+            serverUrl: RuntimeConfig.syncServerUrl,
+          ),
+          mode: InsertMode.insertOrIgnore,
         );
       }
       if (from < 3) {
@@ -256,10 +264,7 @@ class AppDatabase extends _$AppDatabase {
       }
       if (from < 9) {
         await migrator.createTable(connections);
-        await migrator.addColumn(
-          repositories,
-          repositories.connectionId,
-        );
+        await migrator.addColumn(repositories, repositories.connectionId);
       }
     },
   );

@@ -35,7 +35,7 @@ func extractSFTPKey(t *testing.T, keyPath string) string {
 }
 
 func TestSFTPSuite_PasswordAuth(t *testing.T) {
-	helpers.EnsureServices(t)
+	helpers.EnsureService(t, "sftp")
 	basePath := helpers.RandomName("syncter-sftp-pw")
 
 	suite := &BackendTestSuite{
@@ -52,7 +52,7 @@ func TestSFTPSuite_PasswordAuth(t *testing.T) {
 }
 
 func TestSFTPSuite_KeyAuth(t *testing.T) {
-	helpers.EnsureServices(t)
+	helpers.EnsureService(t, "sftp")
 	basePath := helpers.RandomName("syncter-sftp-key")
 
 	keyFile := extractSFTPKey(t, "/home/backup-user/.ssh/id_rsa")
@@ -71,7 +71,7 @@ func TestSFTPSuite_KeyAuth(t *testing.T) {
 }
 
 func TestSFTPSuite_KeyAuthWithPassphrase(t *testing.T) {
-	helpers.EnsureServices(t)
+	helpers.EnsureService(t, "sftp")
 	basePath := helpers.RandomName("syncter-sftp-passphrase")
 
 	keyFile := extractSFTPKey(t, "/home/backup-user/.ssh/id_rsa_passphrase")
@@ -90,7 +90,7 @@ func TestSFTPSuite_KeyAuthWithPassphrase(t *testing.T) {
 }
 
 func TestSFTPWrongCredentials(t *testing.T) {
-	helpers.EnsureServices(t)
+	helpers.EnsureService(t, "sftp")
 	helpers.InitTestRcloneConfig()
 
 	t.Run("WrongPassword", func(t *testing.T) {
@@ -98,7 +98,7 @@ func TestSFTPWrongCredentials(t *testing.T) {
 			"type":              "sftp",
 			"host":              "localhost",
 			"user":              "backup-user",
-			"port":              "2222",
+			"port":              "12222",
 			"pass":              "WRONG_PASSWORD",
 			"shell_type":        "none",
 			"disable_hashcheck": "true",
@@ -116,7 +116,7 @@ func TestSFTPWrongCredentials(t *testing.T) {
 			"type":       "sftp",
 			"host":       "sftp.does.not.exist.invalid",
 			"user":       "nobody",
-			"port":       "2222",
+			"port":       "12222",
 			"pass":       "test",
 			"shell_type": "none",
 		})

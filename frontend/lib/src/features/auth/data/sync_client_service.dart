@@ -1,11 +1,13 @@
 import 'dart:convert';
+
+import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
-import 'package:drift/drift.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/database/app_database.dart';
+import '../../../core/config/runtime_config.dart';
 import '../../../core/platform/app_runtime.dart';
 
 part 'sync_client_service.g.dart';
@@ -13,6 +15,11 @@ part 'sync_client_service.g.dart';
 @riverpod
 SyncClientService syncClientService(Ref ref) {
   return SyncClientService(database: ref.watch(appDatabaseProvider));
+}
+
+@riverpod
+Future<String> syncServerUrl(Ref ref) {
+  return ref.watch(syncClientServiceProvider).getServerUrl();
 }
 
 class AuthResponse {
@@ -148,7 +155,7 @@ class SyncDocumentConflictException implements Exception {
 }
 
 class SyncClientService {
-  static const _defaultServerUrl = 'http://localhost:8080';
+  static const _defaultServerUrl = RuntimeConfig.syncServerUrl;
   static const _sessionId = 1;
   static const _deviceIdKey = 'sync_device_id';
 

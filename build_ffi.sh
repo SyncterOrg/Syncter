@@ -88,9 +88,19 @@ build_android() {
   # Requires Android NDK; set ANDROID_NDK_HOME or NDK_PATH.
   local ndk="${ANDROID_NDK_HOME:-${NDK_PATH:-}}"
   if [ -z "$ndk" ]; then
-    error "Set ANDROID_NDK_HOME to your Android NDK path."
+    local sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+    if [ -z "$sdk" ] && [ -f "$FRONTEND_DIR/android/local.properties" ]; then
+      sdk="$(sed -n 's/^sdk\.dir=//p' "$FRONTEND_DIR/android/local.properties" | head -n 1)"
+    fi
+    if [ -n "$sdk" ] && [ -d "$sdk/ndk" ]; then
+      ndk="$(find "$sdk/ndk" -mindepth 1 -maxdepth 1 -type d -print | sort -V | tail -n 1)"
+    fi
+  fi
+  if [ -z "$ndk" ]; then
+    error "No Android NDK found. Install one or set ANDROID_NDK_HOME."
     return 1
   fi
+  info "  NDK: $ndk"
 
   local api="${ANDROID_API_LEVEL:-21}"
   local jni_dir="$FRONTEND_DIR/android/app/src/main/jniLibs"

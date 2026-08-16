@@ -1078,6 +1078,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         children: [
           for (final type in SnapshotBrowserViewType.values)
             _ViewToggleButton(
+              label: _viewLabel(type),
               icon: switch (type) {
                 SnapshotBrowserViewType.list => Icons.view_agenda_rounded,
                 SnapshotBrowserViewType.compact => Icons.reorder_rounded,
@@ -1089,6 +1090,14 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         ],
       ),
     );
+  }
+
+  String _viewLabel(SnapshotBrowserViewType type) {
+    return switch (type) {
+      SnapshotBrowserViewType.list => 'List view',
+      SnapshotBrowserViewType.compact => 'Compact view',
+      SnapshotBrowserViewType.grid => 'Grid view',
+    };
   }
 
   Widget _buildPathRow(ColorScheme cs, ThemeData theme) {
@@ -1103,17 +1112,10 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
       child: Row(
         children: [
-          InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: () => Navigator.of(context).pop(),
-            child: Padding(
-              padding: const EdgeInsets.all(4),
-              child: Icon(
-                Icons.folder_open_rounded,
-                size: 18,
-                color: cs.primary,
-              ),
-            ),
+          IconButton(
+            tooltip: 'Close snapshot browser',
+            onPressed: () => Navigator.of(context).pop(),
+            icon: Icon(Icons.folder_open_rounded, size: 18, color: cs.primary),
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -1587,6 +1589,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     final theme = Theme.of(context);
     final extractProgress = ref.watch(extractProgressControllerProvider);
     final extractTransferSpeed = ref.watch(extractTransferSpeedProvider);
+    final compactAppBar = MediaQuery.sizeOf(context).width < 600;
 
     // Gather current entries for "select all"
     final currentEntries = _loadedEntriesByPath[_currentPath];
@@ -1627,17 +1630,21 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 12),
-                    _buildViewSwitcher(cs),
+                    if (!compactAppBar) ...[
+                      const SizedBox(width: 12),
+                      _buildViewSwitcher(cs),
+                    ],
                   ],
                 ),
           leading: _selectMode
               ? IconButton(
+                  tooltip: 'Exit selection mode',
                   icon: const Icon(Icons.close_rounded),
                   onPressed: _exitSelectMode,
                 )
               : _pathStack.length > 1
               ? IconButton(
+                  tooltip: 'Go to parent folder',
                   icon: const Icon(Icons.arrow_back_rounded),
                   onPressed: _onPop,
                 )
@@ -1649,6 +1656,22 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                       onPressed: () => _selectAll(currentEntries),
                       child: const Text('Select All'),
                     ),
+                ]
+              : compactAppBar
+              ? <Widget>[
+                  PopupMenuButton<SnapshotBrowserViewType>(
+                    tooltip: 'Change file view',
+                    initialValue: _viewType,
+                    icon: const Icon(Icons.view_agenda_rounded),
+                    onSelected: (value) => setState(() => _viewType = value),
+                    itemBuilder: (context) => [
+                      for (final type in SnapshotBrowserViewType.values)
+                        PopupMenuItem(
+                          value: type,
+                          child: Text(_viewLabel(type)),
+                        ),
+                    ],
+                  ),
                 ]
               : null,
         ),
@@ -1924,11 +1947,13 @@ class _DirectoryGridSkeleton extends StatelessWidget {
 }
 
 class _ViewToggleButton extends StatelessWidget {
+  final String label;
   final IconData icon;
   final bool selected;
   final VoidCallback onTap;
 
   const _ViewToggleButton({
+    required this.label,
     required this.icon,
     required this.selected,
     required this.onTap,
@@ -1937,22 +1962,33 @@ class _ViewToggleButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(9),
-      child: Container(
-        width: 32,
-        height: 32,
-        decoration: BoxDecoration(
-          color: selected
-              ? cs.primary.withValues(alpha: 0.14)
-              : Colors.transparent,
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: Tooltip(
+        message: label,
+        excludeFromSemantics: true,
+        child: InkWell(
+          onTap: onTap,
           borderRadius: BorderRadius.circular(9),
-        ),
-        child: Icon(
-          icon,
-          size: 18,
-          color: selected ? cs.primary : cs.onSurface.withValues(alpha: 0.62),
+          child: Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              color: selected
+                  ? cs.primary.withValues(alpha: 0.14)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(9),
+            ),
+            child: Icon(
+              icon,
+              size: 18,
+              color: selected
+                  ? cs.primary
+                  : cs.onSurface.withValues(alpha: 0.62),
+            ),
+          ),
         ),
       ),
     );
@@ -1982,12 +2018,19 @@ class _PathSegment extends StatelessWidget {
 
     if (onTap == null) return text;
 
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
-        child: text,
+    return Semantics(
+      button: true,
+      label: 'Open $label',
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+            child: Center(child: text),
+          ),
+        ),
       ),
     );
   }

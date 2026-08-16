@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/appearance_settings.dart';
 import '../../auth/application/auth_controller.dart';
@@ -75,139 +76,157 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final selectedPreset = AppThemeCatalog.resolve(appearance.presetId);
     final appTheme = context.appTheme;
     final colorScheme = theme.colorScheme;
+    final serverUrlAsync = ref.watch(syncServerUrlProvider);
+    final defaultsAsync = ref.watch(globalBackupDefaultsProvider);
+    final repositoriesAsync = ref.watch(repositoriesProvider);
+    final selectedRepositoryId = ref.watch(selectedRepositoryIdProvider);
+    final compression = normalizeBackupCompression(
+      defaultsAsync.asData?.value.compression,
+    );
 
     return Scaffold(
       appBar: AppBar(title: const Text('Global Settings')),
-      body: ListView(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        children: [
-          // ─── Account Section ───
-          _buildSectionHeader(context, 'Account', Icons.person_outline),
+      body: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 840),
+          child: ListView(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            children: [
+              // ─── Account Section ───
+              _buildSectionHeader(context, 'Account', Icons.person_outline),
 
-          if (user == null)
-            Card(
-              margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              child: ListTile(
-                leading: CircleAvatar(
-                  backgroundColor: colorScheme.primaryContainer,
-                  child: Icon(Icons.login, color: colorScheme.primary),
-                ),
-                title: const Text('Login / Sign Up'),
-                subtitle: const Text('Enable settings sync across devices'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (context) => const LoginScreen(),
-                    ),
-                  );
-                },
-              ),
-            )
-          else ...[
-            Card(
-              margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              child: Column(
-                children: [
-                  ListTile(
+              if (user == null)
+                Card(
+                  margin: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 4,
+                  ),
+                  child: ListTile(
                     leading: CircleAvatar(
                       backgroundColor: colorScheme.primaryContainer,
-                      child: Text(
-                        user.email[0].toUpperCase(),
-                        style: TextStyle(
-                          color: colorScheme.primary,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
+                      child: Icon(Icons.login, color: colorScheme.primary),
                     ),
-                    title: Text(user.email),
-                    subtitle: const Text('Logged in'),
-                    trailing: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: appTheme.successSurface,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.check_circle,
-                            color: appTheme.success,
-                            size: 14,
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            'Connected',
+                    title: const Text('Login / Sign Up'),
+                    subtitle: const Text('Enable settings sync across devices'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (context) => const LoginScreen(),
+                        ),
+                      );
+                    },
+                  ),
+                )
+              else ...[
+                Card(
+                  margin: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 4,
+                  ),
+                  child: Column(
+                    children: [
+                      ListTile(
+                        leading: CircleAvatar(
+                          backgroundColor: colorScheme.primaryContainer,
+                          child: Text(
+                            user.email[0].toUpperCase(),
                             style: TextStyle(
-                              color: appTheme.success,
-                              fontSize: 12,
+                              color: colorScheme.primary,
+                              fontWeight: FontWeight.bold,
                             ),
                           ),
-                        ],
+                        ),
+                        title: Text(user.email),
+                        subtitle: const Text('Logged in'),
+                        trailing: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: appTheme.successSurface,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.check_circle,
+                                color: appTheme.success,
+                                size: 14,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                'Connected',
+                                style: TextStyle(
+                                  color: appTheme.success,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
-                  const Divider(height: 1),
-                  ListTile(
-                    leading: const Icon(Icons.sync),
-                    title: const Text('Sync Server'),
-                    subtitle: FutureBuilder<String>(
-                      future: ref
-                          .read(syncClientServiceProvider)
-                          .getServerUrl(),
-                      builder: (context, snapshot) {
-                        return Text(snapshot.data ?? 'http://localhost:8080');
-                      },
-                    ),
-                    trailing: IconButton(
-                      icon: const Icon(Icons.edit_outlined),
-                      onPressed: () => _showSyncServerDialog(context, ref),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-
-          const SizedBox(height: 16),
-
-          _buildSectionHeader(context, 'Sync', Icons.sync_rounded),
-          _buildSyncSettingsCard(context, ref, user != null),
-
-          const SizedBox(height: 16),
-
-          _buildSectionHeader(context, 'Appearance', Icons.palette_outlined),
-          _buildAppearanceCard(context, ref, appearance, selectedPreset),
-
-          const SizedBox(height: 16),
-
-          // ─── Repositories ───
-          _buildSectionHeader(context, 'Repositories', Icons.folder_outlined),
-
-          Card(
-            margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            child: Column(
-              children: [
-                ListTile(
-                  leading: Icon(Icons.tune_rounded, color: colorScheme.primary),
-                  title: const Text('Global repository preferences'),
-                  subtitle: const Text(
-                    'Choose an active repository and open per-repository settings.',
+                      const Divider(height: 1),
+                      ListTile(
+                        leading: const Icon(Icons.sync),
+                        title: const Text('Sync Server'),
+                        subtitle: Text(switch (serverUrlAsync) {
+                          AsyncData(:final value) => value,
+                          AsyncError() => 'Sync server unavailable',
+                          _ => 'Loading sync server…',
+                        }),
+                        trailing: IconButton(
+                          tooltip: 'Edit sync server',
+                          icon: const Icon(Icons.edit_outlined),
+                          onPressed: () => _showSyncServerDialog(context, ref),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                FutureBuilder<String>(
-                  future: ref
-                      .read(backupDefaultsServiceProvider)
-                      .getGlobalCompression(),
-                  builder: (context, snapshot) {
-                    final compression = normalizeBackupCompression(
-                      snapshot.data,
-                    );
-                    return ListTile(
+              ],
+
+              const SizedBox(height: 16),
+
+              _buildSectionHeader(context, 'Sync', Icons.sync_rounded),
+              _buildSyncSettingsCard(context, ref, user != null),
+
+              const SizedBox(height: 16),
+
+              _buildSectionHeader(
+                context,
+                'Appearance',
+                Icons.palette_outlined,
+              ),
+              _buildAppearanceCard(context, ref, appearance, selectedPreset),
+
+              const SizedBox(height: 16),
+
+              // ─── Repositories ───
+              _buildSectionHeader(
+                context,
+                'Repositories',
+                Icons.folder_outlined,
+              ),
+
+              Card(
+                margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                child: Column(
+                  children: [
+                    ListTile(
+                      leading: Icon(
+                        Icons.tune_rounded,
+                        color: colorScheme.primary,
+                      ),
+                      title: const Text('Global repository preferences'),
+                      subtitle: const Text(
+                        'Choose an active repository and open per-repository settings.',
+                      ),
+                    ),
+                    ListTile(
                       leading: const Icon(Icons.compress_rounded),
                       title: const Text('Default backup compression'),
                       subtitle: Text(
@@ -215,28 +234,28 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       ),
                       trailing: const Icon(Icons.chevron_right_rounded),
                       onTap: () => _showGlobalCompressionDialog(context, ref),
-                    );
-                  },
+                    ),
+                  ],
                 ),
-              ],
-            ),
-          ),
+              ),
 
-          const SizedBox(height: 8),
+              const SizedBox(height: 8),
 
-          _buildRepositoryList(context, ref),
+              _buildRepositoryList(
+                context,
+                ref,
+                repositoriesAsync,
+                selectedRepositoryId,
+              ),
 
-          const SizedBox(height: 16),
+              const SizedBox(height: 16),
 
-          _buildSectionHeader(
-            context,
-            'Snapshot Browsing',
-            Icons.folder_copy_rounded,
-          ),
-          Consumer(
-            builder: (context, ref, child) {
-              final defaultsAsync = ref.watch(globalBackupDefaultsProvider);
-              return defaultsAsync.when(
+              _buildSectionHeader(
+                context,
+                'Snapshot Browsing',
+                Icons.folder_copy_rounded,
+              ),
+              defaultsAsync.when(
                 data: (defaults) => Card(
                   margin: const EdgeInsets.symmetric(
                     horizontal: 16,
@@ -268,36 +287,39 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ),
                 error: (e, stack) =>
                     ListTile(title: Text('Error loading cloud settings: $e')),
-              );
-            },
-          ),
-
-          const SizedBox(height: 16),
-
-          // ─── Session ───
-          if (user != null) ...[
-            _buildSectionHeader(context, 'Session', Icons.logout),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: OutlinedButton.icon(
-                onPressed: () async {
-                  await ref.read(authControllerProvider.notifier).logout();
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(
-                      context,
-                    ).showSnackBar(const SnackBar(content: Text('Logged out')));
-                  }
-                },
-                icon: Icon(Icons.logout, color: colorScheme.error),
-                label: Text('Logout', style: TextStyle(color: appTheme.danger)),
-                style: OutlinedButton.styleFrom(
-                  side: BorderSide(color: appTheme.danger),
-                  foregroundColor: appTheme.danger,
-                ),
               ),
-            ),
-          ],
-        ],
+
+              const SizedBox(height: 16),
+
+              // ─── Session ───
+              if (user != null) ...[
+                _buildSectionHeader(context, 'Session', Icons.logout),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: OutlinedButton.icon(
+                    onPressed: () async {
+                      await ref.read(authControllerProvider.notifier).logout();
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Logged out')),
+                        );
+                      }
+                    },
+                    icon: Icon(Icons.logout, color: colorScheme.error),
+                    label: Text(
+                      'Logout',
+                      style: TextStyle(color: appTheme.danger),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      side: BorderSide(color: appTheme.danger),
+                      foregroundColor: appTheme.danger,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -615,21 +637,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
   }
 
-  Widget _buildRepositoryList(BuildContext context, WidgetRef ref) {
-    return FutureBuilder(
-      future: ref.read(repositoryConfigServiceProvider).getRepositories(),
-      builder: (context, snapshot) {
-        if (!snapshot.hasData || snapshot.data!.isEmpty) {
-          return const SizedBox.shrink();
-        }
-
-        final repos = snapshot.data!;
+  Widget _buildRepositoryList(
+    BuildContext context,
+    WidgetRef ref,
+    AsyncValue<List<RepositoryConfig>> repositoriesAsync,
+    String? selectedRepositoryId,
+  ) {
+    return repositoriesAsync.when(
+      data: (repos) {
+        if (repos.isEmpty) return const SizedBox.shrink();
         return Card(
           margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
           child: Column(
             children: repos.map((repo) {
-              final isSelected =
-                  ref.watch(selectedRepositoryIdProvider) == repo.id;
+              final isSelected = selectedRepositoryId == repo.id;
               return ListTile(
                 leading: Icon(
                   repo.type == 'local'
@@ -644,6 +665,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ),
                 onTap: () => _openRepositorySettings(context, ref, repo),
                 trailing: IconButton(
+                  tooltip: 'Open ${repo.name} settings',
                   icon: const Icon(Icons.chevron_right_rounded),
                   onPressed: () => _openRepositorySettings(context, ref, repo),
                 ),
@@ -652,6 +674,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
         );
       },
+      loading: () => const Padding(
+        padding: EdgeInsets.all(20),
+        child: Center(child: CircularProgressIndicator()),
+      ),
+      error: (error, _) => ListTile(
+        leading: const Icon(Icons.error_outline_rounded),
+        title: const Text('Repositories unavailable'),
+        subtitle: Text('$error'),
+      ),
     );
   }
 
@@ -687,7 +718,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     .read(syncClientServiceProvider)
                     .setServerUrl(controller.text);
                 if (context.mounted) {
-                  setState(() {});
+                  ref.invalidate(syncServerUrlProvider);
                   Navigator.pop(context);
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(content: Text('Server URL updated')),
@@ -782,7 +813,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       Navigator.pop(dialogContext);
                     }
                     if (mounted) {
-                      setState(() {});
+                      ref.invalidate(globalBackupDefaultsProvider);
                     }
                   },
                   child: const Text('Save'),
@@ -813,7 +844,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               Text(
                 'Maximum memory budget for the snapshot-browser LRUs in the Go backend. '
                 'Higher values keep more snapshot trees hot and make repeat navigation faster.',
-                style: TextStyle(fontSize: 13, color: colorScheme.onSurfaceVariant),
+                style: TextStyle(
+                  fontSize: 13,
+                  color: colorScheme.onSurfaceVariant,
+                ),
               ),
               const SizedBox(height: 16),
               TextField(

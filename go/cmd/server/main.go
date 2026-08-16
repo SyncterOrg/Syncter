@@ -203,7 +203,7 @@ func main() {
 	}
 
 	log.Printf("🚀 Sync server starting on port %s", port)
-	if err := http.ListenAndServe(":"+port, mux); err != nil {
+	if err := http.ListenAndServe(":"+port, server.apiCORSMiddleware(mux)); err != nil {
 		log.Fatalf("Server error: %v", err)
 	}
 }
@@ -213,19 +213,31 @@ func main() {
 // ============================================================================
 
 func (s *SyncServer) corsMiddleware(next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
+	return s.apiCORSMiddleware(next).ServeHTTP
+}
+
+// apiCORSMiddleware sits outside the method-aware ServeMux so browser OPTIONS
+// preflights are answered before patterns such as "POST /api/v1/auth/signup"
+// can reject them. Non-API routes keep their own content types unchanged.
+func (s *SyncServer) apiCORSMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if len(r.URL.Path) < len("/api/") || r.URL.Path[:len("/api/")] != "/api/" {
+			next.ServeHTTP(w, r)
+			return
+		}
+
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Restic-Device-ID")
 		w.Header().Set("Content-Type", "application/json")
 
 		if r.Method == http.MethodOptions {
-			w.WriteHeader(http.StatusOK)
+			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 
-		next(w, r)
-	}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (s *SyncServer) requireAuth(next http.HandlerFunc) http.HandlerFunc {
@@ -257,5 +269,3 @@ func (s *SyncServer) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 		next(w, r.WithContext(ctx))
 	}
 }
-
-

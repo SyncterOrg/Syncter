@@ -653,200 +653,208 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
       appBar: AppBar(title: const Text('Restore Snapshot')),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(24.0),
-        child: Form(
-          key: _formKey,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Header
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: colorScheme.surfaceContainer,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.restore_rounded,
-                      size: 36,
-                      color: colorScheme.tertiary,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 840),
+            child: Form(
+              key: _formKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Header
+                  Container(
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: colorScheme.surfaceContainer,
+                      borderRadius: BorderRadius.circular(16),
                     ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Restore Files',
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            _resolvedRepository == null
-                                ? _usesDirectRestoreMode
-                                      ? 'Select a snapshot, then either restore directly to a local folder or download a ZIP.'
-                                      : _usesBrowserDownloadMode
-                                      ? 'Select a snapshot to download as a ZIP or browse directly in the browser.'
-                                      : 'Select a snapshot and choose where to restore.'
-                                : 'Repository: ${_resolvedRepository!.name}',
-                            style: TextStyle(
-                              color: colorScheme.onSurface.withValues(
-                                alpha: appTheme.mutedMedium,
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.restore_rounded,
+                          size: 36,
+                          color: colorScheme.tertiary,
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Restore Files',
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
-                              fontSize: 13,
-                            ),
+                              const SizedBox(height: 4),
+                              Text(
+                                _resolvedRepository == null
+                                    ? _usesDirectRestoreMode
+                                          ? 'Select a snapshot, then either restore directly to a local folder or download a ZIP.'
+                                          : _usesBrowserDownloadMode
+                                          ? 'Select a snapshot to download as a ZIP or browse directly in the browser.'
+                                          : 'Select a snapshot and choose where to restore.'
+                                    : 'Repository: ${_resolvedRepository!.name}',
+                                style: TextStyle(
+                                  color: colorScheme.onSurface.withValues(
+                                    alpha: appTheme.mutedMedium,
+                                  ),
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 24),
-
-              // Snapshot Selector
-              snapshotsAsync.when(
-                data: (snapshots) => DropdownButtonFormField<String>(
-                  initialValue: _selectedSnapshotId,
-                  decoration: InputDecoration(
-                    labelText: 'Select Snapshot',
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    prefixIcon: const Icon(Icons.camera_alt_rounded),
-                  ),
-                  items: snapshots.map((id) {
-                    return DropdownMenuItem(
-                      value: id,
-                      child: Text(
-                        id.length > 12 ? '${id.substring(0, 12)}...' : id,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    );
-                  }).toList(),
-                  onChanged: (val) {
-                    setState(() {
-                      _selectedSnapshotId = val;
-                    });
-                  },
-                ),
-                loading: () => const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 8),
-                  child: LinearProgressIndicator(),
-                ),
-                error: (err, stack) => Card(
-                  color: appTheme.dangerSurface,
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Text(
-                      'Error loading snapshots: $err',
-                      style: TextStyle(color: appTheme.danger),
+                        ),
+                      ],
                     ),
                   ),
-                ),
-              ),
-              const SizedBox(height: 16),
+                  const SizedBox(height: 24),
 
-              if (_usesBrowserDownloadMode) ...[
-                _browserRestoreCard(isLoading),
-                const SizedBox(height: 16),
-              ],
-
-              if (_usesDirectRestoreMode) ...[
-                _directRestoreCard(isLoading),
-                const SizedBox(height: 16),
-              ] else if (!_usesBrowserDownloadMode) ...[
-                _destinationPickerField(isLoading),
-                const SizedBox(height: 16),
-                if (_usesNativeZipExportMode) ...[
-                  _nativeZipExportCard(isLoading),
+                  // Snapshot Selector
+                  snapshotsAsync.when(
+                    data: (snapshots) => DropdownButtonFormField<String>(
+                      initialValue: _selectedSnapshotId,
+                      decoration: InputDecoration(
+                        labelText: 'Select Snapshot',
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        prefixIcon: const Icon(Icons.camera_alt_rounded),
+                      ),
+                      items: snapshots.map((id) {
+                        return DropdownMenuItem(
+                          value: id,
+                          child: Text(
+                            id.length > 12 ? '${id.substring(0, 12)}...' : id,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        );
+                      }).toList(),
+                      onChanged: (val) {
+                        setState(() {
+                          _selectedSnapshotId = val;
+                        });
+                      },
+                    ),
+                    loading: () => const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 8),
+                      child: LinearProgressIndicator(),
+                    ),
+                    error: (err, stack) => Card(
+                      color: appTheme.dangerSurface,
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Text(
+                          'Error loading snapshots: $err',
+                          style: TextStyle(color: appTheme.danger),
+                        ),
+                      ),
+                    ),
+                  ),
                   const SizedBox(height: 16),
-                ],
-              ],
 
-              // Password
-              TextFormField(
-                controller: _passwordController,
-                obscureText: _obscurePassword,
-                decoration: InputDecoration(
-                  labelText: 'Repository Password',
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  prefixIcon: const Icon(Icons.lock_outline),
-                  suffixIcon: IconButton(
-                    icon: Icon(
-                      _obscurePassword
-                          ? Icons.visibility_off_outlined
-                          : Icons.visibility_outlined,
+                  if (_usesBrowserDownloadMode) ...[
+                    _browserRestoreCard(isLoading),
+                    const SizedBox(height: 16),
+                  ],
+
+                  if (_usesDirectRestoreMode) ...[
+                    _directRestoreCard(isLoading),
+                    const SizedBox(height: 16),
+                  ] else if (!_usesBrowserDownloadMode) ...[
+                    _destinationPickerField(isLoading),
+                    const SizedBox(height: 16),
+                    if (_usesNativeZipExportMode) ...[
+                      _nativeZipExportCard(isLoading),
+                      const SizedBox(height: 16),
+                    ],
+                  ],
+
+                  // Password
+                  TextFormField(
+                    controller: _passwordController,
+                    obscureText: _obscurePassword,
+                    decoration: InputDecoration(
+                      labelText: 'Repository Password',
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      prefixIcon: const Icon(Icons.lock_outline),
+                      suffixIcon: IconButton(
+                        tooltip: _obscurePassword
+                            ? 'Show password'
+                            : 'Hide password',
+                        icon: Icon(
+                          _obscurePassword
+                              ? Icons.visibility_off_outlined
+                              : Icons.visibility_outlined,
+                        ),
+                        onPressed: () {
+                          setState(() {
+                            _obscurePassword = !_obscurePassword;
+                          });
+                        },
+                      ),
                     ),
-                    onPressed: () {
-                      setState(() {
-                        _obscurePassword = !_obscurePassword;
-                      });
+                    validator: (value) {
+                      if (value == null || value.isEmpty) {
+                        return 'Please enter the password';
+                      }
+                      return null;
                     },
                   ),
-                ),
-                validator: (value) {
-                  if (value == null || value.isEmpty) {
-                    return 'Please enter the password';
-                  }
-                  return null;
-                },
-              ),
-              const SizedBox(height: 32),
+                  const SizedBox(height: 32),
 
-              if (isLoading) ...[
-                _RestoreProgressCard(
-                  progress: progress,
-                  transferSpeed: transferSpeed,
-                  action: currentAction,
-                ),
-                const SizedBox(height: 20),
-              ],
+                  if (isLoading) ...[
+                    _RestoreProgressCard(
+                      progress: progress,
+                      transferSpeed: transferSpeed,
+                      action: currentAction,
+                    ),
+                    const SizedBox(height: 20),
+                  ],
 
-              // Submit
-              FilledButton.icon(
-                onPressed: isLoading ? null : _submit,
-                icon: isLoading
-                    ? SizedBox(
-                        height: 18,
-                        width: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: colorScheme.onSurface,
-                        ),
-                      )
-                    : Icon(
-                        currentAction == _RestoreAction.downloadZip ||
-                                currentAction == _RestoreAction.exportZip
-                            ? Icons.archive_rounded
-                            : Icons.folder_open_rounded,
+                  // Submit
+                  FilledButton.icon(
+                    onPressed: isLoading ? null : _submit,
+                    icon: isLoading
+                        ? SizedBox(
+                            height: 18,
+                            width: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: colorScheme.onSurface,
+                            ),
+                          )
+                        : Icon(
+                            currentAction == _RestoreAction.downloadZip ||
+                                    currentAction == _RestoreAction.exportZip
+                                ? Icons.archive_rounded
+                                : Icons.folder_open_rounded,
+                          ),
+                    label: Text(
+                      isLoading
+                          ? switch (currentAction) {
+                              _RestoreAction.downloadZip => 'Preparing ZIP...',
+                              _RestoreAction.exportZip => 'Exporting ZIP...',
+                              _RestoreAction.restore => 'Restoring...',
+                            }
+                          : (_usesBrowserDownloadMode && !_usesDirectRestoreMode
+                                ? 'Download Snapshot ZIP'
+                                : (_usesDirectRestoreMode
+                                      ? 'Restore To Selected Folder'
+                                      : 'Start Restore')),
+                    ),
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
                       ),
-                label: Text(
-                  isLoading
-                      ? switch (currentAction) {
-                          _RestoreAction.downloadZip => 'Preparing ZIP...',
-                          _RestoreAction.exportZip => 'Exporting ZIP...',
-                          _RestoreAction.restore => 'Restoring...',
-                        }
-                      : (_usesBrowserDownloadMode && !_usesDirectRestoreMode
-                            ? 'Download Snapshot ZIP'
-                            : (_usesDirectRestoreMode
-                                  ? 'Restore To Selected Folder'
-                                  : 'Start Restore')),
-                ),
-                style: FilledButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+                    ),
                   ),
-                ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),

@@ -1,9 +1,6 @@
-// ignore_for_file: avoid_web_libraries_in_flutter, deprecated_member_use
-
-import 'dart:html' as html;
-
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:web/web.dart' as web;
 
 bool _isBrowserReadableUri(Uri? uri) {
   if (uri == null) {
@@ -43,13 +40,14 @@ Future<String?> downloadExtractedFile(
     return 'The web build can only download extracted files when the backend returns a browser-accessible URL.';
   }
 
-  final anchor = html.AnchorElement(href: localPath)..style.display = 'none';
+  final anchor = web.HTMLAnchorElement()..style.display = 'none';
   final normalizedName = downloadName?.trim() ?? '';
   if (normalizedName.isNotEmpty) {
     anchor.download = normalizedName;
   }
+  anchor.href = localPath;
 
-  html.document.body?.append(anchor);
+  web.document.body?.appendChild(anchor);
   anchor.click();
   anchor.remove();
   return null;

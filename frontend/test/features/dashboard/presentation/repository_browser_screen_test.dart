@@ -1,0 +1,192 @@
+import 'dart:ui' show SemanticsAction;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:syncter/src/core/theme/app_theme.dart';
+import 'package:syncter/src/features/dashboard/application/repository_browser_controller.dart';
+import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
+import 'package:syncter/src/features/dashboard/domain/snapshot_summary.dart';
+import 'package:syncter/src/features/dashboard/presentation/dashboard_screen.dart';
+import 'package:syncter/src/features/dashboard/presentation/repository_detail_screen.dart';
+
+void main() {
+  const repository = RepositoryConfig(
+    id: 'local-repository',
+    name: 'Personal archive',
+    path: '/home/alex/Backups',
+    password: 'test-password',
+  );
+  const stats = DashboardStats(
+    totalSnapshots: 2,
+    totalSizeBytes: 4 * 1024 * 1024 * 1024,
+    daysSinceLastBackup: 3,
+    totalFileCount: 12480,
+    compressionSpaceSaving: 36,
+    compressionRatio: 1.56,
+    statsLoaded: true,
+  );
+
+  testWidgets('repository grid stays compact without active-state controls', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    final container = ProviderContainer(
+      overrides: [
+        repositoriesProvider.overrideWith((ref) async => [repository]),
+        storedSelectedRepositoryIdProvider.overrideWith(
+          (ref) async => repository.id,
+        ),
+        repositoryStatsProvider(repository).overrideWith((ref) async => stats),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.read(selectedRepositoryIdProvider.notifier).set(repository.id);
+
+    for (final size in [const Size(390, 844), const Size(1280, 800)]) {
+      await _pumpAtSize(
+        tester,
+        size: size,
+        container: container,
+        child: const DashboardScreen(),
+      );
+
+      expect(find.text('Repositories'), findsOneWidget);
+      expect(find.text(repository.name), findsOneWidget);
+      expect(find.text(repository.path), findsOneWidget);
+      expect(find.text('2 snapshots'), findsOneWidget);
+      expect(find.text('Active'), findsNothing);
+      expect(find.text('Selected'), findsNothing);
+      expect(find.text('Open'), findsNothing);
+      final repositorySemantics = tester.getSemantics(
+        find.bySemanticsLabel(
+          'Open Personal archive, Local repository, /home/alex/Backups',
+        ),
+      );
+      expect(
+        repositorySemantics.getSemanticsData().hasAction(SemanticsAction.tap),
+        isTrue,
+      );
+      expect(tester.takeException(), isNull);
+    }
+    semantics.dispose();
+  });
+
+  testWidgets('repository detail reads as a compact file-browser level', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    final snapshots = [
+      SnapshotSummary(
+        id: 'snapshot-new',
+        time: DateTime(2026, 8, 10, 9),
+        paths: const ['/home/alex/Documents'],
+        hostname: 'Alex laptop',
+      ),
+      SnapshotSummary(
+        id: 'snapshot-old',
+        time: DateTime(2026, 8, 3, 9),
+        paths: const ['/home/alex/Documents'],
+        hostname: 'Alex laptop',
+      ),
+    ];
+    final container = ProviderContainer(
+      overrides: [
+        repositorySnapshotsProvider(
+          repository,
+        ).overrideWith((ref) async => snapshots),
+        repositoryStatsProvider(repository).overrideWith((ref) async => stats),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    for (final size in [const Size(390, 844), const Size(1280, 800)]) {
+      await _pumpAtSize(
+        tester,
+        size: size,
+        container: container,
+        child: const RepositoryDetailScreen(repository: repository),
+      );
+
+      expect(find.text(repository.name), findsOneWidget);
+      expect(find.text(repository.path), findsOneWidget);
+      expect(find.text('36%'), findsOneWidget);
+      expect(find.text('4.0 GB'), findsOneWidget);
+      expect(find.text('Snapshots'), findsOneWidget);
+      expect(find.text('/home/alex/Documents'), findsOneWidget);
+      expect(find.textContaining('2 versions'), findsOneWidget);
+      final snapshotActions = tester.getSemantics(
+        find.byTooltip('Snapshot actions'),
+      );
+      expect(snapshotActions.label, contains('Snapshot actions'));
+      expect(
+        snapshotActions.getSemanticsData().hasAction(SemanticsAction.tap),
+        isTrue,
+      );
+      expect(find.byType(FloatingActionButton), findsNothing);
+      expect(tester.takeException(), isNull);
+    }
+    semantics.dispose();
+  });
+
+  testWidgets('loaded zero compression saving remains a real zero', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    final container = ProviderContainer(
+      overrides: [
+        repositorySnapshotsProvider(
+          repository,
+        ).overrideWith((ref) async => const []),
+        repositoryStatsProvider(repository).overrideWith(
+          (ref) async => stats.copyWith(compressionSpaceSaving: 0),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await _pumpAtSize(
+      tester,
+      size: const Size(390, 844),
+      container: container,
+      child: const RepositoryDetailScreen(repository: repository),
+    );
+
+    expect(find.text('0%'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel('0 percent storage saved by compression'),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+    semantics.dispose();
+  });
+}
+
+Future<void> _pumpAtSize(
+  WidgetTester tester, {
+  required Size size,
+  required ProviderContainer container,
+  required Widget child,
+}) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = size;
+  addTearDown(() {
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
+  });
+
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        theme: AppThemeBuilder.build(
+          preset: AppThemeCatalog.presets.first,
+          brightness: Brightness.dark,
+        ),
+        home: child,
+      ),
+    ),
+  );
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 100));
+}

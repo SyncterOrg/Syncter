@@ -1,5 +1,6 @@
 // ignore_for_file: avoid_web_libraries_in_flutter
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
@@ -19,6 +20,7 @@ extension _SyncterWasmExtension on _SyncterWasm {
 
 class FFIBridge {
   static const _code = 'UNSUPPORTED_PLATFORM';
+  static const _invokeTimeout = Duration(seconds: 45);
 
   static Map<String, dynamic> _unsupported(String operation) {
     final message =
@@ -43,9 +45,18 @@ class FFIBridge {
       final api = apiValue as _SyncterWasm;
       final rawResult = await api
           .call(method.toJS, (payload == null ? '' : jsonEncode(payload)).toJS)
-          .toDart;
+          .toDart
+          .timeout(_invokeTimeout);
       final decoded = jsonDecode(rawResult.toDart);
       return (decoded as Map).cast<String, dynamic>();
+    } on TimeoutException {
+      return {
+        'success': false,
+        'error':
+            'Web FFI operation "$method" timed out after '
+            '${_invokeTimeout.inSeconds}s. Check the target endpoint and browser network access.',
+        'code': 'WASM_TIMEOUT',
+      };
     } catch (error) {
       return {
         'success': false,

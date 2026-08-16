@@ -4,9 +4,9 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import '../../../core/config/runtime_config.dart';
 import '../../../core/oauth/oauth_constants.dart';
 import '../../auth/data/sync_client_service.dart';
-import '../application/oauth_controller.dart' show CloudFolder;
 
 part 'oauth_service.g.dart';
 
@@ -392,7 +392,7 @@ class OAuthService {
   ) async {
     final response = await http
         .get(
-          Uri.parse('https://graph.microsoft.com/v1.0/me/drive'),
+          Uri.parse('${RuntimeConfig.oneDriveApiBase}/me/drive'),
           headers: {'Authorization': 'Bearer $accessToken'},
         )
         .timeout(
@@ -433,7 +433,7 @@ class OAuthService {
   ) async {
     final accountsResp = await http
         .get(
-          Uri.parse('https://api.cloudflare.com/client/v4/accounts'),
+          Uri.parse('${RuntimeConfig.cloudflareApiBase}/accounts'),
           headers: {'Authorization': 'Bearer $apiToken'},
         )
         .timeout(
@@ -464,7 +464,7 @@ class OAuthService {
       final bucketsResp = await http
           .get(
             Uri.parse(
-              'https://api.cloudflare.com/client/v4/accounts/$accountId/r2/buckets',
+              '${RuntimeConfig.cloudflareApiBase}/accounts/$accountId/r2/buckets',
             ),
             headers: {'Authorization': 'Bearer $apiToken'},
           )
@@ -510,7 +510,7 @@ class OAuthService {
     final response = await http
         .post(
           Uri.parse(
-            '${OAuthConstants.cloudflareApiBase}/accounts/$accountId/storage/r2/temporary_credentials',
+            '${RuntimeConfig.cloudflareApiBase}/accounts/$accountId/storage/r2/temporary_credentials',
           ),
           headers: {
             'Authorization': 'Bearer $apiToken',
@@ -545,314 +545,6 @@ class OAuthService {
       accessKeyId: result['access_key_id'] as String,
       secretAccessKey: result['secret_access_key'] as String,
       sessionToken: result['session_token'] as String?,
-    );
-  }
-
-  // --------------------------------------------------------------------------
-  // Step 3d (Google Drive): list top-level folders for the folder picker
-  // --------------------------------------------------------------------------
-
-  /// Returns the top-level folders visible to the app in the user's Drive.
-  /// Requires the `drive` or `drive.readonly` scope.
-  Future<List<CloudFolder>> listGoogleDriveFolders(String accessToken) async {
-    // Query for folders in the root
-    const query =
-        "mimeType='application/vnd.google-apps.folder' and 'root' in parents and trashed=false";
-    final uri = Uri.parse('https://www.googleapis.com/drive/v3/files').replace(
-      queryParameters: {
-        'q': query,
-        'fields': 'files(id,name)',
-        'pageSize': '50',
-        'orderBy': 'name',
-      },
-    );
-    final response = await http
-        .get(uri, headers: {'Authorization': 'Bearer $accessToken'})
-        .timeout(
-          const Duration(seconds: 20),
-          onTimeout: () => throw TimeoutException(
-            'Google Drive folder list timed out after 20 seconds',
-          ),
-        );
-
-    if (response.statusCode != 200) {
-      if (_isUnauthorizedStatus(response.statusCode)) {
-        throw OAuthApiException(
-          'Google Drive rejected the access token (${response.statusCode}): ${response.body}',
-          authRejected: true,
-        );
-      }
-      // Non-fatal — return empty list; user can still choose root
-      _log(
-        'listGoogleDriveFolders returned ${response.statusCode}: ${response.body}',
-      );
-      return [];
-    }
-
-    final data = jsonDecode(response.body) as Map<String, dynamic>;
-    final files = (data['files'] as List<dynamic>?) ?? [];
-    return files
-        .map(
-          (f) => CloudFolder(id: f['id'] as String, name: f['name'] as String),
-        )
-        .toList();
-  }
-
-  // --------------------------------------------------------------------------
-  // Step 3e (OneDrive): list top-level folders for the folder picker
-  // --------------------------------------------------------------------------
-
-  /// Returns the top-level folders in the user's OneDrive root.
-  /// Requires the `Files.ReadWrite` scope (already requested).
-  Future<List<CloudFolder>> listOneDriveFolders(String accessToken) async {
-    final uri = Uri.parse(
-      'https://graph.microsoft.com/v1.0/me/drive/root/children'
-      '?\$filter=folder ne null&\$select=id,name&\$top=50&\$orderby=name',
-    );
-    final response = await http
-        .get(uri, headers: {'Authorization': 'Bearer $accessToken'})
-        .timeout(
-          const Duration(seconds: 20),
-          onTimeout: () => throw TimeoutException(
-            'OneDrive folder list timed out after 20 seconds',
-          ),
-        );
-
-    if (response.statusCode != 200) {
-      if (_isUnauthorizedStatus(response.statusCode)) {
-        throw OAuthApiException(
-          'OneDrive rejected the access token (${response.statusCode}): ${response.body}',
-          authRejected: true,
-        );
-      }
-      _log(
-        'listOneDriveFolders returned ${response.statusCode}: ${response.body}',
-      );
-      return [];
-    }
-
-    final data = jsonDecode(response.body) as Map<String, dynamic>;
-    final items = (data['value'] as List<dynamic>?) ?? [];
-    return items
-        .map(
-          (f) => CloudFolder(id: f['id'] as String, name: f['name'] as String),
-        )
-        .toList();
-  }
-
-  String _joinDropboxPath(String? parentPath, String childName) {
-    final trimmedChild = childName.trim();
-    final trimmedParent = parentPath?.trim() ?? '';
-    if (trimmedParent.isEmpty || trimmedParent == '/') {
-      return '/$trimmedChild';
-    }
-
-    final withLeadingSlash = trimmedParent.startsWith('/')
-        ? trimmedParent
-        : '/$trimmedParent';
-    final normalizedParent = withLeadingSlash.endsWith('/')
-        ? withLeadingSlash.substring(0, withLeadingSlash.length - 1)
-        : withLeadingSlash;
-    return '$normalizedParent/$trimmedChild';
-  }
-
-  Future<List<CloudFolder>> listDropboxFolders(String accessToken) async {
-    final response = await http
-        .post(
-          Uri.parse('https://api.dropboxapi.com/2/files/list_folder'),
-          headers: {
-            'Authorization': 'Bearer $accessToken',
-            'Content-Type': 'application/json',
-          },
-          body: jsonEncode({
-            'path': '',
-            'recursive': false,
-            'include_deleted': false,
-            'include_has_explicit_shared_members': false,
-            'include_mounted_folders': true,
-            'include_non_downloadable_files': true,
-          }),
-        )
-        .timeout(
-          const Duration(seconds: 20),
-          onTimeout: () => throw TimeoutException(
-            'Dropbox folder list timed out after 20 seconds',
-          ),
-        );
-
-    if (response.statusCode != 200) {
-      if (_isUnauthorizedStatus(response.statusCode)) {
-        throw OAuthApiException(
-          'Dropbox rejected the access token (${response.statusCode}): ${response.body}',
-          authRejected: true,
-        );
-      }
-      _log(
-        'listDropboxFolders returned ${response.statusCode}: ${response.body}',
-      );
-      return [];
-    }
-
-    final data = jsonDecode(response.body) as Map<String, dynamic>;
-    final entries = (data['entries'] as List<dynamic>?) ?? const [];
-    final folders =
-        entries
-            .where(
-              (entry) => (entry as Map<String, dynamic>)['.tag'] == 'folder',
-            )
-            .map((entry) {
-              final folder = entry as Map<String, dynamic>;
-              final name = (folder['name'] as String?)?.trim() ?? 'Untitled';
-              final path = (folder['path_display'] as String?)?.trim();
-              return CloudFolder(
-                id: path?.isNotEmpty == true ? path! : '/$name',
-                name: name,
-              );
-            })
-            .toList()
-          ..sort(
-            (left, right) =>
-                left.name.toLowerCase().compareTo(right.name.toLowerCase()),
-          );
-    return folders;
-  }
-
-  Future<CloudFolder> createGoogleDriveFolder(
-    String accessToken,
-    String name, {
-    String? parentId,
-  }) async {
-    final response = await http
-        .post(
-          Uri.parse('https://www.googleapis.com/drive/v3/files'),
-          headers: {
-            'Authorization': 'Bearer $accessToken',
-            'Content-Type': 'application/json',
-          },
-          body: jsonEncode({
-            'name': name,
-            'mimeType': 'application/vnd.google-apps.folder',
-            if (parentId != null && parentId.trim().isNotEmpty)
-              'parents': [parentId],
-          }),
-        )
-        .timeout(
-          const Duration(seconds: 20),
-          onTimeout: () => throw TimeoutException(
-            'Google Drive folder creation timed out after 20 seconds',
-          ),
-        );
-
-    if (response.statusCode != 200) {
-      if (_isUnauthorizedStatus(response.statusCode)) {
-        throw OAuthApiException(
-          'Google Drive rejected the access token (${response.statusCode}): ${response.body}',
-          authRejected: true,
-        );
-      }
-      throw Exception(
-        'Failed to create Google Drive folder (${response.statusCode}): '
-        '${response.body}',
-      );
-    }
-
-    final data = jsonDecode(response.body) as Map<String, dynamic>;
-    return CloudFolder(
-      id: data['id'] as String,
-      name: (data['name'] as String?) ?? name,
-    );
-  }
-
-  Future<CloudFolder> createOneDriveFolder(
-    String accessToken,
-    String name, {
-    String? parentId,
-  }) async {
-    final endpoint = parentId != null && parentId.trim().isNotEmpty
-        ? 'https://graph.microsoft.com/v1.0/me/drive/items/$parentId/children'
-        : 'https://graph.microsoft.com/v1.0/me/drive/root/children';
-    final response = await http
-        .post(
-          Uri.parse(endpoint),
-          headers: {
-            'Authorization': 'Bearer $accessToken',
-            'Content-Type': 'application/json',
-          },
-          body: jsonEncode({
-            'name': name,
-            'folder': <String, dynamic>{},
-            '@microsoft.graph.conflictBehavior': 'rename',
-          }),
-        )
-        .timeout(
-          const Duration(seconds: 20),
-          onTimeout: () => throw TimeoutException(
-            'OneDrive folder creation timed out after 20 seconds',
-          ),
-        );
-
-    if (response.statusCode != 201 && response.statusCode != 200) {
-      if (_isUnauthorizedStatus(response.statusCode)) {
-        throw OAuthApiException(
-          'OneDrive rejected the access token (${response.statusCode}): ${response.body}',
-          authRejected: true,
-        );
-      }
-      throw Exception(
-        'Failed to create OneDrive folder (${response.statusCode}): '
-        '${response.body}',
-      );
-    }
-
-    final data = jsonDecode(response.body) as Map<String, dynamic>;
-    return CloudFolder(
-      id: data['id'] as String,
-      name: (data['name'] as String?) ?? name,
-    );
-  }
-
-  Future<CloudFolder> createDropboxFolder(
-    String accessToken,
-    String name, {
-    String? parentPath,
-  }) async {
-    final targetPath = _joinDropboxPath(parentPath, name);
-    final response = await http
-        .post(
-          Uri.parse('https://api.dropboxapi.com/2/files/create_folder_v2'),
-          headers: {
-            'Authorization': 'Bearer $accessToken',
-            'Content-Type': 'application/json',
-          },
-          body: jsonEncode({'path': targetPath, 'autorename': false}),
-        )
-        .timeout(
-          const Duration(seconds: 20),
-          onTimeout: () => throw TimeoutException(
-            'Dropbox folder creation timed out after 20 seconds',
-          ),
-        );
-
-    if (response.statusCode != 200) {
-      if (_isUnauthorizedStatus(response.statusCode)) {
-        throw OAuthApiException(
-          'Dropbox rejected the access token (${response.statusCode}): ${response.body}',
-          authRejected: true,
-        );
-      }
-      throw Exception(
-        'Failed to create Dropbox folder (${response.statusCode}): ${response.body}',
-      );
-    }
-
-    final data = jsonDecode(response.body) as Map<String, dynamic>;
-    final metadata = (data['metadata'] as Map<String, dynamic>?) ?? const {};
-    final pathDisplay = (metadata['path_display'] as String?)?.trim();
-    return CloudFolder(
-      id: pathDisplay?.isNotEmpty == true ? pathDisplay! : targetPath,
-      name: (metadata['name'] as String?)?.trim().isNotEmpty == true
-          ? metadata['name'] as String
-          : name,
     );
   }
 

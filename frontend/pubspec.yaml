@@ -38,7 +38,6 @@ dependencies:
   riverpod_annotation: ^3.0.3
   freezed_annotation: ^3.1.0
   json_annotation: ^4.9.0
-  google_fonts: ^6.3.3
   ffi: ^2.1.4
   drift: ^2.29.0
   sqlite3_flutter_libs: ^0.5.39
@@ -53,12 +52,19 @@ dependencies:
   file_picker: ^8.0.0
   path_provider: ^2.1.5
   open_file: ^3.5.10
+  web: ^1.1.1
   flutter_local_notifications: ^17.2.4
   flutter_svg: ^2.0.10+1
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  integration_test:
+    sdk: flutter
+  # This pair is the compatibility-table match for Patrol's 4.9 manifest
+  # discovery protocol (CLI 4.7+, framework 4.9+).
+  patrol: 4.9.0
+  patrol_cli: 4.7.0
 
   # The "flutter_lints" package below contains a set of recommended lints to
   # encourage good coding practices. The lint set provided by the package is
@@ -74,6 +80,17 @@ dev_dependencies:
   freezed: ^3.2.3
   json_serializable: ^6.11.2
   test: ^1.26.3
+
+patrol:
+  app_name: Syncter
+  test_directory: patrol_test
+  emit_test_manifest: true
+  android:
+    package_name: org.syncter.app
+  ios:
+    bundle_id: org.syncter.app
+  macos:
+    bundle_id: org.syncter.app
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec

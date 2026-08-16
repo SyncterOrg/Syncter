@@ -666,6 +666,13 @@ class AppThemeBuilder {
     final textTheme = preset.typography.buildTextTheme(brightness);
     final tokens = _buildTokens(preset, palette, colorScheme);
     final mono = _buildMonoTokens(palette, colorScheme);
+    final isDark = brightness == Brightness.dark;
+    final decorativeEdge = colorScheme.onSurface.withValues(
+      alpha: isDark ? 0.12 : 0.16,
+    );
+    final controlEdge = colorScheme.onSurface.withValues(
+      alpha: isDark ? 0.38 : 0.46,
+    );
 
     return ThemeData(
       useMaterial3: true,
@@ -676,6 +683,8 @@ class AppThemeBuilder {
       canvasColor: colorScheme.surface,
       focusColor: colorScheme.primary.withValues(alpha: 0.25),
       splashFactory: InkRipple.splashFactory,
+      materialTapTargetSize: MaterialTapTargetSize.padded,
+      visualDensity: VisualDensity.standard,
       textTheme: textTheme,
       primaryTextTheme: textTheme.apply(
         bodyColor: colorScheme.onPrimary,
@@ -704,10 +713,7 @@ class AppThemeBuilder {
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(preset.icons.cardRadius),
-          side: BorderSide(
-            // Edge: 1px hairline at 8% opacity.
-            color: colorScheme.outlineVariant.withValues(alpha: 0.08),
-          ),
+          side: BorderSide(color: decorativeEdge),
         ),
       ),
       chipTheme: ChipThemeData(
@@ -734,10 +740,7 @@ class AppThemeBuilder {
         shadowColor: Colors.black,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(preset.icons.cardRadius + 4),
-          side: BorderSide(
-            // Edge-soft: 1px border at 6% opacity.
-            color: colorScheme.outlineVariant.withValues(alpha: 0.06),
-          ),
+          side: BorderSide(color: decorativeEdge),
         ),
       ),
       snackBarTheme: SnackBarThemeData(
@@ -750,11 +753,7 @@ class AppThemeBuilder {
           borderRadius: BorderRadius.circular(preset.icons.cardRadius),
         ),
       ),
-      dividerTheme: DividerThemeData(
-        // Edge-soft: 1px at 3% opacity.
-        color: colorScheme.outlineVariant.withValues(alpha: 0.03),
-        thickness: 1,
-      ),
+      dividerTheme: DividerThemeData(color: decorativeEdge, thickness: 1),
       progressIndicatorTheme: ProgressIndicatorThemeData(
         color: colorScheme.primary,
         linearTrackColor: colorScheme.surfaceContainerHighest,
@@ -776,15 +775,11 @@ class AppThemeBuilder {
         ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(preset.icons.cardRadius),
-          borderSide: BorderSide(
-            color: colorScheme.outlineVariant.withValues(alpha: 0.08),
-          ),
+          borderSide: BorderSide(color: controlEdge),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(preset.icons.cardRadius),
-          borderSide: BorderSide(
-            color: colorScheme.outlineVariant.withValues(alpha: 0.08),
-          ),
+          borderSide: BorderSide(color: controlEdge),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(preset.icons.cardRadius),
@@ -811,6 +806,7 @@ class AppThemeBuilder {
           foregroundColor: colorScheme.onPrimary,
           elevation: 0,
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+          minimumSize: const Size(48, 48),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(preset.icons.cardRadius),
           ),
@@ -820,10 +816,9 @@ class AppThemeBuilder {
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           foregroundColor: colorScheme.primary,
-          side: BorderSide(
-            color: colorScheme.outlineVariant.withValues(alpha: 0.5),
-          ),
+          side: BorderSide(color: controlEdge),
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+          minimumSize: const Size(48, 48),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(preset.icons.cardRadius),
           ),
@@ -832,12 +827,20 @@ class AppThemeBuilder {
       ),
       iconButtonTheme: IconButtonThemeData(
         style: IconButton.styleFrom(
+          minimumSize: const Size(48, 48),
           foregroundColor: colorScheme.onSurface,
           backgroundColor: colorScheme.surfaceContainerHigh,
           hoverColor: colorScheme.primary.withValues(alpha: 0.08),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(preset.icons.containerRadius),
           ),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          minimumSize: const Size(48, 48),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          textStyle: textTheme.labelLarge,
         ),
       ),
       floatingActionButtonTheme: FloatingActionButtonThemeData(
@@ -867,31 +870,26 @@ class AppThemeBuilder {
       heroGradient: LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: [
-          colorScheme.surface,
-          colorScheme.surface,
-        ],
+        colors: [colorScheme.surface, colorScheme.surface],
       ),
       mutedHigh: isDark ? 0.78 : 0.88,
       mutedMedium: isDark ? 0.52 : 0.62,
-      mutedLow: isDark ? 0.32 : 0.42,
-      borderOpacity: isDark ? 0.38 : 0.32,
-      strongBorderOpacity: isDark ? 0.55 : 0.50,
+      mutedLow: isDark ? 0.48 : 0.58,
+      borderOpacity: 1.0,
+      strongBorderOpacity: 1.0,
       iconContainerRadius: preset.icons.containerRadius,
       iconContainerOpacity: preset.icons.containerOpacity,
       // Status tones — monochrome neutral grays + muted red danger.
       // Dark side uses brighter values; light side uses darker values to read
       // against the white canvas.
       success: isDark ? const Color(0xFF9A9A9A) : const Color(0xFF5A5A5A),
-      successSurface: (isDark
-              ? const Color(0xFF9A9A9A)
-              : const Color(0xFF5A5A5A))
-          .withValues(alpha: 0.10),
+      successSurface:
+          (isDark ? const Color(0xFF9A9A9A) : const Color(0xFF5A5A5A))
+              .withValues(alpha: 0.10),
       warning: isDark ? const Color(0xFFCCCCCC) : const Color(0xFF444444),
-      warningSurface: (isDark
-              ? const Color(0xFFCCCCCC)
-              : const Color(0xFF444444))
-          .withValues(alpha: 0.10),
+      warningSurface:
+          (isDark ? const Color(0xFFCCCCCC) : const Color(0xFF444444))
+              .withValues(alpha: 0.10),
       // info: accent in monochrome (white in dark, black in light).
       info: colorScheme.primary,
       infoSurface: colorScheme.primary.withValues(alpha: 0.10),
@@ -916,14 +914,10 @@ class AppThemeBuilder {
     return MonoTokens(
       ink: colorScheme.onSurface,
       inkMuted: colorScheme.onSurfaceVariant,
-      inkSubtle: isDark
-          ? const Color(0xFF555555)
-          : const Color(0xFFA8A8A8),
+      inkSubtle: isDark ? const Color(0xFF555555) : const Color(0xFFA8A8A8),
       edge: palette.outlineVariant,
       // edge-soft: white at 3% on dark, black at 6% on light (low-alpha opposite).
-      edgeSoft: isDark
-          ? const Color(0x08FFFFFF)
-          : const Color(0x0F000000),
+      edgeSoft: isDark ? const Color(0x08FFFFFF) : const Color(0x0F000000),
       accent: colorScheme.primary,
       // accent-soft: 10% accent over canvas (white@10% on black, black@10% on white).
       accentSoft: colorScheme.primary.withValues(alpha: 0.10),
@@ -948,9 +942,9 @@ extension AppThemeContextX on BuildContext {
         ),
         mutedHigh: 0.78,
         mutedMedium: 0.52,
-        mutedLow: 0.32,
-        borderOpacity: 0.38,
-        strongBorderOpacity: 0.55,
+        mutedLow: 0.48,
+        borderOpacity: 1.0,
+        strongBorderOpacity: 1.0,
         iconContainerRadius: 10,
         iconContainerOpacity: 0.10,
         success: Color(0xFF9A9A9A),

@@ -15,8 +15,10 @@ import '../../auth/data/sync_client_service.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../../settings/data/sync_preferences_service.dart';
+import '../data/cloud_folder_repository.dart';
 import '../data/pending_oauth_session_service.dart';
 import '../data/oauth_service.dart';
+import '../domain/cloud_folder.dart';
 
 part 'oauth_controller.g.dart';
 
@@ -73,14 +75,6 @@ class OAuthProgressState {
       totalStages = 0,
       isBusy = false,
       actionError = null;
-}
-
-// A folder entry returned by a cloud provider picker.
-class CloudFolder {
-  final String id;
-  final String name;
-
-  const CloudFolder({required this.id, required this.name});
 }
 
 // ============================================================================
@@ -547,11 +541,17 @@ class OAuthController extends _$OAuthController {
   // --------------------------------------------------------------------------
 
   /// Called when user selects a parent folder from [_FolderPicker].
-  /// [parentId] is null for root.
-  Future<void> selectFolder(String? parentId) async {
-    _log('selectFolder parentId=$parentId');
+  ///
+  /// The picker passes the provider-neutral [CloudFolder.path].  API ids are
+  /// intentionally kept inside the folder adapter; using a path here keeps
+  /// the rclone repository location stable across Google Drive, OneDrive and
+  /// Dropbox.
+  ///
+  /// A null path selects the provider root.
+  Future<void> selectFolder(String? parentPath) async {
+    _log('selectFolder parentPath=$parentPath');
     try {
-      await _completeFolderSelection(parentId);
+      await _completeFolderSelection(parentPath);
     } catch (e, st) {
       _log('selectFolder failed error=$e');
       _showFolderPicker(
@@ -588,24 +588,13 @@ class OAuthController extends _$OAuthController {
     );
 
     try {
-      final service = ref.read(oAuthServiceProvider);
-      final folder = switch (provider) {
-        'google' => await _runWithPendingCloudSession(
-          (accessToken) =>
-              service.createGoogleDriveFolder(accessToken, normalizedName),
+      final folders = ref.read(cloudFolderRepositoryProvider(provider));
+      final folder = await _runWithPendingCloudSession(
+        (accessToken) => folders.createFolder(
+          accessToken: accessToken,
+          name: normalizedName,
         ),
-        'onedrive' => await _runWithPendingCloudSession(
-          (accessToken) =>
-              service.createOneDriveFolder(accessToken, normalizedName),
-        ),
-        'dropbox' => await _runWithPendingCloudSession(
-          (accessToken) =>
-              service.createDropboxFolder(accessToken, normalizedName),
-        ),
-        _ => throw StateError(
-          'Folder creation is not supported for provider: $provider',
-        ),
-      };
+      );
 
       _pendingFolders = [..._pendingFolders, folder]
         ..sort(
@@ -614,7 +603,7 @@ class OAuthController extends _$OAuthController {
         );
       _log('Created folder id=${folder.id} name=${folder.name}');
 
-      await _completeFolderSelection(folder.id);
+      await _completeFolderSelection(folder.path);
     } catch (e, st) {
       _log('createFolder failed error=$e');
       _showFolderPicker(actionError: _describeError(e));
@@ -640,7 +629,7 @@ class OAuthController extends _$OAuthController {
 
   void _onDeepLink(Uri uri) {
     _log('Deep-link callback received uri=$uri');
-    if (uri.scheme != 'restic' || uri.host != 'oauth') {
+    if (!OAuthConstants.isNativeCallback(uri)) {
       _log('Ignoring unrelated deep-link callback uri=$uri');
       return;
     }
@@ -922,22 +911,10 @@ class OAuthController extends _$OAuthController {
     );
 
     try {
-      final service = ref.read(oAuthServiceProvider);
-      List<CloudFolder> folders;
-
-      if (provider == 'google') {
-        folders = await _runWithPendingCloudSession(
-          service.listGoogleDriveFolders,
-        );
-      } else if (provider == 'onedrive') {
-        folders = await _runWithPendingCloudSession(
-          service.listOneDriveFolders,
-        );
-      } else if (provider == 'dropbox') {
-        folders = await _runWithPendingCloudSession(service.listDropboxFolders);
-      } else {
-        folders = [];
-      }
+      final repository = ref.read(cloudFolderRepositoryProvider(provider));
+      final folders = await _runWithPendingCloudSession(
+        (accessToken) => repository.listFolders(accessToken: accessToken),
+      );
 
       _pendingFolders = folders;
       _log('Fetched ${folders.length} folders for provider=$provider');
@@ -1148,7 +1125,7 @@ class OAuthController extends _$OAuthController {
         );
       } catch (e) {
         // ignore: avoid_print
-        print('[OAuthController] sync mirror failed (ignored): $e');
+        debugPrint('[OAuthController] sync mirror failed (ignored): $e');
       }
     });
   }
@@ -1275,7 +1252,7 @@ class OAuthController extends _$OAuthController {
     );
   }
 
-  Future<void> _completeFolderSelection(String? parentId) async {
+  Future<void> _completeFolderSelection(String? parentPath) async {
     _showFolderPicker(
       detail:
           'Connecting to ${_providerDisplayName(_pendingProvider ?? '')} '
@@ -1289,7 +1266,9 @@ class OAuthController extends _$OAuthController {
     final provider = _pendingProvider!;
     final password = _pendingPassword!;
     final repoName = _pendingPath ?? 'restic-backups';
-    final effectivePath = parentId != null ? '$parentId/$repoName' : repoName;
+    final effectivePath = parentPath != null
+        ? CloudFolder.joinPath(parentPath, repoName)
+        : repoName;
     final remoteName =
         '${provider}_${const Uuid().v4().replaceAll('-', '').substring(0, 8)}';
 

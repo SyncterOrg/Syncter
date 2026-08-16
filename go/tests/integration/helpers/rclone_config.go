@@ -50,26 +50,26 @@ func EnsureS3CredentialsNonObscured(t testing.TB, remoteName, accessKey, secretK
 
 func S3Config(bucket, prefix string) map[string]string {
 	return map[string]string{
-		"type":             "s3",
-		"provider":         "Minio",
-		"endpoint":         "http://localhost:9000",
-		"access_key_id":    "minioadmin",
+		"type":              "s3",
+		"provider":          "Minio",
+		"endpoint":          "http://localhost:19000",
+		"access_key_id":     "minioadmin",
 		"secret_access_key": "minioadmin",
-		"bucket":           bucket,
-		"prefix":           prefix,
-		"region":           "us-east-1",
+		"bucket":            bucket,
+		"prefix":            prefix,
+		"region":            "us-east-1",
 	}
 }
 
 func S3ConfigR2(bucket, prefix string) map[string]string {
 	return map[string]string{
-		"type":             "s3",
-		"provider":         "Cloudflare",
-		"endpoint":         "http://localhost:9000",
-		"access_key_id":    "minioadmin",
+		"type":              "s3",
+		"provider":          "Cloudflare",
+		"endpoint":          "http://localhost:19000",
+		"access_key_id":     "minioadmin",
 		"secret_access_key": "minioadmin",
-		"bucket":           bucket,
-		"prefix":           prefix,
+		"bucket":            bucket,
+		"prefix":            prefix,
 	}
 }
 
@@ -78,7 +78,7 @@ func SFTPPasswordConfig(path string) map[string]string {
 		"type":       "sftp",
 		"host":       "localhost",
 		"user":       "backup-user",
-		"port":       "2222",
+		"port":       "12222",
 		"pass":       obscureStr("backup123"),
 		"shell_type": "none",
 		"path":       path,
@@ -90,7 +90,7 @@ func SFTPKeyConfig(path string, keyFile string) map[string]string {
 		"type":       "sftp",
 		"host":       "localhost",
 		"user":       "backup-user",
-		"port":       "2222",
+		"port":       "12222",
 		"key_file":   keyFile,
 		"shell_type": "none",
 		"path":       path,
@@ -102,7 +102,7 @@ func SFTPKeyPassphraseConfig(path string, keyFile string) map[string]string {
 		"type":          "sftp",
 		"host":          "localhost",
 		"user":          "backup-user",
-		"port":          "2222",
+		"port":          "12222",
 		"key_file":      keyFile,
 		"key_file_pass": obscureStr("keypass123"),
 		"shell_type":    "none",
@@ -113,7 +113,7 @@ func SFTPKeyPassphraseConfig(path string, keyFile string) map[string]string {
 func WebDAVConfig(path string) map[string]string {
 	return map[string]string{
 		"type":   "webdav",
-		"url":    "http://localhost:8080/",
+		"url":    "http://localhost:18082/",
 		"vendor": "other",
 		"user":   "webdav-user",
 		"pass":   obscureStr("webdav123"),
@@ -132,7 +132,7 @@ func SMBConfig() map[string]string {
 		"type":   "smb",
 		"host":   "localhost",
 		"user":   "backup-user",
-		"port":   "445",
+		"port":   "1445",
 		"pass":   obscureStr("backup123"),
 		"domain": "WORKGROUP",
 	}

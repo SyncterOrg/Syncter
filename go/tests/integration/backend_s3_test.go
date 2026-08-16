@@ -7,7 +7,7 @@ import (
 )
 
 func TestS3Backend(t *testing.T) {
-	helpers.EnsureServices(t)
+	helpers.EnsureService(t, "minio")
 	prefix := helpers.RandomName("syncter-test-s3")
 
 	suite := &BackendTestSuite{
@@ -23,7 +23,7 @@ func TestS3Backend(t *testing.T) {
 }
 
 func TestS3WithBucket(t *testing.T) {
-	helpers.EnsureServices(t)
+	helpers.EnsureService(t, "minio")
 	bucketName := helpers.RandomName("bucket-")
 	prefix := helpers.RandomName("syncter-s3-prefix")
 
@@ -54,7 +54,7 @@ func TestS3WithBucket(t *testing.T) {
 }
 
 func TestS3AsCloudflareR2(t *testing.T) {
-	helpers.EnsureServices(t)
+	helpers.EnsureService(t, "minio")
 	bucketName := helpers.RandomName("r2-bucket-")
 	prefix := helpers.RandomName("r2-prefix")
 

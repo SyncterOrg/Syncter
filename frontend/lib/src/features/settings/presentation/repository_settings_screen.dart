@@ -223,6 +223,7 @@ class _RepositorySettingsScreenState
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : IconButton(
+                          tooltip: 'Run repository health check',
                           icon: const Icon(Icons.play_arrow_rounded),
                           onPressed: availability.isAvailable
                               ? _runHealthCheck
@@ -248,6 +249,7 @@ class _RepositorySettingsScreenState
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : IconButton(
+                          tooltip: 'Prune repository',
                           icon: const Icon(Icons.play_arrow_rounded),
                           onPressed: pruneSupport.isAvailable
                               ? () => _showPruneDialog(context)

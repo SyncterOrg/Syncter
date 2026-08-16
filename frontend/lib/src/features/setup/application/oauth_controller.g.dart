@@ -43,7 +43,7 @@ final class OAuthControllerProvider
   }
 }
 
-String _$oAuthControllerHash() => r'e5c35b2462274e255d04da706be1ddcb85bbeb91';
+String _$oAuthControllerHash() => r'cb71addc216f3219a1d111e2baf8b0bb588dac6e';
 
 abstract class _$OAuthController
     extends $Notifier<AsyncValue<OAuthProgressState>> {

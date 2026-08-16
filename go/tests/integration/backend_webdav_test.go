@@ -7,7 +7,7 @@ import (
 )
 
 func TestWebDAVBackend(t *testing.T) {
-	helpers.EnsureServices(t)
+	helpers.EnsureService(t, "webdav")
 	basePath := helpers.RandomName("syncter-webdav")
 
 	suite := &BackendTestSuite{
@@ -31,12 +31,12 @@ func TestWebDAVNextcloudVendor(t *testing.T) {
 }
 
 func TestWebDAVNoAuth(t *testing.T) {
-	helpers.EnsureServices(t)
+	helpers.EnsureService(t, "webdav")
 	helpers.InitTestRcloneConfig()
 
 	helpers.ConfigureAndCleanup(t, "test-webdav-noauth", map[string]string{
 		"type":   "webdav",
-		"url":    "http://localhost:8080/webdav/",
+		"url":    "http://localhost:18082/",
 		"vendor": "other",
 		"user":   "WRONG",
 		"pass":   "WRONG",

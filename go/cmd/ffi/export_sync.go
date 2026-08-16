@@ -9,11 +9,12 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	stdsync "sync"
 	"time"
 
 	"github.com/rclone/rclone/fs"
 	"github.com/rclone/rclone/fs/operations"
-	"github.com/rclone/rclone/fs/sync"
+	rclonesync "github.com/rclone/rclone/fs/sync"
 )
 
 // syncProgressState holds the current sync job progress for polling.
@@ -36,7 +37,7 @@ type syncProgressState struct {
 }
 
 var (
-	syncProgressMu sync.RWMutex
+	syncProgressMu stdsync.RWMutex
 	syncProgress   = newIdleSyncProgress()
 )
 
@@ -125,10 +126,10 @@ func refreshSyncProgressLocked() {
 }
 
 type syncRequest struct {
-	SourcePath   string `json:"source_path"`
-	DestPath     string `json:"dest_path"`
-	DeleteMode   string `json:"delete_mode"`
-	CopyEmptyDirs bool  `json:"copy_empty_dirs"`
+	SourcePath    string `json:"source_path"`
+	DestPath      string `json:"dest_path"`
+	DeleteMode    string `json:"delete_mode"`
+	CopyEmptyDirs bool   `json:"copy_empty_dirs"`
 }
 
 type bisyncRequest struct {
@@ -190,10 +191,10 @@ func RcloneSync(inputJSON *C.char) *C.char {
 	var syncErr error
 	if mode == "copy" {
 		mutateSyncProgress(func(p *syncProgressState) { p.Phase = "copying" })
-		syncErr = sync.CopyDir(ctx, dstFs, srcFs, req.CopyEmptyDirs)
+		syncErr = rclonesync.CopyDir(ctx, dstFs, srcFs, req.CopyEmptyDirs)
 	} else {
 		mutateSyncProgress(func(p *syncProgressState) { p.Phase = "syncing" })
-		syncErr = sync.Sync(ctx, dstFs, srcFs, req.CopyEmptyDirs)
+		syncErr = rclonesync.Sync(ctx, dstFs, srcFs, req.CopyEmptyDirs)
 	}
 
 	if syncErr != nil {
@@ -207,9 +208,7 @@ func RcloneSync(inputJSON *C.char) *C.char {
 		p.FilesChecked = 0
 	})
 
-	checkOpt := operations.CheckOpt{}
-	checkOpt.Combined = &strings.Builder{}
-	differs, _, checkErr := operations.Check(ctx, dstFs, srcFs, &checkOpt)
+	differs, _, checkErr := checkFilesystems(ctx, dstFs, srcFs)
 	if checkErr != nil {
 		fmt.Fprintf(os.Stderr, "[DEBUG RcloneSync] check warning: %v (differs=%d)\n", checkErr, differs)
 	}
@@ -223,10 +222,10 @@ func RcloneSync(inputJSON *C.char) *C.char {
 	finishSyncProgress("done", &percentDone)
 
 	result := map[string]interface{}{
-		"mode":           mode,
-		"source":         req.SourcePath,
-		"dest":           req.DestPath,
-		"differences":    differs,
+		"mode":        mode,
+		"source":      req.SourcePath,
+		"dest":        req.DestPath,
+		"differences": differs,
 	}
 	return encodeResponse(true, result, "", "")
 }
@@ -358,14 +357,14 @@ func RcloneBisync(inputJSON *C.char) *C.char {
 	finishSyncProgress("done", &percentDone)
 
 	return encodeResponse(true, map[string]interface{}{
-		"mode":              "bisync",
-		"path1":             req.Path1,
-		"path2":             req.Path2,
-		"files_checked":     filesChecked,
-		"files_synced":      filesSynced,
-		"conflicts":         conflicts,
-		"conflict_count":    len(conflicts),
-		"conflict_resolve":  conflictResolve,
+		"mode":             "bisync",
+		"path1":            req.Path1,
+		"path2":            req.Path2,
+		"files_checked":    filesChecked,
+		"files_synced":     filesSynced,
+		"conflicts":        conflicts,
+		"conflict_count":   len(conflicts),
+		"conflict_resolve": conflictResolve,
 	}, "", "")
 }
 
@@ -387,9 +386,7 @@ func RcloneCheckRemote(inputJSON *C.char) *C.char {
 		return encodeResponse(false, nil, fmt.Sprintf("dest error: %v", err), "DEST_ERROR")
 	}
 
-	checkOpt := operations.CheckOpt{}
-	checkOpt.Combined = &strings.Builder{}
-	differs, missingList, checkErr := operations.Check(ctx, dstFs, srcFs, &checkOpt)
+	differs, missingList, checkErr := checkFilesystems(ctx, dstFs, srcFs)
 
 	result := map[string]interface{}{
 		"differences":   differs,
@@ -401,6 +398,37 @@ func RcloneCheckRemote(inputJSON *C.char) *C.char {
 		result["warning"] = checkErr.Error()
 	}
 	return encodeResponse(true, result, "", "")
+}
+
+func checkFilesystems(ctx context.Context, dstFs, srcFs fs.Fs) (
+	differences int,
+	missing int,
+	err error,
+) {
+	var combined strings.Builder
+	err = operations.Check(ctx, &operations.CheckOpt{
+		Fdst:     dstFs,
+		Fsrc:     srcFs,
+		Combined: &combined,
+	})
+	differences, missing = summarizeCheckOutput(combined.String())
+	return differences, missing, err
+}
+
+func summarizeCheckOutput(output string) (differences int, missing int) {
+	for _, line := range strings.Split(output, "\n") {
+		if line == "" {
+			continue
+		}
+		switch line[0] {
+		case '+', '-':
+			differences++
+			missing++
+		case '*', '!':
+			differences++
+		}
+	}
+	return differences, missing
 }
 
 //export RcloneBisyncResync

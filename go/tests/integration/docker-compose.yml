@@ -7,8 +7,8 @@ services:
       MINIO_ROOT_USER: minioadmin
       MINIO_ROOT_PASSWORD: minioadmin
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "19000:9000"
+      - "19001:9001"
     volumes:
       - minio_data:/data
     healthcheck:
@@ -24,9 +24,7 @@ services:
       dockerfile: Dockerfile
     container_name: syncter-test-sftp
     ports:
-      - "2222:22"
-    volumes:
-      - sftp_home:/home/backup-user
+      - "12222:22"
     healthcheck:
       test: ["CMD", "bash", "-c", "echo > /dev/tcp/localhost/22"]
       interval: 2s
@@ -40,7 +38,7 @@ services:
       dockerfile: Dockerfile
     container_name: syncter-test-webdav
     ports:
-      - "8080:80"
+      - "18082:80"
     volumes:
       - webdav_data:/data
     healthcheck:
@@ -56,38 +54,73 @@ services:
       dockerfile: Dockerfile
     container_name: syncter-test-smb
     ports:
-      - "445:445"
-      - "139:139"
-    volumes:
-      - smb_share:/share
+      - "1445:445"
+      - "1139:139"
     healthcheck:
       test: ["CMD", "smbclient", "-L", "//localhost/backup", "-U", "backup-user%backup123", "-p", "445"]
       interval: 5s
       timeout: 10s
       retries: 15
       start_period: 10s
-    cap_add:
-      - NET_ADMIN
-      - SYS_ADMIN
-
   restserver:
     image: restic/rest-server:latest
     container_name: syncter-test-restserver
     command: rest-server --no-auth --path /data --listen 0.0.0.0:8000
     ports:
-      - "8000:8000"
+      - "18083:8000"
     volumes:
       - restserver_data:/data
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:8000/"]
+      test: ["CMD", "nc", "-z", "127.0.0.1", "8000"]
       interval: 2s
       timeout: 5s
       retries: 10
       start_period: 5s
 
+  oauthmock:
+    build:
+      context: ../oauthmock
+    container_name: syncter-test-oauthmock
+    ports:
+      - "18081:8081"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/health"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+      start_period: 2s
+
+  syncserver:
+    build:
+      context: ../../..
+      dockerfile: go/cmd/server/Dockerfile.e2e
+    container_name: syncter-test-syncserver
+    environment:
+      PORT: "8080"
+      JWT_SECRET: syncter-e2e-jwt-secret-not-for-production
+      DATA_ENCRYPTION_KEY: syncter-e2e-encryption-key-not-for-production
+      GOOGLE_CLIENT_ID: syncter-google-test-client
+      ONEDRIVE_CLIENT_ID: syncter-onedrive-test-client
+      DROPBOX_CLIENT_ID: syncter-dropbox-test-client
+      GOOGLE_OAUTH_AUTH_ENDPOINT: http://localhost:18081/oauth/authorize?scenario=consent
+      GOOGLE_OAUTH_TOKEN_ENDPOINT: http://oauthmock:8081/oauth/token
+      ONEDRIVE_OAUTH_AUTH_ENDPOINT: http://localhost:18081/oauth/authorize?scenario=consent
+      ONEDRIVE_OAUTH_TOKEN_ENDPOINT: http://oauthmock:8081/oauth/token
+      DROPBOX_OAUTH_AUTH_ENDPOINT: http://localhost:18081/oauth/authorize?scenario=consent
+      DROPBOX_OAUTH_TOKEN_ENDPOINT: http://oauthmock:8081/oauth/token
+    ports:
+      - "18080:8080"
+    depends_on:
+      oauthmock:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/v1/health"]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+      start_period: 3s
+
 volumes:
   minio_data:
-  sftp_home:
   webdav_data:
-  smb_share:
   restserver_data:

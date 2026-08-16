@@ -31,11 +31,7 @@ class PaletteCommand {
 ///
 /// Renders a backdrop-filtered surface with a searchable command list.
 class CommandPalette extends StatefulWidget {
-  const CommandPalette({
-    super.key,
-    required this.commands,
-    this.onDismiss,
-  });
+  const CommandPalette({super.key, required this.commands, this.onDismiss});
 
   final List<PaletteCommand> commands;
   final VoidCallback? onDismiss;
@@ -85,12 +81,14 @@ class _CommandPaletteState extends State<CommandPalette> {
     _itemKeys.removeWhere((id, _) => !_filtered.any((c) => c.id == id));
     _scrollToSelected();
   }
+
   void _invokeSelected() {
     if (_filtered.isEmpty) return;
     final cmd = _filtered[_selectedIndex];
     Navigator.of(context).maybePop();
     cmd.onInvoke();
   }
+
   void _navigateUp() {
     if (_filtered.isEmpty) return;
     setState(() {
@@ -98,7 +96,7 @@ class _CommandPaletteState extends State<CommandPalette> {
     });
     _scrollToSelected();
   }
-  
+
   void _navigateDown() {
     if (_filtered.isEmpty) return;
     setState(() {
@@ -106,7 +104,6 @@ class _CommandPaletteState extends State<CommandPalette> {
     });
     _scrollToSelected();
   }
-
 
   void _dismiss() {
     widget.onDismiss?.call();
@@ -155,6 +152,7 @@ class _CommandPaletteState extends State<CommandPalette> {
     final appTheme = context.appTheme;
     final colorScheme = Theme.of(context).colorScheme;
     final sigma = appTheme.glassBlurSigma;
+    final windowSize = MediaQuery.sizeOf(context);
 
     return Focus(
       autofocus: true,
@@ -174,16 +172,21 @@ class _CommandPaletteState extends State<CommandPalette> {
                 child: GestureDetector(
                   onTap: () {},
                   child: Container(
-                    width: 560,
-                    constraints: const BoxConstraints(maxHeight: 420),
-                    margin: const EdgeInsets.only(bottom: 200),
+                    width: (windowSize.width - 32).clamp(0, 560).toDouble(),
+                    constraints: BoxConstraints(
+                      maxHeight: (windowSize.height - 32)
+                          .clamp(0, 420)
+                          .toDouble(),
+                    ),
                     decoration: BoxDecoration(
-                      color: colorScheme.surfaceContainerHigh
-                          .withValues(alpha: appTheme.glassCardOpacity),
+                      color: colorScheme.surfaceContainerHigh.withValues(
+                        alpha: appTheme.glassCardOpacity,
+                      ),
                       borderRadius: BorderRadius.circular(16),
                       border: Border.all(
-                        color: colorScheme.outlineVariant
-                            .withValues(alpha: 0.50),
+                        color: colorScheme.outlineVariant.withValues(
+                          alpha: 0.50,
+                        ),
                       ),
                       boxShadow: [
                         BoxShadow(
@@ -212,8 +215,9 @@ class _CommandPaletteState extends State<CommandPalette> {
                               decoration: InputDecoration(
                                 hintText: 'Type a command...',
                                 hintStyle: TextStyle(
-                                  color: colorScheme.onSurface
-                                      .withValues(alpha: appTheme.mutedLow),
+                                  color: colorScheme.onSurface.withValues(
+                                    alpha: appTheme.mutedLow,
+                                  ),
                                 ),
                                 prefixIcon: Icon(
                                   Icons.search_rounded,
@@ -224,14 +228,18 @@ class _CommandPaletteState extends State<CommandPalette> {
                                   borderRadius: BorderRadius.circular(12),
                                   borderSide: BorderSide(
                                     color: colorScheme.outlineVariant
-                                        .withValues(alpha: appTheme.borderOpacity),
+                                        .withValues(
+                                          alpha: appTheme.borderOpacity,
+                                        ),
                                   ),
                                 ),
                                 enabledBorder: OutlineInputBorder(
                                   borderRadius: BorderRadius.circular(12),
                                   borderSide: BorderSide(
                                     color: colorScheme.outlineVariant
-                                        .withValues(alpha: appTheme.borderOpacity),
+                                        .withValues(
+                                          alpha: appTheme.borderOpacity,
+                                        ),
                                   ),
                                 ),
                                 focusedBorder: OutlineInputBorder(
@@ -257,8 +265,9 @@ class _CommandPaletteState extends State<CommandPalette> {
                                     child: Text(
                                       'No matching commands',
                                       style: TextStyle(
-                                        color: colorScheme.onSurface
-                                            .withValues(alpha: appTheme.mutedMedium),
+                                        color: colorScheme.onSurface.withValues(
+                                          alpha: appTheme.mutedMedium,
+                                        ),
                                       ),
                                     ),
                                   )
@@ -269,19 +278,29 @@ class _CommandPaletteState extends State<CommandPalette> {
                                     itemBuilder: (context, index) {
                                       final cmd = _filtered[index];
                                       final selected = index == _selectedIndex;
-                                      final showHeader = index == 0 ||
-                                          _filtered[index - 1].category != cmd.category;
+                                      final showHeader =
+                                          index == 0 ||
+                                          _filtered[index - 1].category !=
+                                              cmd.category;
 
                                       return Column(
                                         key: _itemKeys.putIfAbsent(
-                                            cmd.id, () => GlobalKey()),
-                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                          cmd.id,
+                                          () => GlobalKey(),
+                                        ),
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
                                           if (showHeader)
                                             Padding(
-                                              padding: const EdgeInsets.fromLTRB(
-                                                  16, 8, 16, 2),
+                                              padding:
+                                                  const EdgeInsets.fromLTRB(
+                                                    16,
+                                                    8,
+                                                    16,
+                                                    2,
+                                                  ),
                                               child: Text(
                                                 cmd.category,
                                                 style: TextStyle(
@@ -302,9 +321,12 @@ class _CommandPaletteState extends State<CommandPalette> {
                                               decoration: BoxDecoration(
                                                 color: selected
                                                     ? colorScheme.primary
-                                                        .withValues(alpha: 0.12)
+                                                          .withValues(
+                                                            alpha: 0.12,
+                                                          )
                                                     : Colors.transparent,
-                                                borderRadius: BorderRadius.circular(10),
+                                                borderRadius:
+                                                    BorderRadius.circular(10),
                                               ),
                                               child: ListTile(
                                                 dense: true,
@@ -314,9 +336,15 @@ class _CommandPaletteState extends State<CommandPalette> {
                                                   decoration: BoxDecoration(
                                                     color: selected
                                                         ? colorScheme.primary
-                                                            .withValues(alpha: 0.18)
-                                                        : colorScheme.surfaceContainer,
-                                                    borderRadius: BorderRadius.circular(8),
+                                                              .withValues(
+                                                                alpha: 0.18,
+                                                              )
+                                                        : colorScheme
+                                                              .surfaceContainer,
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          8,
+                                                        ),
                                                   ),
                                                   child: Icon(
                                                     cmd.icon,
@@ -324,7 +352,9 @@ class _CommandPaletteState extends State<CommandPalette> {
                                                     color: selected
                                                         ? colorScheme.primary
                                                         : colorScheme.onSurface
-                                                            .withValues(alpha: 0.62),
+                                                              .withValues(
+                                                                alpha: 0.62,
+                                                              ),
                                                   ),
                                                 ),
                                                 title: Text(
@@ -334,15 +364,19 @@ class _CommandPaletteState extends State<CommandPalette> {
                                                     fontWeight: selected
                                                         ? FontWeight.w600
                                                         : FontWeight.w500,
-                                                    color: colorScheme.onSurface,
+                                                    color:
+                                                        colorScheme.onSurface,
                                                   ),
                                                 ),
                                                 trailing: cmd.shortcut != null
                                                     ? _ShortcutBadge(
-                                                        shortcut: cmd.shortcut!)
+                                                        shortcut: cmd.shortcut!,
+                                                      )
                                                     : null,
                                                 onTap: () {
-                                                  Navigator.of(context).maybePop();
+                                                  Navigator.of(
+                                                    context,
+                                                  ).maybePop();
                                                   cmd.onInvoke();
                                                 },
                                               ),
@@ -378,10 +412,10 @@ class _ShortcutBadge extends StatelessWidget {
   final String shortcut;
 
   static const _macosMap = <String, String>{
-    'Ctrl': '\u{2318}',   // ⌘ Command
-    'Shift': '\u{21E7}',  // ⇧
-    'Alt': '\u{2325}',    // ⌥ Option
-    'Meta': '\u{2318}',   // ⌘
+    'Ctrl': '\u{2318}', // ⌘ Command
+    'Shift': '\u{21E7}', // ⇧
+    'Alt': '\u{2325}', // ⌥ Option
+    'Meta': '\u{2318}', // ⌘
   };
 
   @override
@@ -404,14 +438,12 @@ class _ShortcutBadge extends StatelessWidget {
                   '+',
                   style: TextStyle(
                     fontSize: 9,
-                    color: colorScheme.onSurface.withValues(alpha: 0.30),
+                    color: colorScheme.onSurface.withValues(alpha: 0.65),
                   ),
                 ),
               ),
             _KeyCap(
-              label: isMacOS
-                  ? (_macosMap[parts[i]] ?? parts[i])
-                  : parts[i],
+              label: isMacOS ? (_macosMap[parts[i]] ?? parts[i]) : parts[i],
               colorScheme: colorScheme,
             ),
           ],
@@ -433,10 +465,7 @@ class _KeyCap extends StatelessWidget {
   Widget build(BuildContext context) {
     final isSymbol = label.length == 1;
     return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: isSymbol ? 4 : 5,
-        vertical: 1,
-      ),
+      padding: EdgeInsets.symmetric(horizontal: isSymbol ? 4 : 5, vertical: 1),
       decoration: BoxDecoration(
         color: colorScheme.surfaceContainer.withValues(alpha: 0.80),
         borderRadius: BorderRadius.circular(3),
@@ -450,7 +479,7 @@ class _KeyCap extends StatelessWidget {
         style: TextStyle(
           fontSize: isSymbol ? 11 : 10,
           fontWeight: FontWeight.w500,
-          color: colorScheme.onSurface.withValues(alpha: 0.50),
+          color: colorScheme.onSurface.withValues(alpha: 0.65),
         ),
       ),
     );

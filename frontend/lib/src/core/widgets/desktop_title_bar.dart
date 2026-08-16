@@ -2,7 +2,6 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../theme/app_theme.dart';
@@ -147,14 +146,17 @@ class _MacTitleBarLayout extends StatelessWidget {
       children: [
         // Traffic-light buttons — hit areas provide their own padding.
         _MacDot(
+          label: 'Close window',
           color: _trafficLightRed(context),
           onPressed: () => windowManager.close(),
         ),
         _MacDot(
+          label: 'Minimize window',
           color: _trafficLightOrange(context),
           onPressed: () => windowManager.minimize(),
         ),
         _MacDot(
+          label: isMaximized ? 'Restore window' : 'Maximize window',
           color: _trafficLightGreen(context),
           onPressed: onToggleMaximize,
         ),
@@ -189,14 +191,17 @@ class _WinTitleBarLayout extends StatelessWidget {
         _CommandPaletteHint(),
         // Window buttons.
         _WinButton(
+          label: 'Minimize window',
           icon: Icons.minimize,
           onPressed: () => windowManager.minimize(),
         ),
         _WinButton(
+          label: isMaximized ? 'Restore window' : 'Maximize window',
           icon: isMaximized ? Icons.filter_none : Icons.crop_square,
           onPressed: onToggleMaximize,
         ),
         _WinButton(
+          label: 'Close window',
           icon: Icons.close,
           onPressed: () => windowManager.close(),
           isClose: true,
@@ -210,25 +215,38 @@ class _WinTitleBarLayout extends StatelessWidget {
 // Shared sub-widgets
 // ═══════════════════════════════════════════════════════════════════════════════
 
-/// macOS traffic-light dot. Visual dot is 12×12px; hit area expanded to 44×44.
+/// macOS traffic-light dot with the whole title-bar cell as its hit area.
 class _MacDot extends StatelessWidget {
-  const _MacDot({required this.color, required this.onPressed});
+  const _MacDot({
+    required this.label,
+    required this.color,
+    required this.onPressed,
+  });
 
+  final String label;
   final Color color;
   final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: 44,
-      height: 44,
-      child: Center(
-        child: GestureDetector(
-          onTap: onPressed,
-          child: Container(
-            width: 12,
-            height: 12,
-            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+    return Semantics(
+      button: true,
+      label: label,
+      child: Tooltip(
+        message: label,
+        excludeFromSemantics: true,
+        child: SizedBox(
+          width: 44,
+          height: kDesktopTitleBarHeight,
+          child: InkWell(
+            onTap: onPressed,
+            child: Center(
+              child: Container(
+                width: 12,
+                height: 12,
+                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+              ),
+            ),
           ),
         ),
       ),
@@ -239,11 +257,13 @@ class _MacDot extends StatelessWidget {
 /// Windows / Linux window control button.
 class _WinButton extends StatelessWidget {
   const _WinButton({
+    required this.label,
     required this.icon,
     required this.onPressed,
     this.isClose = false,
   });
 
+  final String label;
   final IconData icon;
   final VoidCallback onPressed;
   final bool isClose;
@@ -252,21 +272,29 @@ class _WinButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
 
-    return SizedBox(
-      width: 46,
-      height: kDesktopTitleBarHeight,
-      child: InkWell(
-        onTap: onPressed,
-        hoverColor: isClose
-            ? colorScheme.error.withValues(alpha: 0.16)
-            : colorScheme.onSurface.withValues(alpha: 0.06),
-        child: Center(
-          child: Icon(
-            icon,
-            size: 16,
-            color: isClose
-                ? colorScheme.onSurface
-                : colorScheme.onSurface.withValues(alpha: 0.62),
+    return Semantics(
+      button: true,
+      label: label,
+      child: Tooltip(
+        message: label,
+        excludeFromSemantics: true,
+        child: SizedBox(
+          width: 46,
+          height: kDesktopTitleBarHeight,
+          child: InkWell(
+            onTap: onPressed,
+            hoverColor: isClose
+                ? colorScheme.error.withValues(alpha: 0.16)
+                : colorScheme.onSurface.withValues(alpha: 0.06),
+            child: Center(
+              child: Icon(
+                icon,
+                size: 16,
+                color: isClose
+                    ? colorScheme.onSurface
+                    : colorScheme.onSurface.withValues(alpha: 0.72),
+              ),
+            ),
           ),
         ),
       ),
@@ -306,8 +334,8 @@ class _AppBranding extends StatelessWidget {
         const SizedBox(width: 8),
         Text(
           'SYNCTER',
-          style: GoogleFonts.getFont(
-            'Syne',
+          style: TextStyle(
+            fontFamily: 'Inter',
             fontSize: 13,
             fontWeight: FontWeight.w500,
             letterSpacing: 1.04,
@@ -385,7 +413,7 @@ class _CommandPaletteHint extends StatelessWidget {
             Icon(
               Icons.search_rounded,
               size: 11,
-              color: colorScheme.onSurface.withValues(alpha: 0.45),
+              color: colorScheme.onSurface.withValues(alpha: 0.65),
             ),
             const SizedBox(width: 3),
             Text(
@@ -393,7 +421,7 @@ class _CommandPaletteHint extends StatelessWidget {
               style: TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w500,
-                color: colorScheme.onSurface.withValues(alpha: 0.45),
+                color: colorScheme.onSurface.withValues(alpha: 0.65),
               ),
             ),
           ],

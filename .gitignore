@@ -10,6 +10,7 @@ go/*.h
 # Keep go.mod, go.sum, and source; ignore generated C headers produced by build
 go/librestic_ffi.h
 go/library.h
+.platform-integration-tmp.*
 
 # ─── Large binary files that exceed GitHub's 50MB limit ───────────────────────
 *.dylib
@@ -90,6 +91,8 @@ generated_image.png
 *.rej
 .DS_Store
 Thumbs.db
+__pycache__/
+*.pyc
 
 # ─── Embedded web assets ─────────────────────────────────────────────────────
 go/cmd/server/embedded_web/*
@@ -100,7 +103,23 @@ go/cmd/server/embedded_web/*
 # (do not track its contents here; it lives in Kallz02/restic on GitHub)
 restic-fork/
 
+# ─── Local agent tooling (never committed; canonical copies live in .github/) ─
+.agents/
+.pi/
+.opencode/
+.omo/
+.impeccable/
+frontend/.omo/
+
 # ─── Secrets / local config ───────────────────────────────────────────────────
 *.env
 .env.*
 secrets/
+**/test_bundle.dart
+.patrol.env
+frontend/patrol_test/videos/
+# Real OAuth test credentials are opt-in and must never be committed. The
+# .example.json variant ships placeholders only.
+frontend/patrol_real_oauth.json
+frontend/patrol_real_oauth.*.json
+!frontend/patrol_real_oauth.example.json

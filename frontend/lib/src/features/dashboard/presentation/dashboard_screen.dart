@@ -3,11 +3,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/transfer_formatters.dart';
+import '../../../core/widgets/app_shell.dart';
+import '../../../core/widgets/app_test_keys.dart';
+import '../../backup/presentation/backup_screen.dart';
+import '../../connections/presentation/connect_screen.dart';
+import '../../restore/presentation/restore_screen.dart';
+import '../../settings/presentation/settings_screen.dart';
 import '../application/repository_browser_controller.dart';
 import '../data/repository_config_service.dart';
 import '../domain/repository_config.dart';
-import '../../settings/presentation/settings_screen.dart';
-import '../../connections/presentation/connect_screen.dart';
 import 'repository_detail_screen.dart';
 
 class DashboardScreen extends ConsumerWidget {
@@ -44,163 +49,188 @@ class DashboardScreen extends ConsumerWidget {
       });
     });
 
-    return Scaffold(
-      body: RefreshIndicator(
-        onRefresh: () async {
-          ref.invalidate(repositoriesProvider);
-        },
-        child: CustomScrollView(
-          slivers: [
-            SliverAppBar(
-              pinned: true,
-              floating: true,
-              foregroundColor: colorScheme.onSurface,
-              backgroundColor: colorScheme.surface,
-              title: Text(
-                'Syncter',
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: colorScheme.onSurface,
-                ),
-              ),
-              actions: [
-                IconButton(
-                  tooltip: 'Add Repository',
-                  onPressed: () => Navigator.of(context)
-                      .push(
-                        MaterialPageRoute(builder: (_) => const ConnectScreen()),
-                      )
-                      .then((_) => ref.invalidate(repositoriesProvider)),
-                  icon: const Icon(Icons.add_circle_outline_rounded),
-                ),
-                IconButton(
-                  tooltip: 'Settings',
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const SettingsScreen()),
-                  ),
-                  icon: const Icon(Icons.settings_rounded),
-                ),
-              ],
-            ),
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 20, 16, 12),
-                child: Text(
+    final repositories = repositoriesAsync.asData?.value ?? const [];
+
+    return AppShell(
+      selectedDestination: AppDestination.dashboard,
+      onDestinationSelected: (destination) => _openDestination(
+        context,
+        destination,
+        repositories,
+        selectedRepositoryId,
+      ),
+      child: Scaffold(
+        body: RefreshIndicator(
+          onRefresh: () async {
+            ref.invalidate(repositoriesProvider);
+          },
+          child: CustomScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: [
+              SliverAppBar(
+                pinned: true,
+                foregroundColor: colorScheme.onSurface,
+                backgroundColor: colorScheme.surface,
+                title: Text(
                   'Repositories',
                   style: theme.textTheme.titleLarge?.copyWith(
                     fontWeight: FontWeight.w700,
+                    color: colorScheme.onSurface,
                   ),
                 ),
+                actions: [
+                  IconButton(
+                    key: AppTestKeys.addRepository,
+                    tooltip: 'Add Repository',
+                    onPressed: () => Navigator.of(context)
+                        .push(
+                          MaterialPageRoute(
+                            builder: (_) => const ConnectScreen(),
+                          ),
+                        )
+                        .then((_) => ref.invalidate(repositoriesProvider)),
+                    icon: const Icon(Icons.add_circle_outline_rounded),
+                  ),
+                  IconButton(
+                    tooltip: 'Settings',
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const SettingsScreen()),
+                    ),
+                    icon: const Icon(Icons.settings_rounded),
+                  ),
+                ],
               ),
-            ),
-            ...repositoriesAsync.when(
-              data: (repositories) {
-                if (repositories.isEmpty) {
+              ...repositoriesAsync.when(
+                data: (repositories) {
+                  if (repositories.isEmpty) {
+                    return [
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: _EmptyRepositoryState(
+                            onAddRepository: () => Navigator.of(context)
+                                .push(
+                                  MaterialPageRoute(
+                                    builder: (_) => const ConnectScreen(),
+                                  ),
+                                )
+                                .then(
+                                  (_) => ref.invalidate(repositoriesProvider),
+                                ),
+                          ),
+                        ),
+                      ),
+                    ];
+                  }
+
                   return [
                     SliverToBoxAdapter(
-                      child: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: _EmptyRepositoryState(
-                          onAddRepository: () => Navigator.of(context)
-                              .push(
-                                MaterialPageRoute(
-                                  builder: (_) => const ConnectScreen(),
+                      child: _RepositoryGrid(
+                        repositories: repositories,
+                        itemBuilder: (repository) => _RepositoryCard(
+                          repository: repository,
+                          onOpen: () async {
+                            ref
+                                .read(selectedRepositoryIdProvider.notifier)
+                                .set(repository.id);
+                            await ref
+                                .read(repositoryConfigServiceProvider)
+                                .setSelectedRepositoryId(repository.id);
+                            if (!context.mounted) return;
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => RepositoryDetailScreen(
+                                  repository: repository,
                                 ),
-                              )
-                              .then(
-                                (_) => ref.invalidate(repositoriesProvider),
                               ),
+                            );
+                          },
                         ),
                       ),
                     ),
                   ];
-                }
-
-                return [
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                    sliver: SliverList(
-                      delegate: SliverChildBuilderDelegate((context, index) {
-                        final repository = repositories[index];
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: _RepositoryCard(
-                            repository: repository,
-                            isSelected: repository.id == selectedRepositoryId,
-                            onSelected: () async {
-                              ref
-                                  .read(selectedRepositoryIdProvider.notifier)
-                                  .set(repository.id);
-                              await ref
-                                  .read(repositoryConfigServiceProvider)
-                                  .setSelectedRepositoryId(repository.id);
-                            },
-                            onOpen: () async {
-                              ref
-                                  .read(selectedRepositoryIdProvider.notifier)
-                                  .set(repository.id);
-                              await ref
-                                  .read(repositoryConfigServiceProvider)
-                                  .setSelectedRepositoryId(repository.id);
-                              if (!context.mounted) return;
-                              Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) => RepositoryDetailScreen(
-                                    repository: repository,
-                                  ),
-                                ),
-                              );
-                            },
+                },
+                loading: () => [
+                  const SliverToBoxAdapter(child: _RepositorySkeletonGrid()),
+                ],
+                error: (error, _) => [
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 720),
+                          child: _RepositoryLoadError(
+                            message: error.toString(),
                           ),
-                        );
-                      }, childCount: repositories.length),
-                    ),
-                  ),
-                ];
-              },
-              loading: () => [
-                const SliverToBoxAdapter(
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(16, 0, 16, 16),
-                    child: _RepositorySkeletonList(),
-                  ),
-                ),
-              ],
-              error: (error, _) => [
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Card(
-                      color: colorScheme.errorContainer,
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.error_outline_rounded,
-                              color: colorScheme.onErrorContainer,
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Text(
-                                'Unable to load repositories: $error',
-                                style: TextStyle(
-                                  color: colorScheme.onErrorContainer,
-                                ),
-                              ),
-                            ),
-                          ],
                         ),
                       ),
                     ),
                   ),
-                ),
-              ],
-            ),
-          ],
+                ],
+              ),
+              const SliverToBoxAdapter(child: SizedBox(height: 24)),
+            ],
+          ),
         ),
       ),
     );
+  }
+
+  void _openDestination(
+    BuildContext context,
+    AppDestination destination,
+    List<RepositoryConfig> repositories,
+    String? selectedRepositoryId,
+  ) {
+    if (destination == AppDestination.dashboard) return;
+
+    RepositoryConfig? selectedRepository;
+    for (final repository in repositories) {
+      if (repository.id == selectedRepositoryId &&
+          RepositoryCapabilities.describe(repository).isAvailable) {
+        selectedRepository = repository;
+        break;
+      }
+    }
+    selectedRepository ??= RepositoryCapabilities.firstUsableRepository(
+      repositories,
+    );
+
+    Widget? destinationScreen;
+    switch (destination) {
+      case AppDestination.dashboard:
+        return;
+      case AppDestination.backup:
+        destinationScreen = BackupScreen(repository: selectedRepository);
+        break;
+      case AppDestination.restore:
+        destinationScreen = RestoreScreen(repository: selectedRepository);
+        break;
+      case AppDestination.browse:
+        if (selectedRepository != null) {
+          destinationScreen = RepositoryDetailScreen(
+            repository: selectedRepository,
+          );
+        }
+        break;
+      case AppDestination.settings:
+        destinationScreen = const SettingsScreen();
+        break;
+    }
+
+    if (destinationScreen == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Connect an available repository to continue.'),
+        ),
+      );
+      return;
+    }
+
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => destinationScreen!));
   }
 }
 
@@ -231,16 +261,9 @@ String? _resolveRepositorySelection(
 
 class _RepositoryCard extends ConsumerWidget {
   final RepositoryConfig repository;
-  final bool isSelected;
-  final VoidCallback onSelected;
   final VoidCallback onOpen;
 
-  const _RepositoryCard({
-    required this.repository,
-    required this.isSelected,
-    required this.onSelected,
-    required this.onOpen,
-  });
+  const _RepositoryCard({required this.repository, required this.onOpen});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -250,284 +273,271 @@ class _RepositoryCard extends ConsumerWidget {
     final availability = RepositoryCapabilities.describe(repository);
     final isAvailable = availability.isAvailable;
     final isRouteCurrent = ModalRoute.of(context)?.isCurrent ?? true;
-    final statsAsync = isSelected && isRouteCurrent && isAvailable
+    final statsAsync = isRouteCurrent && isAvailable
         ? ref.watch(repositoryStatsProvider(repository))
         : null;
     final isLocal = repository.type == 'local';
+    final unavailableReason = availability.reason;
 
-    return Opacity(
-      opacity: isAvailable ? 1 : 0.74,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? colorScheme.primary.withValues(alpha: 0.10)
-              : colorScheme.surfaceContainer,
-          borderRadius: BorderRadius.circular(appTheme.cardRadius),
-          border: Border.all(
-            color: isSelected
-                ? colorScheme.primary.withValues(
-                    alpha: appTheme.strongBorderOpacity,
-                  )
-                : colorScheme.outlineVariant.withValues(
-                    alpha: appTheme.borderOpacity,
-                  ),
-          ),
-        ),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(appTheme.cardRadius),
-          onTap: isAvailable
-              ? onOpen
-              : () {
-                  final reason = availability.reason;
-                  if (reason == null || reason.isEmpty) {
-                    return;
-                  }
-                  ScaffoldMessenger.of(
-                    context,
-                  ).showSnackBar(SnackBar(content: Text(reason)));
-                },
-          child: Padding(
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 48,
-                      height: 48,
-                      decoration: BoxDecoration(
-                        color: isSelected
-                            ? colorScheme.primary.withValues(alpha: 0.18)
-                            : colorScheme.surfaceContainerHigh,
-                        borderRadius: BorderRadius.circular(
-                          appTheme.iconContainerRadius,
+    void handleTap() {
+      if (isAvailable) {
+        onOpen();
+        return;
+      }
+      if (unavailableReason == null || unavailableReason.isEmpty) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(unavailableReason)));
+    }
+
+    final semanticsLabel = isAvailable
+        ? 'Open ${repository.name}, ${availability.kindLabel}, ${repository.path}'
+        : '${repository.name}, ${availability.kindLabel}, unavailable. '
+              '${unavailableReason ?? 'Tap for availability details.'}';
+
+    return Semantics(
+      button: true,
+      excludeSemantics: true,
+      label: semanticsLabel,
+      onTap: handleTap,
+      child: Opacity(
+        opacity: isAvailable ? 1 : 0.74,
+        child: Card(
+          margin: EdgeInsets.zero,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(appTheme.cardRadius),
+            onTap: handleTap,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color: colorScheme.surfaceContainerHigh,
+                          borderRadius: BorderRadius.circular(
+                            appTheme.iconContainerRadius,
+                          ),
+                        ),
+                        child: Icon(
+                          isLocal
+                              ? Icons.storage_rounded
+                              : Icons.cloud_done_rounded,
+                          color: colorScheme.primary,
                         ),
                       ),
-                      child: Icon(
-                        isLocal
-                            ? Icons.storage_rounded
-                            : Icons.cloud_done_rounded,
-                        color: isSelected
-                            ? colorScheme.primary
-                            : colorScheme.primary,
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  repository.name,
-                                  style: theme.textTheme.titleMedium?.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                              if (isSelected)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 6,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: colorScheme.primary.withValues(
-                                      alpha: 0.16,
-                                    ),
-                                    borderRadius: BorderRadius.circular(999),
-                                  ),
-                                  child: Text(
-                                    'Selected',
-                                    style: theme.textTheme.labelSmall?.copyWith(
-                                      color: colorScheme.primary,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            availability.kindLabel,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: colorScheme.onSurface.withValues(
-                                alpha: appTheme.mutedMedium,
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              repository.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
-                          ),
-                        ],
+                            const SizedBox(height: 2),
+                            Text(
+                              availability.kindLabel,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colorScheme.onSurface.withValues(
+                                  alpha: appTheme.mutedMedium,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  repository.path,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: context.codeTextStyle(
-                    theme.textTheme.bodyMedium,
-                    color: colorScheme.onSurface.withValues(alpha: 0.76),
-                  ),
-                ),
-                if (!isAvailable && availability.reason != null) ...[
-                  const SizedBox(height: 12),
-                  Text(
-                    availability.reason!,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurface.withValues(alpha: 0.72),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 16),
-                if (statsAsync == null)
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 10,
-                    children: [
-                      _MetricChip(
-                        icon: isAvailable
-                            ? Icons.tips_and_updates_rounded
-                            : Icons.lock_outline_rounded,
-                        label: isAvailable
-                            ? 'Open to load stats'
-                            : 'Unavailable in this app',
+                      const SizedBox(width: 8),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        color: colorScheme.onSurface.withValues(
+                          alpha: appTheme.mutedMedium,
+                        ),
                       ),
                     ],
-                  )
-                else
-                  statsAsync.when(
-                    data: (stats) => Wrap(
-                      spacing: 10,
-                      runSpacing: 10,
-                      children: [
-                        _MetricChip(
-                          icon: Icons.history_rounded,
-                          label: '${stats.totalSnapshots} snapshots',
-                        ),
-                        _MetricChip(
-                          icon: Icons.schedule_rounded,
-                          label: _lastBackupLabel(stats.daysSinceLastBackup),
-                        ),
-                      ],
-                    ),
-                    loading: () => const Row(
-                      children: [
-                        Expanded(child: _MetricChipSkeleton()),
-                        SizedBox(width: 10),
-                        Expanded(child: _MetricChipSkeleton()),
-                      ],
-                    ),
-                    error: (_, _) => Text(
-                      'Repository stats unavailable',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: appTheme.danger,
-                      ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    repository.path,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.codeTextStyle(
+                      theme.textTheme.bodyMedium,
+                      color: colorScheme.onSurface.withValues(alpha: 0.76),
                     ),
                   ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    OutlinedButton(
-                      onPressed: isAvailable ? onSelected : null,
-                      child: Text(isSelected ? 'Active' : 'Use'),
+                  const Spacer(),
+                  if (!isAvailable)
+                    _RepositoryMetaItem(
+                      icon: Icons.lock_outline_rounded,
+                      label: 'Unavailable in this app',
+                    )
+                  else if (statsAsync == null)
+                    const _RepositoryMetaItem(
+                      icon: Icons.schedule_rounded,
+                      label: 'Status paused',
+                    )
+                  else
+                    statsAsync.when(
+                      data: (stats) => _RepositoryMeta(
+                        snapshots: stats.totalSnapshots,
+                        daysSinceLastBackup: stats.daysSinceLastBackup,
+                        totalSizeBytes: stats.statsLoaded
+                            ? stats.totalSizeBytes
+                            : null,
+                      ),
+                      loading: () => const _RepositoryMetaItem(
+                        icon: Icons.sync_rounded,
+                        label: 'Loading status…',
+                      ),
+                      error: (_, _) => const _RepositoryMetaItem(
+                        icon: Icons.info_outline_rounded,
+                        label: 'Status unavailable',
+                      ),
                     ),
-                    const SizedBox(width: 10),
-                    FilledButton.icon(
-                      onPressed: isAvailable ? onOpen : null,
-                      icon: const Icon(Icons.arrow_forward_rounded),
-                      label: Text(isAvailable ? 'Open' : 'Unavailable'),
-                    ),
-                  ],
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
       ),
     );
   }
+}
 
-  String _lastBackupLabel(int? days) {
-    if (days == null || days < 0) return 'No backups yet';
-    if (days == 0) return 'Backed up today';
-    if (days == 1) return 'Backed up yesterday';
-    return 'Backed up $days days ago';
+class _RepositoryGrid extends StatelessWidget {
+  const _RepositoryGrid({
+    required this.repositories,
+    required this.itemBuilder,
+  });
+
+  final List<RepositoryConfig> repositories;
+  final Widget Function(RepositoryConfig repository) itemBuilder;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1120),
+        child: GridView.builder(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+            maxCrossAxisExtent: 420,
+            mainAxisExtent: 196,
+            crossAxisSpacing: 12,
+            mainAxisSpacing: 12,
+          ),
+          itemCount: repositories.length,
+          itemBuilder: (context, index) => itemBuilder(repositories[index]),
+        ),
+      ),
+    );
   }
 }
 
-class _MetricChip extends StatelessWidget {
+class _RepositoryMeta extends StatelessWidget {
+  const _RepositoryMeta({
+    required this.snapshots,
+    required this.daysSinceLastBackup,
+    required this.totalSizeBytes,
+  });
+
+  final int snapshots;
+  final int daysSinceLastBackup;
+  final int? totalSizeBytes;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: 14,
+      runSpacing: 6,
+      children: [
+        _RepositoryMetaItem(
+          icon: Icons.history_rounded,
+          label: '$snapshots ${snapshots == 1 ? 'snapshot' : 'snapshots'}',
+        ),
+        _RepositoryMetaItem(
+          icon: Icons.schedule_rounded,
+          label: _lastBackupLabel(daysSinceLastBackup),
+        ),
+        if (totalSizeBytes != null)
+          _RepositoryMetaItem(
+            icon: Icons.storage_outlined,
+            label: TransferFormatters.formatBytes(totalSizeBytes!),
+          ),
+      ],
+    );
+  }
+}
+
+class _RepositoryMetaItem extends StatelessWidget {
+  const _RepositoryMetaItem({required this.icon, required this.label});
+
   final IconData icon;
   final String label;
-
-  const _MetricChip({required this.icon, required this.label});
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final appTheme = context.appTheme;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: colorScheme.surfaceContainer,
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 24,
-            height: 24,
-            decoration: BoxDecoration(
-              color: colorScheme.primary.withValues(
-                alpha: appTheme.iconContainerOpacity,
-              ),
-              borderRadius: BorderRadius.circular(
-                appTheme.iconContainerRadius - 6,
-              ),
-            ),
-            child: Icon(icon, size: 14, color: colorScheme.primary),
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
+          icon,
+          size: 15,
+          color: colorScheme.onSurface.withValues(alpha: appTheme.mutedMedium),
+        ),
+        const SizedBox(width: 5),
+        Text(
+          label,
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            color: colorScheme.onSurface.withValues(alpha: appTheme.mutedHigh),
           ),
-          const SizedBox(width: 8),
-          Text(label),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
 
-class _MetricChipSkeleton extends StatelessWidget {
-  const _MetricChipSkeleton();
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Container(
-      height: 40,
-      decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(14),
-      ),
-    );
-  }
+String _lastBackupLabel(int? days) {
+  if (days == null || days < 0) return 'No backups yet';
+  if (days == 0) return 'Today';
+  if (days == 1) return 'Yesterday';
+  return '${days}d ago';
 }
 
-class _RepositorySkeletonList extends StatelessWidget {
-  const _RepositorySkeletonList();
+class _RepositorySkeletonGrid extends StatelessWidget {
+  const _RepositorySkeletonGrid();
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      children: List.generate(
-        3,
-        (index) => const Padding(
-          padding: EdgeInsets.only(bottom: 12),
-          child: _RepositorySkeletonCard(),
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1120),
+        child: GridView.builder(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+            maxCrossAxisExtent: 420,
+            mainAxisExtent: 196,
+            crossAxisSpacing: 12,
+            mainAxisSpacing: 12,
+          ),
+          itemCount: 3,
+          itemBuilder: (context, index) => const _RepositorySkeletonCard(),
         ),
       ),
     );
@@ -541,11 +551,35 @@ class _RepositorySkeletonCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     return Container(
-      height: 210,
       decoration: BoxDecoration(
         color: colorScheme.surfaceContainer,
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(context.appTheme.cardRadius),
       ),
+    );
+  }
+}
+
+class _RepositoryLoadError extends StatelessWidget {
+  const _RepositoryLoadError({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    final appTheme = context.appTheme;
+    final colorScheme = Theme.of(context).colorScheme;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(Icons.error_outline_rounded, color: appTheme.danger),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(
+            'Unable to load repositories. Pull to refresh.\n$message',
+            style: TextStyle(color: colorScheme.onSurface),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -560,16 +594,12 @@ class _EmptyRepositoryState extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final appTheme = context.appTheme;
     return Container(
-      padding: const EdgeInsets.all(28),
-      decoration: BoxDecoration(
-        color: colorScheme.surfaceContainer,
-        borderRadius: BorderRadius.circular(24),
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 56),
       child: Column(
         children: [
           Icon(
             Icons.folder_off_rounded,
-            size: 60,
+            size: 48,
             color: colorScheme.onSurface.withValues(alpha: 0.35),
           ),
           const SizedBox(height: 16),

@@ -123,9 +123,15 @@ func providerOAuthSpecFor(provider string) (oauthProviderSpec, error) {
 	switch provider {
 	case "google":
 		return oauthProviderSpec{
-			AuthEndpoint:  "https://accounts.google.com/o/oauth2/v2/auth",
-			TokenEndpoint: "https://oauth2.googleapis.com/token",
-			Scopes:        "https://www.googleapis.com/auth/drive",
+			AuthEndpoint: oauthEndpointFromEnv(
+				"GOOGLE_OAUTH_AUTH_ENDPOINT",
+				"https://accounts.google.com/o/oauth2/v2/auth",
+			),
+			TokenEndpoint: oauthEndpointFromEnv(
+				"GOOGLE_OAUTH_TOKEN_ENDPOINT",
+				"https://oauth2.googleapis.com/token",
+			),
+			Scopes: "https://www.googleapis.com/auth/drive",
 			ExtraParams: map[string]string{
 				"access_type": "offline",
 				"prompt":      "consent",
@@ -133,14 +139,26 @@ func providerOAuthSpecFor(provider string) (oauthProviderSpec, error) {
 		}, nil
 	case "onedrive":
 		return oauthProviderSpec{
-			AuthEndpoint:  "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
-			TokenEndpoint: "https://login.microsoftonline.com/common/oauth2/v2.0/token",
-			Scopes:        "Files.ReadWrite offline_access User.Read",
+			AuthEndpoint: oauthEndpointFromEnv(
+				"ONEDRIVE_OAUTH_AUTH_ENDPOINT",
+				"https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+			),
+			TokenEndpoint: oauthEndpointFromEnv(
+				"ONEDRIVE_OAUTH_TOKEN_ENDPOINT",
+				"https://login.microsoftonline.com/common/oauth2/v2.0/token",
+			),
+			Scopes: "Files.ReadWrite offline_access User.Read",
 		}, nil
 	case "dropbox":
 		return oauthProviderSpec{
-			AuthEndpoint:  "https://www.dropbox.com/oauth2/authorize",
-			TokenEndpoint: "https://api.dropboxapi.com/oauth2/token",
+			AuthEndpoint: oauthEndpointFromEnv(
+				"DROPBOX_OAUTH_AUTH_ENDPOINT",
+				"https://www.dropbox.com/oauth2/authorize",
+			),
+			TokenEndpoint: oauthEndpointFromEnv(
+				"DROPBOX_OAUTH_TOKEN_ENDPOINT",
+				"https://api.dropboxapi.com/oauth2/token",
+			),
 			Scopes: "account_info.read files.metadata.read files.metadata.write " +
 				"files.content.read files.content.write sharing.read sharing.write",
 			ExtraParams: map[string]string{
@@ -151,6 +169,13 @@ func providerOAuthSpecFor(provider string) (oauthProviderSpec, error) {
 	default:
 		return oauthProviderSpec{}, fmt.Errorf("unsupported oauth provider: %s", provider)
 	}
+}
+
+func oauthEndpointFromEnv(key, fallback string) string {
+	if value := strings.TrimSpace(os.Getenv(key)); value != "" {
+		return value
+	}
+	return fallback
 }
 
 func (s *SyncServer) managedOAuthAppCredentials(provider string) (oauthAppCredentials, error) {
@@ -258,7 +283,11 @@ func buildOAuthAuthorizationURL(
 		return "", err
 	}
 
-	params := url.Values{}
+	authURL, err := url.Parse(spec.AuthEndpoint)
+	if err != nil {
+		return "", err
+	}
+	params := authURL.Query()
 	params.Set("client_id", credentials.ClientID)
 	params.Set("response_type", "code")
 	params.Set("redirect_uri", redirectURI)
@@ -270,10 +299,6 @@ func buildOAuthAuthorizationURL(
 		params.Set(key, value)
 	}
 
-	authURL, err := url.Parse(spec.AuthEndpoint)
-	if err != nil {
-		return "", err
-	}
 	authURL.RawQuery = params.Encode()
 	return authURL.String(), nil
 }

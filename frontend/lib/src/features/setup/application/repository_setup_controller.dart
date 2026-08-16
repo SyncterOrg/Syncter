@@ -6,15 +6,13 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/ffi/repository.dart';
-import '../../../core/ffi/selected_repository_session.dart';
 import '../../auth/data/sync_client_service.dart';
+import '../../connections/domain/connection.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../../settings/data/sync_preferences_service.dart';
-import '../../setup/data/oauth_service.dart';
-import '../../connections/data/connection_service.dart';
-import '../../connections/domain/connection.dart';
-import '../application/oauth_controller.dart' show CloudFolder;
+import '../data/cloud_folder_repository.dart';
+import '../domain/cloud_folder.dart';
 
 part 'repository_setup_controller.g.dart';
 
@@ -78,10 +76,6 @@ class RepositorySetupController extends _$RepositorySetupController {
     debugPrint('[RepositorySetupController] $message');
   }
 
-  Connection _connectionFromState() {
-    throw StateError('Use setup() to provide a connection first.');
-  }
-
   Connection? _cachedConnection;
 
   @override
@@ -89,40 +83,14 @@ class RepositorySetupController extends _$RepositorySetupController {
     return const AsyncData(RepoSetupProgressState.idle());
   }
 
-  Future<T> _runWithCloudSession<T>(
-    Future<T> Function(String accessToken, Connection connection) action,
-  ) async {
-    final connection = _cachedConnection;
-    if (connection == null) throw StateError('No connection set up.');
-    final decoded = jsonDecode(connection.rcloneConfig) as Map<String, dynamic>;
-    final tokenDataStr = decoded['token'] as String?;
-    if (tokenDataStr == null || tokenDataStr.isEmpty) {
-      throw Exception('No tokens in connection config.');
-    }
-    final tokenData = jsonDecode(tokenDataStr) as Map<String, dynamic>;
-    final accessToken = tokenData['access_token'] as String?;
-    if (accessToken == null || accessToken.isEmpty) {
-      throw Exception('No access token in connection.');
-    }
-    return action(accessToken, connection);
-  }
-
-  Future<void> _runWithPendingCloudSession<T>(
-    Future<T> Function(String accessToken) action,
-  ) async {
-    final connection = _cachedConnection;
-    if (connection == null) throw StateError('No connection set up.');
-    final decoded = jsonDecode(connection.rcloneConfig) as Map<String, dynamic>;
-    final tokenDataStr = decoded['token'] as String?;
-    if (tokenDataStr == null || tokenDataStr.isEmpty) {
-      throw Exception('No tokens in connection config.');
-    }
-    final tokenData = jsonDecode(tokenDataStr) as Map<String, dynamic>;
-    final accessToken = tokenData['access_token'] as String?;
-    if (accessToken == null || accessToken.isEmpty) {
-      throw Exception('No access token in connection.');
-    }
-    await action(accessToken);
+  void cancel() {
+    _cachedConnection = null;
+    _pendingConnectionId = null;
+    _pendingPassword = null;
+    _pendingPath = null;
+    _pendingRcloneConfig = null;
+    _pendingFolders = [];
+    state = const AsyncData(RepoSetupProgressState.idle());
   }
 
   // --------------------------------------------------------------------------
@@ -136,12 +104,12 @@ class RepositorySetupController extends _$RepositorySetupController {
     _cachedConnection = connection;
     _pendingConnectionId = connection.id;
     _pendingPassword = password;
-    _pendingRcloneConfig = jsonDecode(connection.rcloneConfig)
-            .cast<String, dynamic>()
-            .map((k, v) => MapEntry(k, v.toString()));
+    _pendingRcloneConfig = _decodeRcloneConfig(connection.rcloneConfig);
 
     final provider = connection.provider;
-    if (provider != 'google' && provider != 'onedrive' && provider != 'dropbox') {
+    if (provider != 'google' &&
+        provider != 'onedrive' &&
+        provider != 'dropbox') {
       return;
     }
 
@@ -152,22 +120,15 @@ class RepositorySetupController extends _$RepositorySetupController {
     );
 
     try {
-      final service = ref.read(oAuthServiceProvider);
-      final decoded = jsonDecode(connection.rcloneConfig) as Map<String, dynamic>;
+      final decoded =
+          jsonDecode(connection.rcloneConfig) as Map<String, dynamic>;
       final tokenDataStr = decoded['token'] as String?;
-      final tokenData = jsonDecode(tokenDataStr ?? '{}') as Map<String, dynamic>;
+      final tokenData =
+          jsonDecode(tokenDataStr ?? '{}') as Map<String, dynamic>;
       final accessToken = tokenData['access_token'] as String;
 
-      List<CloudFolder> folders;
-      if (provider == 'google') {
-        folders = await service.listGoogleDriveFolders(accessToken);
-      } else if (provider == 'onedrive') {
-        folders = await service.listOneDriveFolders(accessToken);
-      } else if (provider == 'dropbox') {
-        folders = await service.listDropboxFolders(accessToken);
-      } else {
-        folders = [];
-      }
+      final repository = ref.read(cloudFolderRepositoryProvider(provider));
+      final folders = await repository.listFolders(accessToken: accessToken);
 
       _pendingFolders = folders;
       _log('Fetched ${folders.length} folders for provider=$provider');
@@ -187,10 +148,16 @@ class RepositorySetupController extends _$RepositorySetupController {
 
   String get pendingRepoName => _pendingPath ?? 'restic-backups';
 
-  Future<void> selectFolder(String? parentId) async {
-    _log('selectFolder parentId=$parentId');
+  /// Select a folder by its provider-neutral path.
+  ///
+  /// The picker only needs to pass [CloudFolder.path] back to this
+  /// controller. Provider API identifiers stay inside the folder adapter, so
+  /// a Google Drive/OneDrive display path can never accidentally be sent to
+  /// rclone as an opaque API id.
+  Future<void> selectFolder(String? parentPath) async {
+    _log('selectFolder parentPath=$parentPath');
     try {
-      await _completeFolderSelection(parentId);
+      await _completeFolderSelection(parentPath);
     } catch (e, st) {
       _log('selectFolder failed error=$e');
       _showFolderPicker(
@@ -216,31 +183,30 @@ class RepositorySetupController extends _$RepositorySetupController {
 
     final provider = connection.provider;
     _log('createFolder name=$normalizedName provider=$provider');
-    _showFolderPicker(
-      detail: 'Creating "$normalizedName".',
-      isBusy: true,
-    );
+    _showFolderPicker(detail: 'Creating "$normalizedName".', isBusy: true);
 
     try {
-      final service = ref.read(oAuthServiceProvider);
-      final decoded = jsonDecode(connection.rcloneConfig) as Map<String, dynamic>;
+      final decoded =
+          jsonDecode(connection.rcloneConfig) as Map<String, dynamic>;
       final tokenDataStr = decoded['token'] as String?;
-      final tokenData = jsonDecode(tokenDataStr ?? '{}') as Map<String, dynamic>;
+      final tokenData =
+          jsonDecode(tokenDataStr ?? '{}') as Map<String, dynamic>;
       final accessToken = tokenData['access_token'] as String;
 
-      final folder = switch (provider) {
-        'google' => await service.createGoogleDriveFolder(accessToken, normalizedName),
-        'onedrive' => await service.createOneDriveFolder(accessToken, normalizedName),
-        'dropbox' => await service.createDropboxFolder(accessToken, normalizedName),
-        _ => throw StateError('Folder creation not supported for provider: $provider'),
-      };
+      final repository = ref.read(cloudFolderRepositoryProvider(provider));
+      final folder = await repository.createFolder(
+        accessToken: accessToken,
+        name: normalizedName,
+      );
 
       _pendingFolders = [..._pendingFolders, folder]
-        ..sort((left, right) =>
-            left.name.toLowerCase().compareTo(right.name.toLowerCase()));
+        ..sort(
+          (left, right) =>
+              left.name.toLowerCase().compareTo(right.name.toLowerCase()),
+        );
       _log('Created folder id=${folder.id} name=${folder.name}');
 
-      await _completeFolderSelection(folder.id);
+      await _completeFolderSelection(folder.path);
     } catch (e, st) {
       _log('createFolder failed error=$e');
       _showFolderPicker(actionError: _describeError(e));
@@ -261,9 +227,7 @@ class RepositorySetupController extends _$RepositorySetupController {
     _pendingConnectionId = connection.id;
     _pendingPassword = password;
     _pendingPath = path;
-    _pendingRcloneConfig = jsonDecode(connection.rcloneConfig)
-            .cast<String, dynamic>()
-            .map((k, v) => MapEntry(k, v.toString()));
+    _pendingRcloneConfig = _decodeRcloneConfig(connection.rcloneConfig);
 
     return _registerRemote(_pendingRcloneConfig!);
   }
@@ -272,7 +236,7 @@ class RepositorySetupController extends _$RepositorySetupController {
   // Internal: folder selection completion
   // --------------------------------------------------------------------------
 
-  Future<void> _completeFolderSelection(String? parentId) async {
+  Future<void> _completeFolderSelection(String? parentPath) async {
     _showFolderPicker(
       detail: 'Connecting and preparing the repository.',
       isBusy: true,
@@ -285,7 +249,9 @@ class RepositorySetupController extends _$RepositorySetupController {
     final provider = connection.provider;
     final password = _pendingPassword!;
     final repoName = _pendingPath ?? 'restic-backups';
-    final effectivePath = parentId != null ? '$parentId/$repoName' : repoName;
+    final effectivePath = parentPath != null
+        ? CloudFolder.joinPath(parentPath, repoName)
+        : repoName;
     final remoteName =
         '${provider}_${const Uuid().v4().replaceAll('-', '').substring(0, 8)}';
 
@@ -394,7 +360,9 @@ class RepositorySetupController extends _$RepositorySetupController {
     } catch (error) {
       if (!_isExistingRepositoryError(error)) rethrow;
 
-      _log('Repository already exists; validating credentials remoteName=$remoteName path=$path');
+      _log(
+        'Repository already exists; validating credentials remoteName=$remoteName path=$path',
+      );
       await repository.connect(remoteName, path);
       await repository.check(password);
       _log('Existing repository connected successfully remoteName=$remoteName');
@@ -458,9 +426,11 @@ class RepositorySetupController extends _$RepositorySetupController {
         final connection = _cachedConnection;
         if (connection == null) return;
 
-        final decoded = jsonDecode(connection.rcloneConfig) as Map<String, dynamic>;
+        final decoded =
+            jsonDecode(connection.rcloneConfig) as Map<String, dynamic>;
         final tokenDataStr = decoded['token'] as String?;
-        final tokenData = jsonDecode(tokenDataStr ?? '{}') as Map<String, dynamic>;
+        final tokenData =
+            jsonDecode(tokenDataStr ?? '{}') as Map<String, dynamic>;
         final accessToken = tokenData['access_token'] as String? ?? '';
 
         await syncService.storeOAuthCredentials(
@@ -475,7 +445,9 @@ class RepositorySetupController extends _$RepositorySetupController {
           repositoryPassword: repository.password,
         );
       } catch (e) {
-        debugPrint('[RepositorySetupController] sync mirror failed (ignored): $e');
+        debugPrint(
+          '[RepositorySetupController] sync mirror failed (ignored): $e',
+        );
       }
     });
   }
@@ -501,7 +473,9 @@ class RepositorySetupController extends _$RepositorySetupController {
   bool _isExistingRepositoryError(Object error) {
     return error is FfiException &&
         error.code == 'INIT_ERROR' &&
-        error.message.toLowerCase().contains('repository already contains keys');
+        error.message.toLowerCase().contains(
+          'repository already contains keys',
+        );
   }
 
   String _describeError(Object error) {
@@ -549,4 +523,21 @@ class RepositorySetupController extends _$RepositorySetupController {
         return 0;
     }
   }
+}
+
+Map<String, String> _decodeRcloneConfig(String encoded) {
+  final decoded = jsonDecode(encoded);
+  if (decoded is! Map) {
+    throw const FormatException('Saved rclone config must be a JSON object');
+  }
+
+  final result = <String, String>{};
+  for (final entry in decoded.entries) {
+    final key = entry.key;
+    if (key is! String) {
+      throw const FormatException('Saved rclone config keys must be strings');
+    }
+    result[key] = entry.value.toString();
+  }
+  return result;
 }
