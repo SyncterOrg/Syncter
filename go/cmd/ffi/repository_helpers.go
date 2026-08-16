@@ -119,9 +119,9 @@ func (p *extractProgressPrinter) Finish(state client_adapter.RestoreState, _ tim
 }
 
 // progress.Printer methods (embedded in RestoreProgressPrinter)
-func (p *extractProgressPrinter) NewCounter(_ string) *client_adapter.ProgressCounter { return nil }
-func (p *extractProgressPrinter) NewCounterTerminalOnly(_ string) *client_adapter.ProgressCounter {
-	return nil
+func (p *extractProgressPrinter) NewCounter(_ string) client_adapter.ProgressCounter { return client_adapter.NoopCounter }
+func (p *extractProgressPrinter) NewCounterTerminalOnly(_ string) client_adapter.ProgressCounter {
+	return client_adapter.NoopCounter
 }
 func (p *extractProgressPrinter) E(_ string, _ ...interface{})  {}
 func (p *extractProgressPrinter) S(_ string, _ ...interface{})  {}

@@ -793,12 +793,12 @@ func (printer *embeddedLocalExtractProgressPrinter) Finish(state client_adapter.
 	setEmbeddedLocalExtractProgressInactive()
 }
 
-func (printer *embeddedLocalExtractProgressPrinter) NewCounter(_ string) *client_adapter.ProgressCounter {
-	return nil
+func (printer *embeddedLocalExtractProgressPrinter) NewCounter(_ string) client_adapter.ProgressCounter {
+	return client_adapter.NoopCounter
 }
 
-func (printer *embeddedLocalExtractProgressPrinter) NewCounterTerminalOnly(_ string) *client_adapter.ProgressCounter {
-	return nil
+func (printer *embeddedLocalExtractProgressPrinter) NewCounterTerminalOnly(_ string) client_adapter.ProgressCounter {
+	return client_adapter.NoopCounter
 }
 
 func (printer *embeddedLocalExtractProgressPrinter) E(_ string, _ ...interface{})  {}
@@ -1066,15 +1066,15 @@ func runEmbeddedLocalBackup(ctx context.Context, path string, req embeddedLocalB
 		warningMu.Unlock()
 		return nil
 	}
-	archiver.CompleteItem = func(_ string, _ *client_adapter.Node, current *client_adapter.Node, _ client_adapter.ItemStats, _ time.Duration) {
-		if current == nil || current.Type != "file" {
-			return
+	archiver.CompleteItem = func(_ string, action client_adapter.ItemAction, s client_adapter.ItemStats, _ time.Duration) {
+		switch action {
+		case client_adapter.ActionFileNew, client_adapter.ActionFileUnchanged, client_adapter.ActionFileModified:
+			mutateEmbeddedLocalBackupProgress(func(progress *embeddedLocalBackupProgressState) {
+				progress.Phase = "archiving"
+				progress.FilesDone++
+				progress.BytesDone += s.DataSize
+			})
 		}
-		mutateEmbeddedLocalBackupProgress(func(progress *embeddedLocalBackupProgressState) {
-			progress.Phase = "archiving"
-			progress.FilesDone++
-			progress.BytesDone += current.Size
-		})
 	}
 
 	var parentSnapshot *client_adapter.Snapshot
@@ -1270,7 +1270,7 @@ func pruneEmbeddedLocalRepository(ctx context.Context, path, password, _ string)
 	printer := client_adapter.NewNoopPrinter()
 	plan, err := client_adapter.PlanPrune(ctx, options, repo, func(ctx context.Context, repository client_adapter.RepositoryInterface, usedBlobs client_adapter.FindBlobSet) error {
 		var snapshots []client_adapter.ID
-		err := repository.List(ctx, client_adapter.SnapshotFile, func(id client_adapter.ID, _ int64) error {
+		err := repository.List(ctx, client_adapter.ResticFileType(client_adapter.SnapshotFile), func(id client_adapter.ID, _ int64) error {
 			snapshots = append(snapshots, id)
 			return nil
 		})

@@ -542,15 +542,15 @@ func runBrowserBackup(req backupRequest, session *browserUploadSession) string {
 		warningMu.Unlock()
 		return nil
 	}
-	archiver.CompleteItem = func(item string, previous, current *client_adapter.Node, stats client_adapter.ItemStats, d time.Duration) {
-		if current == nil || current.Type != client_adapter.NodeTypeFile {
-			return
+	archiver.CompleteItem = func(item string, action client_adapter.ItemAction, stats client_adapter.ItemStats, d time.Duration) {
+		switch action {
+		case client_adapter.ActionFileNew, client_adapter.ActionFileUnchanged, client_adapter.ActionFileModified:
+			mutateBackupProgress(func(progress *backupProgressState) {
+				progress.Phase = "archiving"
+				progress.FilesDone++
+				progress.BytesDone += stats.DataSize
+			})
 		}
-		mutateBackupProgress(func(progress *backupProgressState) {
-			progress.Phase = "archiving"
-			progress.FilesDone++
-			progress.BytesDone += current.Size
-		})
 	}
 
 	var parentSnapshot *client_adapter.Snapshot

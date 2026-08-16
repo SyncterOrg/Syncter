@@ -20,8 +20,8 @@ import (
 )
 
 type selectedPackedBlob struct {
-	index int
-	blob  client_adapter.PackedBlob
+	index  int
+	handle client_adapter.BlobHandle
 }
 
 type archiveSelection struct {
@@ -37,12 +37,12 @@ func loadFileContentByPack(ctx context.Context, repo *client_adapter.Repository,
 
 	selectedByPack := make(map[client_adapter.ID][]selectedPackedBlob)
 	for index, blobID := range contentIDs {
-		candidates := repo.LookupBlob(client_adapter.DataBlob, blobID)
+		candidates := repo.LookupBlob(client_adapter.BlobHandle{Type: client_adapter.DataBlob, ID: blobID})
 		if len(candidates) == 0 {
 			return nil, fmt.Errorf("load blob %s: not found in index", blobID)
 		}
 		selected := candidates[0]
-		selectedByPack[selected.PackID] = append(selectedByPack[selected.PackID], selectedPackedBlob{index: index, blob: selected})
+		selectedByPack[selected.PackID()] = append(selectedByPack[selected.PackID()], selectedPackedBlob{index: index, handle: selected.Handle()})
 	}
 
 	results := make([][]byte, len(contentIDs))
@@ -73,11 +73,11 @@ func loadFileContentByPack(ctx context.Context, repo *client_adapter.Repository,
 			sem <- struct{}{}
 			defer func() { <-sem }()
 
-			blobs := make([]client_adapter.Blob, 0, len(selections))
+			blobs := make([]client_adapter.BlobHandle, 0, len(selections))
 			queueByID := make(map[string][]int, len(selections))
 			for _, selection := range selections {
-				blobs = append(blobs, selection.blob.Blob)
-				key := selection.blob.ID.String()
+				blobs = append(blobs, selection.handle)
+				key := selection.handle.ID.String()
 				queueByID[key] = append(queueByID[key], selection.index)
 			}
 

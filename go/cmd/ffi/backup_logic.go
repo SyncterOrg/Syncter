@@ -284,15 +284,15 @@ func runBackup(req backupRequest) *C.char {
 		warningMu.Unlock()
 		return nil
 	}
-	arch.CompleteItem = func(item string, previous, current *client_adapter.Node, s client_adapter.ItemStats, d time.Duration) {
-		if current == nil || current.Type != "file" {
-			return
+	arch.CompleteItem = func(item string, action client_adapter.ItemAction, s client_adapter.ItemStats, d time.Duration) {
+		switch action {
+		case client_adapter.ActionFileNew, client_adapter.ActionFileUnchanged, client_adapter.ActionFileModified:
+			mutateBackupProgress(func(progress *backupProgressState) {
+				progress.Phase = "archiving"
+				progress.FilesDone++
+				progress.BytesDone += s.DataSize
+			})
 		}
-		mutateBackupProgress(func(progress *backupProgressState) {
-			progress.Phase = "archiving"
-			progress.FilesDone++
-			progress.BytesDone += current.Size
-		})
 	}
 
 	var parentSnapshot *client_adapter.Snapshot

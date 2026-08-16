@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/restic/restic/pkg/client_adapter"
+		"github.com/restic/restic/pkg/client_adapter"
 )
 
 //export ResticPrune
@@ -72,7 +72,7 @@ func ResticPrune(password *C.char, unusedPercent *C.char) *C.char {
 	plan, err := client_adapter.PlanPrune(ctx, opts, repo, func(ctx context.Context, repo client_adapter.RepositoryInterface, usedBlobs client_adapter.FindBlobSet) error {
 		// 1. List Snapshots
 		var snapshots []client_adapter.ID
-		err := repo.List(ctx, client_adapter.SnapshotFile, func(id client_adapter.ID, size int64) error {
+		err := repo.List(ctx, client_adapter.ResticFileType(client_adapter.SnapshotFile), func(id client_adapter.ID, size int64) error {
 			snapshots = append(snapshots, id)
 			return nil
 		})
