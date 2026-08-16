@@ -1,0 +1,4 @@
+[submodule "restic-fork"]
+	path = restic-fork
+	url = git@github.com:SyncterOrg/restic.git
+	branch = expose-internals
