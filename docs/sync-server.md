@@ -104,3 +104,35 @@ https://api.syncter.com/
 
 The native app continues to use `syncter://oauth/callback` (OneDrive) and
 `http://localhost:<port>/oauth/callback` (Google/Dropbox loopback).
+
+### Embedded web build requirements (web UI)
+
+The web UI served at `https://api.syncter.com/` is the Flutter `web_embedded`
+build compiled into the Go binary. Three things are required for it to render
+in production:
+
+1. **Same-origin server URL** — the embedded build defaults to the same origin
+   at runtime (`sync_client_service.dart` resolves `Uri.base.origin` for the
+   embedded variant), so no `SYNC_SERVER_URL` dart-define is needed. Passing
+   `--dart-define=SYNC_SERVER_URL=https://api.syncter.com` is also fine.
+2. **Local CanvasKit** — Flutter's default CDN canvaskit (`gstatic.com`) is
+   blocked/slow in some environments and the app hangs on a spinner. Build with
+   `--dart-define=FLUTTER_WEB_CANVASKIT_URL=https://api.syncter.com/canvaskit/`
+   AND patch the generated `flutter_bootstrap.js` to pass it via the loader
+   config, because the engine reads it from `load({config: {canvasKitBaseUrl}})`:
+   ```js
+   _flutter.loader.load({
+     config: { canvasKitBaseUrl: "https://api.syncter.com/canvaskit/" },
+     serviceWorkerSettings: { ... }
+   });
+   ```
+3. **Official drift worker** — `frontend/web/drift_worker.dart.js` must be the
+   prebuilt `drift_worker.js` from the matching drift release
+   (`github.com/simolus3/drift/releases/download/drift-2.31.0/drift_worker.js`).
+   A stale worker (built against an older drift) crashes on startup, leaving the
+   app stuck on the DB-open spinner. Do **not** regenerate it with
+   `dart compile js` — the hand-compiled output is incompatible.
+
+Also set `Cache-Control: no-cache` on embedded web responses (done in
+`web_embedded.go`) so browsers revalidate and pick up new deploys instead of
+heuristic-caching Flutter's unhashed entrypoint names.
