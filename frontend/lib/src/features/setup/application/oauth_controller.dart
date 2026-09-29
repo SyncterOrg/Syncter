@@ -10,6 +10,7 @@ import 'package:uuid/uuid.dart';
 import '../../../core/oauth/oauth_constants.dart';
 import '../../../core/oauth/oauth_loopback_server.dart';
 import '../../../core/ffi/repository.dart';
+import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/ffi/selected_repository_session.dart';
 import '../../auth/data/sync_client_service.dart';
 import '../../dashboard/data/repository_config_service.dart';
@@ -1388,10 +1389,8 @@ class OAuthController extends _$OAuthController {
   }
 
   String _describeError(Object error) {
-    if (error is FfiException) {
-      return error.message;
-    }
-    return error.toString();
+    // UI-bound: friendly copy only. Raw restic/FFI detail stays in logs.
+    return uiErrorMessage(error);
   }
 
   int _currentStageFor(OAuthStep step, String provider) {

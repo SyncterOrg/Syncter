@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/accessible_modal.dart';
 import '../../../core/widgets/app_test_keys.dart';
 import '../../connections/domain/connection.dart';
@@ -301,7 +302,7 @@ class _RepositoryCreateScreenState
       setState(() => _isLoading = false);
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text(error.toString())));
+      ).showSnackBar(SnackBar(content: Text(uiErrorMessage(error))));
     }
   }
 }

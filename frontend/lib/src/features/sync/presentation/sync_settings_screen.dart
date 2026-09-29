@@ -68,12 +68,12 @@ class SyncSettingsScreen extends ConsumerWidget {
 
   Widget _jobTile(SyncJob job, ColorScheme colorScheme) {
     final statusColor = switch (job.status) {
-      SyncJobStatus.done => const Color(0xFFE0E0E0),
+      SyncJobStatus.done => colorScheme.onSurfaceVariant,
       SyncJobStatus.failed => colorScheme.error,
-      SyncJobStatus.active => const Color(0xFFFFFFFF),
-      SyncJobStatus.queued => const Color(0xFF9A9A9A),
+      SyncJobStatus.active => colorScheme.primary,
+      SyncJobStatus.queued => colorScheme.onSurfaceVariant,
       SyncJobStatus.dead => colorScheme.error,
-      SyncJobStatus.paused => const Color(0xFF555555),
+      SyncJobStatus.paused => colorScheme.outline,
     };
 
     return ListTile(

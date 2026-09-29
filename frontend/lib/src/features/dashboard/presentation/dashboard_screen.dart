@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/transfer_formatters.dart';
+import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/app_shell.dart';
 import '../../../core/widgets/app_test_keys.dart';
 import '../../backup/presentation/backup_screen.dart';
@@ -55,6 +56,7 @@ class DashboardScreen extends ConsumerWidget {
       selectedDestination: AppDestination.dashboard,
       onDestinationSelected: (destination) => _openDestination(
         context,
+        ref,
         destination,
         repositories,
         selectedRepositoryId,
@@ -79,6 +81,11 @@ class DashboardScreen extends ConsumerWidget {
                   ),
                 ),
                 actions: [
+                  IconButton(
+                    tooltip: 'Refresh',
+                    onPressed: () => ref.invalidate(repositoriesProvider),
+                    icon: const Icon(Icons.refresh_rounded),
+                  ),
                   IconButton(
                     key: AppTestKeys.addRepository,
                     tooltip: 'Add Repository',
@@ -161,7 +168,7 @@ class DashboardScreen extends ConsumerWidget {
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 720),
                           child: _RepositoryLoadError(
-                            message: error.toString(),
+                            message: uiErrorMessage(error),
                           ),
                         ),
                       ),
@@ -179,6 +186,7 @@ class DashboardScreen extends ConsumerWidget {
 
   void _openDestination(
     BuildContext context,
+    WidgetRef ref,
     AppDestination destination,
     List<RepositoryConfig> repositories,
     String? selectedRepositoryId,
@@ -221,8 +229,18 @@ class DashboardScreen extends ConsumerWidget {
 
     if (destinationScreen == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Connect an available repository to continue.'),
+        SnackBar(
+          content: const Text('Connect an available repository to continue.'),
+          action: SnackBarAction(
+            label: 'Connect',
+            onPressed: () {
+              Navigator.of(context)
+                  .push(
+                    MaterialPageRoute(builder: (_) => const ConnectScreen()),
+                  )
+                  .then((_) => ref.invalidate(repositoriesProvider));
+            },
+          ),
         ),
       );
       return;
@@ -384,7 +402,7 @@ class _RepositoryCard extends ConsumerWidget {
                   else if (statsAsync == null)
                     const _RepositoryMetaItem(
                       icon: Icons.schedule_rounded,
-                      label: 'Status paused',
+                      label: 'Status loading…',
                     )
                   else
                     statsAsync.when(
@@ -432,9 +450,9 @@ class _RepositoryGrid extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
-          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+          gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
             maxCrossAxisExtent: 420,
-            mainAxisExtent: 196,
+            mainAxisExtent: _repositoryCardExtent(context),
             crossAxisSpacing: 12,
             mainAxisSpacing: 12,
           ),
@@ -518,42 +536,145 @@ String _lastBackupLabel(int? days) {
   return '${days}d ago';
 }
 
-class _RepositorySkeletonGrid extends StatelessWidget {
+class _RepositorySkeletonGrid extends StatefulWidget {
   const _RepositorySkeletonGrid();
 
   @override
+  State<_RepositorySkeletonGrid> createState() => _RepositorySkeletonGridState();
+}
+
+class _RepositorySkeletonGridState extends State<_RepositorySkeletonGrid>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<double> _opacity;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1100),
+    );
+    _opacity = Tween<double>(begin: 0.45, end: 0.9).animate(
+      CurvedAnimation(parent: _controller, curve: Curves.easeInOut),
+    );
+    // One animation for the whole grid (cheap). Reduced-motion users get a
+    // static, legible skeleton instead of a pulsing one.
+    if (!MediaQuery.disableAnimationsOf(context)) {
+      _controller.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1120),
-        child: GridView.builder(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-            maxCrossAxisExtent: 420,
-            mainAxisExtent: 196,
-            crossAxisSpacing: 12,
-            mainAxisSpacing: 12,
+    return FadeTransition(
+      opacity: _opacity,
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1120),
+          child: GridView.builder(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 420,
+              mainAxisExtent: _repositoryCardExtent(context),
+              crossAxisSpacing: 12,
+              mainAxisSpacing: 12,
+            ),
+            itemCount: 3,
+            itemBuilder: (context, index) => const _RepositorySkeletonCard(),
           ),
-          itemCount: 3,
-          itemBuilder: (context, index) => const _RepositorySkeletonCard(),
         ),
       ),
     );
   }
 }
 
+/// Mirrors the real repository card anatomy so the arriving content is
+/// recognizable: icon container, name/kind bars, path bars, meta row.
 class _RepositorySkeletonCard extends StatelessWidget {
   const _RepositorySkeletonCard();
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final appTheme = context.appTheme;
     return Container(
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: colorScheme.surfaceContainer,
-        borderRadius: BorderRadius.circular(context.appTheme.cardRadius),
+        borderRadius: BorderRadius.circular(appTheme.cardRadius),
+        border: Border.all(
+          color: colorScheme.outlineVariant.withValues(alpha: 0.5),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: colorScheme.surfaceContainerHigh,
+                  borderRadius: BorderRadius.circular(
+                    appTheme.iconContainerRadius,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _SkeletonBar(width: 140, height: 14),
+                    SizedBox(height: 8),
+                    _SkeletonBar(width: 88, height: 11),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          const _SkeletonBar(height: 12),
+          const SizedBox(height: 8),
+          const _SkeletonBar(width: 190, height: 12),
+          const Spacer(),
+          const Row(
+            children: [
+              _SkeletonBar(width: 92, height: 11),
+              SizedBox(width: 14),
+              _SkeletonBar(width: 72, height: 11),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SkeletonBar extends StatelessWidget {
+  const _SkeletonBar({this.width, this.height = 12});
+
+  final double? width;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(height / 2),
       ),
     );
   }
@@ -629,4 +750,11 @@ class _EmptyRepositoryState extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Card height grows with the user's text scale (capped, mirroring the iOS
+/// tab-bar clamp in app_shell.dart) so the meta row and path never clip.
+double _repositoryCardExtent(BuildContext context) {
+  final scale = MediaQuery.textScalerOf(context).scale(1.0);
+  return 196 * scale.clamp(1.0, 1.35);
 }

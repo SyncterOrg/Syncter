@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 
 import '../../../core/ffi/repository.dart';
 import '../../../core/ffi/selected_repository_session.dart';
+import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/notifications/local_notification_service.dart';
 import '../../dashboard/application/repository_browser_controller.dart';
 import '../../dashboard/data/repository_metadata_cache_service.dart';
@@ -478,7 +479,7 @@ class BackupQueueController extends Notifier<BackupQueueState> {
       final failedJob = _updateJob(
         jobId,
         status: BackupQueueJobStatus.failed,
-        errorMessage: error.toString(),
+        errorMessage: uiErrorMessage(error),
         finishedAt: DateTime.now(),
       );
       await notificationService.showResult(
@@ -491,7 +492,7 @@ class BackupQueueController extends Notifier<BackupQueueState> {
       final failedJob = _updateJob(
         jobId,
         status: BackupQueueJobStatus.failed,
-        errorMessage: error.toString(),
+        errorMessage: uiErrorMessage(error),
         finishedAt: DateTime.now(),
       );
       await notificationService.showResult(

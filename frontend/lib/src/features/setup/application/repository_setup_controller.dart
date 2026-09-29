@@ -6,6 +6,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/ffi/repository.dart';
+import '../../../core/utils/user_facing_errors.dart';
 import '../../auth/data/sync_client_service.dart';
 import '../../connections/domain/connection.dart';
 import '../../dashboard/data/repository_config_service.dart';
@@ -479,8 +480,8 @@ class RepositorySetupController extends _$RepositorySetupController {
   }
 
   String _describeError(Object error) {
-    if (error is FfiException) return error.message;
-    return error.toString();
+    // UI-bound: friendly copy only. Raw restic/FFI detail stays in logs.
+    return uiErrorMessage(error);
   }
 
   void _setProgress(

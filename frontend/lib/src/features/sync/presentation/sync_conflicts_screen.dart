@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/appearance_settings.dart';
+import '../../../core/utils/user_facing_errors.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../../settings/data/backup_defaults_service.dart';
 import '../../settings/data/sync_preferences_service.dart';
@@ -226,7 +227,7 @@ class _ConflictCard extends ConsumerWidget {
       if (context.mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text(error.toString())));
+        ).showSnackBar(SnackBar(content: Text(uiErrorMessage(error))));
       }
     }
   }
@@ -379,7 +380,7 @@ class _SettingsConflictCard extends ConsumerWidget {
       if (context.mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text(error.toString())));
+        ).showSnackBar(SnackBar(content: Text(uiErrorMessage(error))));
       }
     }
   }

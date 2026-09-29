@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/accessible_modal.dart';
 import '../../../core/widgets/app_test_keys.dart';
 import '../../auth/application/auth_controller.dart';
@@ -647,12 +648,12 @@ class _ProviderSheetState extends State<_ProviderSheet> {
                 ),
               ),
               child: _isLoading
-                  ? const SizedBox(
+                  ? SizedBox(
                       width: 20,
                       height: 20,
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
-                        color: Colors.white,
+                        color: cs.onPrimary,
                       ),
                     )
                   : Text(
@@ -947,7 +948,7 @@ class _ProviderSheetState extends State<_ProviderSheet> {
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text(error.toString())));
+      ).showSnackBar(SnackBar(content: Text(uiErrorMessage(error))));
     }
   }
 }
@@ -972,7 +973,7 @@ class _ConnectOverlay extends ConsumerWidget {
           padding: const EdgeInsets.all(32),
           child: Center(
             child: AccessibleStatus(
-              message: 'Connection failed. $error',
+              message: 'Connection failed. ${uiErrorMessage(error!)}',
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -988,7 +989,7 @@ class _ConnectOverlay extends ConsumerWidget {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    error.toString(),
+                    uiErrorMessage(error!),
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: cs.onSurface.withValues(alpha: 0.7),

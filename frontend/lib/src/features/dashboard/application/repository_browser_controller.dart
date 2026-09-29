@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -13,6 +15,38 @@ final repositoriesProvider = FutureProvider<List<RepositoryConfig>>((
 ) async {
   return ref.watch(repositoryConfigServiceProvider).getRepositories();
 });
+
+/// Bounds concurrent slow repository traversals (getRepoStats) so a
+/// dashboard grid with many visible repositories does not launch N restic
+/// processes at once on first paint. Stats are already persisted in the
+/// metadata store, so this only serializes first-load cache misses.
+final _statsFfiSlots = _FfiSlotLimiter(2);
+
+class _FfiSlotLimiter {
+  _FfiSlotLimiter(this.maxConcurrent);
+
+  final int maxConcurrent;
+  int _active = 0;
+  final List<Completer<void>> _waiters = [];
+
+  Future<void> acquire() async {
+    if (_active < maxConcurrent) {
+      _active++;
+      return;
+    }
+    final completer = Completer<void>();
+    _waiters.add(completer);
+    await completer.future;
+    _active++;
+  }
+
+  void release() {
+    _active--;
+    if (_waiters.isNotEmpty) {
+      _waiters.removeAt(0).complete();
+    }
+  }
+}
 
 final storedSelectedRepositoryIdProvider = FutureProvider<String?>((ref) async {
   return ref.watch(repositoryConfigServiceProvider).getSelectedRepositoryId();
@@ -151,6 +185,8 @@ final repositoryStatsProvider =
       }
 
       // Cache miss — fetch from FFI (slow, traverses entire repository).
+      // Bound concurrency (see _statsFfiSlots) across repository cards.
+      await _statsFfiSlots.acquire();
       try {
         final session = await ref
             .read(selectedRepositorySessionFacadeProvider)
@@ -183,6 +219,8 @@ final repositoryStatsProvider =
         }
       } on Exception catch (e) {
         debugPrint('[RepositoryStats] FFI error: $e');
+      } finally {
+        _statsFfiSlots.release();
       }
 
       // FFI failed — return minimal stats without storage info.

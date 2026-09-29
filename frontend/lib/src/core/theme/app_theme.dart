@@ -643,7 +643,10 @@ class AppThemeCatalog {
         // Hairline border base — opaque; components apply 0.08 alpha.
         outlineVariant: const Color(0xFF1F1F1F),
         // Muted red — the one allowed color, for destructive actions.
-        error: const Color(0xFFB94545),
+        // Dark variant lifted to #C55454 so error/danger text clears the
+        // 4.5:1 AA contrast floor on the pure-black canvas (product commits
+        // to WCAG 2.2 AA). Light keeps #B94545 (5.2:1 on white).
+        error: const Color(0xFFC55454),
       ),
     ),
   ];
@@ -953,8 +956,8 @@ extension AppThemeContextX on BuildContext {
         warningSurface: Color(0x1ACCCCCC),
         info: Color(0xFFFFFFFF),
         infoSurface: Color(0x1AFFFFFF),
-        danger: Color(0xFFB94545),
-        dangerSurface: Color(0x1AB94545),
+        danger: Color(0xFFC55454),
+        dangerSurface: Color(0x1AC55454),
         cardRadius: 12,
       );
 
@@ -968,8 +971,8 @@ extension AppThemeContextX on BuildContext {
         edgeSoft: Color(0x08FFFFFF),
         accent: Color(0xFFFFFFFF),
         accentSoft: Color(0x1AFFFFFF),
-        danger: Color(0xFFB94545),
-        dangerSurface: Color(0x1AB94545),
+        danger: Color(0xFFC55454),
+        dangerSurface: Color(0x1AC55454),
       );
 
   TextStyle? codeTextStyle(

@@ -18,7 +18,7 @@ projection.
 Syncter is an encrypted backup client (Flutter + Go + restic + rclone) that
 ships across desktop, mobile, and web. As of v2.0 the design language commits
 to a **monochrome** palette — no gradients on surfaces, no glass, no coloured
-accent besides `#b94545` (muted red, used only for destructive actions). The
+accent besides muted red (destructive only — `#C55454` on dark for 4.5:1 AA, `#B94545` on light). The
 aesthetic reference is a premium cinema lobby menu: hairline borders, near-
 seamless surfaces, sharp typography, and zero decorative effects.
 
@@ -38,7 +38,8 @@ in Settings.
 - **One typeface.** General Sans (preferred), Inter (fallback, already bundled)
   for display + body. JetBrains Mono for eyebrows, labels, and code.
 - **One accent philosophy.** Accent flips with canvas: white in dark, black in
-  light. The only other "color" is `#b94545` (muted red, destructive only).
+  light. The only other "color" is muted red (destructive only) —
+  `#C55454` on dark (lifted for 4.5:1 AA on black), `#B94545` on light.
 - **One logo.** A "S" with two horizontal sync arrows. Tint flips with
   canvas: white on dark, black on light. SVG at
   `frontend/assets/brand/syncter-logo.svg`.
@@ -100,7 +101,7 @@ The table below shows the **dark** palette (the canonical preset). The
 | `--color-edge-soft` | `rgba(255,255,255,0.03)` | `rgba(0,0,0,0.06)` | (custom `MonoTokens.edgeSoft`) | Dividers. |
 | `--color-accent` | `#FFFFFF` | `#000000` | `colorScheme.primary` | Accent — pure white on dark, pure black on light. |
 | `--color-accent-soft` | `rgba(255,255,255,0.10)` | `rgba(0,0,0,0.10)` | (custom `MonoTokens.accentSoft`) | Hover / selected fills. |
-| `--color-danger` | `#B94545` | `#B94545` | `colorScheme.error` | Destructive actions (the one chromatic token, same in both). |
+| `--color-danger` | `#C55454` | `#B94545` | `colorScheme.error` | Destructive actions (the one chromatic token; dark variant lifted so text clears 4.5:1 AA on black — light stays `#B94545`, 5.2:1 on white). |
 
 **Note for Flutter devs:** The Material 3 color system maps CSS `--color-*`
 tokens to `ColorScheme` properties via `AppPaletteVariant` (one per mode) and
@@ -124,7 +125,7 @@ outlineVariant:         0xFF1F1F1F  (apply alpha 0.08 at use site)
 primary:                0xFFFFFFFF
 onSurface (ink):        0xFFF5F5F5
 onSurfaceVariant:       0xFF9A9A9A
-error:                  0xFFB94545
+error:                  0xFFC55454  (dark lift for 4.5:1 AA on black)
 ```
 
 **Light variant** (noir inversion):
@@ -295,7 +296,7 @@ Every non-primary CTA.
 - **No decorative gradients.** `heroGradient` is solid `#000000` surface.
 - **No colored accents beyond `#b94545` danger.** Success / warning / info are
   desaturated grays (`#9a9a9a`, `#cccccc`, `#ffffff`).
-- **No light mode.** No user theme toggle. The app is always dark.
+- **No decorative gradients.** The hero gradient is a solid canvas; surfaces are flat (no glows, no tints, no glass). Light mode is the inversion and is user-selectable (System / Dark / Light in Settings).
 - **No drop shadows on cards.** Hairline borders carry all elevation cues at
   `0.08` alpha. Only modals get a heavy black shadow.
 - **No filled buttons used broadly.** Outline is the workhorse; filled white
@@ -349,7 +350,7 @@ the local DB.
 |---|---|
 | Token definitions (single source) | `frontend/lib/src/core/theme/app_theme.dart` |
 | Settings persistence | `frontend/lib/src/core/theme/appearance_settings.dart` |
-| Command palette (glass surface) | `frontend/lib/src/core/widgets/command_palette.dart` |
+| Command palette (glass gated off; `glassBlurSigma` is 0.0) | `frontend/lib/src/core/widgets/command_palette.dart` |
 | Custom title bar (logo integration) | `frontend/lib/src/core/widgets/desktop_title_bar.dart` |
 | Settings UI | `frontend/lib/src/features/settings/presentation/settings_screen.dart` |
 | Brand assets | `frontend/assets/brand/syncter-logo.svg` · `frontend/assets/brand/syncter-logo.png` |

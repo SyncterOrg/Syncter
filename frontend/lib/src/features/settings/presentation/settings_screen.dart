@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/appearance_settings.dart';
+import '../../../core/utils/user_facing_errors.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../auth/data/sync_client_service.dart';
 import '../../auth/presentation/login_screen.dart';
@@ -61,7 +62,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       }
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text(error.toString())));
+      ).showSnackBar(SnackBar(content: Text(uiErrorMessage(error))));
     }
   }
 

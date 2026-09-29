@@ -11,6 +11,7 @@ import '../../../core/ffi/selected_repository_session.dart';
 import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/platform_detection.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/accessible_modal.dart';
 import '../../auth/data/sync_client_service.dart';
 import '../../dashboard/data/repository_config_service.dart';
@@ -231,7 +232,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
                 _ProviderGridCard(
                   brandIcon: const GoogleDriveIcon(size: 28),
                   iconColor: const Color(0xFFFFFFFF),
-                  gradientColors: const [Color(0xFF0E0E0E), Color(0xFF000000)],
                   title: 'Google Drive',
                   subtitle: 'Browser sign-in with folder picker.',
                   badgeLabel: 'OAuth',
@@ -241,7 +241,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
                 _ProviderGridCard(
                   brandIcon: const OneDriveIcon(size: 28),
                   iconColor: const Color(0xFFFFFFFF),
-                  gradientColors: const [Color(0xFF0E0E0E), Color(0xFF000000)],
                   title: 'Microsoft OneDrive',
                   subtitle: 'Microsoft account auth and folder selection.',
                   badgeLabel: 'OAuth',
@@ -251,7 +250,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
                 _ProviderGridCard(
                   icon: Icons.inventory_2_rounded,
                   iconColor: const Color(0xFFFFFFFF),
-                  gradientColors: const [Color(0xFF0E0E0E), Color(0xFF000000)],
                   title: 'Dropbox',
                   subtitle: 'Dropbox OAuth with guided folder setup.',
                   badgeLabel: 'OAuth',
@@ -263,7 +261,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
                 _ProviderGridCard(
                   icon: Icons.storage_rounded,
                   iconColor: const Color(0xFFFFFFFF),
-                  gradientColors: const [Color(0xFF0E0E0E), Color(0xFF000000)],
                   title: 'Cloudflare R2',
                   subtitle: 'Guided bucket flow using your Cloudflare token.',
                   badgeLabel: 'Guided',
@@ -274,7 +271,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
                 _ProviderGridCard(
                   icon: Icons.cloud_outlined,
                   iconColor: const Color(0xFFFFFFFF),
-                  gradientColors: const [Color(0xFF0E0E0E), Color(0xFF000000)],
                   title: 'Backblaze B2',
                   subtitle: 'Pre-fills the manual form for B2 credentials.',
                   badgeLabel: 'Keys',
@@ -287,7 +283,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
                 _ProviderGridCard(
                   icon: Icons.dns_outlined,
                   iconColor: const Color(0xFFFFFFFF),
-                  gradientColors: const [Color(0xFF0E0E0E), Color(0xFF000000)],
                   title: 'S3 Compatible',
                   subtitle: 'Use AWS S3 or any compatible object endpoint.',
                   badgeLabel: 'Keys',
@@ -302,7 +297,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
                 _ProviderGridCard(
                   icon: Icons.computer_rounded,
                   iconColor: const Color(0xFFFFFFFF),
-                  gradientColors: const [Color(0xFF0E0E0E), Color(0xFF000000)],
                   title: 'SFTP',
                   subtitle:
                       'Jump straight into the SSH-backed repository form.',
@@ -316,7 +310,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
                 _ProviderGridCard(
                   icon: Icons.lan_rounded,
                   iconColor: const Color(0xFFFFFFFF),
-                  gradientColors: const [Color(0xFF0E0E0E), Color(0xFF000000)],
                   title: 'SMB / CIFS',
                   subtitle: 'Connect directly to a network share repository.',
                   badgeLabel: 'Manual',
@@ -329,7 +322,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
                 _ProviderGridCard(
                   icon: Icons.web_rounded,
                   iconColor: const Color(0xFFFFFFFF),
-                  gradientColors: const [Color(0xFF0E0E0E), Color(0xFF000000)],
                   title: 'WebDAV',
                   subtitle: 'Use Nextcloud, SharePoint, or a generic endpoint.',
                   badgeLabel: 'Manual',
@@ -459,26 +451,6 @@ class _DesktopSetupHeader extends StatelessWidget {
       ),
       child: Stack(
         children: [
-          // Subtle radial glow (same pattern as _ProviderGridCard)
-          Positioned(
-            top: -28,
-            right: -20,
-            child: IgnorePointer(
-              child: Container(
-                width: 120,
-                height: 120,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: RadialGradient(
-                    colors: [
-                      cs.primary.withValues(alpha: 0.15),
-                      cs.primary.withValues(alpha: 0.0),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
           Row(
             children: [
               Container(
@@ -604,19 +576,12 @@ class _QuickConnectPanel extends StatelessWidget {
         Container(
           padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
+            color: cs.surfaceContainerLow,
             borderRadius: BorderRadius.circular(appTheme.cardRadius + 4),
             border: Border.all(
               color: cs.outlineVariant.withValues(
                 alpha: appTheme.borderOpacity,
               ),
-            ),
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                cs.primary.withValues(alpha: 0.12),
-                cs.surfaceContainerLow,
-              ],
             ),
           ),
           child: Column(
@@ -820,7 +785,6 @@ class _ProviderGridCard extends StatelessWidget {
   final IconData? icon;
   final Widget? brandIcon;
   final Color iconColor;
-  final List<Color> gradientColors;
   final String title;
   final String subtitle;
   final String badgeLabel;
@@ -831,7 +795,6 @@ class _ProviderGridCard extends StatelessWidget {
     this.icon,
     this.brandIcon,
     required this.iconColor,
-    required this.gradientColors,
     required this.title,
     required this.subtitle,
     required this.badgeLabel,
@@ -866,33 +829,14 @@ class _ProviderGridCard extends StatelessWidget {
           child: Stack(
             children: [
               Positioned(
-                top: -28,
-                right: -20,
-                child: IgnorePointer(
-                  child: Container(
-                    width: 110,
-                    height: 110,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: RadialGradient(
-                        colors: [
-                          gradientColors.first.withValues(alpha: 0.22),
-                          gradientColors.last.withValues(alpha: 0.02),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Positioned(
                 top: 12,
                 left: 16,
                 right: 16,
                 child: Container(
                   height: 3,
                   decoration: BoxDecoration(
+                    color: cs.primary.withValues(alpha: 0.16),
                     borderRadius: BorderRadius.circular(999),
-                    gradient: LinearGradient(colors: gradientColors),
                   ),
                 ),
               ),
@@ -907,15 +851,8 @@ class _ProviderGridCard extends StatelessWidget {
                           width: 46,
                           height: 46,
                           decoration: BoxDecoration(
+                            color: cs.surfaceContainerHigh,
                             borderRadius: BorderRadius.circular(14),
-                            gradient: LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [
-                                gradientColors.first.withValues(alpha: 0.22),
-                                gradientColors.last.withValues(alpha: 0.10),
-                              ],
-                            ),
                             border: Border.all(
                               color: iconColor.withValues(alpha: 0.24),
                             ),
@@ -2873,7 +2810,7 @@ class _ProviderSheetState extends State<_ProviderSheet> {
       }
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text(error.toString())));
+      ).showSnackBar(SnackBar(content: Text(uiErrorMessage(error))));
       setState(() => _isLoading = false);
     }
   }
