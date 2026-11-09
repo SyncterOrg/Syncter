@@ -31,6 +31,7 @@ import (
 	"time"
 
 	syncterrclone "github.com/SyncterOrg/Syncter/go/internal/rclone"
+	"github.com/rclone/rclone/cmd/bisync"
 	"github.com/rclone/rclone/fs"
 	"github.com/rclone/rclone/fs/accounting"
 	"github.com/rclone/rclone/fs/filter"
@@ -43,6 +44,7 @@ const (
 	syncModeCopy   = "copy"
 	syncModeMirror = "mirror"
 	syncModeMove   = "move"
+	syncModeTwoWay = "twoway"
 
 	syncStatusRunning   = "running"
 	syncStatusSuccess   = "success"
@@ -138,6 +140,16 @@ type syncStartRequest struct {
 	// TrashPath enables rclone's --backup-dir for overwritten/deleted files.
 	// It is a path on the destination remote (or a local directory path).
 	TrashPath string `json:"trashPath"`
+	// Two-way (bisync) options.
+	Resync          bool   `json:"resync"`
+	ResyncMode      string `json:"resyncMode"`
+	ConflictResolve string `json:"conflictResolve"`
+	ConflictLoser   string `json:"conflictLoser"`
+	Workdir         string `json:"workdir"`
+	CheckAccess     bool   `json:"checkAccess"`
+	Resilient       bool   `json:"resilient"`
+	Recover         bool   `json:"recover"`
+	MaxLockSeconds  int    `json:"maxLockSeconds"`
 }
 
 type syncPollData struct {
@@ -506,8 +518,21 @@ func validateSyncRequest(req *syncStartRequest) error {
 	if req.RunID == "" {
 		return newSyncError(syncCodeInvalidRunID, "runId is required")
 	}
-	if req.Mode != syncModeCopy && req.Mode != syncModeMirror {
-		return newSyncError(syncCodeInvalidMode, "mode must be %q or %q", syncModeCopy, syncModeMirror)
+	switch req.Mode {
+	case syncModeCopy, syncModeMirror, syncModeMove, syncModeTwoWay:
+	default:
+		return newSyncError(syncCodeInvalidMode, "mode must be copy, mirror, move or twoWay")
+	}
+	if req.Mode == syncModeTwoWay {
+		if len(req.Sources) != 1 || len(req.Destinations) != 1 {
+			return newSyncError(syncCodeInvalidInput, "two-way requires exactly one source and one destination")
+		}
+		if strings.TrimSpace(req.Workdir) == "" {
+			return newSyncError(syncCodeInvalidInput, "two-way requires a workdir")
+		}
+		if req.MaxDelete < 0 || req.MaxDelete > 100 {
+			return newSyncError(syncCodeInvalidMaxDelete, "two-way maxDelete is a percentage from 0 to 100")
+		}
 	}
 	if len(req.Sources) == 0 {
 		return newSyncError(syncCodeMissingSources, "at least one source is required")
@@ -515,7 +540,7 @@ func validateSyncRequest(req *syncStartRequest) error {
 	if len(req.Destinations) == 0 {
 		return newSyncError(syncCodeMissingDestinations, "at least one destination is required")
 	}
-	if req.MaxDelete < 0 {
+	if req.Mode != syncModeTwoWay && req.MaxDelete < 0 {
 		return newSyncError(syncCodeInvalidMaxDelete, "maxDelete must be zero (unlimited) or greater")
 	}
 
@@ -823,7 +848,7 @@ func (r *rcloneSyncRunner) executePlans(ctx context.Context, req *syncStartReque
 		reporter.reportPhase(phase)
 
 		planCtx := ctx
-		if strings.TrimSpace(req.TrashPath) != "" {
+		if req.Mode != syncModeTwoWay && strings.TrimSpace(req.TrashPath) != "" {
 			trashDir, trashErr := syncTrashDir(plan.destPath, req.TrashPath, plan.destRemote)
 			if trashErr != nil {
 				return newSyncError(syncCodeInvalidInput, "invalid trash path: %v", trashErr)
@@ -840,6 +865,8 @@ func (r *rcloneSyncRunner) executePlans(ctx context.Context, req *syncStartReque
 			err = rclonesync.Sync(planCtx, plan.dstFs, plan.srcFs, false)
 		case syncModeMove:
 			err = rclonesync.MoveDir(planCtx, plan.dstFs, plan.srcFs, false, false)
+		case syncModeTwoWay:
+			err = r.runBisyncPlan(planCtx, req, plan, reporter)
 		default:
 			err = rclonesync.CopyDir(planCtx, plan.dstFs, plan.srcFs, false)
 		}
@@ -853,6 +880,110 @@ func (r *rcloneSyncRunner) executePlans(ctx context.Context, req *syncStartReque
 	}
 	reporter.reportPhase("finalizing")
 	return nil
+}
+
+func (r *rcloneSyncRunner) runBisyncPlan(ctx context.Context, req *syncStartRequest, plan syncPairPlan, reporter syncReporter) error {
+	opts := &bisync.Options{
+		Resync:             req.Resync,
+		ResyncMode:         parseBisyncPrefer(req.ResyncMode, bisync.PreferNewer),
+		CheckAccess:        req.CheckAccess,
+		CreateEmptySrcDirs: true,
+		MaxDelete:          int(req.MaxDelete),
+		Workdir:            req.Workdir,
+		DryRun:             req.DryRun,
+		Resilient:          req.Resilient,
+		Recover:            req.Recover,
+		ConflictResolve:    parseBisyncPrefer(req.ConflictResolve, bisync.PreferNone),
+		ConflictLoser:      parseBisyncConflictLoser(req.ConflictLoser),
+	}
+	if opts.ConflictSuffixFlag == "" {
+		opts.ConflictSuffixFlag = req.ConflictSuffix
+	}
+	if opts.ConflictSuffixFlag == "" {
+		opts.ConflictSuffixFlag = ".syncter-conflict"
+	}
+	if req.MaxLockSeconds > 0 {
+		opts.MaxLock = fs.Duration(time.Duration(req.MaxLockSeconds) * time.Second)
+	}
+
+	if strings.TrimSpace(req.TrashPath) != "" {
+		if dir, err := syncTrashDir(plan.source.Path, req.TrashPath, plan.source.Remote); err == nil {
+			opts.BackupDir1 = dir
+		} else {
+			return newSyncError(syncCodeInvalidInput, "invalid source trash path: %v", err)
+		}
+		if dir, err := syncTrashDir(plan.destPath, req.TrashPath, plan.destRemote); err == nil {
+			opts.BackupDir2 = dir
+		} else {
+			return newSyncError(syncCodeInvalidInput, "invalid destination trash path: %v", err)
+		}
+	}
+
+	if len(req.Filters) > 0 {
+		filterFile, err := os.CreateTemp("", "syncter-bisync-filters-*.txt")
+		if err != nil {
+			return newSyncError(syncCodeInvalidInput, "create filters file: %v", err)
+		}
+		filterPath := filterFile.Name()
+		defer os.Remove(filterPath)
+		for _, rule := range req.Filters {
+			if _, err := filterFile.WriteString(strings.TrimSpace(rule) + "\n"); err != nil {
+				filterFile.Close()
+				return newSyncError(syncCodeInvalidInput, "write filters file: %v", err)
+			}
+		}
+		if err := filterFile.Close(); err != nil {
+			return newSyncError(syncCodeInvalidInput, "close filters file: %v", err)
+		}
+		opts.FiltersFile = filterPath
+	}
+
+	reporter.reportPhase("bisyncing")
+	if err := bisync.Bisync(ctx, plan.srcFs, plan.dstFs, opts); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if errors.Is(err, bisync.ErrBisyncAborted) {
+			return newSyncError("BISYNC_ABORTED", "bisync aborted: %v", err)
+		}
+		if strings.Contains(strings.ToLower(err.Error()), "resync") {
+			return newSyncError("NEEDS_RESYNC", "bisync needs a resync: %v", err)
+		}
+		return newSyncError(syncCodeSyncError, "bisync failed: %v", err)
+	}
+	return nil
+}
+
+func parseBisyncPrefer(raw string, fallback bisync.Prefer) bisync.Prefer {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "none":
+		return bisync.PreferNone
+	case "path1":
+		return bisync.PreferPath1
+	case "path2":
+		return bisync.PreferPath2
+	case "newer":
+		return bisync.PreferNewer
+	case "older":
+		return bisync.PreferOlder
+	case "larger":
+		return bisync.PreferLarger
+	case "smaller":
+		return bisync.PreferSmaller
+	default:
+		return fallback
+	}
+}
+
+func parseBisyncConflictLoser(raw string) bisync.ConflictLoserAction {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "pathname":
+		return bisync.ConflictLoserPathname
+	case "delete":
+		return bisync.ConflictLoserDelete
+	default:
+		return bisync.ConflictLoserNumber
+	}
 }
 
 // syncTrashDir returns a non-overlapping backup directory for one destination.

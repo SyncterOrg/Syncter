@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/rclone/rclone/cmd/bisync"
 )
 
 func validSyncRequestJSON(t *testing.T, mutate func(map[string]interface{})) string {
@@ -111,7 +113,7 @@ func TestValidateSyncRequestErrors(t *testing.T) {
 		{
 			name: "invalid mode",
 			mutate: func(request map[string]interface{}) {
-				request["mode"] = "move"
+				request["mode"] = "bogus"
 			},
 			code: syncCodeInvalidMode,
 		},
@@ -749,5 +751,115 @@ func TestRcloneSyncRunnerMoveDeletesSourceAfterCopy(t *testing.T) {
 	}
 	if got, err := os.ReadFile(filepath.Join(dst, "move.txt")); err != nil || string(got) != "payload" {
 		t.Fatalf("dest move.txt = %q, %v; want payload", got, err)
+	}
+}
+
+func TestRcloneSyncRunnerTwoWayResyncAndPropagate(t *testing.T) {
+	root := t.TempDir()
+	left := filepath.Join(root, "left")
+	right := filepath.Join(root, "right")
+	workdir := filepath.Join(root, "bisync-work")
+	for _, dir := range []string{left, right, workdir} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", dir, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(left, "left.txt"), []byte("left"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(right, "right.txt"), []byte("right"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	req := &syncStartRequest{
+		RunID:        "two-way-1",
+		Mode:         syncModeTwoWay,
+		Sources:      []syncEndpoint{{Path: left}},
+		Destinations: []syncEndpoint{{Path: right}},
+		Workdir:      workdir,
+		Resync:       true,
+		ResyncMode:   "newer",
+		MaxDelete:    10,
+	}
+	if err := (&rcloneSyncRunner{}).Run(context.Background(), req, syncTestReporter{}); err != nil {
+		t.Fatalf("resync: %v", err)
+	}
+	for _, file := range []string{
+		filepath.Join(left, "right.txt"),
+		filepath.Join(right, "left.txt"),
+	} {
+		if _, err := os.Stat(file); err != nil {
+			t.Fatalf("resync missing %s: %v", file, err)
+		}
+	}
+
+	if err := os.WriteFile(filepath.Join(left, "second.txt"), []byte("second"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	req.RunID = "two-way-2"
+	req.Resync = false
+	if err := (&rcloneSyncRunner{}).Run(context.Background(), req, syncTestReporter{}); err != nil {
+		t.Fatalf("incremental: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(right, "second.txt")); err != nil || string(got) != "second" {
+		t.Fatalf("right/second.txt = %q, %v; want second", got, err)
+	}
+}
+
+func TestValidateTwoWayRequest(t *testing.T) {
+	t.Run("requires one endpoint", func(t *testing.T) {
+		raw := validSyncRequestJSON(t, func(request map[string]interface{}) {
+			request["mode"] = "twoWay"
+			request["workdir"] = t.TempDir()
+			request["sources"] = []map[string]string{
+				{"remote": "", "path": "/tmp/a"},
+				{"remote": "", "path": "/tmp/b"},
+			}
+		})
+		_, err := parseSyncStartRequest(raw)
+		if err == nil || syncErrorCode(err) != syncCodeInvalidInput {
+			t.Fatalf("parse error = %v, want %s", err, syncCodeInvalidInput)
+		}
+	})
+
+	t.Run("requires workdir", func(t *testing.T) {
+		raw := validSyncRequestJSON(t, func(request map[string]interface{}) {
+			request["mode"] = "twoWay"
+			request["workdir"] = ""
+		})
+		_, err := parseSyncStartRequest(raw)
+		if err == nil || syncErrorCode(err) != syncCodeInvalidInput {
+			t.Fatalf("parse error = %v, want %s", err, syncCodeInvalidInput)
+		}
+	})
+
+	t.Run("max delete is a percent", func(t *testing.T) {
+		raw := validSyncRequestJSON(t, func(request map[string]interface{}) {
+			request["mode"] = "twoWay"
+			request["workdir"] = t.TempDir()
+			request["maxDelete"] = 101
+		})
+		_, err := parseSyncStartRequest(raw)
+		if err == nil || syncErrorCode(err) != syncCodeInvalidMaxDelete {
+			t.Fatalf("parse error = %v, want %s", err, syncCodeInvalidMaxDelete)
+		}
+	})
+}
+
+func TestParseBisyncOptions(t *testing.T) {
+	if got := parseBisyncPrefer("newer", bisync.PreferNone); got != bisync.PreferNewer {
+		t.Fatalf("prefer newer = %v", got)
+	}
+	if got := parseBisyncPrefer("path2", bisync.PreferNone); got != bisync.PreferPath2 {
+		t.Fatalf("prefer path2 = %v", got)
+	}
+	if got := parseBisyncPrefer("bogus", bisync.PreferNone); got != bisync.PreferNone {
+		t.Fatalf("prefer fallback = %v", got)
+	}
+	if got := parseBisyncConflictLoser("delete"); got != bisync.ConflictLoserDelete {
+		t.Fatalf("conflict loser delete = %v", got)
+	}
+	if got := parseBisyncConflictLoser("bogus"); got != bisync.ConflictLoserNumber {
+		t.Fatalf("conflict loser default = %v", got)
 	}
 }

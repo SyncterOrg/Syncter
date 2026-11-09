@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:uuid/uuid.dart';
 
@@ -89,6 +92,8 @@ class FolderSyncRunner {
     String pairId, {
     bool dryRun = false,
     String trigger = 'manual',
+    bool resync = false,
+    String resyncMode = 'newer',
   }) async {
     if (_activeRunIds.containsKey(pairId)) {
       throw const FolderSyncException(
@@ -107,16 +112,17 @@ class FolderSyncRunner {
         'This sync pair is disabled.',
       );
     }
-    if (pair.mode == SyncMode.twoWay) {
+    if (pair.mode == SyncMode.twoWay &&
+        (pair.sources.length != 1 || pair.destinations.length != 1)) {
       throw const FolderSyncException(
-        'MODE_NOT_READY',
-        'Two-way is blocked until bisync state and conflict review land.',
+        'TWO_WAY_ENDPOINTS',
+        'Two-way requires exactly one source and one destination.',
       );
     }
     if (pair.mode != SyncMode.copy && !pair.trashEnabled) {
       throw const FolderSyncException(
         'TRASH_REQUIRED',
-        'Mirror/Move can replace destination files. Enable trash before running.',
+        'Mirror/Move/Two-way can replace files. Enable trash before running.',
       );
     }
     if (pair.sources.isEmpty || pair.destinations.isEmpty) {
@@ -127,7 +133,13 @@ class FolderSyncRunner {
     }
 
     final runId = const Uuid().v4();
-    final request = await _buildRequest(pair, runId: runId, dryRun: dryRun);
+    final request = await _buildRequest(
+      pair,
+      runId: runId,
+      dryRun: dryRun,
+      resync: resync,
+      resyncMode: resyncMode,
+    );
     final run = SyncRun(
       id: runId,
       pairId: pair.id,
@@ -198,6 +210,8 @@ class FolderSyncRunner {
     SyncPair pair, {
     required String runId,
     required bool dryRun,
+    required bool resync,
+    required String resyncMode,
   }) async {
     final sources = <Map<String, dynamic>>[];
     final destinations = <Map<String, dynamic>>[];
@@ -218,6 +232,7 @@ class FolderSyncRunner {
       );
     }
 
+    final twoWay = pair.mode == SyncMode.twoWay;
     return {
       'runId': runId,
       'mode': pair.mode.wireValue,
@@ -225,11 +240,39 @@ class FolderSyncRunner {
       'destinations': destinations,
       'dryRun': dryRun,
       'filters': pair.filters,
-      'includeSourceFolder': pair.includeSourceFolder,
-      'maxDelete': pair.maxDeleteCount,
+      'includeSourceFolder': twoWay ? false : pair.includeSourceFolder,
+      'maxDelete': twoWay ? pair.maxDeletePercent.round() : pair.maxDeleteCount,
       'conflictSuffix': pair.conflictSuffix,
       'trashPath': pair.trashEnabled ? pair.trashPath : '',
+      if (twoWay) ...{
+        'resync': resync,
+        'resyncMode': resyncMode,
+        'conflictResolve': _conflictResolve(pair.conflictPolicy),
+        'conflictLoser': 'num',
+        'workdir': await _bisyncWorkdir(pair),
+        'resilient': true,
+        'recover': true,
+        'maxLockSeconds': 120,
+      },
     };
+  }
+
+  String _conflictResolve(String policy) {
+    return switch (policy.trim().toLowerCase()) {
+      'newer' => 'newer',
+      'source' => 'path1',
+      'destination' || 'dest' => 'path2',
+      _ => 'none',
+    };
+  }
+
+  Future<String> _bisyncWorkdir(SyncPair pair) async {
+    final support = await getApplicationSupportDirectory();
+    final dir = Directory(
+      p.join(support.path, 'folder_sync', 'bisync', pair.id),
+    );
+    await dir.create(recursive: true);
+    return dir.path;
   }
 
   Future<Map<String, dynamic>> _encodeDestination(
@@ -390,13 +433,22 @@ class FolderSyncRunner {
 
         if (status.isTerminal) {
           _activeRunIds.remove(pair.id);
+          final failedText = (run.errorMessage ?? '').toUpperCase();
+          final needsResync = failedText.contains('NEEDS_RESYNC');
           final pairStatus = switch (status) {
             SyncRunStatus.success => SyncPairStatus.idle,
             SyncRunStatus.cancelled => SyncPairStatus.paused,
+            _ when needsResync => SyncPairStatus.needsResync,
             _ => SyncPairStatus.error,
           };
           await _pairs.save(
-            pair.copyWith(status: pairStatus, lastRunId: runId),
+            pair.copyWith(
+              status: pairStatus,
+              lastRunId: runId,
+              needsResync: status == SyncRunStatus.success
+                  ? false
+                  : (needsResync || pair.needsResync),
+            ),
           );
           return;
         }

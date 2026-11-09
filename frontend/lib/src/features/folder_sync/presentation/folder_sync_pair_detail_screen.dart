@@ -51,17 +51,62 @@ class _FolderSyncPairDetailScreenState
   }
 
   Future<void> _run({bool dryRun = false}) async {
+    var resync = false;
+    var resyncMode = 'newer';
+    if (_pair.mode == SyncMode.twoWay &&
+        (_pair.lastRunId == null || _pair.needsResync)) {
+      final choice = await _chooseResyncSide();
+      if (choice == null) return;
+      resync = true;
+      resyncMode = choice;
+    }
+
     setState(() => _busy = true);
     try {
-      await ref.read(folderSyncRunnerProvider).start(_pair.id, dryRun: dryRun);
+      await ref
+          .read(folderSyncRunnerProvider)
+          .start(
+            _pair.id,
+            dryRun: dryRun,
+            resync: resync,
+            resyncMode: resyncMode,
+          );
       await _load();
     } on FolderSyncException catch (error) {
       _show(error.message);
+      await _load();
     } on Object catch (error) {
       _show(error.toString());
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<String?> _chooseResyncSide() async {
+    return showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('First two-way run'),
+        content: const Text(
+          'Choose which side wins files that changed on both sides during the '
+          'initial resync. Later runs use the pair conflict policy.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop('newer'),
+            child: const Text('Newer wins'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop('path1'),
+            child: const Text('Local wins'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop('path2'),
+            child: const Text('Remote wins'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _cancel() async {

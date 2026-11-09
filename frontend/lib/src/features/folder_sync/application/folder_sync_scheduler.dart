@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../data/sync_pair_service.dart';
+import '../domain/sync_enums.dart';
 import '../domain/sync_pair.dart';
 import 'folder_sync_runner.dart';
 import 'folder_sync_watcher.dart';
@@ -95,6 +96,12 @@ class FolderSyncScheduler {
       final pairs = await _pairs.enabledPairs();
       for (final pair in pairs) {
         if (pair.scheduleType == 'manual') continue;
+        // Two-way needs an explicit first-run/resync trust choice; never
+        // auto-resync in the background.
+        if (pair.mode == SyncMode.twoWay &&
+            (pair.lastRunId == null || pair.needsResync)) {
+          continue;
+        }
         if (_runner.isRunning(pair.id)) continue;
         try {
           await _runner.start(pair.id, trigger: 'scheduled');
