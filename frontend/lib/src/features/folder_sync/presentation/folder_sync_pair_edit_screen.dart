@@ -34,6 +34,7 @@ class _FolderSyncPairEditScreenState
   final _destinationPath = TextEditingController();
   final _filters = TextEditingController();
   final _maxDelete = TextEditingController(text: '100');
+  final _interval = TextEditingController(text: '30');
 
   List<Connection> _connections = const [];
   String? _connectionId;
@@ -41,6 +42,7 @@ class _FolderSyncPairEditScreenState
   SyncMode _mode = SyncMode.copy;
   bool _includeSourceFolder = true;
   bool _trashEnabled = true;
+  String _scheduleType = 'onChange';
   bool _loading = true;
   bool _saving = false;
 
@@ -53,6 +55,8 @@ class _FolderSyncPairEditScreenState
       _mode = pair.mode;
       _includeSourceFolder = pair.includeSourceFolder;
       _trashEnabled = pair.trashEnabled;
+      _scheduleType = pair.scheduleType;
+      _interval.text = pair.intervalMinutes.toString();
       _maxDelete.text = pair.maxDeleteCount.toString();
       _filters.text = pair.filters.join('\n');
       _sourcePath = pair.sources.isEmpty
@@ -74,6 +78,7 @@ class _FolderSyncPairEditScreenState
     _destinationPath.dispose();
     _filters.dispose();
     _maxDelete.dispose();
+    _interval.dispose();
     super.dispose();
   }
 
@@ -166,6 +171,8 @@ class _FolderSyncPairEditScreenState
                     .toList(growable: false),
                 maxDeleteCount: int.tryParse(_maxDelete.text.trim()) ?? 100,
                 trashEnabled: _trashEnabled,
+                scheduleType: _scheduleType,
+                intervalMinutes: int.tryParse(_interval.text.trim()) ?? 30,
                 // Encryption is required by product decision, but the crypt
                 // engine is not wired yet. Keep the setting honest and block the
                 // run in FolderSyncRunner rather than uploading plaintext.
@@ -260,6 +267,41 @@ class _FolderSyncPairEditScreenState
                 labelText: 'Destination path',
                 hintText: 'mirrors/documents',
                 helperText: 'A prefix on the backend. Never the restic repository path.',
+              ),
+            ),
+          ],
+          const SizedBox(height: 20),
+          const QuietSectionLabel('Schedule'),
+          DropdownButtonFormField<String>(
+            initialValue: _scheduleType,
+            decoration: const InputDecoration(labelText: 'Run when'),
+            items: const [
+              DropdownMenuItem(
+                value: 'onChange',
+                child: Text('On change + 15-minute check'),
+              ),
+              DropdownMenuItem(
+                value: 'interval',
+                child: Text('Every N minutes'),
+              ),
+              DropdownMenuItem(value: 'manual', child: Text('Manual only')),
+            ],
+            onChanged: (value) {
+              if (value != null) setState(() => _scheduleType = value);
+            },
+          ),
+          if (_scheduleType == 'interval') ...[
+            const SizedBox(height: 12),
+            _LabeledField(
+              label: 'Interval (minutes)',
+              child: TextField(
+                controller: _interval,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  helperText:
+                      'Minimum 1 minute; background execution may be '
+                      'deferred by the operating system.',
+                ),
               ),
             ),
           ],

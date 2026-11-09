@@ -58,6 +58,7 @@ class FolderSyncScheduler {
   Future<void> _startWatchers() async {
     final pairs = await _pairs.enabledPairs();
     for (final pair in pairs) {
+      if (pair.scheduleType != 'onChange') continue;
       final local = _firstLocalSource(pair);
       if (local == null || local.trim().isEmpty) continue;
       final watcher = createFolderSyncWatcher();
@@ -103,6 +104,15 @@ class FolderSyncScheduler {
           continue;
         }
         if (_runner.isRunning(pair.id)) continue;
+        if (pair.scheduleType == 'interval') {
+          final last = await _pairs.latestRun(pair.id);
+          if (last != null) {
+            final dueAt = last.startedAt.add(
+              Duration(minutes: pair.intervalMinutes.clamp(1, 10080)),
+            );
+            if (DateTime.now().isBefore(dueAt)) continue;
+          }
+        }
         try {
           await _runner.start(pair.id, trigger: 'scheduled');
         } on FolderSyncException catch (error) {
