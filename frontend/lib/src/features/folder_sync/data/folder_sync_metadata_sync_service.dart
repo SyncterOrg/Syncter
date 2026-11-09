@@ -19,12 +19,14 @@ class FolderSyncMetadataSyncResult {
     this.skipped = 0,
     this.pushed = false,
     this.cloudUnavailable = false,
+    this.retry = false,
   });
 
   final int imported;
   final int skipped;
   final bool pushed;
   final bool cloudUnavailable;
+  final bool retry;
 }
 
 /// Syncs pair definitions and endpoint mappings, never file bytes or
@@ -44,6 +46,14 @@ class FolderSyncMetadataSyncService {
 
   Future<FolderSyncMetadataSyncResult> sync() async {
     await _pairs.pruneTombstones();
+    for (var attempt = 0; attempt < 2; attempt++) {
+      final result = await _syncOnce();
+      if (!result.retry) return result;
+    }
+    return const FolderSyncMetadataSyncResult(cloudUnavailable: true);
+  }
+
+  Future<FolderSyncMetadataSyncResult> _syncOnce() async {
     SyncDocumentSnapshot remote;
     try {
       remote = await _syncClient.getSyncDocument(folderSyncMetadataKind);
@@ -182,6 +192,7 @@ class FolderSyncMetadataSyncService {
         imported: imported,
         skipped: skipped,
         cloudUnavailable: true,
+        retry: true,
       );
     } on Object {
       return FolderSyncMetadataSyncResult(
