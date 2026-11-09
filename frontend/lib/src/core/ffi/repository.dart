@@ -706,6 +706,10 @@ class FFIRepository {
         .unlockRepository(password, removeAll: removeAll, confirm: confirm);
   }
 
+  Future<Map<String, dynamic>> copyProgress() async {
+    return _requireConnectedTransport('copyProgress').copyProgress();
+  }
+
   Future<Map<String, dynamic>> copySnapshots(
     SnapshotCopyRequest request,
   ) async {

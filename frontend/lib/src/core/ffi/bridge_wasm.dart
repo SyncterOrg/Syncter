@@ -209,6 +209,10 @@ class FFIBridge {
     return _unsupported('repository keys');
   }
 
+  static Future<Map<String, dynamic>> copyProgress() async {
+    return _unsupported('copy progress');
+  }
+
   static Future<Map<String, dynamic>> checkAdvanced({
     required String password,
     bool readData = false,

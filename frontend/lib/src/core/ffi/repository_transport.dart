@@ -261,6 +261,8 @@ abstract class _RepositoryTransport {
     bool confirm = false,
   });
 
+  Future<Map<String, dynamic>> copyProgress();
+
   Future<Map<String, dynamic>> copySnapshots(SnapshotCopyRequest request);
 
   Future<List<RepositoryKeyInfo>> listKeys(String password);
@@ -570,6 +572,13 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
     final data = _resultDataMap(result);
     final removed = data['removed'];
     return removed is num ? removed.toInt() : int.tryParse('$removed') ?? 0;
+  }
+
+  @override
+  Future<Map<String, dynamic>> copyProgress() async {
+    final result = await FFIBridge.copyProgress();
+    _require(result, 'copyProgress');
+    return _resultDataMap(result);
   }
 
   @override
@@ -1092,6 +1101,14 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
   }) async {
     throw const FfiException(
       'Repository unlock is not available for embedded local repositories.',
+      code: 'UNSUPPORTED_PLATFORM',
+    );
+  }
+
+  @override
+  Future<Map<String, dynamic>> copyProgress() async {
+    throw const FfiException(
+      'Snapshot copy is not available for embedded local repositories.',
       code: 'UNSUPPORTED_PLATFORM',
     );
   }

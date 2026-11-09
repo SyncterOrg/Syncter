@@ -546,6 +546,14 @@ Map<String, dynamic> _runExportSnapshotArchiveInBackground(String inputJson) {
   }
 }
 
+Map<String, dynamic> _runCopyProgressInBackground(String _) {
+  final lib = loadLibrary();
+  final progress = lib
+      .lookup<NativeFunction<Pointer<Utf8> Function()>>('ResticCopyProgress')
+      .asFunction<Pointer<Utf8> Function()>();
+  return _decodeJsonResponse(progress());
+}
+
 Map<String, dynamic> _runJsonFunctionInBackground(Map<String, String> args) {
   final lib = loadLibrary();
   final functionName = args['function']!;
@@ -1197,6 +1205,10 @@ class FFIBridge {
       'password': password,
       'id': id,
     });
+  }
+
+  static Future<Map<String, dynamic>> copyProgress() {
+    return compute(_runCopyProgressInBackground, '');
   }
 
   static Future<Map<String, dynamic>> checkAdvanced({

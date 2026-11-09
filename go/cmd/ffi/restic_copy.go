@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/backend"
@@ -33,6 +34,27 @@ type resticCopyResponse struct {
 	Stats   client_adapter.CopyStats        `json:"stats"`
 }
 
+var copyProgressMu sync.Mutex
+var copyProgress = struct {
+	Active bool
+	Stats  client_adapter.CopyStats
+}{}
+
+func setCopyProgress(stats client_adapter.CopyStats) {
+	copyProgressMu.Lock()
+	defer copyProgressMu.Unlock()
+	copyProgress.Stats = stats
+}
+
+func resetCopyProgress() {
+	copyProgressMu.Lock()
+	defer copyProgressMu.Unlock()
+	copyProgress = struct {
+		Active bool
+		Stats  client_adapter.CopyStats
+	}{Active: true}
+}
+
 func openCopyRepository(ctx context.Context, remote, path, password string) (*client_adapter.Repository, error) {
 	be, err := backend.NewRcloneBackend(ctx, strings.TrimSpace(remote), strings.TrimSpace(path))
 	if err != nil {
@@ -52,6 +74,12 @@ func openCopyRepository(ctx context.Context, remote, path, password string) (*cl
 }
 
 func runResticCopy(req *resticCopyRequest) (*resticCopyResponse, error) {
+	resetCopyProgress()
+	defer func() {
+		copyProgressMu.Lock()
+		copyProgress.Active = false
+		copyProgressMu.Unlock()
+	}()
 	ctx := context.Background()
 	if strings.TrimSpace(req.SourcePath) == "" || strings.TrimSpace(req.DestinationPath) == "" {
 		return nil, fmt.Errorf("source_path and destination_path are required")
@@ -153,11 +181,21 @@ func runResticCopy(req *resticCopyRequest) (*resticCopyResponse, error) {
 		}
 	}
 
-	copied, stats, err := client_adapter.CopySnapshots(ctx, src, dst, ids)
+	copied, stats, err := client_adapter.CopySnapshotsWithProgress(ctx, src, dst, ids, setCopyProgress)
 	if err != nil {
 		return nil, err
 	}
 	return &resticCopyResponse{Copied: copied, Skipped: skipped, Stats: stats}, nil
+}
+
+//export ResticCopyProgress
+func ResticCopyProgress() *C.char {
+	copyProgressMu.Lock()
+	defer copyProgressMu.Unlock()
+	return encodeResponse(true, map[string]interface{}{
+		"active": copyProgress.Active,
+		"stats":  copyProgress.Stats,
+	}, "", "")
 }
 
 //export ResticCopy

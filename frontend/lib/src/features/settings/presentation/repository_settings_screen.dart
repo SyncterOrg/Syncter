@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -539,7 +540,7 @@ class _RepositorySettingsScreenState
         config[key.toString()] = value.toString();
       });
       await session.ffiRepository.registerRemote(connection.id, config);
-      final result = await session.ffiRepository.copySnapshots(
+      final copyFuture = session.ffiRepository.copySnapshots(
         SnapshotCopyRequest(
           sourceRemote: _repository.type == 'local'
               ? ''
@@ -553,6 +554,16 @@ class _RepositorySettingsScreenState
           tags: settings.tags,
         ),
       );
+      if (!mounted) return;
+      final result = await showDialog<Map<String, dynamic>>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => _CopyProgressDialog(
+          copyFuture: copyFuture,
+          poll: session.ffiRepository.copyProgress,
+        ),
+      );
+      if (result == null) return;
       final copied = (result['copied'] as List?)?.length ?? 0;
       final skipped = (result['skipped'] as List?)?.length ?? 0;
       if (!mounted) return;
@@ -1064,6 +1075,93 @@ class _UnlockDialogState extends State<_UnlockDialog> {
           child: const Text('Unlock'),
         ),
       ],
+    );
+  }
+}
+
+class _CopyProgressDialog extends StatefulWidget {
+  const _CopyProgressDialog({required this.copyFuture, required this.poll});
+
+  final Future<Map<String, dynamic>> copyFuture;
+  final Future<Map<String, dynamic>> Function() poll;
+
+  @override
+  State<_CopyProgressDialog> createState() => _CopyProgressDialogState();
+}
+
+class _CopyProgressDialogState extends State<_CopyProgressDialog> {
+  Timer? _timer;
+  Map<String, dynamic> _stats = const {};
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(milliseconds: 600), (_) => _poll());
+    widget.copyFuture
+        .then((result) {
+          if (mounted) Navigator.pop(context, result);
+        })
+        .catchError((Object error) {
+          if (mounted) {
+            setState(() => _error = error.toString());
+            _timer?.cancel();
+          }
+        });
+  }
+
+  Future<void> _poll() async {
+    try {
+      final progress = await widget.poll();
+      final stats = progress['stats'];
+      if (mounted && stats is Map) {
+        setState(() => _stats = Map<String, dynamic>.from(stats));
+      }
+    } on Object {
+      // Progress polling is best-effort; the copy future reports real errors.
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final snapshots = _stats['snapshots'] ?? 0;
+    final dataBlobs = _stats['data_blobs'] ?? 0;
+    final treeBlobs = _stats['tree_blobs'] ?? 0;
+    return AlertDialog(
+      title: const Text('Copying snapshots'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (_error == null) ...[
+            const LinearProgressIndicator(),
+            const SizedBox(height: 16),
+            Text('$snapshots snapshots'),
+            Text('$dataBlobs data blobs'),
+            Text('$treeBlobs tree blobs'),
+            const SizedBox(height: 12),
+            const Text(
+              'This operation cannot be cancelled yet. Keep the app open.',
+            ),
+          ] else ...[
+            Text('Copy failed: $_error'),
+          ],
+        ],
+      ),
+      actions: _error == null
+          ? const []
+          : [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Close'),
+              ),
+            ],
     );
   }
 }
