@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/widgets/quiet_ui.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../application/folder_sync_runner.dart';
+import '../application/folder_sync_scheduler.dart';
 import '../domain/sync_enums.dart';
 import '../domain/sync_pair.dart';
 import '../domain/sync_run.dart';
@@ -98,6 +99,7 @@ class _FolderSyncPairDetailScreenState
     );
     if (confirmed != true) return;
     await ref.read(syncPairServiceProvider).delete(_pair.id);
+    await ref.read(folderSyncSchedulerProvider).refresh();
     if (mounted) Navigator.of(context).pop();
   }
 

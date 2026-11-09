@@ -8,6 +8,7 @@ import '../../connections/data/connection_service.dart';
 import '../../connections/domain/connection.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../../folder_sync/application/folder_sync_runner.dart';
+import '../../folder_sync/application/folder_sync_scheduler.dart';
 import '../domain/sync_endpoint.dart';
 import '../domain/sync_enums.dart';
 import '../domain/sync_pair.dart';
@@ -173,6 +174,7 @@ class _FolderSyncPairEditScreenState
               );
 
       await ref.read(syncPairServiceProvider).save(pair);
+      await ref.read(folderSyncSchedulerProvider).refresh();
       if (!mounted) return;
       Navigator.of(context).pop();
     } on Object catch (error) {

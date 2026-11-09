@@ -29,6 +29,17 @@ class SyncPairService {
     return _mapPairs(rows);
   }
 
+  Future<List<SyncPair>> enabledPairs() async {
+    final rows =
+        await (_database.select(_database.syncPairs)
+              ..where((table) => table.enabled.equals(true))
+              ..orderBy([
+                (table) => drift.OrderingTerm(expression: table.createdAt),
+              ]))
+            .get();
+    return _mapPairs(rows);
+  }
+
   Future<SyncPair?> get(String id) async {
     final row =
         await (_database.select(_database.syncPairs)

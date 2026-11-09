@@ -1,0 +1,124 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:riverpod_annotation/riverpod_annotation.dart';
+
+import '../data/sync_pair_service.dart';
+import '../domain/sync_pair.dart';
+import 'folder_sync_runner.dart';
+import 'folder_sync_watcher.dart';
+
+part 'folder_sync_scheduler.g.dart';
+
+/// Periodic fallback for folder sync. Watchers will trigger the same runner
+/// more often on desktop; this timer is the portable reconciliation path.
+class FolderSyncScheduler {
+  FolderSyncScheduler({
+    required SyncPairService pairs,
+    required FolderSyncRunner runner,
+    Duration interval = const Duration(minutes: 15),
+  }) : _pairs = pairs,
+       _runner = runner,
+       _interval = interval;
+
+  final SyncPairService _pairs;
+  final FolderSyncRunner _runner;
+  final Duration _interval;
+
+  Timer? _timer;
+  bool _running = false;
+  final Map<String, FolderSyncWatcher> _watchers = {};
+
+  void start() {
+    if (_timer != null) return;
+    _timer = Timer.periodic(_interval, (_) => unawaited(runDue()));
+    unawaited(_startWatchers());
+    unawaited(runDue());
+  }
+
+  void stop() {
+    _timer?.cancel();
+    _timer = null;
+    for (final watcher in _watchers.values) {
+      unawaited(watcher.stop());
+    }
+    _watchers.clear();
+  }
+
+  /// Reconciles watchers after a pair is created, edited or deleted.
+  Future<void> refresh() async {
+    for (final watcher in _watchers.values) {
+      await watcher.stop();
+    }
+    _watchers.clear();
+    await _startWatchers();
+  }
+
+  Future<void> _startWatchers() async {
+    final pairs = await _pairs.enabledPairs();
+    for (final pair in pairs) {
+      final local = _firstLocalSource(pair);
+      if (local == null || local.trim().isEmpty) continue;
+      final watcher = createFolderSyncWatcher();
+      _watchers[pair.id] = watcher;
+      await watcher.start(
+        path: local,
+        debounce: Duration(seconds: pair.debounceSeconds.clamp(2, 300)),
+        onChange: () {
+          if (_runner.isRunning(pair.id)) return;
+          unawaited(() async {
+            try {
+              await _runner.start(pair.id, trigger: 'fileChange');
+            } on Object catch (error) {
+              debugPrint('[FolderSyncScheduler] watcher run failed: $error');
+            }
+          }());
+        },
+      );
+    }
+  }
+
+  String? _firstLocalSource(SyncPair pair) {
+    for (final endpoint in pair.sources) {
+      if (endpoint.kind == 'local') {
+        final path = endpoint.localPath ?? endpoint.path;
+        if (path.trim().isNotEmpty) return path;
+      }
+    }
+    return null;
+  }
+
+  Future<void> runDue() async {
+    if (_running) return;
+    _running = true;
+    try {
+      final pairs = await _pairs.enabledPairs();
+      for (final pair in pairs) {
+        if (_runner.isRunning(pair.id)) continue;
+        try {
+          await _runner.start(pair.id, trigger: 'scheduled');
+        } on FolderSyncException catch (error) {
+          debugPrint('[FolderSyncScheduler] ${pair.name}: ${error.message}');
+        } on Object catch (error, stackTrace) {
+          debugPrint(
+            '[FolderSyncScheduler] ${pair.name} failed: $error\n$stackTrace',
+          );
+        }
+      }
+    } on Object catch (error, stackTrace) {
+      debugPrint('[FolderSyncScheduler] scan failed: $error\n$stackTrace');
+    } finally {
+      _running = false;
+    }
+  }
+}
+
+@Riverpod(keepAlive: true)
+FolderSyncScheduler folderSyncScheduler(Ref ref) {
+  final scheduler = FolderSyncScheduler(
+    pairs: ref.watch(syncPairServiceProvider),
+    runner: ref.watch(folderSyncRunnerProvider),
+  );
+  ref.onDispose(scheduler.stop);
+  return scheduler;
+}

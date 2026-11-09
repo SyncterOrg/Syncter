@@ -1637,7 +1637,7 @@ packages:
     source: hosted
     version: "15.0.2"
   watcher:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: watcher
       sha256: f52385d4f73589977c80797e60fe51014f7f2b957b5e9a62c3f6ada439889249

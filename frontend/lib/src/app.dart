@@ -22,6 +22,7 @@ import 'features/account/presentation/vault_gate.dart';
 import 'features/auth/application/auth_controller.dart';
 import 'features/auth/domain/user.dart';
 import 'features/backup/application/backup_queue_controller.dart';
+import 'features/folder_sync/application/folder_sync_scheduler.dart';
 import 'features/connections/application/connect_controller.dart';
 import 'features/connections/presentation/connect_screen.dart';
 import 'features/dashboard/application/repository_browser_controller.dart';
@@ -586,6 +587,7 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused) {
       _pausedAt = DateTime.now();
+      ref.read(folderSyncSchedulerProvider).stop();
       return;
     }
     if (state == AppLifecycleState.resumed) {
@@ -597,6 +599,8 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
         ref.read(vaultGateControllerProvider.notifier).lock();
         return;
       }
+      ref.read(folderSyncSchedulerProvider).start();
+      unawaited(ref.read(folderSyncSchedulerProvider).runDue());
       unawaited(_runSyncOnResumeIfNeeded());
     }
   }
@@ -696,6 +700,7 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
           .read(syncPreferencesServiceProvider)
           .getSettings();
       _configurePeriodicSync(preferences);
+      ref.read(folderSyncSchedulerProvider).start();
       if (!_showSetupForOAuthResume) {
         await _runSyncOnLaunchIfNeeded(preferences);
       }
