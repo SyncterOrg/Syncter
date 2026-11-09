@@ -1,7 +1,29 @@
+import 'package:path/path.dart' as p;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+
 import '../../../core/ffi/selected_repository_session.dart';
 
 part 'restore_controller.g.dart';
+
+/// Builds a safe default destination for a restore: a fresh timestamped
+/// subfolder under [basePath].
+///
+/// The FFI restore API has no overwrite/skip/merge option, so the UI defaults
+/// to a new subfolder and lets the user opt out explicitly in the confirmation
+/// sheet. Keeping the name deterministic lets the confirmation preview and the
+/// actual restore use the same path.
+String buildRestoreSubfolderPath(String basePath, {DateTime? now}) {
+  final stamp = formatRestoreSubfolderStamp(now ?? DateTime.now());
+  return p.join(basePath.trim(), 'syncter-restore-$stamp');
+}
+
+/// Timestamp suffix for a restore subfolder, in local time.
+String formatRestoreSubfolderStamp(DateTime time) {
+  final local = time.toLocal();
+  String two(int value) => value.toString().padLeft(2, '0');
+  return '${local.year}${two(local.month)}${two(local.day)}'
+      '-${two(local.hour)}${two(local.minute)}${two(local.second)}';
+}
 
 @riverpod
 class RestoreController extends _$RestoreController {
@@ -10,6 +32,12 @@ class RestoreController extends _$RestoreController {
     // Initial state is idle
   }
 
+  /// Restores [snapshotID] into [destPath].
+  ///
+  /// The native restore call accepts only the snapshot id, destination, and
+  /// password. There is no overwrite/merge/skip policy exposed by the FFI
+  /// layer: restic writes matching files over whatever already exists at
+  /// [destPath]. The caller must confirm the destination before invoking this.
   Future<void> performRestore(
     String snapshotID,
     String destPath,
@@ -51,6 +79,12 @@ class RestoreController extends _$RestoreController {
     }
   }
 
+  /// Restores a snapshot into a browser-selected directory handle.
+  ///
+  /// [destPath] is an optional subpath inside the selected directory; the
+  /// standalone-web bridge creates intermediate directories for it. Existing
+  /// files inside the selected folder are overwritten — the bridge has no skip
+  /// or merge option either.
   Future<Map<String, dynamic>> restoreToDirectory({
     required String snapshotId,
     required String password,
@@ -106,6 +140,11 @@ class RestoreController extends _$RestoreController {
   }
 }
 
+/// Snapshot ids for the selected repository.
+///
+/// This is the cheap list used by callers that only need ids. Screens that show
+/// restore points should watch `repositorySnapshotsProvider` instead, which
+/// carries the local timestamp and tags needed for a human-readable picker.
 @riverpod
 Future<List<String>> availableSnapshots(Ref ref) async {
   final session = await ref

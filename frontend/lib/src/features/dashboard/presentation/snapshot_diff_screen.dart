@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:syncter/src/features/dashboard/application/snapshot_version_controller.dart';
 
-import '../../../core/platform_detection.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/quiet_ui.dart';
 import '../domain/diff_result.dart';
 import '../domain/repository_config.dart';
 import '../domain/snapshot_summary.dart';
@@ -20,19 +20,10 @@ class SnapshotDiffScreen extends ConsumerWidget {
     required this.snapshotNew,
   });
 
-  /// Returns a platform-aware app bar for this screen.
-  /// On desktop, returns `null` (the [DesktopTitleBar] replaces window chrome).
-  AppBar? _snapshotDiffAppBar(BuildContext context) {
-    if (isDesktopPlatform()) return null;
-
-    return AppBar(title: const Text('Snapshot Diff'));
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final appTheme = context.appTheme;
-    final colorScheme = theme.colorScheme;
+    final shortOld = _shortId(snapshotOld.id);
+    final shortNew = _shortId(snapshotNew.id);
     final diffAsync = ref.watch(
       snapshotDiffProvider(
         snapshotId1: snapshotOld.id,
@@ -41,187 +32,92 @@ class SnapshotDiffScreen extends ConsumerWidget {
       ),
     );
 
-    return Scaffold(
-      appBar: _snapshotDiffAppBar(context),
-      body: diffAsync.when(
-        data: (diff) => _DiffContent(
-          diff: diff,
-          snapshotOld: snapshotOld,
-          snapshotNew: snapshotNew,
-        ),
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.error_outline_rounded,
-                  size: 48,
-                  color: colorScheme.error,
+    return QuietPage(
+      maxWidth: 880,
+      vertical: 48,
+      scrollable: false,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          QuietHeader(
+            title: 'Compare versions',
+            subtitle: '$shortOld → $shortNew · ${repository.name}',
+            compactTitle: true,
+            onBack: () => Navigator.of(context).maybePop(),
+          ),
+          const SizedBox(height: 32),
+          Expanded(
+            child: diffAsync.when(
+              data: (diff) => _DiffContent(diff: diff),
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (error, _) => SingleChildScrollView(
+                child: QuietEmptyState(
+                  title: 'Could not compute diff',
+                  body: '$error',
                 ),
-                const SizedBox(height: 12),
-                Text(
-                  'Failed to compute diff',
-                  style: theme.textTheme.titleMedium,
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  '$error',
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colorScheme.onSurface.withValues(
-                      alpha: appTheme.mutedMedium,
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
-        ),
+        ],
       ),
     );
   }
+
+  static String _shortId(String id) => id.length >= 8 ? id.substring(0, 8) : id;
 }
 
 class _DiffContent extends StatelessWidget {
   final DiffResult diff;
-  final SnapshotSummary snapshotOld;
-  final SnapshotSummary snapshotNew;
 
-  const _DiffContent({
-    required this.diff,
-    required this.snapshotOld,
-    required this.snapshotNew,
-  });
+  const _DiffContent({required this.diff});
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final appTheme = context.appTheme;
-    final colorScheme = theme.colorScheme;
+    final addedBytes = diff.stats.added.bytes;
+    final removedBytes = diff.stats.removed.bytes;
 
-    final shortOld = snapshotOld.id.length >= 8
-        ? snapshotOld.id.substring(0, 8)
-        : snapshotOld.id;
-    final shortNew = snapshotNew.id.length >= 8
-        ? snapshotNew.id.substring(0, 8)
-        : snapshotNew.id;
-
-    return CustomScrollView(
-      slivers: [
-        // Stats header
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            child: Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: colorScheme.surfaceContainer,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: colorScheme.outlineVariant.withValues(
-                    alpha: appTheme.borderOpacity,
-                  ),
-                ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.compare_arrows_rounded,
-                        color: colorScheme.primary,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          '$shortOld → $shortNew',
-                          style: context.codeTextStyle(
-                            theme.textTheme.titleMedium,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      _StatChip(
-                        label: '${diff.stats.changedFiles} changed',
-                        color: colorScheme.tertiary,
-                      ),
-                      const SizedBox(width: 8),
-                      _StatChip(
-                        label: '+${diff.stats.added.files} added',
-                        color: appTheme.success,
-                      ),
-                      const SizedBox(width: 8),
-                      _StatChip(
-                        label: '-${diff.stats.removed.files} removed',
-                        color: colorScheme.error,
-                      ),
-                    ],
-                  ),
-                  if (diff.stats.added.bytes > 0 ||
-                      diff.stats.removed.bytes > 0) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      '+${_formatBytes(diff.stats.added.bytes)} / '
-                      '-${_formatBytes(diff.stats.removed.bytes)}',
-                      style: context.codeTextStyle(
-                        theme.textTheme.bodySmall,
-                        color: colorScheme.onSurface.withValues(
-                          alpha: appTheme.mutedMedium,
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 32),
+      children: [
+        Wrap(
+          spacing: 16,
+          runSpacing: 6,
+          children: [
+            Text(
+              '${diff.stats.changedFiles} changed',
+              style: context.quietBodySm,
             ),
-          ),
+            Text(
+              '+${diff.stats.added.files} added',
+              style: context.quietBodySm,
+            ),
+            Text(
+              '-${diff.stats.removed.files} removed',
+              style: context.quietBodySm,
+            ),
+          ],
         ),
-
-        // Changes list
-        if (diff.changes.isEmpty)
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.all(32),
-              child: Center(
-                child: Column(
-                  children: [
-                    Icon(
-                      Icons.check_circle_outline_rounded,
-                      size: 48,
-                      color: colorScheme.onSurface.withValues(alpha: 0.35),
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      'No file changes between these snapshots',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: colorScheme.onSurface.withValues(
-                          alpha: appTheme.mutedMedium,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          )
-        else
-          SliverList.builder(
-            itemCount: diff.changes.length,
-            itemBuilder: (context, index) {
-              final change = diff.changes[index];
-              return _DiffChangeTile(change: change);
-            },
+        if (addedBytes > 0 || removedBytes > 0) ...[
+          const SizedBox(height: 8),
+          Text(
+            '+${_formatBytes(addedBytes)} / -${_formatBytes(removedBytes)}',
+            style: context.codeTextStyle(context.quietHint),
           ),
-        const SliverToBoxAdapter(child: SizedBox(height: 32)),
+        ],
+        const SizedBox(height: 24),
+        if (diff.changes.isEmpty)
+          const QuietEmptyState(
+            title: 'No file changes',
+            body: 'These versions contain the same files.',
+          )
+        else ...[
+          const QuietSectionLabel('Files'),
+          for (var index = 0; index < diff.changes.length; index++)
+            _DiffChangeRow(
+              change: diff.changes[index],
+              isLast: index == diff.changes.length - 1,
+            ),
+        ],
       ],
     );
   }
@@ -236,93 +132,74 @@ class _DiffContent extends StatelessWidget {
   }
 }
 
-class _StatChip extends StatelessWidget {
-  final String label;
-  final Color color;
-
-  const _StatChip({required this.label, required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Text(
-        label,
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-          color: color,
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-    );
-  }
-}
-
-class _DiffChangeTile extends StatelessWidget {
+class _DiffChangeRow extends StatelessWidget {
   final DiffChange change;
+  final bool isLast;
 
-  const _DiffChangeTile({required this.change});
+  const _DiffChangeRow({required this.change, required this.isLast});
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final appTheme = context.appTheme;
-    final (icon, color, label) = _modifierInfo(
-      change.modifier,
-      colorScheme,
-      appTheme,
-    );
+    final (symbol, color, label) = _modifierInfo(context, colorScheme);
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-      child: Row(
-        children: [
-          Container(
-            width: 28,
-            height: 28,
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: appTheme.iconContainerOpacity),
-              borderRadius: BorderRadius.circular(
-                appTheme.iconContainerRadius - 12,
+    return Semantics(
+      container: true,
+      label: '$label ${change.path}',
+      excludeSemantics: true,
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 48),
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        decoration: BoxDecoration(
+          border: Border(
+            top: BorderSide(color: context.quietHair),
+            bottom: isLast
+                ? BorderSide(color: context.quietHair)
+                : BorderSide.none,
+          ),
+        ),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 20,
+              child: Text(
+                symbol,
+                style: context.codeTextStyle(
+                  context.quietBodySm.copyWith(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  color: color,
+                ),
               ),
             ),
-            child: Icon(icon, size: 16, color: color),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              change.path,
-              style: context.codeTextStyle(
-                Theme.of(context).textTheme.bodySmall,
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                change.path,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: context.codeTextStyle(context.quietBodySm),
               ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 
-  (IconData, Color, String) _modifierInfo(
-    String modifier,
-    ColorScheme cs,
-    AppThemeTokens appTheme,
-  ) {
-    switch (modifier) {
+  (String, Color, String) _modifierInfo(BuildContext context, ColorScheme cs) {
+    switch (change.modifier) {
       case '+':
-        return (Icons.add_rounded, appTheme.success, 'Added');
+        return ('+', context.quietMuted, 'Added');
       case '-':
-        return (Icons.remove_rounded, cs.error, 'Removed');
+        return ('-', cs.error, 'Removed');
       case 'U':
-        return (Icons.edit_rounded, cs.tertiary, 'Modified');
+        return ('~', context.quietMuted, 'Modified');
       case 'T':
-        return (Icons.swap_horiz_rounded, appTheme.warning, 'Type changed');
+        return ('T', context.quietMuted, 'Type changed');
       default:
-        return (Icons.help_outline_rounded, cs.onSurface, modifier);
+        return (change.modifier, context.quietMuted, change.modifier);
     }
   }
 }

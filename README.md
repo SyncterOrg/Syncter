@@ -37,11 +37,11 @@ The project is local-first. Backup data access happens through the Go adapter, w
 
 ## Repository layout
 
-- [`frontend/`](/frontend) Flutter application
-- [`go/`](/go) Go FFI layer, Wasm entrypoint, and sync server
-- [`restic-fork/`](/restic-fork) local restic fork workspace
-- [`docs/`](/docs) current implementation docs
-- [`archive/docs-legacy-2026-05-01/`](/archive/docs-legacy-2026-05-01) archived pre-rename documentation set
+- [`frontend/`](frontend) Flutter application
+- [`go/`](go) Go FFI layer, Wasm entrypoint, and sync server
+- [`restic-fork/`](restic-fork) local restic fork workspace
+- [`docs/`](docs) current implementation docs
+- [`archive/docs-legacy-2026-05-01/`](archive/docs-legacy-2026-05-01) archived pre-rename documentation set
 
 ## Build entrypoints
 
@@ -63,7 +63,7 @@ The project is local-first. Backup data access happens through the Go adapter, w
 
 ## Docs
 
-- [Docs Index](/docs/README.md)
-- [Architecture](/docs/architecture.md)
-- [Build And Run](/docs/build-and-run.md)
-- [Sync Server](/docs/sync-server.md)
+- [Docs Index](docs/README.md)
+- [Architecture](docs/architecture.md)
+- [Build And Run](docs/build-and-run.md)
+- [Sync Server](docs/sync-server.md)

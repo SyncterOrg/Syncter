@@ -1,0 +1,98 @@
+# =============================================================================
+# Syncter self-host — single service, single container.
+#
+# IMPORTANT: There is deliberately NO `recovery-kms` service in this file.
+# The recovery KMS is self-contained INSIDE the `syncter` server process. One
+# process/container owns:
+#   - the sync/auth API and embedded web placeholder,
+#   - the SQLite database,
+#   - the recovery KMS root key and escrow wrapping operations.
+#
+# HSM/TPM-backed key storage is the recommended production configuration. A
+# key file or RECOVERY_KMS_PRIVATE_KEY_B64 is acceptable only for development
+# or a small, explicitly accepted-risk deployment. See README.md.
+#
+# No Syncter Cloud service is required or contacted for core functionality.
+# Telemetry is forced off below.
+#
+# Usage (from this directory):
+#   cp .env.example .env && chmod 600 .env
+#   # edit .env, generate secrets
+#   docker compose up -d --build
+# =============================================================================
+
+name: syncter-selfhost
+
+services:
+  syncter:
+    build:
+      context: ../..
+      dockerfile: deploy/selfhost/Dockerfile
+    image: syncter-server:${SYNCTER_IMAGE_TAG:-selfhost}
+    restart: unless-stopped
+    init: true
+
+    env_file:
+      - .env
+
+    environment:
+      # These are deployment invariants. Keep the container port fixed and let
+      # the host mapping below decide exposure.
+      APP_ENV: ${APP_ENV:-production}
+      PORT: "8080"
+      # The server currently opens "sync.db" relative to WORKDIR=/data. Setting
+      # DB_PATH is forward-compatible; both resolve to the same persistent file.
+      DB_PATH: /data/sync.db
+      # Never allow cloud telemetry in a self-host deployment.
+      TELEMETRY: "off"
+      # Read-only root filesystem: keep all scratch writes on the /tmp tmpfs.
+      HOME: /tmp
+      TMPDIR: /tmp
+      XDG_CACHE_HOME: /tmp/.cache
+      # Fail fast instead of starting with the insecure built-in fallback.
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required; set it in deploy/selfhost/.env}
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?DATA_ENCRYPTION_KEY is required; set it in deploy/selfhost/.env}
+
+    # Loopback by default: put Caddy/Nginx/Traefik in front for TLS. Set
+    # SYNCTER_HTTP_BIND=0.0.0.0 only when a firewall/reverse proxy protects it.
+    ports:
+      - "${SYNCTER_HTTP_BIND:-127.0.0.1}:${SYNCTER_HTTP_PORT:-8080}:8080"
+
+    volumes:
+      # SQLite DB, recovery KMS key file, and any sealed key material live here.
+      # This is a named volume so a non-root container works without host chown.
+      - syncter-data:/data
+
+    read_only: true
+
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+
+    security_opt:
+      - no-new-privileges:true
+
+    cap_drop:
+      - ALL
+
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/v1/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+    stop_grace_period: 30s
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+volumes:
+  syncter-data:

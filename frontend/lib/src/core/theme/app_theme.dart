@@ -2,6 +2,8 @@ import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
 
+import 'app_tokens.dart';
+
 enum AppThemePresetId { syncterMono }
 
 enum AppStatusTone { accent, success, warning, info, danger }
@@ -25,78 +27,183 @@ class AppTypographyProfile {
         ? ThemeData.dark(useMaterial3: true).textTheme
         : ThemeData.light(useMaterial3: true).textTheme;
 
-    TextStyle? body(TextStyle? style, FontWeight weight, double spacing) {
-      if (style == null) return null;
-      return style.copyWith(
-        fontFamily: bodyFontFamily,
-        fontWeight: weight,
-        letterSpacing: spacing,
-        height: 1.18,
+    // Dark mode compensation: light type on dark reads thinner and brighter.
+    // DESIGN.md allows 500/600 for body copy; keep the existing dark lift.
+    final isDark = brightness == Brightness.dark;
+    final bodyWeight = isDark ? FontWeight.w600 : FontWeight.w500;
+
+    // The branding profile is a legacy opt-in variant. The default preset
+    // (syncterMono) always takes the 700-weight, negative-tracking branch.
+    final displayWeight = brandingUppercaseTracking
+        ? FontWeight.w500
+        : FontWeight.w700;
+
+    double displayTracking(double tight) =>
+        brandingUppercaseTracking ? tight.abs() * 2.4 : tight;
+
+    TextStyle style(
+      TextStyle? base, {
+      required String fontFamily,
+      required double fontSize,
+      required FontWeight fontWeight,
+      required double letterSpacing,
+      required double height,
+    }) {
+      return (base ?? const TextStyle()).copyWith(
+        fontFamily: fontFamily,
+        fontSize: fontSize,
+        fontWeight: fontWeight,
+        letterSpacing: letterSpacing,
+        height: height,
       );
     }
 
-    final dW = brandingUppercaseTracking ? FontWeight.w500 : FontWeight.w700;
-
-    // Dark mode compensation: light type on dark reads thinner and brighter.
-    // Bump body weight and add a touch of letter-spacing.
-    final isDark = brightness == Brightness.dark;
-    final bodyWeight = isDark ? FontWeight.w600 : FontWeight.w500;
-    final bodySpacing = isDark ? 0.02 : -0.1;
-
-    // Inter at display sizes — clean geometric sans for headings.
-    // Tracked tight: -0.5 to -1.0 px per monochrome spec.
-    TextStyle? display(TextStyle? style, FontWeight weight, double spacing) {
-      if (style == null) return null;
-      return style.copyWith(
+    TextStyle display(
+      TextStyle? base, {
+      required double fontSize,
+      required double lineHeight,
+      required double tracking,
+    }) {
+      return style(
+        base,
         fontFamily: displayFontFamily,
-        fontWeight: weight,
-        letterSpacing: spacing,
-        height: 1.08,
+        fontSize: fontSize,
+        fontWeight: displayWeight,
+        letterSpacing: displayTracking(tracking),
+        height: lineHeight / fontSize,
+      );
+    }
+
+    TextStyle body(
+      TextStyle? base, {
+      required double fontSize,
+      required double lineHeight,
+    }) {
+      return style(
+        base,
+        fontFamily: bodyFontFamily,
+        fontSize: fontSize,
+        fontWeight: bodyWeight,
+        letterSpacing: 0.02,
+        height: lineHeight / fontSize,
+      );
+    }
+
+    TextStyle label(
+      TextStyle? base, {
+      required double fontSize,
+      required double lineHeight,
+      required double tracking,
+    }) {
+      return style(
+        base,
+        fontFamily: bodyFontFamily,
+        fontSize: fontSize,
+        fontWeight: FontWeight.w700,
+        letterSpacing: tracking,
+        height: lineHeight / fontSize,
+      );
+    }
+
+    TextStyle title(
+      TextStyle? base, {
+      required double fontSize,
+      required double lineHeight,
+      required double tracking,
+      FontWeight fontWeight = FontWeight.w600,
+    }) {
+      return style(
+        base,
+        fontFamily: displayFontFamily,
+        fontSize: fontSize,
+        fontWeight: fontWeight,
+        letterSpacing: tracking,
+        height: lineHeight / fontSize,
       );
     }
 
     return base.copyWith(
+      // DESIGN.md display ladder: 32 / 28 / 22 / 18 / 16.
       displayLarge: display(
         base.displayLarge,
-        dW,
-        brandingUppercaseTracking ? 2.4 : -1.0,
+        fontSize: 32,
+        lineHeight: 36,
+        tracking: -1.0,
       ),
       displayMedium: display(
         base.displayMedium,
-        dW,
-        brandingUppercaseTracking ? 2.0 : -0.85,
+        fontSize: 28,
+        lineHeight: 32,
+        tracking: -0.85,
       ),
       displaySmall: display(
         base.displaySmall,
-        dW,
-        brandingUppercaseTracking ? 1.6 : -0.7,
+        fontSize: 22,
+        lineHeight: 28,
+        tracking: -0.7,
       ),
       headlineLarge: display(
         base.headlineLarge,
-        dW,
-        brandingUppercaseTracking ? 1.4 : -0.65,
+        fontSize: 18,
+        lineHeight: 24,
+        tracking: -0.65,
       ),
       headlineMedium: display(
         base.headlineMedium,
-        dW,
-        brandingUppercaseTracking ? 1.2 : -0.55,
+        fontSize: 16,
+        lineHeight: 22,
+        tracking: -0.55,
       ),
+      // Existing screens consume the title/headline names heavily. Keep them
+      // on the same ladder instead of leaving Material's 24/22/20 defaults.
       headlineSmall: display(
         base.headlineSmall,
-        dW,
-        brandingUppercaseTracking ? 1.0 : -0.5,
+        fontSize: 16,
+        lineHeight: 22,
+        tracking: -0.55,
       ),
-      // Title sizes — Inter for all heading/title hierarchy.
-      // Body sizes stay Inter for readability at small sizes.
-      titleLarge: display(base.titleLarge, FontWeight.w700, -0.3),
-      titleMedium: display(base.titleMedium, FontWeight.w700, -0.2),
-      titleSmall: display(base.titleSmall, FontWeight.w700, 0.0),
-      bodyLarge: body(base.bodyLarge, bodyWeight, bodySpacing),
-      bodyMedium: body(base.bodyMedium, bodyWeight, bodySpacing),
-      bodySmall: body(base.bodySmall, bodyWeight, bodySpacing),
-      labelLarge: body(base.labelLarge, FontWeight.w700, 0.1),
-      labelMedium: body(base.labelMedium, FontWeight.w700, 0.12),
-      labelSmall: body(base.labelSmall, FontWeight.w700, 0.16),
+      titleLarge: title(
+        base.titleLarge,
+        fontSize: 18,
+        lineHeight: 24,
+        tracking: -0.5,
+        fontWeight: FontWeight.w700,
+      ),
+      titleMedium: title(
+        base.titleMedium,
+        fontSize: 16,
+        lineHeight: 22,
+        tracking: -0.3,
+      ),
+      titleSmall: title(
+        base.titleSmall,
+        fontSize: 14,
+        lineHeight: 20,
+        tracking: -0.1,
+      ),
+      // Body: 16 / 14 / 13 at the design's 1.43 line height.
+      bodyLarge: body(base.bodyLarge, fontSize: 16, lineHeight: 16 * 1.43),
+      bodyMedium: body(base.bodyMedium, fontSize: 14, lineHeight: 14 * 1.43),
+      bodySmall: body(base.bodySmall, fontSize: 13, lineHeight: 13 * 1.43),
+      // Labels: 14 / 12 / 11.
+      labelLarge: label(
+        base.labelLarge,
+        fontSize: 14,
+        lineHeight: 20,
+        tracking: 0.1,
+      ),
+      labelMedium: label(
+        base.labelMedium,
+        fontSize: 12,
+        lineHeight: 16,
+        tracking: 0.12,
+      ),
+      labelSmall: label(
+        base.labelSmall,
+        fontSize: 11,
+        lineHeight: 14,
+        tracking: 0.16,
+      ),
     );
   }
 }
@@ -129,7 +236,12 @@ class AppPaletteVariant {
   final Color surfaceContainer;
   final Color surfaceContainerHigh;
   final Color surfaceContainerHighest;
+
+  /// Opaque, pre-blended hairline: `#141414` on the dark canvas and `#A3A3A3`
+  /// on the light canvas. Paint it directly; it is already at the DESIGN
+  /// 8% / 32% edge, not a base color that needs an alpha multiplier.
   final Color outlineVariant;
+
   final Color error;
 
   const AppPaletteVariant({
@@ -161,6 +273,14 @@ class AppPaletteVariant {
     final onSurfaceVariantValue = isDark
         ? onSurfaceVariantDark
         : onSurfaceVariantLight;
+
+    // Control boundaries (inputs, outlined buttons) need 3:1 against the
+    // canvas for WCAG 1.4.11. This is intentionally stronger than the
+    // decorative 8% / 32% hairline in [outlineVariant].
+    final controlEdge = Color.alphaBlend(
+      onSurfaceValue.withValues(alpha: isDark ? 0.38 : 0.46),
+      surface,
+    );
 
     // Container backgrounds: minimal accent bleed.
     Color container(Color accent) =>
@@ -210,9 +330,7 @@ class AppPaletteVariant {
           ? Color.lerp(surface, Colors.white, 0.06)!
           : surface,
       outlineVariant: outlineVariant,
-      outline: isDark
-          ? Color.lerp(outlineVariant, Colors.white, 0.15)!
-          : Color.lerp(outlineVariant, Colors.black, 0.30)!,
+      outline: controlEdge,
       error: error,
       onError: onErrorValue,
       errorContainer: isDark
@@ -227,9 +345,10 @@ class AppPaletteVariant {
 
 /// Monochrome-specific custom tokens.
 ///
-/// Opaque base colors — callers apply `.withValues(alpha: ...)` for variants.
-/// Alpha-baked convenience variants (edgeSoft, accentSoft, dangerSurface) are
-/// pre-multiplied for direct use at their most common opacity.
+/// [edge] and [edgeSoft] are ready to paint: [edge] is the opaque pre-blended
+/// hairline and [edgeSoft] is the alpha-baked divider color. The remaining
+/// fields are opaque bases; use `.withValues(alpha: ...)` only when a local
+/// variant is genuinely needed.
 @immutable
 class MonoTokens extends ThemeExtension<MonoTokens> {
   /// Primary text color — pure white ink (#F5F5F5).
@@ -241,10 +360,11 @@ class MonoTokens extends ThemeExtension<MonoTokens> {
   /// Subtle / disabled text (#555555).
   final Color inkSubtle;
 
-  /// Hairline border base (#1F1F1F). Apply alpha 0.08–0.03.
+  /// Opaque hairline edge (#141414 dark, #A3A3A3 light). Use directly on a
+  /// card or input; do not multiply it by another alpha.
   final Color edge;
 
-  /// Ultra-soft border variant (white at ~3% alpha — rgba(255,255,255,0.03)).
+  /// Alpha-baked divider edge (white 3% dark / black 6% light).
   final Color edgeSoft;
 
   /// Emphatic accent — pure white (#FFFFFF).
@@ -404,7 +524,16 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
   final double mutedHigh;
   final double mutedMedium;
   final double mutedLow;
+
+  /// Legacy multiplier for call sites that still write
+  /// `outlineVariant.withValues(alpha: tokens.borderOpacity)`.
+  ///
+  /// Edges are now opaque pre-blended hairlines, so this is `1.0` and the
+  /// expression above renders the correct 8% / 32% edge. New code should use
+  /// `colorScheme.outlineVariant` directly.
   final double borderOpacity;
+
+  /// Legacy counterpart to [borderOpacity]; likewise `1.0`.
   final double strongBorderOpacity;
   final double iconContainerRadius;
   final double iconContainerOpacity;
@@ -620,8 +749,9 @@ class AppThemeCatalog {
         surfaceContainer: const Color(0xFFF0F0F0),
         surfaceContainerHigh: const Color(0xFFE0E0E0),
         surfaceContainerHighest: const Color(0xFFCFCFCF),
-        // Hairline border base — opaque (dark on light); components apply 0.08 alpha.
-        outlineVariant: const Color(0xFF1A1A1A),
+        // Hairline edge — 32% black pre-blended over white (#A3A3A3). Paint it
+        // directly; it is already the DESIGN edge, not a base needing alpha.
+        outlineVariant: AppEdge.light,
         // Muted red — the one allowed color, for destructive actions.
         error: const Color(0xFFB94545),
       ),
@@ -640,8 +770,9 @@ class AppThemeCatalog {
         surfaceContainer: const Color(0xFF070707),
         surfaceContainerHigh: const Color(0xFF0E0E0E),
         surfaceContainerHighest: const Color(0xFF1A1A1A),
-        // Hairline border base — opaque; components apply 0.08 alpha.
-        outlineVariant: const Color(0xFF1F1F1F),
+        // Hairline edge — 8% white pre-blended over black (#141414). Paint it
+        // directly; it is already the DESIGN edge, not a base needing alpha.
+        outlineVariant: AppEdge.dark,
         // Muted red — the one allowed color, for destructive actions.
         // Dark variant lifted to #C55454 so error/danger text clears the
         // 4.5:1 AA contrast floor on the pure-black canvas (product commits
@@ -659,6 +790,65 @@ class AppThemeCatalog {
   }
 }
 
+/// One fade-through page transition for every platform.
+///
+/// Flutter ships a different stock transition per platform; Syncter uses this
+/// single builder so routes feel identical on desktop, mobile, and web. When
+/// the platform requests reduced motion the builder returns the child
+/// unchanged — no fade, no slide, no delay.
+class AppPageTransitionsBuilder extends PageTransitionsBuilder {
+  const AppPageTransitionsBuilder();
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return child;
+    }
+
+    final incoming = CurvedAnimation(
+      parent: animation,
+      curve: AppMotion.standardCurve,
+      reverseCurve: AppMotion.standardCurve,
+    );
+    final outgoing = CurvedAnimation(
+      parent: secondaryAnimation,
+      curve: AppMotion.standardCurve,
+    );
+
+    return FadeTransition(
+      opacity: incoming,
+      child: SlideTransition(
+        position: Tween<Offset>(
+          begin: const Offset(0, 0.012),
+          end: Offset.zero,
+        ).animate(incoming),
+        // Fade the outgoing route under the incoming one.
+        child: FadeTransition(
+          opacity: Tween<double>(begin: 1, end: 0).animate(outgoing),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
+const PageTransitionsTheme _appPageTransitions = PageTransitionsTheme(
+  builders: <TargetPlatform, PageTransitionsBuilder>{
+    TargetPlatform.android: AppPageTransitionsBuilder(),
+    TargetPlatform.iOS: AppPageTransitionsBuilder(),
+    TargetPlatform.macOS: AppPageTransitionsBuilder(),
+    TargetPlatform.windows: AppPageTransitionsBuilder(),
+    TargetPlatform.linux: AppPageTransitionsBuilder(),
+    TargetPlatform.fuchsia: AppPageTransitionsBuilder(),
+  },
+);
+
 class AppThemeBuilder {
   static ThemeData build({
     required AppThemePreset preset,
@@ -669,13 +859,49 @@ class AppThemeBuilder {
     final textTheme = preset.typography.buildTextTheme(brightness);
     final tokens = _buildTokens(preset, palette, colorScheme);
     final mono = _buildMonoTokens(palette, colorScheme);
-    final isDark = brightness == Brightness.dark;
-    final decorativeEdge = colorScheme.onSurface.withValues(
-      alpha: isDark ? 0.12 : 0.16,
+    final radius = BorderRadius.circular(preset.icons.cardRadius);
+
+    // Focus: 45% onSurface clears the 3:1 WCAG 2.4.11 floor on both canvases.
+    // Filled buttons use onPrimary because their fill is the accent itself.
+    final focusOverlay = colorScheme.onSurface.withValues(alpha: 0.45);
+    final filledFocusOverlay = colorScheme.onPrimary.withValues(alpha: 0.45);
+
+    // Dialog chrome: DESIGN.md calls for a 6% edge (not the 8% card edge),
+    // pre-blended so the stock Dialog stays opaque / non-glassy.
+    final dialogEdge = Color.alphaBlend(
+      colorScheme.onSurface.withValues(alpha: 0.06),
+      colorScheme.surface,
     );
-    final controlEdge = colorScheme.onSurface.withValues(
-      alpha: isDark ? 0.38 : 0.46,
+
+    final cardEdge = colorScheme.outlineVariant;
+
+    WidgetStateProperty<Color?> overlayFor({
+      required Color base,
+      required Color focus,
+    }) {
+      return WidgetStateProperty.resolveWith<Color?>((states) {
+        if (states.contains(WidgetState.disabled)) return null;
+        // 45% is the visible focus treatment; 10% is pressed, 4% hover.
+        if (states.contains(WidgetState.focused)) return focus;
+        if (states.contains(WidgetState.pressed)) {
+          return base.withValues(alpha: 0.10);
+        }
+        if (states.contains(WidgetState.hovered)) {
+          return base.withValues(alpha: 0.04);
+        }
+        return null;
+      });
+    }
+
+    final surfaceOverlay = overlayFor(
+      base: colorScheme.onSurface,
+      focus: focusOverlay,
     );
+    final filledOverlay = overlayFor(
+      base: colorScheme.onPrimary,
+      focus: filledFocusOverlay,
+    );
+    final borderRadius12 = BorderRadius.circular(12);
 
     return ThemeData(
       useMaterial3: true,
@@ -684,7 +910,8 @@ class AppThemeBuilder {
       // dark = #000, light = #FFF. Mono spec forbids tinted scaffolds.
       scaffoldBackgroundColor: colorScheme.surface,
       canvasColor: colorScheme.surface,
-      focusColor: colorScheme.primary.withValues(alpha: 0.25),
+      focusColor: focusOverlay,
+      hoverColor: colorScheme.onSurface.withValues(alpha: 0.04),
       splashFactory: InkRipple.splashFactory,
       materialTapTargetSize: MaterialTapTargetSize.padded,
       visualDensity: VisualDensity.standard,
@@ -695,68 +922,94 @@ class AppThemeBuilder {
       ),
       iconTheme: IconThemeData(
         color: colorScheme.onSurface,
-        size: 22 * preset.icons.sizeScale,
+        size: 20 * preset.icons.sizeScale,
       ),
+      pageTransitionsTheme: _appPageTransitions,
       appBarTheme: AppBarTheme(
         backgroundColor: Colors.transparent,
         foregroundColor: colorScheme.onSurface,
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
+        toolbarHeight: 56,
         surfaceTintColor: Colors.transparent,
         titleTextStyle: textTheme.titleLarge?.copyWith(
           color: colorScheme.onSurface,
-          fontWeight: FontWeight.w700,
+          fontSize: 18,
+          fontWeight: FontWeight.w600,
+          letterSpacing: -0.35,
         ),
       ),
       cardTheme: CardThemeData(
         color: colorScheme.surface,
         margin: EdgeInsets.zero,
         elevation: 0,
+        shadowColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(preset.icons.cardRadius),
-          side: BorderSide(color: decorativeEdge),
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: cardEdge),
         ),
       ),
       chipTheme: ChipThemeData(
-        backgroundColor: colorScheme.surfaceContainerHigh,
-        disabledColor: colorScheme.surfaceContainerHigh,
-        selectedColor: colorScheme.primary.withValues(alpha: 0.15),
-        secondarySelectedColor: colorScheme.secondary.withValues(alpha: 0.18),
+        backgroundColor: Colors.transparent,
+        disabledColor: Colors.transparent,
+        selectedColor: colorScheme.onSurface.withValues(alpha: 0.06),
+        secondarySelectedColor: Colors.transparent,
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(
-            (preset.icons.containerRadius - 4).clamp(6.0, 20.0),
-          ),
-          side: BorderSide.none,
+          borderRadius: BorderRadius.circular(10),
+          side: BorderSide(color: cardEdge),
         ),
-        labelStyle: textTheme.labelSmall?.copyWith(
-          color: colorScheme.onSurface,
+        labelStyle: textTheme.bodySmall?.copyWith(
+          color: colorScheme.onSurfaceVariant,
         ),
-        side: BorderSide.none,
+        side: BorderSide(color: cardEdge),
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: colorScheme.surface,
         surfaceTintColor: Colors.transparent,
         elevation: 24,
         shadowColor: Colors.black,
+        iconColor: colorScheme.onSurface,
+        titleTextStyle: textTheme.titleLarge?.copyWith(
+          color: colorScheme.onSurface,
+        ),
+        contentTextStyle: textTheme.bodyMedium?.copyWith(
+          color: colorScheme.onSurfaceVariant,
+        ),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(preset.icons.cardRadius + 4),
-          side: BorderSide(color: decorativeEdge),
+          borderRadius: BorderRadius.circular(20),
+          side: BorderSide(color: dialogEdge),
         ),
       ),
+      tooltipTheme: TooltipThemeData(
+        decoration: BoxDecoration(
+          color: colorScheme.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: cardEdge),
+        ),
+        textStyle: textTheme.bodySmall?.copyWith(color: colorScheme.onSurface),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      ),
       snackBarTheme: SnackBarThemeData(
-        backgroundColor: colorScheme.surfaceContainerHighest,
+        backgroundColor: colorScheme.surfaceContainerHigh,
         contentTextStyle: textTheme.bodyMedium?.copyWith(
           color: colorScheme.onSurface,
         ),
+        actionTextColor: colorScheme.primary,
         behavior: SnackBarBehavior.floating,
+        elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(preset.icons.cardRadius),
+          borderRadius: radius,
+          side: BorderSide(color: cardEdge),
         ),
       ),
-      dividerTheme: DividerThemeData(color: decorativeEdge, thickness: 1),
+      dividerTheme: DividerThemeData(
+        color: colorScheme.onSurface.withValues(alpha: 0.09),
+        thickness: 1,
+      ),
+      dividerColor: colorScheme.onSurface.withValues(alpha: 0.09),
       progressIndicatorTheme: ProgressIndicatorThemeData(
         color: colorScheme.primary,
         linearTrackColor: colorScheme.surfaceContainerHighest,
@@ -764,43 +1017,41 @@ class AppThemeBuilder {
       ),
       listTileTheme: ListTileThemeData(
         iconColor: colorScheme.onSurface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(preset.icons.cardRadius),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: radius),
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: colorScheme.surface,
+        fillColor: Colors.transparent,
         contentPadding: const EdgeInsets.symmetric(
-          horizontal: 16,
+          horizontal: 15,
           vertical: 16,
         ),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(preset.icons.cardRadius),
-          borderSide: BorderSide(color: controlEdge),
+          borderRadius: borderRadius12,
+          borderSide: BorderSide(color: colorScheme.outline),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(preset.icons.cardRadius),
-          borderSide: BorderSide(color: controlEdge),
+          borderRadius: borderRadius12,
+          borderSide: BorderSide(color: colorScheme.outline),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(preset.icons.cardRadius),
-          borderSide: BorderSide(color: colorScheme.primary, width: 1.4),
+          borderRadius: borderRadius12,
+          borderSide: BorderSide(color: colorScheme.primary, width: 1.2),
         ),
         errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(preset.icons.cardRadius),
+          borderRadius: borderRadius12,
           borderSide: BorderSide(color: colorScheme.error),
         ),
         focusedErrorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(preset.icons.cardRadius),
-          borderSide: BorderSide(color: colorScheme.error, width: 1.4),
+          borderRadius: borderRadius12,
+          borderSide: BorderSide(color: colorScheme.error, width: 1.2),
         ),
-        labelStyle: textTheme.bodyMedium?.copyWith(
-          color: colorScheme.onSurface.withValues(alpha: tokens.mutedMedium),
+        labelStyle: textTheme.bodySmall?.copyWith(
+          color: colorScheme.onSurface.withValues(alpha: 0.6),
         ),
-        hintStyle: textTheme.bodyMedium?.copyWith(
-          color: colorScheme.onSurface.withValues(alpha: tokens.mutedLow),
+        hintStyle: textTheme.bodySmall?.copyWith(
+          color: colorScheme.onSurface.withValues(alpha: 0.38),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
@@ -808,51 +1059,52 @@ class AppThemeBuilder {
           backgroundColor: colorScheme.primary,
           foregroundColor: colorScheme.onPrimary,
           elevation: 0,
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-          minimumSize: const Size(48, 48),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(preset.icons.cardRadius),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          minimumSize: const Size(48, 50),
+          shape: RoundedRectangleBorder(borderRadius: borderRadius12),
+          textStyle: textTheme.labelLarge?.copyWith(
+            fontWeight: FontWeight.w600,
           ),
-          textStyle: textTheme.labelLarge,
-        ),
+        ).copyWith(overlayColor: filledOverlay),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          foregroundColor: colorScheme.primary,
-          side: BorderSide(color: controlEdge),
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-          minimumSize: const Size(48, 48),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(preset.icons.cardRadius),
+          foregroundColor: colorScheme.onSurface,
+          side: BorderSide(color: cardEdge),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          minimumSize: const Size(48, 50),
+          shape: RoundedRectangleBorder(borderRadius: borderRadius12),
+          textStyle: textTheme.labelLarge?.copyWith(
+            fontWeight: FontWeight.w600,
           ),
-          textStyle: textTheme.labelLarge,
-        ),
+        ).copyWith(overlayColor: surfaceOverlay),
       ),
       iconButtonTheme: IconButtonThemeData(
         style: IconButton.styleFrom(
           minimumSize: const Size(48, 48),
-          foregroundColor: colorScheme.onSurface,
-          backgroundColor: colorScheme.surfaceContainerHigh,
-          hoverColor: colorScheme.primary.withValues(alpha: 0.08),
+          foregroundColor: colorScheme.onSurface.withValues(alpha: 0.7),
+          backgroundColor: Colors.transparent,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(preset.icons.containerRadius),
+            borderRadius: BorderRadius.circular(10),
           ),
-        ),
+        ).copyWith(overlayColor: surfaceOverlay),
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
+          foregroundColor: colorScheme.onSurface.withValues(alpha: 0.78),
           minimumSize: const Size(48, 48),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          textStyle: textTheme.labelLarge,
-        ),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          shape: RoundedRectangleBorder(borderRadius: borderRadius12),
+          textStyle: textTheme.labelLarge?.copyWith(
+            fontWeight: FontWeight.w500,
+          ),
+        ).copyWith(overlayColor: surfaceOverlay),
       ),
       floatingActionButtonTheme: FloatingActionButtonThemeData(
         backgroundColor: colorScheme.primary,
         foregroundColor: colorScheme.onPrimary,
         elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(preset.icons.cardRadius),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: radius),
       ),
       extensions: [tokens, mono],
     );
@@ -919,8 +1171,8 @@ class AppThemeBuilder {
       inkMuted: colorScheme.onSurfaceVariant,
       inkSubtle: isDark ? const Color(0xFF555555) : const Color(0xFFA8A8A8),
       edge: palette.outlineVariant,
-      // edge-soft: white at 3% on dark, black at 6% on light (low-alpha opposite).
-      edgeSoft: isDark ? const Color(0x08FFFFFF) : const Color(0x0F000000),
+      // Divider edge, mode-aware: white 3% dark / black 6% light.
+      edgeSoft: isDark ? AppEdge.darkSoft : AppEdge.lightSoft,
       accent: colorScheme.primary,
       // accent-soft: 10% accent over canvas (white@10% on black, black@10% on white).
       accentSoft: colorScheme.primary.withValues(alpha: 0.10),
@@ -967,8 +1219,8 @@ extension AppThemeContextX on BuildContext {
         ink: Color(0xFFF5F5F5),
         inkMuted: Color(0xFF9A9A9A),
         inkSubtle: Color(0xFF555555),
-        edge: Color(0xFF1F1F1F),
-        edgeSoft: Color(0x08FFFFFF),
+        edge: AppEdge.dark,
+        edgeSoft: AppEdge.darkSoft,
         accent: Color(0xFFFFFFFF),
         accentSoft: Color(0x1AFFFFFF),
         danger: Color(0xFFC55454),

@@ -10,11 +10,11 @@ part of 'backup_controller.dart';
 // ignore_for_file: type=lint, type=warning
 
 @ProviderFor(BackupController)
-const backupControllerProvider = BackupControllerProvider._();
+final backupControllerProvider = BackupControllerProvider._();
 
 final class BackupControllerProvider
     extends $AsyncNotifierProvider<BackupController, BackupState> {
-  const BackupControllerProvider._()
+  BackupControllerProvider._()
     : super(
         from: null,
         argument: null,
@@ -39,8 +39,7 @@ abstract class _$BackupController extends $AsyncNotifier<BackupState> {
   FutureOr<BackupState> build();
   @$mustCallSuper
   @override
-  void runBuild() {
-    final created = build();
+  WhenComplete runBuild() {
     final ref = this.ref as $Ref<AsyncValue<BackupState>, BackupState>;
     final element =
         ref.element
@@ -50,6 +49,6 @@ abstract class _$BackupController extends $AsyncNotifier<BackupState> {
               Object?,
               Object?
             >;
-    element.handleValue(ref, created);
+    return element.handleCreate(ref, build);
   }
 }

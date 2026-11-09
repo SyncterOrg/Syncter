@@ -10,7 +10,7 @@ part of 'sync_client_service.dart';
 // ignore_for_file: type=lint, type=warning
 
 @ProviderFor(syncClientService)
-const syncClientServiceProvider = SyncClientServiceProvider._();
+final syncClientServiceProvider = SyncClientServiceProvider._();
 
 final class SyncClientServiceProvider
     extends
@@ -20,7 +20,7 @@ final class SyncClientServiceProvider
           SyncClientService
         >
     with $Provider<SyncClientService> {
-  const SyncClientServiceProvider._()
+  SyncClientServiceProvider._()
     : super(
         from: null,
         argument: null,
@@ -57,12 +57,12 @@ final class SyncClientServiceProvider
 String _$syncClientServiceHash() => r'178f5974c92007100daaad7310ace67cf6b67dc4';
 
 @ProviderFor(syncServerUrl)
-const syncServerUrlProvider = SyncServerUrlProvider._();
+final syncServerUrlProvider = SyncServerUrlProvider._();
 
 final class SyncServerUrlProvider
     extends $FunctionalProvider<AsyncValue<String>, String, FutureOr<String>>
     with $FutureModifier<String>, $FutureProvider<String> {
-  const SyncServerUrlProvider._()
+  SyncServerUrlProvider._()
     : super(
         from: null,
         argument: null,

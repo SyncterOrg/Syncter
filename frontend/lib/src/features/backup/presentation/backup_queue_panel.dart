@@ -1,15 +1,29 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/transfer_formatters.dart';
+import '../../../core/widgets/quiet_ui.dart';
+import '../../dashboard/domain/repository_config.dart';
 import '../application/backup_queue_controller.dart';
 
 class BackupQueuePanel extends ConsumerWidget {
   final bool compact;
   final String? repositoryId;
 
-  const BackupQueuePanel({super.key, this.compact = false, this.repositoryId});
+  /// Render a friendly empty state instead of collapsing to zero height.
+  final bool showEmptyState;
+
+  /// Optional retry handler for failed jobs. Repository detail leaves this
+  /// unset; the backup screen wires it to re-queue the same request.
+  final ValueChanged<BackupQueueJob>? onRetryJob;
+
+  const BackupQueuePanel({
+    super.key,
+    this.compact = false,
+    this.repositoryId,
+    this.showEmptyState = false,
+    this.onRetryJob,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -19,76 +33,72 @@ class BackupQueuePanel extends ConsumerWidget {
         : queueState.jobs
               .where((job) => job.repository.id == repositoryId)
               .toList();
-    if (jobs.isEmpty) return const SizedBox.shrink();
+    if (jobs.isEmpty) {
+      if (!showEmptyState) return const SizedBox.shrink();
+      return const QuietEmptyState(
+        title: 'Queue is empty',
+        body: 'Backups you add to the queue appear here with live progress and failure details.',
+      );
+    }
 
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    final queuedCount = jobs.where((job) => job.isQueued).length;
     final hasTerminalJobs = jobs.any((job) => job.isTerminal);
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: cs.outlineVariant),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.queue_rounded, color: cs.primary),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  repositoryId == null ? 'Backup Queue' : 'Backup Progress',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: QuietSectionLabel(
+                repositoryId == null ? 'Backup queue' : 'Backup progress',
               ),
-              if (hasTerminalJobs)
-                TextButton(
-                  onPressed: () => ref
-                      .read(backupQueueControllerProvider.notifier)
-                      .clearFinished(),
-                  child: const Text('Clear finished'),
-                ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            '${jobs.length} total • $queuedCount waiting',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: cs.onSurface.withValues(alpha: 0.65),
             ),
+            if (hasTerminalJobs)
+              QuietLink(
+                label: 'Clear finished',
+                onTap: () => ref
+                    .read(backupQueueControllerProvider.notifier)
+                    .clearFinished(),
+              ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Container(
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: context.quietHair)),
           ),
-          const SizedBox(height: 12),
-          ...jobs.map(
-            (job) => Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: _BackupQueueJobTile(job: job, compact: compact),
-            ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: jobs
+                .map(
+                  (job) => _BackupQueueJobRow(
+                    job: job,
+                    compact: compact,
+                    onRetry: onRetryJob == null ? null : () => onRetryJob!(job),
+                  ),
+                )
+                .toList(),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
 
-class _BackupQueueJobTile extends StatelessWidget {
+class _BackupQueueJobRow extends StatelessWidget {
   final BackupQueueJob job;
   final bool compact;
+  final VoidCallback? onRetry;
 
-  const _BackupQueueJobTile({required this.job, required this.compact});
+  const _BackupQueueJobRow({
+    required this.job,
+    required this.compact,
+    this.onRetry,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final appTheme = context.appTheme;
-    final cs = theme.colorScheme;
-    final statusColor = _statusColor(cs, appTheme);
+    final colorScheme = Theme.of(context).colorScheme;
     final percent = job.activeProgressPercent;
     final hasProgress =
         job.progress.totalBytes > 0 || job.progress.totalFiles > 0;
@@ -132,112 +142,63 @@ class _BackupQueueJobTile extends StatelessWidget {
     }
 
     return Container(
-      padding: EdgeInsets.all(compact ? 12 : 14),
+      padding: EdgeInsets.symmetric(vertical: compact ? 12 : 14),
       decoration: BoxDecoration(
-        color: cs.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: statusColor.withValues(alpha: 0.25)),
+        border: Border(top: BorderSide(color: context.quietHair)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      job.title,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      job.request.sources.join(' • '),
-                      maxLines: compact ? 1 : 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: cs.onSurface.withValues(alpha: 0.65),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: statusColor.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  job.status.label,
-                  style: TextStyle(
-                    color: statusColor,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 12,
-                  ),
-                ),
+          Text(
+            '${job.repository.name} · ${job.title}',
+            style: context.quietTitle,
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '${job.status.label} · ${_repositoryLocationLabel(job.repository)}',
+            maxLines: compact ? 1 : 2,
+            overflow: TextOverflow.ellipsis,
+            style: context.quietBodySm,
+          ),
+          if (job.status == BackupQueueJobStatus.failed) ...[
+            const SizedBox(height: 8),
+            Text(
+              job.statusMessage,
+              style: context.quietBodySm.copyWith(color: colorScheme.error),
+            ),
+            if (onRetry != null) ...[
+              const SizedBox(height: 4),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: QuietLink(label: 'Retry backup', onTap: onRetry),
               ),
             ],
-          ),
-          if (job.isActive) ...[
-            const SizedBox(height: 10),
+          ] else if (job.isActive) ...[
+            const SizedBox(height: 12),
             LinearProgressIndicator(
               value: hasProgress ? job.activeProgressValue : null,
-              minHeight: 8,
-              borderRadius: BorderRadius.circular(999),
+              minHeight: 2,
+              semanticsLabel: 'Backup progress for ${job.title}',
+              semanticsValue: hasProgress ? '$percent%' : 'In progress',
             ),
             const SizedBox(height: 8),
             Text(
               detailParts.isNotEmpty
-                  ? detailParts.join(' • ')
+                  ? detailParts.join(' · ')
                   : 'Preparing backup…',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: cs.onSurface.withValues(alpha: 0.7),
-              ),
+              style: context.quietBodySm,
             ),
             if (transferParts.isNotEmpty) ...[
-              const SizedBox(height: 4),
-              Text(
-                transferParts.join(' • '),
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: cs.onSurface.withValues(alpha: 0.62),
-                ),
-              ),
+              const SizedBox(height: 2),
+              Text(transferParts.join(' · '), style: context.quietHint),
             ],
-          ] else ...[
-            const SizedBox(height: 8),
-            Text(
-              job.statusMessage,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: cs.onSurface.withValues(alpha: 0.75),
-              ),
-            ),
+          ] else if (job.isTerminal) ...[
+            const SizedBox(height: 6),
+            Text(job.statusMessage, style: context.quietHint),
           ],
         ],
       ),
     );
-  }
-
-  Color _statusColor(ColorScheme cs, AppThemeTokens appTheme) {
-    switch (job.status) {
-      case BackupQueueJobStatus.queued:
-        return cs.tertiary;
-      case BackupQueueJobStatus.connecting:
-      case BackupQueueJobStatus.archiving:
-      case BackupQueueJobStatus.finalizing:
-        return cs.primary;
-      case BackupQueueJobStatus.succeeded:
-        return appTheme.success;
-      case BackupQueueJobStatus.failed:
-        return cs.error;
-    }
   }
 
   String _formatElapsed(int secondsElapsed) {
@@ -263,4 +224,13 @@ class _BackupQueueJobTile extends StatelessWidget {
     }
     return 'elapsed ${duration.inSeconds}s';
   }
+}
+
+String _repositoryLocationLabel(RepositoryConfig repository) {
+  final path = repository.path.trim();
+  if (repository.type == 'local') return path;
+  final remote = repository.remoteName.trim().isNotEmpty
+      ? repository.remoteName.trim()
+      : repository.type;
+  return path.isEmpty ? remote : '$remote:$path';
 }

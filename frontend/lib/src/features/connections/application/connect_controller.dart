@@ -154,8 +154,7 @@ class ConnectController extends _$ConnectController {
     _setProgress(
       ConnectStep.launching,
       title: 'Preparing secure sign-in',
-      detail:
-          'Opening the provider authorization page and setting up the callback.',
+      detail: 'Opening the provider authorization page and setting up the callback.',
     );
 
     try {
@@ -567,8 +566,7 @@ class ConnectController extends _$ConnectController {
     _setProgress(
       ConnectStep.receivingCallback,
       title: 'Authorization received',
-      detail:
-          'Verifying the browser callback and exchanging the authorization code.',
+      detail: 'Verifying the browser callback and exchanging the authorization code.',
     );
     unawaited(_exchangeCode(code, returnedState: returnedState));
   }
@@ -832,7 +830,6 @@ class ConnectController extends _$ConnectController {
           repositoryName: connection.displayName,
           repositoryPath: '',
           repositoryType: 'connection',
-          repositoryPassword: '',
         );
       } catch (e) {
         debugPrint('[ConnectController] sync mirror failed (ignored): $e');

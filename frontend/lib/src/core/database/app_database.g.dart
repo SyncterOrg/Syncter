@@ -4729,7 +4729,16 @@ class $$RepositoriesTableTableManager
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$RepositoriesTable, Repository>(table),
+                  BaseReferences<_$AppDatabase, $RepositoriesTable, Repository>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -4853,13 +4862,11 @@ class $$AppPreferencesTableTableManager
               $$AppPreferencesTableOrderingComposer($db: db, $table: table),
           createComputedFieldComposer: () =>
               $$AppPreferencesTableAnnotationComposer($db: db, $table: table),
-          updateCompanionCallback:
-              ({
-                Value<String> key = const Value.absent(),
-                Value<String> value = const Value.absent(),
-                Value<int> rowid = const Value.absent(),
-              }) =>
-                  AppPreferencesCompanion(key: key, value: value, rowid: rowid),
+          updateCompanionCallback: ({
+            Value<String> key = const Value.absent(),
+            Value<String> value = const Value.absent(),
+            Value<int> rowid = const Value.absent(),
+          }) => AppPreferencesCompanion(key: key, value: value, rowid: rowid),
           createCompanionCallback:
               ({
                 required String key,
@@ -4871,7 +4878,16 @@ class $$AppPreferencesTableTableManager
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$AppPreferencesTable, AppPreference>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $AppPreferencesTable,
+                    AppPreference
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -5084,7 +5100,16 @@ class $$SyncSessionsTableTableManager
                 expiresAt: expiresAt,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$SyncSessionsTable, SyncSession>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $SyncSessionsTable,
+                    SyncSession
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -5328,7 +5353,19 @@ class $$RepositorySnapshotRecordsTableTableManager
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<
+                    $RepositorySnapshotRecordsTable,
+                    RepositorySnapshotRecord
+                  >(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $RepositorySnapshotRecordsTable,
+                    RepositorySnapshotRecord
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -5574,7 +5611,19 @@ class $$SnapshotDirectoryRecordsTableTableManager
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<
+                    $SnapshotDirectoryRecordsTable,
+                    SnapshotDirectoryRecord
+                  >(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $SnapshotDirectoryRecordsTable,
+                    SnapshotDirectoryRecord
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -5780,7 +5829,19 @@ class $$SnapshotDirectoryTreesTableTableManager
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<
+                    $SnapshotDirectoryTreesTable,
+                    SnapshotDirectoryTree
+                  >(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $SnapshotDirectoryTreesTable,
+                    SnapshotDirectoryTree
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -6091,7 +6152,19 @@ class $$RepositoryStatsRecordsTableTableManager
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<
+                    $RepositoryStatsRecordsTable,
+                    RepositoryStatsRecord
+                  >(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $RepositoryStatsRecordsTable,
+                    RepositoryStatsRecord
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -6119,44 +6192,42 @@ typedef $$RepositoryStatsRecordsTableProcessedTableManager =
       RepositoryStatsRecord,
       PrefetchHooks Function()
     >;
-typedef $$SyncJobsTableCreateCompanionBuilder =
-    SyncJobsCompanion Function({
-      required String id,
-      required String repositoryId,
-      Value<String> syncMode,
-      Value<String> triggerType,
-      Value<String> status,
-      Value<double> progress,
-      Value<int> filesChecked,
-      Value<int> filesChanged,
-      Value<int> bytesTransferred,
-      Value<String?> snapshotId,
-      Value<String?> errorMessage,
-      Value<int> retryCount,
-      Value<int?> startedAt,
-      Value<int?> finishedAt,
-      required int createdAt,
-      Value<int> rowid,
-    });
-typedef $$SyncJobsTableUpdateCompanionBuilder =
-    SyncJobsCompanion Function({
-      Value<String> id,
-      Value<String> repositoryId,
-      Value<String> syncMode,
-      Value<String> triggerType,
-      Value<String> status,
-      Value<double> progress,
-      Value<int> filesChecked,
-      Value<int> filesChanged,
-      Value<int> bytesTransferred,
-      Value<String?> snapshotId,
-      Value<String?> errorMessage,
-      Value<int> retryCount,
-      Value<int?> startedAt,
-      Value<int?> finishedAt,
-      Value<int> createdAt,
-      Value<int> rowid,
-    });
+typedef $$SyncJobsTableCreateCompanionBuilder = SyncJobsCompanion Function({
+  required String id,
+  required String repositoryId,
+  Value<String> syncMode,
+  Value<String> triggerType,
+  Value<String> status,
+  Value<double> progress,
+  Value<int> filesChecked,
+  Value<int> filesChanged,
+  Value<int> bytesTransferred,
+  Value<String?> snapshotId,
+  Value<String?> errorMessage,
+  Value<int> retryCount,
+  Value<int?> startedAt,
+  Value<int?> finishedAt,
+  required int createdAt,
+  Value<int> rowid,
+});
+typedef $$SyncJobsTableUpdateCompanionBuilder = SyncJobsCompanion Function({
+  Value<String> id,
+  Value<String> repositoryId,
+  Value<String> syncMode,
+  Value<String> triggerType,
+  Value<String> status,
+  Value<double> progress,
+  Value<int> filesChecked,
+  Value<int> filesChanged,
+  Value<int> bytesTransferred,
+  Value<String?> snapshotId,
+  Value<String?> errorMessage,
+  Value<int> retryCount,
+  Value<int?> startedAt,
+  Value<int?> finishedAt,
+  Value<int> createdAt,
+  Value<int> rowid,
+});
 
 class $$SyncJobsTableFilterComposer
     extends Composer<_$AppDatabase, $SyncJobsTable> {
@@ -6500,7 +6571,16 @@ class $$SyncJobsTableTableManager
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$SyncJobsTable, SyncJob>(table),
+                  BaseReferences<_$AppDatabase, $SyncJobsTable, SyncJob>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -6762,7 +6842,16 @@ class $$ConnectionsTableTableManager
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$ConnectionsTable, Connection>(table),
+                  BaseReferences<_$AppDatabase, $ConnectionsTable, Connection>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),

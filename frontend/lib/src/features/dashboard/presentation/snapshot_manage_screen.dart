@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/ffi/repository.dart';
 import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/quiet_ui.dart';
 import '../application/repository_browser_controller.dart';
 import '../data/repository_metadata_cache_service.dart';
 import '../domain/repository_config.dart';
@@ -68,18 +69,17 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
 
   Future<void> _forgetSelected() async {
     if (!_canManageSnapshots) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(_manageSnapshotsReason)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(_manageSnapshotsReason)));
       return;
     }
     if (_selectedIds.isEmpty) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Delete snapshots?'),
+        title: const Text('Delete versions?'),
         content: Text(
-          'This will permanently remove ${_selectedIds.length} snapshot(s). '
+          'This will permanently remove ${_selectedIds.length} version(s). '
           'This cannot be undone.',
         ),
         actions: [
@@ -113,14 +113,12 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
         _selectedIds.clear();
       });
       ref.invalidate(repositorySnapshotsProvider(widget.repository));
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Snapshots deleted')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Versions deleted')));
     } on Exception catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Failed: $e')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Failed: $e')));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -130,9 +128,8 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
 
   Future<void> _applyPolicy({required bool dryRun}) async {
     if (!_canManageSnapshots) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(_manageSnapshotsReason)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(_manageSnapshotsReason)));
       return;
     }
     final policy = <String, dynamic>{};
@@ -165,7 +162,7 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
       if (dryRun) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Dry run: $removed snapshot(s) would be removed'),
+            content: Text('Dry run: $removed version(s) would be removed'),
           ),
         );
       } else {
@@ -174,7 +171,7 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
         ref.invalidate(repositorySnapshotsProvider(widget.repository));
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text('Removed $removed snapshot(s)')));
+        ).showSnackBar(SnackBar(content: Text('Removed $removed version(s)')));
         // Refresh local list
         final snapshotsAsync = await ref.read(
           repositorySnapshotsProvider(widget.repository).future,
@@ -190,9 +187,8 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
       }
     } on Exception catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Failed: $e')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Failed: $e')));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -202,9 +198,8 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
 
   Future<void> _rewriteSnapshot(SnapshotSummary snapshot) async {
     if (!_canManageSnapshots) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(_manageSnapshotsReason)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(_manageSnapshotsReason)));
       return;
     }
     final controller = TextEditingController();
@@ -259,9 +254,8 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
       );
     } on Exception catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Rewrite failed: $e')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Rewrite failed: $e')));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -272,134 +266,89 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final theme = Theme.of(context);
     final canManageSnapshots = _canManageSnapshots;
-    String fmtDate(DateTime dt) {
-      final t = dt.toLocal();
-      return '${t.year}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')} '
-          '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
-    }
+    final versionCount = _versions.length;
+    final versionLabel = versionCount == 1 ? 'version' : 'versions';
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Manage Snapshots'),
-        actions: [
-          if (_selectedIds.isNotEmpty)
-            IconButton(
-              tooltip: 'Delete selected',
-              icon: Icon(Icons.delete_rounded, color: cs.error),
-              onPressed: _busy ? null : _forgetSelected,
-            ),
-        ],
-      ),
-      body: _busy
-          ? const Center(child: CircularProgressIndicator())
-          : CustomScrollView(
-              slivers: [
-                SliverToBoxAdapter(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (!canManageSnapshots)
-                        Card(
-                          margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                          color: cs.secondaryContainer,
-                          child: Padding(
-                            padding: const EdgeInsets.all(16),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Icon(
-                                  Icons.info_outline_rounded,
-                                  color: cs.onSecondaryContainer,
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Text(
-                                    _manageSnapshotsReason,
-                                    style: TextStyle(
-                                      color: cs.onSecondaryContainer,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      // ── Snapshot list ─────────────────────────────────────
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-                        child: Text(
-                          'Versions',
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ],
+    return QuietPage(
+      maxWidth: 720,
+      vertical: 48,
+      scrollable: false,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          QuietHeader(
+            title: 'Manage versions',
+            subtitle: '$versionCount $versionLabel · ${widget.repository.name}',
+            compactTitle: true,
+            onBack: () => Navigator.of(context).maybePop(),
+            actions: [
+              if (_selectedIds.isNotEmpty)
+                TextButton(
+                  onPressed: _busy ? null : _forgetSelected,
+                  style: TextButton.styleFrom(
+                    foregroundColor: cs.error,
+                    textStyle: context.quietLinkStyle.copyWith(color: cs.error),
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
                   ),
+                  child: Text('Delete ${_selectedIds.length}'),
                 ),
-                SliverList(
-                  delegate: SliverChildBuilderDelegate((context, index) {
-                    final v = _versions[index];
-                    final selected = _selectedIds.contains(v.id);
-                    return CheckboxListTile(
-                      value: selected,
-                      onChanged: canManageSnapshots
-                          ? (val) {
+            ],
+          ),
+          const SizedBox(height: 36),
+          if (!canManageSnapshots) ...[
+            Text(
+              _manageSnapshotsReason,
+              style: context.quietBodySm.copyWith(color: cs.error),
+            ),
+            const SizedBox(height: 24),
+          ],
+          Expanded(
+            child: _busy
+                ? const Center(child: CircularProgressIndicator())
+                : ListView(
+                    padding: const EdgeInsets.only(bottom: 32),
+                    children: [
+                      const QuietSectionLabel('Versions'),
+                      if (versionCount == 0)
+                        const QuietEmptyState(
+                          title: 'No versions',
+                          body: 'This backup target has no versions.',
+                        )
+                      else
+                        for (var index = 0; index < versionCount; index++)
+                          _ManageVersionRow(
+                            version: _versions[index],
+                            dateLabel: _formatSnapshotDate(
+                              _versions[index].time,
+                            ),
+                            selected: _selectedIds.contains(
+                              _versions[index].id,
+                            ),
+                            enabled: canManageSnapshots,
+                            isLast: index == versionCount - 1,
+                            onSelected: (value) {
                               setState(() {
-                                if (val == true) {
-                                  _selectedIds.add(v.id);
+                                final id = _versions[index].id;
+                                if (value == true) {
+                                  _selectedIds.add(id);
                                 } else {
-                                  _selectedIds.remove(v.id);
+                                  _selectedIds.remove(id);
                                 }
                               });
-                            }
-                          : null,
-                      title: Text(
-                        v.id.substring(0, 8),
-                        style: context.codeTextStyle(
-                          theme.textTheme.bodyMedium,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      subtitle: Text(fmtDate(v.time)),
-                      secondary: IconButton(
-                        tooltip: 'Rewrite (exclude paths)',
-                        icon: const Icon(Icons.edit_note_rounded),
-                        onPressed: canManageSnapshots
-                            ? () => _rewriteSnapshot(v)
-                            : null,
-                      ),
-                    );
-                  }, childCount: _versions.length),
-                ),
-                SliverToBoxAdapter(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const Divider(height: 32),
+                            },
+                            onRewrite: () => _rewriteSnapshot(_versions[index]),
+                          ),
+                      const SizedBox(height: 40),
 
                       // ── Retention policy ─────────────────────────────────
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                        child: Text(
-                          'Retention Policy',
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
+                      const QuietSectionLabel('Retention policy'),
+                      Text(
+                        'Applying a policy permanently deletes versions outside it.',
+                        style: context.quietHint,
                       ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: Text(
-                          'Apply a retention policy to automatically remove old snapshots.',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: cs.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 16),
                       _PolicyField(
                         label: 'Keep last',
                         value: _keepLast,
@@ -425,34 +374,102 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
                         value: _keepYearly,
                         onChanged: (v) => setState(() => _keepYearly = v),
                       ),
-                      const SizedBox(height: 16),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: Wrap(
-                          spacing: 12,
-                          runSpacing: 12,
-                          children: [
-                            OutlinedButton(
-                              onPressed: canManageSnapshots
-                                  ? () => _applyPolicy(dryRun: true)
-                                  : null,
-                              child: const Text('Dry Run'),
-                            ),
-                            FilledButton(
-                              onPressed: canManageSnapshots
-                                  ? () => _applyPolicy(dryRun: false)
-                                  : null,
-                              child: const Text('Apply'),
-                            ),
-                          ],
+                      const SizedBox(height: 20),
+                      QuietLink(
+                        label: 'Dry run first',
+                        onTap: canManageSnapshots
+                            ? () => _applyPolicy(dryRun: true)
+                            : null,
+                      ),
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: SizedBox(
+                          width: 240,
+                          child: QuietPrimaryButton(
+                            label: 'Apply policy',
+                            busy: _busy,
+                            onPressed: canManageSnapshots
+                                ? () => _applyPolicy(dryRun: false)
+                                : null,
+                          ),
                         ),
                       ),
-                      const SizedBox(height: 80),
                     ],
                   ),
-                ),
-              ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _formatSnapshotDate(DateTime time) {
+    final t = time.toLocal();
+    return '${t.year}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')} '
+        '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+  }
+}
+
+class _ManageVersionRow extends StatelessWidget {
+  final SnapshotSummary version;
+  final String dateLabel;
+  final bool selected;
+  final bool enabled;
+  final bool isLast;
+  final ValueChanged<bool?> onSelected;
+  final VoidCallback onRewrite;
+
+  const _ManageVersionRow({
+    required this.version,
+    required this.dateLabel,
+    required this.selected,
+    required this.enabled,
+    required this.isLast,
+    required this.onSelected,
+    required this.onRewrite,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final shortId = version.id.length >= 8
+        ? version.id.substring(0, 8)
+        : version.id;
+
+    return Container(
+      decoration: BoxDecoration(
+        border: Border(
+          top: BorderSide(color: context.quietHair),
+          bottom: isLast
+              ? BorderSide(color: context.quietHair)
+              : BorderSide.none,
+        ),
+      ),
+      child: CheckboxListTile(
+        value: selected,
+        onChanged: enabled ? onSelected : null,
+        controlAffinity: ListTileControlAffinity.leading,
+        contentPadding: EdgeInsets.zero,
+        visualDensity: VisualDensity.compact,
+        title: Text(
+          shortId,
+          style: context.codeTextStyle(
+            context.quietBodySm.copyWith(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w600,
+              color: context.quietInk,
             ),
+          ),
+        ),
+        subtitle: Text(
+          dateLabel,
+          style: context.quietBodySm.copyWith(fontSize: 12.5),
+        ),
+        secondary: IconButton(
+          tooltip: 'Rewrite (exclude paths)',
+          icon: Icon(Icons.edit_outlined, size: 18, color: context.quietMuted),
+          onPressed: enabled ? onRewrite : null,
+        ),
+      ),
     );
   }
 }
@@ -472,23 +489,52 @@ class _PolicyField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListTile(
-      title: Text(label),
-      trailing: SizedBox(
-        width: 80,
-        child: TextFormField(
-          initialValue: value == 0 ? '' : value.toString(),
-          keyboardType: TextInputType.number,
-          decoration: InputDecoration(
-            hintText: '0',
-            isDense: true,
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+    return Container(
+      constraints: const BoxConstraints(minHeight: 56),
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: context.quietHair)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(label, style: context.quietBody.copyWith(fontSize: 14)),
           ),
-          onChanged: (text) {
-            final n = int.tryParse(text) ?? 0;
-            onChanged(n);
-          },
-        ),
+          const SizedBox(width: 16),
+          SizedBox(
+            width: 88,
+            child: TextFormField(
+              initialValue: value == 0 ? '' : value.toString(),
+              keyboardType: TextInputType.number,
+              textAlign: TextAlign.end,
+              style: context.quietBodySm.copyWith(
+                fontSize: 14,
+                color: context.quietInk,
+              ),
+              decoration: InputDecoration(
+                hintText: '0',
+                isDense: true,
+                hintStyle: context.quietHint,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 10,
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(color: context.quietHair),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(color: context.quietMuted),
+                ),
+              ),
+              onChanged: (text) {
+                final n = int.tryParse(text) ?? 0;
+                onChanged(n);
+              },
+            ),
+          ),
+        ],
       ),
     );
   }

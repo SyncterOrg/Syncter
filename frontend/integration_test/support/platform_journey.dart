@@ -207,12 +207,10 @@ Future<void> _withDiagnostics(
   } catch (error, stackTrace) {
     final visibleText = _visibleTextSnapshot();
     binding.reportData ??= <String, dynamic>{};
-    final failures =
-        binding.reportData!.putIfAbsent(
-              'integrationFailures',
-              () => <dynamic>[],
-            )
-            as List<dynamic>;
+    final failures = binding.reportData!.putIfAbsent(
+      'integrationFailures',
+      () => <dynamic>[],
+    ) as List<dynamic>;
     failures.add(<String, dynamic>{
       'name': name,
       'error': error.toString(),

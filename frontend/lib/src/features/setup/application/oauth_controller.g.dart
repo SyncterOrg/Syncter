@@ -10,11 +10,11 @@ part of 'oauth_controller.dart';
 // ignore_for_file: type=lint, type=warning
 
 @ProviderFor(OAuthController)
-const oAuthControllerProvider = OAuthControllerProvider._();
+final oAuthControllerProvider = OAuthControllerProvider._();
 
 final class OAuthControllerProvider
     extends $NotifierProvider<OAuthController, AsyncValue<OAuthProgressState>> {
-  const OAuthControllerProvider._()
+  OAuthControllerProvider._()
     : super(
         from: null,
         argument: null,
@@ -43,15 +43,14 @@ final class OAuthControllerProvider
   }
 }
 
-String _$oAuthControllerHash() => r'cb71addc216f3219a1d111e2baf8b0bb588dac6e';
+String _$oAuthControllerHash() => r'b876b89fa0beea624d6e7343b8e1efc2403915f5';
 
 abstract class _$OAuthController
     extends $Notifier<AsyncValue<OAuthProgressState>> {
   AsyncValue<OAuthProgressState> build();
   @$mustCallSuper
   @override
-  void runBuild() {
-    final created = build();
+  WhenComplete runBuild() {
     final ref =
         this.ref
             as $Ref<
@@ -69,6 +68,6 @@ abstract class _$OAuthController
               Object?,
               Object?
             >;
-    element.handleValue(ref, created);
+    return element.handleCreate(ref, build);
   }
 }

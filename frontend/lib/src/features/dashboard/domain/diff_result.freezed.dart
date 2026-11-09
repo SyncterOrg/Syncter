@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // coverage:ignore-file
-// ignore_for_file: type=lint
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
 // ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
 
 part of 'diff_result.dart';
@@ -9,6 +9,7 @@ part of 'diff_result.dart';
 // FreezedGenerator
 // **************************************************************************
 
+// GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 T _$identity<T>(T value) => value;
 
@@ -29,16 +30,21 @@ $DiffChangeCopyWith<DiffChange> get copyWith => _$DiffChangeCopyWithImpl<DiffCha
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is DiffChange&&(identical(other.path, path) || other.path == path)&&(identical(other.modifier, modifier) || other.modifier == modifier));
+  final _this = this as DiffChange;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is DiffChange&&(identical(other.path, _this.path) || other.path == _this.path)&&(identical(other.modifier, _this.modifier) || other.modifier == _this.modifier));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,path,modifier);
+int get hashCode {
+  final _this = this as DiffChange;
+  return Object.hash(runtimeType,_this.path,_this.modifier);
+}
 
 @override
 String toString() {
-  return 'DiffChange(path: $path, modifier: $modifier)';
+  final _this = this as DiffChange;
+  return 'DiffChange(path: ${_this.path}, modifier: ${_this.modifier})';
 }
 
 
@@ -67,7 +73,7 @@ class _$DiffChangeCopyWithImpl<$Res>
 /// Create a copy of DiffChange
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? path = null,Object? modifier = null,}) {
-  return _then(_self.copyWith(
+  return _then(DiffChange(
 path: null == path ? _self.path : path // ignore: cast_nullable_to_non_nullable
 as String,modifier: null == modifier ? _self.modifier : modifier // ignore: cast_nullable_to_non_nullable
 as String,
@@ -231,16 +237,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _DiffChange&&(identical(other.path, path) || other.path == path)&&(identical(other.modifier, modifier) || other.modifier == modifier));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _DiffChange&&(identical(other.path, path) || other.path == path)&&(identical(other.modifier, modifier) || other.modifier == modifier));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,path,modifier);
+int get hashCode {
+    return Object.hash(runtimeType,path,modifier);
+}
 
 @override
 String toString() {
-  return 'DiffChange(path: $path, modifier: $modifier)';
+    return 'DiffChange(path: $path, modifier: $modifier)';
 }
 
 
@@ -296,16 +304,21 @@ $DiffStatCopyWith<DiffStat> get copyWith => _$DiffStatCopyWithImpl<DiffStat>(thi
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is DiffStat&&(identical(other.files, files) || other.files == files)&&(identical(other.dirs, dirs) || other.dirs == dirs)&&(identical(other.others, others) || other.others == others)&&(identical(other.dataBlobs, dataBlobs) || other.dataBlobs == dataBlobs)&&(identical(other.treeBlobs, treeBlobs) || other.treeBlobs == treeBlobs)&&(identical(other.bytes, bytes) || other.bytes == bytes));
+  final _this = this as DiffStat;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is DiffStat&&(identical(other.files, _this.files) || other.files == _this.files)&&(identical(other.dirs, _this.dirs) || other.dirs == _this.dirs)&&(identical(other.others, _this.others) || other.others == _this.others)&&(identical(other.dataBlobs, _this.dataBlobs) || other.dataBlobs == _this.dataBlobs)&&(identical(other.treeBlobs, _this.treeBlobs) || other.treeBlobs == _this.treeBlobs)&&(identical(other.bytes, _this.bytes) || other.bytes == _this.bytes));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,files,dirs,others,dataBlobs,treeBlobs,bytes);
+int get hashCode {
+  final _this = this as DiffStat;
+  return Object.hash(runtimeType,_this.files,_this.dirs,_this.others,_this.dataBlobs,_this.treeBlobs,_this.bytes);
+}
 
 @override
 String toString() {
-  return 'DiffStat(files: $files, dirs: $dirs, others: $others, dataBlobs: $dataBlobs, treeBlobs: $treeBlobs, bytes: $bytes)';
+  final _this = this as DiffStat;
+  return 'DiffStat(files: ${_this.files}, dirs: ${_this.dirs}, others: ${_this.others}, dataBlobs: ${_this.dataBlobs}, treeBlobs: ${_this.treeBlobs}, bytes: ${_this.bytes})';
 }
 
 
@@ -334,7 +347,7 @@ class _$DiffStatCopyWithImpl<$Res>
 /// Create a copy of DiffStat
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? files = null,Object? dirs = null,Object? others = null,Object? dataBlobs = null,Object? treeBlobs = null,Object? bytes = null,}) {
-  return _then(_self.copyWith(
+  return _then(DiffStat(
 files: null == files ? _self.files : files // ignore: cast_nullable_to_non_nullable
 as int,dirs: null == dirs ? _self.dirs : dirs // ignore: cast_nullable_to_non_nullable
 as int,others: null == others ? _self.others : others // ignore: cast_nullable_to_non_nullable
@@ -505,16 +518,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _DiffStat&&(identical(other.files, files) || other.files == files)&&(identical(other.dirs, dirs) || other.dirs == dirs)&&(identical(other.others, others) || other.others == others)&&(identical(other.dataBlobs, dataBlobs) || other.dataBlobs == dataBlobs)&&(identical(other.treeBlobs, treeBlobs) || other.treeBlobs == treeBlobs)&&(identical(other.bytes, bytes) || other.bytes == bytes));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _DiffStat&&(identical(other.files, files) || other.files == files)&&(identical(other.dirs, dirs) || other.dirs == dirs)&&(identical(other.others, others) || other.others == others)&&(identical(other.dataBlobs, dataBlobs) || other.dataBlobs == dataBlobs)&&(identical(other.treeBlobs, treeBlobs) || other.treeBlobs == treeBlobs)&&(identical(other.bytes, bytes) || other.bytes == bytes));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,files,dirs,others,dataBlobs,treeBlobs,bytes);
+int get hashCode {
+    return Object.hash(runtimeType,files,dirs,others,dataBlobs,treeBlobs,bytes);
+}
 
 @override
 String toString() {
-  return 'DiffStat(files: $files, dirs: $dirs, others: $others, dataBlobs: $dataBlobs, treeBlobs: $treeBlobs, bytes: $bytes)';
+    return 'DiffStat(files: $files, dirs: $dirs, others: $others, dataBlobs: $dataBlobs, treeBlobs: $treeBlobs, bytes: $bytes)';
 }
 
 
@@ -574,16 +589,21 @@ $DiffStatsCopyWith<DiffStats> get copyWith => _$DiffStatsCopyWithImpl<DiffStats>
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is DiffStats&&(identical(other.changedFiles, changedFiles) || other.changedFiles == changedFiles)&&(identical(other.added, added) || other.added == added)&&(identical(other.removed, removed) || other.removed == removed));
+  final _this = this as DiffStats;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is DiffStats&&(identical(other.changedFiles, _this.changedFiles) || other.changedFiles == _this.changedFiles)&&(identical(other.added, _this.added) || other.added == _this.added)&&(identical(other.removed, _this.removed) || other.removed == _this.removed));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,changedFiles,added,removed);
+int get hashCode {
+  final _this = this as DiffStats;
+  return Object.hash(runtimeType,_this.changedFiles,_this.added,_this.removed);
+}
 
 @override
 String toString() {
-  return 'DiffStats(changedFiles: $changedFiles, added: $added, removed: $removed)';
+  final _this = this as DiffStats;
+  return 'DiffStats(changedFiles: ${_this.changedFiles}, added: ${_this.added}, removed: ${_this.removed})';
 }
 
 
@@ -612,7 +632,7 @@ class _$DiffStatsCopyWithImpl<$Res>
 /// Create a copy of DiffStats
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? changedFiles = null,Object? added = null,Object? removed = null,}) {
-  return _then(_self.copyWith(
+  return _then(DiffStats(
 changedFiles: null == changedFiles ? _self.changedFiles : changedFiles // ignore: cast_nullable_to_non_nullable
 as int,added: null == added ? _self.added : added // ignore: cast_nullable_to_non_nullable
 as DiffStat,removed: null == removed ? _self.removed : removed // ignore: cast_nullable_to_non_nullable
@@ -795,16 +815,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _DiffStats&&(identical(other.changedFiles, changedFiles) || other.changedFiles == changedFiles)&&(identical(other.added, added) || other.added == added)&&(identical(other.removed, removed) || other.removed == removed));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _DiffStats&&(identical(other.changedFiles, changedFiles) || other.changedFiles == changedFiles)&&(identical(other.added, added) || other.added == added)&&(identical(other.removed, removed) || other.removed == removed));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,changedFiles,added,removed);
+int get hashCode {
+    return Object.hash(runtimeType,changedFiles,added,removed);
+}
 
 @override
 String toString() {
-  return 'DiffStats(changedFiles: $changedFiles, added: $added, removed: $removed)';
+    return 'DiffStats(changedFiles: $changedFiles, added: $added, removed: $removed)';
 }
 
 
@@ -879,16 +901,21 @@ $DiffResultCopyWith<DiffResult> get copyWith => _$DiffResultCopyWithImpl<DiffRes
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is DiffResult&&const DeepCollectionEquality().equals(other.changes, changes)&&(identical(other.stats, stats) || other.stats == stats));
+  final _this = this as DiffResult;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is DiffResult&&const DeepCollectionEquality().equals(other.changes, _this.changes)&&(identical(other.stats, _this.stats) || other.stats == _this.stats));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,const DeepCollectionEquality().hash(changes),stats);
+int get hashCode {
+  final _this = this as DiffResult;
+  return Object.hash(runtimeType,const DeepCollectionEquality().hash(_this.changes),_this.stats);
+}
 
 @override
 String toString() {
-  return 'DiffResult(changes: $changes, stats: $stats)';
+  final _this = this as DiffResult;
+  return 'DiffResult(changes: ${_this.changes}, stats: ${_this.stats})';
 }
 
 
@@ -917,7 +944,7 @@ class _$DiffResultCopyWithImpl<$Res>
 /// Create a copy of DiffResult
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? changes = null,Object? stats = null,}) {
-  return _then(_self.copyWith(
+  return _then(DiffResult(
 changes: null == changes ? _self.changes : changes // ignore: cast_nullable_to_non_nullable
 as List<DiffChange>,stats: null == stats ? _self.stats : stats // ignore: cast_nullable_to_non_nullable
 as DiffStats,
@@ -1070,7 +1097,7 @@ return $default(_that.changes,_that.stats);case _:
 @JsonSerializable()
 
 class _DiffResult extends DiffResult {
-  const _DiffResult({final  List<DiffChange> changes = const [], required this.stats}): _changes = changes,super._();
+  const _DiffResult({ List<DiffChange> changes = const [], required this.stats}): _changes = changes,super._();
   factory _DiffResult.fromJson(Map<String, dynamic> json) => _$DiffResultFromJson(json);
 
  final  List<DiffChange> _changes;
@@ -1095,16 +1122,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _DiffResult&&const DeepCollectionEquality().equals(other._changes, _changes)&&(identical(other.stats, stats) || other.stats == stats));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _DiffResult&&const DeepCollectionEquality().equals(other.changes, _changes)&&(identical(other.stats, stats) || other.stats == stats));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,const DeepCollectionEquality().hash(_changes),stats);
+int get hashCode {
+    return Object.hash(runtimeType,const DeepCollectionEquality().hash(_changes),stats);
+}
 
 @override
 String toString() {
-  return 'DiffResult(changes: $changes, stats: $stats)';
+    return 'DiffResult(changes: $changes, stats: $stats)';
 }
 
 

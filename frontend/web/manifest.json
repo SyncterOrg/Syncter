@@ -5,8 +5,8 @@
     "display": "standalone",
     "background_color": "#000000",
     "theme_color": "#000000",
-    "description": "Syncter encrypted backup client.",
-    "orientation": "portrait-primary",
+    "description": "Private, encrypted backups to the storage you choose.",
+    "orientation": "any",
     "prefer_related_applications": false,
     "icons": [
         {

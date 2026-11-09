@@ -94,15 +94,26 @@ build_windows() {
   (cd "$FRONTEND_DIR" && flutter build windows --dart-define=APP_VARIANT=native)
 }
 
+# Flutter generates one GeneratedPluginRegistrant per project. After a debug
+# build it can still reference dev-only test plugins that are not on the release
+# classpath, and release builds fail with "package ... does not exist".
+# Deleting the generated file makes the release build regenerate a registrant
+# without dev-only plugins.
+scrub_android_plugin_registrant() {
+  rm -f "$FRONTEND_DIR/android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java"
+}
+
 build_android_apk() {
   ensure_flutter
   "$SCRIPT_DIR/build_ffi.sh" android
+  scrub_android_plugin_registrant
   (cd "$FRONTEND_DIR" && flutter build apk --dart-define=APP_VARIANT=native)
 }
 
 build_android_appbundle() {
   ensure_flutter
   "$SCRIPT_DIR/build_ffi.sh" android
+  scrub_android_plugin_registrant
   (cd "$FRONTEND_DIR" && flutter build appbundle --dart-define=APP_VARIANT=native)
 }
 

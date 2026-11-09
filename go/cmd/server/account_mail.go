@@ -1,0 +1,176 @@
+package main
+
+import (
+	"crypto/tls"
+	"errors"
+	"fmt"
+	"net"
+	"net/smtp"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// accountSendSMTPOTP sends the OTP using the SMTP_* environment variables.
+// SMTP_TLS accepts "starttls"/"tls"/"true" (default, STARTTLS is required),
+// "ssl"/"implicit" (TLS from connect), or "none"/"false"/"plain".
+// Credentials and OTP values are never logged.
+func accountSendSMTPOTP(to, purpose, code string) error {
+	host := strings.TrimSpace(os.Getenv("SMTP_HOST"))
+	if host == "" {
+		return errors.New("SMTP_HOST is not configured")
+	}
+	from := strings.TrimSpace(os.Getenv("SMTP_FROM"))
+	if from == "" {
+		from = strings.TrimSpace(os.Getenv("SMTP_USER"))
+	}
+	if from == "" {
+		return errors.New("SMTP_FROM is not configured")
+	}
+	if strings.ContainsAny(to, "\r\n") || strings.ContainsAny(from, "\r\n") {
+		return errors.New("invalid mail address")
+	}
+
+	mode := strings.ToLower(strings.TrimSpace(os.Getenv("SMTP_TLS")))
+	switch mode {
+	case "", "true", "tls":
+		mode = "starttls"
+	case "ssl":
+		mode = "implicit"
+	}
+	port := strings.TrimSpace(os.Getenv("SMTP_PORT"))
+	if port == "" {
+		if mode == "implicit" {
+			port = "465"
+		} else {
+			port = "587"
+		}
+	}
+	if _, err := strconv.Atoi(port); err != nil {
+		return fmt.Errorf("invalid SMTP_PORT")
+	}
+
+	user := strings.TrimSpace(os.Getenv("SMTP_USER"))
+	password := os.Getenv("SMTP_PASS")
+	addr := net.JoinHostPort(host, port)
+	message := accountBuildOTPEmail(from, to, purpose, code)
+
+	switch mode {
+	case "implicit":
+		dialer := &net.Dialer{Timeout: 10 * time.Second}
+		conn, err := tls.DialWithDialer(dialer, "tcp", addr, &tls.Config{
+			ServerName: host,
+			MinVersion: tls.VersionTLS12,
+		})
+		if err != nil {
+			return fmt.Errorf("connect smtp: %w", err)
+		}
+		return accountSMTPClientSend(conn, host, user, password, from, to, message, false)
+	case "none", "false", "plain":
+		conn, err := net.DialTimeout("tcp", addr, 10*time.Second)
+		if err != nil {
+			return fmt.Errorf("connect smtp: %w", err)
+		}
+		return accountSMTPClientSend(conn, host, user, password, from, to, message, false)
+	case "starttls":
+		conn, err := net.DialTimeout("tcp", addr, 10*time.Second)
+		if err != nil {
+			return fmt.Errorf("connect smtp: %w", err)
+		}
+		return accountSMTPClientSend(conn, host, user, password, from, to, message, true)
+	default:
+		return fmt.Errorf("invalid SMTP_TLS mode %q", mode)
+	}
+}
+
+func accountSMTPClientSend(conn net.Conn, host, user, password, from, to string, message []byte, requireStartTLS bool) error {
+	defer conn.Close()
+
+	client, err := smtp.NewClient(conn, host)
+	if err != nil {
+		return fmt.Errorf("create smtp client: %w", err)
+	}
+	defer client.Close()
+
+	if requireStartTLS {
+		if ok, _ := client.Extension("STARTTLS"); !ok {
+			return errors.New("smtp server does not support STARTTLS")
+		}
+		if err := client.StartTLS(&tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}); err != nil {
+			return fmt.Errorf("smtp starttls: %w", err)
+		}
+	}
+	if user != "" {
+		if ok, _ := client.Extension("AUTH"); ok {
+			if err := client.Auth(smtp.PlainAuth("", user, password, host)); err != nil {
+				return fmt.Errorf("smtp auth: %w", err)
+			}
+		}
+	}
+	if err := client.Mail(from); err != nil {
+		return fmt.Errorf("smtp mail: %w", err)
+	}
+	if err := client.Rcpt(to); err != nil {
+		return fmt.Errorf("smtp rcpt: %w", err)
+	}
+	writer, err := client.Data()
+	if err != nil {
+		return fmt.Errorf("smtp data: %w", err)
+	}
+	if _, err := writer.Write(message); err != nil {
+		_ = writer.Close()
+		return fmt.Errorf("smtp write: %w", err)
+	}
+	if err := writer.Close(); err != nil {
+		return fmt.Errorf("smtp close data: %w", err)
+	}
+	if err := client.Quit(); err != nil {
+		return fmt.Errorf("smtp quit: %w", err)
+	}
+	return nil
+}
+
+func accountOTPSubject(purpose string) string {
+	switch purpose {
+	case accountOTPPurposeEmailVerify:
+		return "Verify your Syncter email"
+	case accountOTPPurposePasswordReset:
+		return "Reset your Syncter sign-in password"
+	case accountOTPPurposeMFAEmail:
+		return "Your Syncter sign-in code"
+	default:
+		return "Your Syncter verification code"
+	}
+}
+
+func accountOTPIntro(purpose string) string {
+	switch purpose {
+	case accountOTPPurposeEmailVerify:
+		return "Use this code to verify your Syncter email address:"
+	case accountOTPPurposePasswordReset:
+		return "Use this code to reset your Syncter sign-in password:"
+	case accountOTPPurposeMFAEmail:
+		return "Use this code to finish signing in to Syncter:"
+	default:
+		return "Your Syncter verification code is:"
+	}
+}
+
+func accountBuildOTPEmail(from, to, purpose, code string) []byte {
+	subject := accountOTPSubject(purpose)
+	body := accountOTPIntro(purpose) + "\r\n\r\n" +
+		code + "\r\n\r\n" +
+		"This code expires in 10 minutes and can be used once.\r\n" +
+		"If you did not request this, you can ignore this email.\r\n"
+	return []byte(
+		"From: " + from + "\r\n" +
+			"To: " + to + "\r\n" +
+			"Subject: " + subject + "\r\n" +
+			"MIME-Version: 1.0\r\n" +
+			"Content-Type: text/plain; charset=UTF-8\r\n" +
+			"Content-Transfer-Encoding: 8bit\r\n" +
+			"\r\n" +
+			body,
+	)
+}

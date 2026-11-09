@@ -6,6 +6,68 @@ generating, editing, or reviewing code.
 
 ---
 
+## 0. Regenerate Before Testing (MANDATORY)
+
+Generated artifacts are **not** source of truth. Platform FFI/Wasm outputs are
+git-ignored; some Dart `*.g.dart` files are tracked for reproducible builds but
+must still be regenerated. After any change — and **before** running analyzer,
+unit/widget tests, integration tests, or release builds — regenerate everything
+affected:
+
+```bash
+cd /path/to/Syncter
+./regen_all.sh
+```
+
+Equivalent manual sequence:
+
+```bash
+./build_ffi.sh macos          # macOS only
+./build_ios_ffi.sh            # macOS only
+./build_ffi.sh android
+./build_ffi.sh web
+
+cd frontend
+dart run build_runner build
+flutter pub get
+```
+
+Rules:
+
+- **MUST** run the regeneration step before `flutter analyze`, `flutter test`,
+  `flutter drive`, Appium, or any platform build.
+- **MUST** rebuild the affected platform after regenerating FFI:
+  - macOS: `flutter build macos --debug` (the Xcode **Embed FFI** phase signs
+    the dylib) and verify with `codesign --verify --deep --strict`.
+  - Android: `./build_ffi.sh android`, then rebuild APK/AAB; never test a stale
+    `jniLibs` tree.
+  - iOS: `./build_ios_ffi.sh`, then rebuild/reinstall the simulator/device app;
+    never test a stale static archive.
+  - Web: `./build_ffi.sh web`, then `flutter build web`; never test a stale
+    `syncter_ffi.wasm` or `wasm_exec.js`.
+- **MUST** rerun generated-code-dependent tests when `*.g.dart` output changes.
+- **MUST NOT** hand-edit generated files (`*.g.dart`, `*.freezed.dart`, Wasm,
+  `.so`, `.dylib`, `.a`) to work around a failure; fix the source/generator.
+- If a generator fails, stop and report it — do not proceed with stale
+  artifacts.
+
+Quick full verification after regeneration:
+
+```bash
+cd frontend
+flutter analyze
+flutter test
+
+cd ../go
+go test ./cmd/server ./internal/recoverykms
+go vet ./cmd/server ./internal/recoverykms
+```
+
+Platform E2E commands are in `docs/platform-e2e.md`; signing details are in
+`docs/signing.md`.
+
+---
+
 ## 1. State Management – Riverpod
 
 ### 1.1 Provider Patterns

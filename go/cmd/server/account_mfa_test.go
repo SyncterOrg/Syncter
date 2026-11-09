@@ -1,0 +1,470 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/pquerna/otp/totp"
+)
+
+func enableTestTOTP(t *testing.T, ts *accountTestServer, token string) string {
+	t.Helper()
+	setup := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/mfa/totp/setup", map[string]any{}, token)
+	accountTestExpectStatus(t, setup, http.StatusOK)
+	var setupBody mfaSetupResponse
+	if err := json.Unmarshal(setup.Body.Bytes(), &setupBody); err != nil {
+		t.Fatal(err)
+	}
+	if setupBody.Secret == "" || setupBody.OTPAuthURL == "" {
+		t.Fatalf("unexpected TOTP setup response: %s", setup.Body.String())
+	}
+	code, err := totp.GenerateCode(setupBody.Secret, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	enable := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/mfa/totp/enable", map[string]any{"code": code}, token)
+	accountTestExpectStatus(t, enable, http.StatusOK)
+	return setupBody.Secret
+}
+
+func beginMFAChallenge(t *testing.T, ts *accountTestServer, email, password string) mfaChallengeResponse {
+	t.Helper()
+	login := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/login", map[string]any{
+		"email":    email,
+		"password": password,
+	}, "")
+	accountTestExpectStatus(t, login, http.StatusOK)
+	var challenge mfaChallengeResponse
+	if err := json.Unmarshal(login.Body.Bytes(), &challenge); err != nil {
+		t.Fatal(err)
+	}
+	if !challenge.MFARequired || challenge.ChallengeToken == "" {
+		t.Fatalf("expected MFA challenge, got %s", login.Body.String())
+	}
+	return challenge
+}
+
+func TestMFAOffLoginResponseUnchanged(t *testing.T) {
+	ts := newAccountTestServer(t)
+	_, _ = ts.createUser(t, "plain@example.com", "correct horse battery")
+
+	login := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/login", map[string]any{
+		"email":    "plain@example.com",
+		"password": "correct horse battery",
+	}, "")
+	accountTestExpectStatus(t, login, http.StatusOK)
+
+	var response map[string]any
+	if err := json.Unmarshal(login.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if response["token"] == nil || response["token"] == "" {
+		t.Fatalf("expected normal login token, got %s", login.Body.String())
+	}
+	if _, ok := response["mfaRequired"]; ok {
+		t.Fatalf("normal login must not include mfaRequired: %s", login.Body.String())
+	}
+}
+
+func TestTOTPLifecycleAndLoginChallenge(t *testing.T) {
+	ts := newAccountTestServer(t)
+	user, token := ts.createUser(t, "totp@example.com", "correct horse battery")
+
+	status := accountTestDo(t, ts.mux, http.MethodGet, "/api/v1/auth/mfa", nil, token)
+	accountTestExpectStatus(t, status, http.StatusOK)
+	var statusBody mfaStatusResponse
+	if err := json.Unmarshal(status.Body.Bytes(), &statusBody); err != nil {
+		t.Fatal(err)
+	}
+	if statusBody.Enabled {
+		t.Fatalf("MFA should start disabled: %s", status.Body.String())
+	}
+
+	secret := enableTestTOTP(t, ts, token)
+
+	var factor MFAFactor
+	if err := ts.db.Where("user_id = ?", user.ID).First(&factor).Error; err != nil {
+		t.Fatal(err)
+	}
+	if factor.TOTPSecretEncrypted == "" || factor.TOTPSecretEncrypted == secret {
+		t.Fatal("TOTP secret must be encrypted at rest")
+	}
+	decrypted, err := ts.decryptString(factor.TOTPSecretEncrypted)
+	if err != nil || decrypted != secret {
+		t.Fatalf("TOTP secret did not round-trip: %v", err)
+	}
+
+	challenge := beginMFAChallenge(t, ts, user.Email, "correct horse battery")
+	if !accountContainsString(challenge.Methods, "totp") {
+		t.Fatalf("methods = %#v, want totp", challenge.Methods)
+	}
+	body := accountTestMap(t, accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/login/mfa", map[string]any{
+		"challengeToken": challenge.ChallengeToken,
+		"code":           "000000",
+		"method":         "totp",
+	}, ""))
+	if _, exists := body["token"]; exists {
+		t.Fatal("MFA challenge response must not include a token")
+	}
+
+	wrong := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/login/mfa", map[string]any{
+		"challengeToken": challenge.ChallengeToken,
+		"code":           "000000",
+		"method":         "totp",
+	}, "")
+	accountTestExpectStatus(t, wrong, http.StatusUnauthorized)
+
+	code, err := totp.GenerateCode(secret, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	success := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/login/mfa", map[string]any{
+		"challengeToken": challenge.ChallengeToken,
+		"code":           code,
+		"method":         "totp",
+	}, "")
+	accountTestExpectStatus(t, success, http.StatusOK)
+	var auth AuthResponse
+	if err := json.Unmarshal(success.Body.Bytes(), &auth); err != nil {
+		t.Fatal(err)
+	}
+	if auth.Token == "" || auth.UserID != user.ID {
+		t.Fatalf("unexpected MFA login response: %s", success.Body.String())
+	}
+
+	// Challenge is single-use.
+	replay := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/login/mfa", map[string]any{
+		"challengeToken": challenge.ChallengeToken,
+		"code":           code,
+		"method":         "totp",
+	}, "")
+	accountTestExpectStatus(t, replay, http.StatusUnauthorized)
+
+	// Disabling TOTP requires a valid code and restores normal login.
+	disableCode, err := totp.GenerateCode(secret, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	disable := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/mfa/totp/disable", map[string]any{
+		"code": disableCode,
+	}, token)
+	accountTestExpectStatus(t, disable, http.StatusOK)
+	var disabled mfaStatusResponse
+	if err := json.Unmarshal(disable.Body.Bytes(), &disabled); err != nil {
+		t.Fatal(err)
+	}
+	if disabled.Enabled || disabled.TOTPEnabled {
+		t.Fatalf("TOTP should be disabled: %s", disable.Body.String())
+	}
+
+	normal := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/login", map[string]any{
+		"email":    user.Email,
+		"password": "correct horse battery",
+	}, "")
+	accountTestExpectStatus(t, normal, http.StatusOK)
+	var normalBody map[string]any
+	_ = json.Unmarshal(normal.Body.Bytes(), &normalBody)
+	if normalBody["token"] == nil || normalBody["mfaRequired"] != nil {
+		t.Fatalf("expected normal login after disabling MFA: %s", normal.Body.String())
+	}
+}
+
+func TestMFAChallengeExpiryAndAttemptLimit(t *testing.T) {
+	ts := newAccountTestServer(t)
+	user, token := ts.createUser(t, "limits@example.com", "correct horse battery")
+	_ = enableTestTOTP(t, ts, token)
+
+	challenge := beginMFAChallenge(t, ts, user.Email, "correct horse battery")
+	for i := 0; i < mfaChallengeMaxAttempts; i++ {
+		fail := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/login/mfa", map[string]any{
+			"challengeToken": challenge.ChallengeToken,
+			"code":           "000000",
+			"method":         "totp",
+		}, "")
+		accountTestExpectStatus(t, fail, http.StatusUnauthorized)
+	}
+	exhausted := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/login/mfa", map[string]any{
+		"challengeToken": challenge.ChallengeToken,
+		"code":           "000000",
+		"method":         "totp",
+	}, "")
+	accountTestExpectStatus(t, exhausted, http.StatusUnauthorized)
+	if code := accountTestMap(t, exhausted)["code"]; code != "invalid_challenge" {
+		t.Fatalf("exhausted challenge code = %#v", code)
+	}
+
+	expiring := beginMFAChallenge(t, ts, user.Email, "correct horse battery")
+	ts.mu.Lock()
+	ts.mfaChallenges[expiring.ChallengeToken].ExpiresAt = time.Now().Add(-time.Second)
+	ts.mu.Unlock()
+
+	expired := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/login/mfa", map[string]any{
+		"challengeToken": expiring.ChallengeToken,
+		"code":           "000000",
+		"method":         "totp",
+	}, "")
+	accountTestExpectStatus(t, expired, http.StatusUnauthorized)
+	if code := accountTestMap(t, expired)["code"]; code != "invalid_challenge" {
+		t.Fatalf("expired challenge code = %#v", code)
+	}
+}
+
+func TestEmailMFALifecycleAndPurposeBinding(t *testing.T) {
+	ts := newAccountTestServer(t)
+	user, token := ts.createUser(t, "email-mfa@example.com", "correct horse battery")
+
+	send := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/mfa/email/send", map[string]any{}, token)
+	accountTestExpectStatus(t, send, http.StatusOK)
+	code := ts.mailer.LastCode(accountOTPPurposeMFAEmail)
+	if len(code) != accountOTPLength {
+		t.Fatalf("email OTP = %q, want %d digits", code, accountOTPLength)
+	}
+
+	var otp AccountOTP
+	if err := ts.db.Where("user_id = ? AND purpose = ?", user.ID, accountOTPPurposeMFAEmail).
+		Order("created_at DESC").First(&otp).Error; err != nil {
+		t.Fatal(err)
+	}
+	if otp.CodeHash == code || otp.Salt == "" {
+		t.Fatal("email OTP must be salted and hashed at rest")
+	}
+	if time.Until(otp.ExpiresAt) > accountOTPTTL+time.Minute {
+		t.Fatalf("OTP expiry too far in the future: %v", otp.ExpiresAt)
+	}
+
+	// Immediate resend is rate-limited.
+	again := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/mfa/email/send", map[string]any{}, token)
+	accountTestExpectStatus(t, again, http.StatusTooManyRequests)
+
+	enable := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/mfa/email/enable", map[string]any{"code": code}, token)
+	accountTestExpectStatus(t, enable, http.StatusOK)
+	var enabled mfaStatusResponse
+	if err := json.Unmarshal(enable.Body.Bytes(), &enabled); err != nil {
+		t.Fatal(err)
+	}
+	if !enabled.Enabled || !enabled.EmailEnabled {
+		t.Fatalf("email MFA should be enabled: %s", enable.Body.String())
+	}
+
+	challenge := beginMFAChallenge(t, ts, user.Email, "correct horse battery")
+	if !accountContainsString(challenge.Methods, "email") {
+		t.Fatalf("methods = %#v, want email", challenge.Methods)
+	}
+
+	ts.clearCooldowns()
+	sendForLogin := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/mfa/email/send", map[string]any{
+		"challengeToken": challenge.ChallengeToken,
+	}, "")
+	accountTestExpectStatus(t, sendForLogin, http.StatusOK)
+	loginCode := ts.mailer.LastCode(accountOTPPurposeMFAEmail)
+
+	success := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/login/mfa", map[string]any{
+		"challengeToken": challenge.ChallengeToken,
+		"code":           loginCode,
+		"method":         "email",
+	}, "")
+	accountTestExpectStatus(t, success, http.StatusOK)
+	if auth := accountTestDecode[AuthResponse](t, success); auth.Token == "" {
+		t.Fatal("expected token after email MFA")
+	}
+
+	// An email-verification code must not satisfy the mfa_email purpose.
+	ts.clearCooldowns()
+	verifySend := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/email/verify/send", map[string]any{}, token)
+	accountTestExpectStatus(t, verifySend, http.StatusOK)
+	verifyCode := ts.mailer.LastCode(accountOTPPurposeEmailVerify)
+
+	secondChallenge := beginMFAChallenge(t, ts, user.Email, "correct horse battery")
+	purposeMismatch := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/login/mfa", map[string]any{
+		"challengeToken": secondChallenge.ChallengeToken,
+		"code":           verifyCode,
+		"method":         "email",
+	}, "")
+	accountTestExpectStatus(t, purposeMismatch, http.StatusUnauthorized)
+	if code := accountTestMap(t, purposeMismatch)["code"]; code != "invalid_code" {
+		t.Fatalf("purpose mismatch code = %#v", code)
+	}
+}
+
+func TestEmailMFAExpiredCode(t *testing.T) {
+	ts := newAccountTestServer(t)
+	user, token := ts.createUser(t, "expired-mfa@example.com", "correct horse battery")
+
+	send := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/mfa/email/send", map[string]any{}, token)
+	accountTestExpectStatus(t, send, http.StatusOK)
+	code := ts.mailer.LastCode(accountOTPPurposeMFAEmail)
+	enable := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/mfa/email/enable", map[string]any{"code": code}, token)
+	accountTestExpectStatus(t, enable, http.StatusOK)
+
+	challenge := beginMFAChallenge(t, ts, user.Email, "correct horse battery")
+	ts.clearCooldowns()
+	sendForLogin := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/mfa/email/send", map[string]any{
+		"challengeToken": challenge.ChallengeToken,
+	}, "")
+	accountTestExpectStatus(t, sendForLogin, http.StatusOK)
+	loginCode := ts.mailer.LastCode(accountOTPPurposeMFAEmail)
+
+	ts.db.Model(&AccountOTP{}).
+		Where("user_id = ? AND purpose = ? AND consumed_at IS NULL", user.ID, accountOTPPurposeMFAEmail).
+		Update("expires_at", time.Now().Add(-time.Minute))
+
+	expired := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/login/mfa", map[string]any{
+		"challengeToken": challenge.ChallengeToken,
+		"code":           loginCode,
+		"method":         "email",
+	}, "")
+	accountTestExpectStatus(t, expired, http.StatusBadRequest)
+	if code := accountTestMap(t, expired)["code"]; code != "code_expired" {
+		t.Fatalf("expired code = %#v", code)
+	}
+}
+
+func TestRecoveryCodesSingleUseAndRegeneration(t *testing.T) {
+	ts := newAccountTestServer(t)
+	user, token := ts.createUser(t, "recovery@example.com", "correct horse battery")
+	_ = enableTestTOTP(t, ts, token)
+
+	regenerate := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/mfa/recovery-codes/regenerate", map[string]any{}, token)
+	accountTestExpectStatus(t, regenerate, http.StatusOK)
+	var codes mfaRecoveryCodesResponse
+	if err := json.Unmarshal(regenerate.Body.Bytes(), &codes); err != nil {
+		t.Fatal(err)
+	}
+	if len(codes.RecoveryCodes) != accountRecoveryCodeCount {
+		t.Fatalf("recovery code count = %d", len(codes.RecoveryCodes))
+	}
+	seen := make(map[string]bool)
+	for _, code := range codes.RecoveryCodes {
+		if code == "" || seen[code] {
+			t.Fatalf("duplicate/empty recovery code: %q", code)
+		}
+		seen[code] = true
+	}
+
+	var stored []MFARecoveryCode
+	if err := ts.db.Where("user_id = ?", user.ID).Find(&stored).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(stored) != accountRecoveryCodeCount {
+		t.Fatalf("stored recovery code count = %d", len(stored))
+	}
+	for _, row := range stored {
+		for _, code := range codes.RecoveryCodes {
+			if row.CodeHash == code {
+				t.Fatal("recovery code stored in plaintext")
+			}
+		}
+		if row.Salt == "" {
+			t.Fatal("recovery code missing salt")
+		}
+	}
+
+	challenge := beginMFAChallenge(t, ts, user.Email, "correct horse battery")
+	if !accountContainsString(challenge.Methods, "recovery_code") {
+		t.Fatalf("methods = %#v, want recovery_code", challenge.Methods)
+	}
+	use := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/login/mfa", map[string]any{
+		"challengeToken": challenge.ChallengeToken,
+		"code":           strings.ToLower(codes.RecoveryCodes[0]),
+		"method":         "recovery_code",
+	}, "")
+	accountTestExpectStatus(t, use, http.StatusOK)
+
+	reuseChallenge := beginMFAChallenge(t, ts, user.Email, "correct horse battery")
+	reuse := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/login/mfa", map[string]any{
+		"challengeToken": reuseChallenge.ChallengeToken,
+		"code":           codes.RecoveryCodes[0],
+		"method":         "recovery_code",
+	}, "")
+	accountTestExpectStatus(t, reuse, http.StatusUnauthorized)
+
+	status := accountTestDo(t, ts.mux, http.MethodGet, "/api/v1/auth/mfa", nil, token)
+	accountTestExpectStatus(t, status, http.StatusOK)
+	var statusBody mfaStatusResponse
+	if err := json.Unmarshal(status.Body.Bytes(), &statusBody); err != nil {
+		t.Fatal(err)
+	}
+	if statusBody.RecoveryCodesRemaining != accountRecoveryCodeCount-1 {
+		t.Fatalf("remaining recovery codes = %d", statusBody.RecoveryCodesRemaining)
+	}
+
+	// Regenerating invalidates the old set.
+	regenerate2 := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/mfa/recovery-codes/regenerate", map[string]any{}, token)
+	accountTestExpectStatus(t, regenerate2, http.StatusOK)
+	var codes2 mfaRecoveryCodesResponse
+	if err := json.Unmarshal(regenerate2.Body.Bytes(), &codes2); err != nil {
+		t.Fatal(err)
+	}
+
+	oldChallenge := beginMFAChallenge(t, ts, user.Email, "correct horse battery")
+	oldCode := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/login/mfa", map[string]any{
+		"challengeToken": oldChallenge.ChallengeToken,
+		"code":           codes.RecoveryCodes[1],
+		"method":         "recovery_code",
+	}, "")
+	accountTestExpectStatus(t, oldCode, http.StatusUnauthorized)
+
+	newChallenge := beginMFAChallenge(t, ts, user.Email, "correct horse battery")
+	newCode := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/login/mfa", map[string]any{
+		"challengeToken": newChallenge.ChallengeToken,
+		"code":           codes2.RecoveryCodes[0],
+		"method":         "recovery_code",
+	}, "")
+	accountTestExpectStatus(t, newCode, http.StatusOK)
+}
+
+func TestMFARequiresEnabledMethodForRecoveryRegeneration(t *testing.T) {
+	ts := newAccountTestServer(t)
+	_, token := ts.createUser(t, "no-mfa@example.com", "correct horse battery")
+
+	rec := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/mfa/recovery-codes/regenerate", map[string]any{}, token)
+	accountTestExpectStatus(t, rec, http.StatusBadRequest)
+	if code := accountTestMap(t, rec)["code"]; code != "mfa_not_enabled" {
+		t.Fatalf("code = %#v", code)
+	}
+}
+
+func TestEmailMFAAttemptLimit(t *testing.T) {
+	ts := newAccountTestServer(t)
+	user, token := ts.createUser(t, "email-attempts@example.com", "correct horse battery")
+
+	send := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/mfa/email/send", map[string]any{}, token)
+	accountTestExpectStatus(t, send, http.StatusOK)
+	enable := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/mfa/email/enable", map[string]any{
+		"code": ts.mailer.LastCode(accountOTPPurposeMFAEmail),
+	}, token)
+	accountTestExpectStatus(t, enable, http.StatusOK)
+
+	challenge := beginMFAChallenge(t, ts, user.Email, "correct horse battery")
+	ts.clearCooldowns()
+	sendForLogin := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/mfa/email/send", map[string]any{
+		"challengeToken": challenge.ChallengeToken,
+	}, "")
+	accountTestExpectStatus(t, sendForLogin, http.StatusOK)
+
+	for i := 0; i < accountOTPMaxAttempts; i++ {
+		attempt := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/login/mfa", map[string]any{
+			"challengeToken": challenge.ChallengeToken,
+			"code":           "00000000",
+			"method":         "email",
+		}, "")
+		if i < accountOTPMaxAttempts-1 {
+			accountTestExpectStatus(t, attempt, http.StatusUnauthorized)
+		} else {
+			accountTestExpectStatus(t, attempt, http.StatusTooManyRequests)
+		}
+	}
+
+	exhausted := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/login/mfa", map[string]any{
+		"challengeToken": challenge.ChallengeToken,
+		"code":           "00000000",
+		"method":         "email",
+	}, "")
+	accountTestExpectStatus(t, exhausted, http.StatusUnauthorized)
+	if code := accountTestMap(t, exhausted)["code"]; code != "invalid_challenge" {
+		t.Fatalf("exhausted challenge code = %#v", code)
+	}
+}

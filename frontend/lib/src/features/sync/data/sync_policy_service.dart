@@ -42,22 +42,19 @@ class SyncPolicyService {
   }
 
   Future<void> deletePolicy(String repositoryId) async {
-    final row = await (_database.select(
-      _database.appPreferences,
-    )..where((t) => t.key.equals('$_policyKeyPrefix$repositoryId')))
-        .getSingleOrNull();
+    final row =
+        await (_database.select(_database.appPreferences)
+              ..where((t) => t.key.equals('$_policyKeyPrefix$repositoryId')))
+            .getSingleOrNull();
     if (row != null) {
       await (_database.delete(
         _database.appPreferences,
-      )..where((t) => t.key.equals('$_policyKeyPrefix$repositoryId')))
-          .go();
+      )..where((t) => t.key.equals('$_policyKeyPrefix$repositoryId'))).go();
     }
   }
 
   Future<List<String>> getRepositoryIdsWithTrigger(SyncTrigger trigger) async {
-    final rows = await (_database.select(
-      _database.appPreferences,
-    )).get();
+    final rows = await (_database.select(_database.appPreferences)).get();
 
     final ids = <String>[];
     for (final row in rows) {
@@ -78,9 +75,7 @@ class SyncPolicyService {
   }
 
   Future<List<(String, SyncPolicy)>> getRepositoriesWithScheduledSync() async {
-    final rows = await (_database.select(
-      _database.appPreferences,
-    )).get();
+    final rows = await (_database.select(_database.appPreferences)).get();
 
     final results = <(String, SyncPolicy)>[];
     for (final row in rows) {

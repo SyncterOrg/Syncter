@@ -40,20 +40,24 @@ class ConnectionService {
   Future<Connection> addOrUpdateConnection(Connection connection) async {
     final now = DateTime.now();
     final effective = connection.id.isEmpty
-        ? connection.copyWith(id: const Uuid().v4(), createdAt: now, updatedAt: now)
+        ? connection.copyWith(
+            id: const Uuid().v4(),
+            createdAt: now,
+            updatedAt: now,
+          )
         : connection.copyWith(updatedAt: now);
 
-    await _database.into(_database.connections).insertOnConflictUpdate(
-          _mapConnectionToCompanion(effective),
-        );
+    await _database
+        .into(_database.connections)
+        .insertOnConflictUpdate(_mapConnectionToCompanion(effective));
 
     return effective;
   }
 
   Future<void> deleteConnection(String id) async {
-    await (_database.delete(_database.connections)
-      ..where((t) => t.id.equals(id)))
-        .go();
+    await (_database.delete(
+      _database.connections,
+    )..where((t) => t.id.equals(id))).go();
   }
 
   Future<bool> hasConnections() async {

@@ -10,12 +10,12 @@ part of 'oauth_service.dart';
 // ignore_for_file: type=lint, type=warning
 
 @ProviderFor(oAuthService)
-const oAuthServiceProvider = OAuthServiceProvider._();
+final oAuthServiceProvider = OAuthServiceProvider._();
 
 final class OAuthServiceProvider
     extends $FunctionalProvider<OAuthService, OAuthService, OAuthService>
     with $Provider<OAuthService> {
-  const OAuthServiceProvider._()
+  OAuthServiceProvider._()
     : super(
         from: null,
         argument: null,

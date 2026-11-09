@@ -10,11 +10,11 @@ part of 'dashboard_controller.dart';
 // ignore_for_file: type=lint, type=warning
 
 @ProviderFor(DashboardController)
-const dashboardControllerProvider = DashboardControllerProvider._();
+final dashboardControllerProvider = DashboardControllerProvider._();
 
 final class DashboardControllerProvider
     extends $AsyncNotifierProvider<DashboardController, List<SnapshotSummary>> {
-  const DashboardControllerProvider._()
+  DashboardControllerProvider._()
     : super(
         from: null,
         argument: null,
@@ -34,15 +34,14 @@ final class DashboardControllerProvider
 }
 
 String _$dashboardControllerHash() =>
-    r'f7738679ec2654e465ca60be63720a6c91b935f7';
+    r'7e1613032db29ba8da08236c2a6c310e744e56f2';
 
 abstract class _$DashboardController
     extends $AsyncNotifier<List<SnapshotSummary>> {
   FutureOr<List<SnapshotSummary>> build();
   @$mustCallSuper
   @override
-  void runBuild() {
-    final created = build();
+  WhenComplete runBuild() {
     final ref =
         this.ref
             as $Ref<AsyncValue<List<SnapshotSummary>>, List<SnapshotSummary>>;
@@ -57,12 +56,12 @@ abstract class _$DashboardController
               Object?,
               Object?
             >;
-    element.handleValue(ref, created);
+    return element.handleCreate(ref, build);
   }
 }
 
 @ProviderFor(dashboardStats)
-const dashboardStatsProvider = DashboardStatsProvider._();
+final dashboardStatsProvider = DashboardStatsProvider._();
 
 final class DashboardStatsProvider
     extends
@@ -72,7 +71,7 @@ final class DashboardStatsProvider
           FutureOr<DashboardStats>
         >
     with $FutureModifier<DashboardStats>, $FutureProvider<DashboardStats> {
-  const DashboardStatsProvider._()
+  DashboardStatsProvider._()
     : super(
         from: null,
         argument: null,

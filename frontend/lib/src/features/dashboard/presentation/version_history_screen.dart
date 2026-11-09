@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/app_icons.dart';
+import '../../../core/widgets/quiet_ui.dart';
 import '../domain/repository_config.dart';
 import '../domain/snapshot_group.dart';
 import '../domain/snapshot_summary.dart';
@@ -20,139 +22,88 @@ class VersionHistoryScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final appTheme = context.appTheme;
-    final colorScheme = theme.colorScheme;
     final versions = group.versions;
+    final host = group.hostname.trim().isEmpty
+        ? repository.name
+        : group.hostname;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(group.displayLabel),
-        actions: [
-          IconButton(
-            tooltip: 'Manage snapshots',
-            icon: const Icon(Icons.delete_sweep_rounded),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) =>
-                    SnapshotManageScreen(repository: repository, group: group),
-              ),
-            ),
-          ),
-        ],
-      ),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    return QuietPage(
+      maxWidth: 720,
+      vertical: 48,
+      scrollable: false,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Header info
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-            child: Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: colorScheme.primary.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: colorScheme.outlineVariant.withValues(
-                    alpha: appTheme.borderOpacity,
+          QuietHeader(
+            title: group.displayLabel,
+            subtitle: host,
+            compactTitle: true,
+            onBack: () => Navigator.of(context).maybePop(),
+            actions: [
+              QuietLink(
+                label: 'Manage',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => SnapshotManageScreen(
+                      repository: repository,
+                      group: group,
+                    ),
                   ),
                 ),
               ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: colorScheme.primary.withValues(
-                        alpha: appTheme.iconContainerOpacity,
-                      ),
-                      borderRadius: BorderRadius.circular(
-                        appTheme.iconContainerRadius - 4,
-                      ),
-                    ),
-                    child: Icon(
-                      Icons.layers_rounded,
-                      color: colorScheme.primary,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${versions.length} versions',
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${group.hostname} • ${group.paths.join(', ')}',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: colorScheme.onSurface.withValues(
-                              alpha: appTheme.mutedMedium,
-                            ),
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
+            ],
           ),
-
-          // Version timeline
+          const SizedBox(height: 40),
+          const QuietSectionLabel('Versions'),
           Expanded(
-            child: ListView.builder(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-              itemCount: versions.length,
-              itemBuilder: (context, index) {
-                final sn = versions[index];
-                final isFirst = index == 0;
-                final isLast = index == versions.length - 1;
-                final hasPrevious = index + 1 < versions.length;
+            child: versions.isEmpty
+                ? const QuietEmptyState(
+                    title: 'No versions',
+                    body: 'This backup target has no versions yet.',
+                  )
+                : ListView.builder(
+                    padding: const EdgeInsets.only(bottom: 32),
+                    itemCount: versions.length,
+                    itemBuilder: (context, index) {
+                      final snapshot = versions[index];
+                      final hasOlder = index + 1 < versions.length;
+                      final shortId = snapshot.id.length >= 8
+                          ? snapshot.id.substring(0, 8)
+                          : snapshot.id;
 
-                return _VersionTimelineTile(
-                  snapshot: sn,
-                  isLatest: isFirst,
-                  isLast: isLast,
-                  onBrowse: () {
-                    final shortId = sn.id.length >= 8
-                        ? sn.id.substring(0, 8)
-                        : sn.id;
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => SnapshotBrowserScreen(
-                          snapshotID: sn.id,
-                          password: repository.password,
-                          snapshotLabel: shortId,
-                          repository: repository,
-                        ),
-                      ),
-                    );
-                  },
-                  onDiff: hasPrevious
-                      ? () {
-                          final older = versions[index + 1];
+                      return _VersionRow(
+                        snapshot: snapshot,
+                        isLatest: index == 0,
+                        isLast: index == versions.length - 1,
+                        onBrowse: () {
                           Navigator.of(context).push(
                             MaterialPageRoute(
-                              builder: (_) => SnapshotDiffScreen(
+                              builder: (_) => SnapshotBrowserScreen(
+                                snapshotID: snapshot.id,
+                                password: repository.password,
+                                snapshotLabel: shortId,
                                 repository: repository,
-                                snapshotOld: older,
-                                snapshotNew: sn,
                               ),
                             ),
                           );
-                        }
-                      : null,
-                );
-              },
-            ),
+                        },
+                        onDiff: hasOlder
+                            ? () {
+                                final older = versions[index + 1];
+                                Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => SnapshotDiffScreen(
+                                      repository: repository,
+                                      snapshotOld: older,
+                                      snapshotNew: snapshot,
+                                    ),
+                                  ),
+                                );
+                              }
+                            : null,
+                      );
+                    },
+                  ),
           ),
         ],
       ),
@@ -160,14 +111,14 @@ class VersionHistoryScreen extends StatelessWidget {
   }
 }
 
-class _VersionTimelineTile extends StatelessWidget {
+class _VersionRow extends StatelessWidget {
   final SnapshotSummary snapshot;
   final bool isLatest;
   final bool isLast;
   final VoidCallback onBrowse;
   final VoidCallback? onDiff;
 
-  const _VersionTimelineTile({
+  const _VersionRow({
     required this.snapshot,
     required this.isLatest,
     required this.isLast,
@@ -177,168 +128,72 @@ class _VersionTimelineTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final theme = Theme.of(context);
-    final appTheme = context.appTheme;
     final shortId = snapshot.id.length >= 8
         ? snapshot.id.substring(0, 8)
         : snapshot.id;
+    final details = <String>[_formatTime(snapshot.time)];
+    if (snapshot.tags.isNotEmpty) {
+      details.add(snapshot.tags.join(' · '));
+    }
 
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Timeline indicator
-          SizedBox(
-            width: 40,
-            child: Column(
-              children: [
-                if (!isLatest)
-                  Expanded(
-                    child: Container(
-                      width: 2,
-                      color: colorScheme.outlineVariant,
-                    ),
-                  ),
-                Container(
-                  width: 14,
-                  height: 14,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: isLatest
-                        ? colorScheme.primary
-                        : colorScheme.outlineVariant,
-                    border: isLatest
-                        ? Border.all(
-                            color: colorScheme.primary.withValues(alpha: 0.3),
-                            width: 3,
-                          )
-                        : null,
-                  ),
-                ),
-                if (!isLast)
-                  Expanded(
-                    child: Container(
-                      width: 2,
-                      color: colorScheme.outlineVariant,
-                    ),
-                  ),
-              ],
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onBrowse,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 56),
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          decoration: BoxDecoration(
+            border: Border(
+              top: BorderSide(color: context.quietHair),
+              bottom: isLast
+                  ? BorderSide(color: context.quietHair)
+                  : BorderSide.none,
             ),
           ),
-          const SizedBox(width: 8),
-
-          // Content card
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Card(
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  side: BorderSide(
-                    color: isLatest
-                        ? colorScheme.primary.withValues(alpha: 0.4)
-                        : colorScheme.outlineVariant.withValues(alpha: 0.4),
-                  ),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          if (isLatest) ...[
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: colorScheme.primary.withValues(
-                                  alpha: 0.16,
-                                ),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                'LATEST',
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: colorScheme.primary,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                          ],
-                          Text(
-                            shortId,
-                            style: context.codeTextStyle(
-                              theme.textTheme.bodyMedium,
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          shortId,
+                          style: context.codeTextStyle(
+                            context.quietBodySm.copyWith(
+                              fontSize: 13.5,
                               fontWeight: FontWeight.w600,
+                              color: context.quietInk,
                             ),
                           ),
-                          const Spacer(),
-                          Text(
-                            _formatTime(snapshot.time),
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: colorScheme.onSurface.withValues(
-                                alpha: appTheme.mutedMedium,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (snapshot.tags.isNotEmpty) ...[
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 4,
-                          children: snapshot.tags
-                              .map(
-                                (t) => Chip(
-                                  label: Text(t),
-                                  visualDensity: VisualDensity.compact,
-                                  labelStyle: theme.textTheme.labelSmall,
-                                  side: BorderSide.none,
-                                  backgroundColor: colorScheme
-                                      .secondaryContainer
-                                      .withValues(alpha: 0.5),
-                                ),
-                              )
-                              .toList(),
                         ),
-                      ],
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          FilledButton.tonalIcon(
-                            onPressed: onBrowse,
-                            icon: const Icon(
-                              Icons.folder_open_rounded,
-                              size: 18,
-                            ),
-                            label: const Text('Browse'),
-                          ),
-                          if (onDiff != null) ...[
-                            const SizedBox(width: 8),
-                            OutlinedButton.icon(
-                              onPressed: onDiff,
-                              icon: const Icon(
-                                Icons.compare_arrows_rounded,
-                                size: 18,
-                              ),
-                              label: const Text('Diff'),
-                            ),
-                          ],
+                        if (isLatest) ...[
+                          const SizedBox(width: 10),
+                          Text('Latest', style: context.quietHint),
                         ],
-                      ),
-                    ],
-                  ),
+                      ],
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      details.join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.quietBodySm.copyWith(fontSize: 12.5),
+                    ),
+                  ],
                 ),
               ),
-            ),
+              if (onDiff != null) ...[
+                const SizedBox(width: 12),
+                QuietLink(label: 'Diff', onTap: onDiff),
+              ],
+              const SizedBox(width: 8),
+              QuietGlyph('chevron-right', size: 15, color: context.quietFaint),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

@@ -1,0 +1,10 @@
+# Keep operator state and secrets out of git.
+.env
+.env.*
+!.env.example
+data/
+backups/
+secrets/
+*.db
+*.db-wal
+*.db-shm

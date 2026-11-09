@@ -35,11 +35,21 @@ class LocalNotificationService {
 
     const initializationSettings = InitializationSettings(
       android: AndroidInitializationSettings('@mipmap/ic_launcher'),
-      iOS: DarwinInitializationSettings(),
-      macOS: DarwinInitializationSettings(),
+      // Darwin initialization requests permissions by default, which shows
+      // the OS prompt on first launch. Defer it to requestPermission().
+      iOS: DarwinInitializationSettings(
+        requestAlertPermission: false,
+        requestBadgePermission: false,
+        requestSoundPermission: false,
+      ),
+      macOS: DarwinInitializationSettings(
+        requestAlertPermission: false,
+        requestBadgePermission: false,
+        requestSoundPermission: false,
+      ),
     );
 
-    await _plugin.initialize(initializationSettings);
+    await _plugin.initialize(settings: initializationSettings);
 
     if (platform == TargetPlatform.android) {
       final androidPlugin = _plugin
@@ -54,7 +64,26 @@ class LocalNotificationService {
           importance: Importance.low,
         ),
       );
-      await androidPlugin?.requestNotificationsPermission();
+    }
+
+    _initialized = true;
+  }
+
+  /// Asks the OS for notification permission at a moment the user understands:
+  /// when their first backup is queued. Initializing the plugin must never
+  /// trigger the system prompt on first app launch.
+  Future<void> requestPermission() async {
+    if (!_isSupported) return;
+    await ensureInitialized();
+
+    final platform = defaultTargetPlatform;
+    if (platform == TargetPlatform.android) {
+      await _plugin
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >()
+          ?.requestNotificationsPermission();
+      return;
     }
 
     if (platform == TargetPlatform.iOS) {
@@ -63,6 +92,7 @@ class LocalNotificationService {
             IOSFlutterLocalNotificationsPlugin
           >()
           ?.requestPermissions(alert: true, badge: false, sound: false);
+      return;
     }
 
     if (platform == TargetPlatform.macOS) {
@@ -72,8 +102,6 @@ class LocalNotificationService {
           >()
           ?.requestPermissions(alert: true, badge: false, sound: false);
     }
-
-    _initialized = true;
   }
 
   Future<void> showQueued({
@@ -84,10 +112,10 @@ class LocalNotificationService {
     if (!_isSupported) return;
     await ensureInitialized();
     await _plugin.show(
-      notificationId,
-      title,
-      body,
-      NotificationDetails(
+      id: notificationId,
+      title: title,
+      body: body,
+      notificationDetails: NotificationDetails(
         android: AndroidNotificationDetails(
           _channelId,
           _channelName,
@@ -121,10 +149,10 @@ class LocalNotificationService {
     await ensureInitialized();
 
     await _plugin.show(
-      notificationId,
-      title,
-      body,
-      NotificationDetails(
+      id: notificationId,
+      title: title,
+      body: body,
+      notificationDetails: NotificationDetails(
         android: AndroidNotificationDetails(
           _channelId,
           _channelName,
@@ -163,10 +191,10 @@ class LocalNotificationService {
     await ensureInitialized();
 
     await _plugin.show(
-      notificationId,
-      title,
-      body,
-      NotificationDetails(
+      id: notificationId,
+      title: title,
+      body: body,
+      notificationDetails: NotificationDetails(
         android: AndroidNotificationDetails(
           _channelId,
           _channelName,

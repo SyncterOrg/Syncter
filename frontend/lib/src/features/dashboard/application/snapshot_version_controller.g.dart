@@ -11,7 +11,7 @@ part of 'snapshot_version_controller.dart';
 /// Watches [repositorySnapshotsProvider] and groups snapshots by host+paths.
 
 @ProviderFor(repositoryGroupedSnapshots)
-const repositoryGroupedSnapshotsProvider = RepositoryGroupedSnapshotsFamily._();
+final repositoryGroupedSnapshotsProvider = RepositoryGroupedSnapshotsFamily._();
 
 /// Watches [repositorySnapshotsProvider] and groups snapshots by host+paths.
 
@@ -26,7 +26,7 @@ final class RepositoryGroupedSnapshotsProvider
         $FutureModifier<List<SnapshotGroup>>,
         $FutureProvider<List<SnapshotGroup>> {
   /// Watches [repositorySnapshotsProvider] and groups snapshots by host+paths.
-  const RepositoryGroupedSnapshotsProvider._({
+  RepositoryGroupedSnapshotsProvider._({
     required RepositoryGroupedSnapshotsFamily super.from,
     required RepositoryConfig super.argument,
   }) : super(
@@ -82,7 +82,7 @@ final class RepositoryGroupedSnapshotsFamily extends $Family
           FutureOr<List<SnapshotGroup>>,
           RepositoryConfig
         > {
-  const RepositoryGroupedSnapshotsFamily._()
+  RepositoryGroupedSnapshotsFamily._()
     : super(
         retry: null,
         name: r'repositoryGroupedSnapshotsProvider',
@@ -103,7 +103,7 @@ final class RepositoryGroupedSnapshotsFamily extends $Family
 /// Computes the diff between two snapshot versions.
 
 @ProviderFor(snapshotDiff)
-const snapshotDiffProvider = SnapshotDiffFamily._();
+final snapshotDiffProvider = SnapshotDiffFamily._();
 
 /// Computes the diff between two snapshot versions.
 
@@ -116,7 +116,7 @@ final class SnapshotDiffProvider
         >
     with $FutureModifier<DiffResult>, $FutureProvider<DiffResult> {
   /// Computes the diff between two snapshot versions.
-  const SnapshotDiffProvider._({
+  SnapshotDiffProvider._({
     required SnapshotDiffFamily super.from,
     required ({String snapshotId1, String snapshotId2, String password})
     super.argument,
@@ -177,7 +177,7 @@ final class SnapshotDiffFamily extends $Family
           FutureOr<DiffResult>,
           ({String snapshotId1, String snapshotId2, String password})
         > {
-  const SnapshotDiffFamily._()
+  SnapshotDiffFamily._()
     : super(
         retry: null,
         name: r'snapshotDiffProvider',
@@ -208,13 +208,13 @@ final class SnapshotDiffFamily extends $Family
 /// Controller for extract/restore progress polling.
 
 @ProviderFor(ExtractProgressController)
-const extractProgressControllerProvider = ExtractProgressControllerProvider._();
+final extractProgressControllerProvider = ExtractProgressControllerProvider._();
 
 /// Controller for extract/restore progress polling.
 final class ExtractProgressControllerProvider
     extends $NotifierProvider<ExtractProgressController, ExtractProgress> {
   /// Controller for extract/restore progress polling.
-  const ExtractProgressControllerProvider._()
+  ExtractProgressControllerProvider._()
     : super(
         from: null,
         argument: null,
@@ -250,8 +250,7 @@ abstract class _$ExtractProgressController extends $Notifier<ExtractProgress> {
   ExtractProgress build();
   @$mustCallSuper
   @override
-  void runBuild() {
-    final created = build();
+  WhenComplete runBuild() {
     final ref = this.ref as $Ref<ExtractProgress, ExtractProgress>;
     final element =
         ref.element
@@ -261,6 +260,6 @@ abstract class _$ExtractProgressController extends $Notifier<ExtractProgress> {
               Object?,
               Object?
             >;
-    element.handleValue(ref, created);
+    return element.handleCreate(ref, build);
   }
 }

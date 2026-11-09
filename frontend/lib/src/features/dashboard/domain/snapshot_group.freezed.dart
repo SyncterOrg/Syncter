@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // coverage:ignore-file
-// ignore_for_file: type=lint
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
 // ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
 
 part of 'snapshot_group.dart';
@@ -9,6 +9,7 @@ part of 'snapshot_group.dart';
 // FreezedGenerator
 // **************************************************************************
 
+// GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 T _$identity<T>(T value) => value;
 
@@ -30,16 +31,21 @@ $SnapshotGroupCopyWith<SnapshotGroup> get copyWith => _$SnapshotGroupCopyWithImp
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is SnapshotGroup&&(identical(other.groupKey, groupKey) || other.groupKey == groupKey)&&(identical(other.hostname, hostname) || other.hostname == hostname)&&const DeepCollectionEquality().equals(other.paths, paths)&&const DeepCollectionEquality().equals(other.versions, versions));
+  final _this = this as SnapshotGroup;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is SnapshotGroup&&(identical(other.groupKey, _this.groupKey) || other.groupKey == _this.groupKey)&&(identical(other.hostname, _this.hostname) || other.hostname == _this.hostname)&&const DeepCollectionEquality().equals(other.paths, _this.paths)&&const DeepCollectionEquality().equals(other.versions, _this.versions));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,groupKey,hostname,const DeepCollectionEquality().hash(paths),const DeepCollectionEquality().hash(versions));
+int get hashCode {
+  final _this = this as SnapshotGroup;
+  return Object.hash(runtimeType,_this.groupKey,_this.hostname,const DeepCollectionEquality().hash(_this.paths),const DeepCollectionEquality().hash(_this.versions));
+}
 
 @override
 String toString() {
-  return 'SnapshotGroup(groupKey: $groupKey, hostname: $hostname, paths: $paths, versions: $versions)';
+  final _this = this as SnapshotGroup;
+  return 'SnapshotGroup(groupKey: ${_this.groupKey}, hostname: ${_this.hostname}, paths: ${_this.paths}, versions: ${_this.versions})';
 }
 
 
@@ -68,7 +74,7 @@ class _$SnapshotGroupCopyWithImpl<$Res>
 /// Create a copy of SnapshotGroup
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? groupKey = null,Object? hostname = null,Object? paths = null,Object? versions = null,}) {
-  return _then(_self.copyWith(
+  return _then(SnapshotGroup(
 groupKey: null == groupKey ? _self.groupKey : groupKey // ignore: cast_nullable_to_non_nullable
 as String,hostname: null == hostname ? _self.hostname : hostname // ignore: cast_nullable_to_non_nullable
 as String,paths: null == paths ? _self.paths : paths // ignore: cast_nullable_to_non_nullable
@@ -214,7 +220,7 @@ return $default(_that.groupKey,_that.hostname,_that.paths,_that.versions);case _
 @JsonSerializable()
 
 class _SnapshotGroup extends SnapshotGroup {
-  const _SnapshotGroup({required this.groupKey, required this.hostname, final  List<String> paths = const [], final  List<SnapshotSummary> versions = const []}): _paths = paths,_versions = versions,super._();
+  const _SnapshotGroup({required this.groupKey, required this.hostname,  List<String> paths = const [],  List<SnapshotSummary> versions = const []}): _paths = paths,_versions = versions,super._();
   factory _SnapshotGroup.fromJson(Map<String, dynamic> json) => _$SnapshotGroupFromJson(json);
 
 /// Composite key: "host:path1,path2,..."
@@ -250,16 +256,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _SnapshotGroup&&(identical(other.groupKey, groupKey) || other.groupKey == groupKey)&&(identical(other.hostname, hostname) || other.hostname == hostname)&&const DeepCollectionEquality().equals(other._paths, _paths)&&const DeepCollectionEquality().equals(other._versions, _versions));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _SnapshotGroup&&(identical(other.groupKey, groupKey) || other.groupKey == groupKey)&&(identical(other.hostname, hostname) || other.hostname == hostname)&&const DeepCollectionEquality().equals(other.paths, _paths)&&const DeepCollectionEquality().equals(other.versions, _versions));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,groupKey,hostname,const DeepCollectionEquality().hash(_paths),const DeepCollectionEquality().hash(_versions));
+int get hashCode {
+    return Object.hash(runtimeType,groupKey,hostname,const DeepCollectionEquality().hash(_paths),const DeepCollectionEquality().hash(_versions));
+}
 
 @override
 String toString() {
-  return 'SnapshotGroup(groupKey: $groupKey, hostname: $hostname, paths: $paths, versions: $versions)';
+    return 'SnapshotGroup(groupKey: $groupKey, hostname: $hostname, paths: $paths, versions: $versions)';
 }
 
 

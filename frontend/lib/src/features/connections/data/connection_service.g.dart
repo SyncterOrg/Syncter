@@ -10,7 +10,7 @@ part of 'connection_service.dart';
 // ignore_for_file: type=lint, type=warning
 
 @ProviderFor(connectionService)
-const connectionServiceProvider = ConnectionServiceProvider._();
+final connectionServiceProvider = ConnectionServiceProvider._();
 
 final class ConnectionServiceProvider
     extends
@@ -20,7 +20,7 @@ final class ConnectionServiceProvider
           ConnectionService
         >
     with $Provider<ConnectionService> {
-  const ConnectionServiceProvider._()
+  ConnectionServiceProvider._()
     : super(
         from: null,
         argument: null,

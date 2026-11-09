@@ -1,4 +1,5 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
+
 import 'snapshot_summary.dart';
 
 part 'snapshot_group.freezed.dart';

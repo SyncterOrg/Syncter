@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // coverage:ignore-file
-// ignore_for_file: type=lint
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
 // ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
 
 part of 'snapshot_summary.dart';
@@ -9,6 +9,7 @@ part of 'snapshot_summary.dart';
 // FreezedGenerator
 // **************************************************************************
 
+// GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 T _$identity<T>(T value) => value;
 
@@ -28,16 +29,21 @@ $SnapshotSummaryCopyWith<SnapshotSummary> get copyWith => _$SnapshotSummaryCopyW
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is SnapshotSummary&&(identical(other.id, id) || other.id == id)&&(identical(other.time, time) || other.time == time)&&const DeepCollectionEquality().equals(other.paths, paths)&&(identical(other.hostname, hostname) || other.hostname == hostname)&&(identical(other.username, username) || other.username == username)&&const DeepCollectionEquality().equals(other.tags, tags));
+  final _this = this as SnapshotSummary;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is SnapshotSummary&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.time, _this.time) || other.time == _this.time)&&const DeepCollectionEquality().equals(other.paths, _this.paths)&&(identical(other.hostname, _this.hostname) || other.hostname == _this.hostname)&&(identical(other.username, _this.username) || other.username == _this.username)&&const DeepCollectionEquality().equals(other.tags, _this.tags));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,id,time,const DeepCollectionEquality().hash(paths),hostname,username,const DeepCollectionEquality().hash(tags));
+int get hashCode {
+  final _this = this as SnapshotSummary;
+  return Object.hash(runtimeType,_this.id,_this.time,const DeepCollectionEquality().hash(_this.paths),_this.hostname,_this.username,const DeepCollectionEquality().hash(_this.tags));
+}
 
 @override
 String toString() {
-  return 'SnapshotSummary(id: $id, time: $time, paths: $paths, hostname: $hostname, username: $username, tags: $tags)';
+  final _this = this as SnapshotSummary;
+  return 'SnapshotSummary(id: ${_this.id}, time: ${_this.time}, paths: ${_this.paths}, hostname: ${_this.hostname}, username: ${_this.username}, tags: ${_this.tags})';
 }
 
 
@@ -66,7 +72,7 @@ class _$SnapshotSummaryCopyWithImpl<$Res>
 /// Create a copy of SnapshotSummary
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? time = null,Object? paths = null,Object? hostname = null,Object? username = null,Object? tags = null,}) {
-  return _then(_self.copyWith(
+  return _then(SnapshotSummary(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,time: null == time ? _self.time : time // ignore: cast_nullable_to_non_nullable
 as DateTime,paths: null == paths ? _self.paths : paths // ignore: cast_nullable_to_non_nullable
@@ -214,7 +220,7 @@ return $default(_that.id,_that.time,_that.paths,_that.hostname,_that.username,_t
 @JsonSerializable()
 
 class _SnapshotSummary implements SnapshotSummary {
-  const _SnapshotSummary({required this.id, required this.time, final  List<String> paths = const [], this.hostname = '', this.username = '', final  List<String> tags = const []}): _paths = paths,_tags = tags;
+  const _SnapshotSummary({required this.id, required this.time,  List<String> paths = const [], this.hostname = '', this.username = '',  List<String> tags = const []}): _paths = paths,_tags = tags;
   factory _SnapshotSummary.fromJson(Map<String, dynamic> json) => _$SnapshotSummaryFromJson(json);
 
 @override final  String id;
@@ -249,16 +255,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _SnapshotSummary&&(identical(other.id, id) || other.id == id)&&(identical(other.time, time) || other.time == time)&&const DeepCollectionEquality().equals(other._paths, _paths)&&(identical(other.hostname, hostname) || other.hostname == hostname)&&(identical(other.username, username) || other.username == username)&&const DeepCollectionEquality().equals(other._tags, _tags));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _SnapshotSummary&&(identical(other.id, id) || other.id == id)&&(identical(other.time, time) || other.time == time)&&const DeepCollectionEquality().equals(other.paths, _paths)&&(identical(other.hostname, hostname) || other.hostname == hostname)&&(identical(other.username, username) || other.username == username)&&const DeepCollectionEquality().equals(other.tags, _tags));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,id,time,const DeepCollectionEquality().hash(_paths),hostname,username,const DeepCollectionEquality().hash(_tags));
+int get hashCode {
+    return Object.hash(runtimeType,id,time,const DeepCollectionEquality().hash(_paths),hostname,username,const DeepCollectionEquality().hash(_tags));
+}
 
 @override
 String toString() {
-  return 'SnapshotSummary(id: $id, time: $time, paths: $paths, hostname: $hostname, username: $username, tags: $tags)';
+    return 'SnapshotSummary(id: $id, time: $time, paths: $paths, hostname: $hostname, username: $username, tags: $tags)';
 }
 
 
@@ -320,16 +328,21 @@ $DashboardStatsCopyWith<DashboardStats> get copyWith => _$DashboardStatsCopyWith
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is DashboardStats&&(identical(other.totalSnapshots, totalSnapshots) || other.totalSnapshots == totalSnapshots)&&(identical(other.totalSizeBytes, totalSizeBytes) || other.totalSizeBytes == totalSizeBytes)&&(identical(other.daysSinceLastBackup, daysSinceLastBackup) || other.daysSinceLastBackup == daysSinceLastBackup)&&(identical(other.totalFileCount, totalFileCount) || other.totalFileCount == totalFileCount)&&(identical(other.compressionSpaceSaving, compressionSpaceSaving) || other.compressionSpaceSaving == compressionSpaceSaving)&&(identical(other.compressionRatio, compressionRatio) || other.compressionRatio == compressionRatio)&&(identical(other.statsLoaded, statsLoaded) || other.statsLoaded == statsLoaded));
+  final _this = this as DashboardStats;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is DashboardStats&&(identical(other.totalSnapshots, _this.totalSnapshots) || other.totalSnapshots == _this.totalSnapshots)&&(identical(other.totalSizeBytes, _this.totalSizeBytes) || other.totalSizeBytes == _this.totalSizeBytes)&&(identical(other.daysSinceLastBackup, _this.daysSinceLastBackup) || other.daysSinceLastBackup == _this.daysSinceLastBackup)&&(identical(other.totalFileCount, _this.totalFileCount) || other.totalFileCount == _this.totalFileCount)&&(identical(other.compressionSpaceSaving, _this.compressionSpaceSaving) || other.compressionSpaceSaving == _this.compressionSpaceSaving)&&(identical(other.compressionRatio, _this.compressionRatio) || other.compressionRatio == _this.compressionRatio)&&(identical(other.statsLoaded, _this.statsLoaded) || other.statsLoaded == _this.statsLoaded));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,totalSnapshots,totalSizeBytes,daysSinceLastBackup,totalFileCount,compressionSpaceSaving,compressionRatio,statsLoaded);
+int get hashCode {
+  final _this = this as DashboardStats;
+  return Object.hash(runtimeType,_this.totalSnapshots,_this.totalSizeBytes,_this.daysSinceLastBackup,_this.totalFileCount,_this.compressionSpaceSaving,_this.compressionRatio,_this.statsLoaded);
+}
 
 @override
 String toString() {
-  return 'DashboardStats(totalSnapshots: $totalSnapshots, totalSizeBytes: $totalSizeBytes, daysSinceLastBackup: $daysSinceLastBackup, totalFileCount: $totalFileCount, compressionSpaceSaving: $compressionSpaceSaving, compressionRatio: $compressionRatio, statsLoaded: $statsLoaded)';
+  final _this = this as DashboardStats;
+  return 'DashboardStats(totalSnapshots: ${_this.totalSnapshots}, totalSizeBytes: ${_this.totalSizeBytes}, daysSinceLastBackup: ${_this.daysSinceLastBackup}, totalFileCount: ${_this.totalFileCount}, compressionSpaceSaving: ${_this.compressionSpaceSaving}, compressionRatio: ${_this.compressionRatio}, statsLoaded: ${_this.statsLoaded})';
 }
 
 
@@ -358,7 +371,7 @@ class _$DashboardStatsCopyWithImpl<$Res>
 /// Create a copy of DashboardStats
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? totalSnapshots = null,Object? totalSizeBytes = null,Object? daysSinceLastBackup = null,Object? totalFileCount = null,Object? compressionSpaceSaving = null,Object? compressionRatio = null,Object? statsLoaded = null,}) {
-  return _then(_self.copyWith(
+  return _then(DashboardStats(
 totalSnapshots: null == totalSnapshots ? _self.totalSnapshots : totalSnapshots // ignore: cast_nullable_to_non_nullable
 as int,totalSizeBytes: null == totalSizeBytes ? _self.totalSizeBytes : totalSizeBytes // ignore: cast_nullable_to_non_nullable
 as int,daysSinceLastBackup: null == daysSinceLastBackup ? _self.daysSinceLastBackup : daysSinceLastBackup // ignore: cast_nullable_to_non_nullable
@@ -533,16 +546,18 @@ _$DashboardStatsCopyWith<_DashboardStats> get copyWith => __$DashboardStatsCopyW
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _DashboardStats&&(identical(other.totalSnapshots, totalSnapshots) || other.totalSnapshots == totalSnapshots)&&(identical(other.totalSizeBytes, totalSizeBytes) || other.totalSizeBytes == totalSizeBytes)&&(identical(other.daysSinceLastBackup, daysSinceLastBackup) || other.daysSinceLastBackup == daysSinceLastBackup)&&(identical(other.totalFileCount, totalFileCount) || other.totalFileCount == totalFileCount)&&(identical(other.compressionSpaceSaving, compressionSpaceSaving) || other.compressionSpaceSaving == compressionSpaceSaving)&&(identical(other.compressionRatio, compressionRatio) || other.compressionRatio == compressionRatio)&&(identical(other.statsLoaded, statsLoaded) || other.statsLoaded == statsLoaded));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _DashboardStats&&(identical(other.totalSnapshots, totalSnapshots) || other.totalSnapshots == totalSnapshots)&&(identical(other.totalSizeBytes, totalSizeBytes) || other.totalSizeBytes == totalSizeBytes)&&(identical(other.daysSinceLastBackup, daysSinceLastBackup) || other.daysSinceLastBackup == daysSinceLastBackup)&&(identical(other.totalFileCount, totalFileCount) || other.totalFileCount == totalFileCount)&&(identical(other.compressionSpaceSaving, compressionSpaceSaving) || other.compressionSpaceSaving == compressionSpaceSaving)&&(identical(other.compressionRatio, compressionRatio) || other.compressionRatio == compressionRatio)&&(identical(other.statsLoaded, statsLoaded) || other.statsLoaded == statsLoaded));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,totalSnapshots,totalSizeBytes,daysSinceLastBackup,totalFileCount,compressionSpaceSaving,compressionRatio,statsLoaded);
+int get hashCode {
+    return Object.hash(runtimeType,totalSnapshots,totalSizeBytes,daysSinceLastBackup,totalFileCount,compressionSpaceSaving,compressionRatio,statsLoaded);
+}
 
 @override
 String toString() {
-  return 'DashboardStats(totalSnapshots: $totalSnapshots, totalSizeBytes: $totalSizeBytes, daysSinceLastBackup: $daysSinceLastBackup, totalFileCount: $totalFileCount, compressionSpaceSaving: $compressionSpaceSaving, compressionRatio: $compressionRatio, statsLoaded: $statsLoaded)';
+    return 'DashboardStats(totalSnapshots: $totalSnapshots, totalSizeBytes: $totalSizeBytes, daysSinceLastBackup: $daysSinceLastBackup, totalFileCount: $totalFileCount, compressionSpaceSaving: $compressionSpaceSaving, compressionRatio: $compressionRatio, statsLoaded: $statsLoaded)';
 }
 
 

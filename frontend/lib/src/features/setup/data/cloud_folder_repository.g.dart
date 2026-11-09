@@ -10,12 +10,12 @@ part of 'cloud_folder_repository.dart';
 // ignore_for_file: type=lint, type=warning
 
 @ProviderFor(cloudFolderHttpClient)
-const cloudFolderHttpClientProvider = CloudFolderHttpClientProvider._();
+final cloudFolderHttpClientProvider = CloudFolderHttpClientProvider._();
 
 final class CloudFolderHttpClientProvider
     extends $FunctionalProvider<http.Client, http.Client, http.Client>
     with $Provider<http.Client> {
-  const CloudFolderHttpClientProvider._()
+  CloudFolderHttpClientProvider._()
     : super(
         from: null,
         argument: null,
@@ -52,7 +52,7 @@ String _$cloudFolderHttpClientHash() =>
     r'896dcad85e7a636f6356a1b25ba74220718aa458';
 
 @ProviderFor(cloudFolderRepository)
-const cloudFolderRepositoryProvider = CloudFolderRepositoryFamily._();
+final cloudFolderRepositoryProvider = CloudFolderRepositoryFamily._();
 
 final class CloudFolderRepositoryProvider
     extends
@@ -62,7 +62,7 @@ final class CloudFolderRepositoryProvider
           CloudFolderRepository
         >
     with $Provider<CloudFolderRepository> {
-  const CloudFolderRepositoryProvider._({
+  CloudFolderRepositoryProvider._({
     required CloudFolderRepositoryFamily super.from,
     required String super.argument,
   }) : super(
@@ -119,7 +119,7 @@ String _$cloudFolderRepositoryHash() =>
 
 final class CloudFolderRepositoryFamily extends $Family
     with $FunctionalFamilyOverride<CloudFolderRepository, String> {
-  const CloudFolderRepositoryFamily._()
+  CloudFolderRepositoryFamily._()
     : super(
         retry: null,
         name: r'cloudFolderRepositoryProvider',

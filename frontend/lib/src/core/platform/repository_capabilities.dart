@@ -232,8 +232,7 @@ final class RepositoryCapabilities {
 
     return BackupUiCapabilities(
       usesBrowserUploadMode: usesBrowserUploadMode,
-      excludeFolderUnavailableReason:
-          'Folder picking is not available in the standalone web build. Use file selection or the native app for folder-based backups.',
+      excludeFolderUnavailableReason: 'Folder picking is not available in the standalone web build. Use file selection or the native app for folder-based backups.',
     );
   }
 
@@ -327,8 +326,7 @@ final class RepositoryCapabilities {
 
     return const RepositoryAvailability.unavailable(
       kindLabel: 'Local repository',
-      reason:
-          'This repository is bound to a machine filesystem. The standalone web build can only use remote backends, so open it from the native app on the machine where it was created.',
+      reason: 'This repository is bound to a machine filesystem. The standalone web build can only use remote backends, so open it from the native app on the machine where it was created.',
     );
   }
 

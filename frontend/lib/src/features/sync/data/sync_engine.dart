@@ -2,6 +2,7 @@ import '../../../core/database/app_database.dart' hide SyncJob;
 import '../../../core/ffi/bridge.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../domain/sync_types.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 final syncEngineProvider = Provider<SyncEngine>((ref) {
@@ -81,5 +82,6 @@ class SyncEngine {
   }
 
   AppDatabase get database => _database;
-  RepositoryConfigService get repositoryConfigService => _repositoryConfigService;
+  RepositoryConfigService get repositoryConfigService =>
+      _repositoryConfigService;
 }

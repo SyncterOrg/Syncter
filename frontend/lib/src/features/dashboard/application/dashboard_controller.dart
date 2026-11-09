@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart'; // For debugPrint
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+
 import '../../../core/ffi/repository.dart';
 import '../../../core/ffi/selected_repository_session.dart';
 import '../domain/snapshot_summary.dart';
@@ -17,7 +18,7 @@ class DashboardController extends _$DashboardController {
       if (session == null) {
         return [];
       }
-      return _fetchSnapshots(
+      return await _fetchSnapshots(
         session.ffiRepository,
         session.repository.password,
       );

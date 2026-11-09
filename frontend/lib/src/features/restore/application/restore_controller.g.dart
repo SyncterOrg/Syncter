@@ -10,11 +10,11 @@ part of 'restore_controller.dart';
 // ignore_for_file: type=lint, type=warning
 
 @ProviderFor(RestoreController)
-const restoreControllerProvider = RestoreControllerProvider._();
+final restoreControllerProvider = RestoreControllerProvider._();
 
 final class RestoreControllerProvider
     extends $AsyncNotifierProvider<RestoreController, void> {
-  const RestoreControllerProvider._()
+  RestoreControllerProvider._()
     : super(
         from: null,
         argument: null,
@@ -39,8 +39,7 @@ abstract class _$RestoreController extends $AsyncNotifier<void> {
   FutureOr<void> build();
   @$mustCallSuper
   @override
-  void runBuild() {
-    build();
+  WhenComplete runBuild() {
     final ref = this.ref as $Ref<AsyncValue<void>, void>;
     final element =
         ref.element
@@ -50,12 +49,24 @@ abstract class _$RestoreController extends $AsyncNotifier<void> {
               Object?,
               Object?
             >;
-    element.handleValue(ref, null);
+    return element.handleCreate(ref, build);
   }
 }
 
+/// Snapshot ids for the selected repository.
+///
+/// This is the cheap list used by callers that only need ids. Screens that show
+/// restore points should watch `repositorySnapshotsProvider` instead, which
+/// carries the local timestamp and tags needed for a human-readable picker.
+
 @ProviderFor(availableSnapshots)
-const availableSnapshotsProvider = AvailableSnapshotsProvider._();
+final availableSnapshotsProvider = AvailableSnapshotsProvider._();
+
+/// Snapshot ids for the selected repository.
+///
+/// This is the cheap list used by callers that only need ids. Screens that show
+/// restore points should watch `repositorySnapshotsProvider` instead, which
+/// carries the local timestamp and tags needed for a human-readable picker.
 
 final class AvailableSnapshotsProvider
     extends
@@ -65,7 +76,12 @@ final class AvailableSnapshotsProvider
           FutureOr<List<String>>
         >
     with $FutureModifier<List<String>>, $FutureProvider<List<String>> {
-  const AvailableSnapshotsProvider._()
+  /// Snapshot ids for the selected repository.
+  ///
+  /// This is the cheap list used by callers that only need ids. Screens that show
+  /// restore points should watch `repositorySnapshotsProvider` instead, which
+  /// carries the local timestamp and tags needed for a human-readable picker.
+  AvailableSnapshotsProvider._()
     : super(
         from: null,
         argument: null,

@@ -1,9 +1,7 @@
-import 'dart:ui' show ImageFilter;
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../theme/app_theme.dart';
+import 'quiet_ui.dart';
 
 /// A command that can be executed from the palette.
 @immutable
@@ -27,9 +25,11 @@ class PaletteCommand {
   });
 }
 
-/// A glassmorphism command palette overlay activated via Cmd/Ctrl+P.
+/// A quiet command palette overlay activated via Cmd/Ctrl+P.
 ///
-/// Renders a backdrop-filtered surface with a searchable command list.
+/// One canvas surface with a hairline edge, a borderless search line and
+/// flat rows. Selection is a 6% ink background plus a weight change; category
+/// labels are plain text, not uppercase eyebrows.
 class CommandPalette extends StatefulWidget {
   const CommandPalette({super.key, required this.commands, this.onDismiss});
 
@@ -149,251 +149,225 @@ class _CommandPaletteState extends State<CommandPalette> {
 
   @override
   Widget build(BuildContext context) {
-    final appTheme = context.appTheme;
-    final colorScheme = Theme.of(context).colorScheme;
-    final sigma = appTheme.glassBlurSigma;
     final windowSize = MediaQuery.sizeOf(context);
 
     return Focus(
       autofocus: true,
       onKeyEvent: _onKey,
       child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: _dismiss,
-        child: Material(
-          color: colorScheme.surface.withValues(alpha: 0.65),
-          child: Stack(
-            children: [
-              if (sigma > 0)
-                BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
-                  child: const SizedBox.expand(),
+        child: ColoredBox(
+          color: context.quietCanvas.withValues(alpha: 0.80),
+          child: Center(
+            child: GestureDetector(
+              onTap: () {},
+              child: Material(
+                color: context.quietCanvas,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: BorderSide(color: context.quietHair),
                 ),
-              Center(
-                child: GestureDetector(
-                  onTap: () {},
-                  child: Container(
+                clipBehavior: Clip.antiAlias,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: (windowSize.height - 32)
+                        .clamp(0, 420)
+                        .toDouble(),
+                  ),
+                  child: SizedBox(
                     width: (windowSize.width - 32).clamp(0, 560).toDouble(),
-                    constraints: BoxConstraints(
-                      maxHeight: (windowSize.height - 32)
-                          .clamp(0, 420)
-                          .toDouble(),
-                    ),
-                    decoration: BoxDecoration(
-                      color: colorScheme.surfaceContainerHigh.withValues(
-                        alpha: appTheme.glassCardOpacity,
-                      ),
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                        color: colorScheme.outlineVariant.withValues(
-                          alpha: 0.50,
-                        ),
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black,
-                          blurRadius: 40,
-                          offset: const Offset(0, 20),
-                        ),
-                      ],
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(15),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-                            child: TextField(
-                              controller: _controller,
-                              focusNode: _focusNode,
-                              autofocus: true,
-                              onChanged: (_) => _filter(),
-                              style: TextStyle(
-                                fontSize: 15,
-                                color: colorScheme.onSurface,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 15, 16, 11),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.search_rounded,
+                                size: 16,
+                                color: context.quietFaint,
                               ),
-                              decoration: InputDecoration(
-                                hintText: 'Type a command...',
-                                hintStyle: TextStyle(
-                                  color: colorScheme.onSurface.withValues(
-                                    alpha: appTheme.mutedLow,
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: TextField(
+                                  controller: _controller,
+                                  focusNode: _focusNode,
+                                  autofocus: true,
+                                  cursorColor: context.quietInk,
+                                  onChanged: (_) => _filter(),
+                                  style: TextStyle(
+                                    fontFamily: 'Inter',
+                                    fontSize: 15,
+                                    height: 1.3,
+                                    color: context.quietInk,
+                                  ),
+                                  decoration: InputDecoration.collapsed(
+                                    hintText: 'Type a command...',
+                                    hintStyle: TextStyle(
+                                      fontFamily: 'Inter',
+                                      fontSize: 15,
+                                      height: 1.3,
+                                      color: context.quietFaint,
+                                    ),
                                   ),
                                 ),
-                                prefixIcon: Icon(
-                                  Icons.search_rounded,
-                                  color: colorScheme.primary,
-                                  size: 20,
-                                ),
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                  borderSide: BorderSide(
-                                    color: colorScheme.outlineVariant
-                                        .withValues(
-                                          alpha: appTheme.borderOpacity,
-                                        ),
-                                  ),
-                                ),
-                                enabledBorder: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                  borderSide: BorderSide(
-                                    color: colorScheme.outlineVariant
-                                        .withValues(
-                                          alpha: appTheme.borderOpacity,
-                                        ),
-                                  ),
-                                ),
-                                focusedBorder: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                  borderSide: BorderSide(
-                                    color: colorScheme.primary,
-                                    width: 1.4,
-                                  ),
-                                ),
-                                contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                  vertical: 13,
-                                ),
-                                filled: true,
-                                fillColor: colorScheme.surfaceContainerLow,
                               ),
-                            ),
+                            ],
                           ),
-                          Flexible(
-                            child: _filtered.isEmpty
-                                ? Padding(
-                                    padding: const EdgeInsets.all(32),
+                        ),
+                        Divider(
+                          height: 1,
+                          thickness: 1,
+                          color: context.quietHair,
+                        ),
+                        Flexible(
+                          child: _filtered.isEmpty
+                              ? Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    16,
+                                    20,
+                                    16,
+                                    24,
+                                  ),
+                                  child: Align(
+                                    alignment: Alignment.centerLeft,
                                     child: Text(
                                       'No matching commands',
-                                      style: TextStyle(
-                                        color: colorScheme.onSurface.withValues(
-                                          alpha: appTheme.mutedMedium,
-                                        ),
-                                      ),
+                                      style: context.quietBodySm,
                                     ),
-                                  )
-                                : ListView.builder(
-                                    padding: const EdgeInsets.only(bottom: 8),
-                                    shrinkWrap: true,
-                                    itemCount: _filtered.length,
-                                    itemBuilder: (context, index) {
-                                      final cmd = _filtered[index];
-                                      final selected = index == _selectedIndex;
-                                      final showHeader =
-                                          index == 0 ||
-                                          _filtered[index - 1].category !=
-                                              cmd.category;
+                                  ),
+                                )
+                              : ListView.builder(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 8,
+                                  ),
+                                  shrinkWrap: true,
+                                  itemCount: _filtered.length,
+                                  itemBuilder: (context, index) {
+                                    final cmd = _filtered[index];
+                                    final selected = index == _selectedIndex;
+                                    final showHeader =
+                                        index == 0 ||
+                                        _filtered[index - 1].category !=
+                                            cmd.category;
 
-                                      return Column(
-                                        key: _itemKeys.putIfAbsent(
-                                          cmd.id,
-                                          () => GlobalKey(),
-                                        ),
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          if (showHeader)
-                                            Padding(
-                                              padding:
-                                                  const EdgeInsets.fromLTRB(
-                                                    16,
-                                                    8,
-                                                    16,
-                                                    2,
-                                                  ),
-                                              child: Text(
-                                                cmd.category,
-                                                style: TextStyle(
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.w600,
-                                                  letterSpacing: 0.8,
-                                                  color: colorScheme.primary
-                                                      .withValues(alpha: 0.70),
-                                                ),
-                                              ),
-                                            ),
+                                    return Column(
+                                      key: _itemKeys.putIfAbsent(
+                                        cmd.id,
+                                        () => GlobalKey(),
+                                      ),
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        if (showHeader)
                                           Padding(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 6,
-                                              vertical: 1,
+                                            padding: EdgeInsets.fromLTRB(
+                                              16,
+                                              index == 0 ? 2 : 14,
+                                              16,
+                                              5,
+                                            ),
+                                            child: Text(
+                                              cmd.category,
+                                              style: context.quietLabel
+                                                  .copyWith(
+                                                    fontSize: 12,
+                                                    color: context.quietFaint,
+                                                  ),
+                                            ),
+                                          ),
+                                        Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 1,
+                                          ),
+                                          child: InkWell(
+                                            onTap: () {
+                                              Navigator.of(context).maybePop();
+                                              cmd.onInvoke();
+                                            },
+                                            borderRadius: BorderRadius.circular(
+                                              8,
                                             ),
                                             child: Ink(
                                               decoration: BoxDecoration(
                                                 color: selected
-                                                    ? colorScheme.primary
+                                                    ? context.quietInk
                                                           .withValues(
-                                                            alpha: 0.12,
+                                                            alpha: 0.06,
                                                           )
                                                     : Colors.transparent,
                                                 borderRadius:
-                                                    BorderRadius.circular(10),
+                                                    BorderRadius.circular(8),
                                               ),
-                                              child: ListTile(
-                                                dense: true,
-                                                leading: Container(
-                                                  width: 32,
-                                                  height: 32,
-                                                  decoration: BoxDecoration(
-                                                    color: selected
-                                                        ? colorScheme.primary
-                                                              .withValues(
-                                                                alpha: 0.18,
-                                                              )
-                                                        : colorScheme
-                                                              .surfaceContainer,
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          8,
-                                                        ),
-                                                  ),
-                                                  child: Icon(
-                                                    cmd.icon,
-                                                    size: 16,
-                                                    color: selected
-                                                        ? colorScheme.primary
-                                                        : colorScheme.onSurface
-                                                              .withValues(
-                                                                alpha: 0.62,
+                                              child: ConstrainedBox(
+                                                constraints:
+                                                    const BoxConstraints(
+                                                      minHeight: 44,
+                                                    ),
+                                                child: Padding(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 10,
+                                                        vertical: 10,
+                                                      ),
+                                                  child: Row(
+                                                    children: [
+                                                      Icon(
+                                                        cmd.icon,
+                                                        size: 16,
+                                                        color: selected
+                                                            ? context.quietInk
+                                                            : context
+                                                                  .quietMuted,
+                                                      ),
+                                                      const SizedBox(width: 12),
+                                                      Expanded(
+                                                        child: Text(
+                                                          cmd.label,
+                                                          maxLines: 1,
+                                                          overflow: TextOverflow
+                                                              .ellipsis,
+                                                          style: context
+                                                              .quietTitleSm
+                                                              .copyWith(
+                                                                fontSize: 14,
+                                                                fontWeight:
+                                                                    selected
+                                                                    ? FontWeight
+                                                                          .w600
+                                                                    : FontWeight
+                                                                          .w500,
                                                               ),
+                                                        ),
+                                                      ),
+                                                      if (cmd.shortcut != null)
+                                                        _ShortcutHint(
+                                                          shortcut:
+                                                              cmd.shortcut!,
+                                                        ),
+                                                    ],
                                                   ),
                                                 ),
-                                                title: Text(
-                                                  cmd.label,
-                                                  style: TextStyle(
-                                                    fontSize: 14,
-                                                    fontWeight: selected
-                                                        ? FontWeight.w600
-                                                        : FontWeight.w500,
-                                                    color:
-                                                        colorScheme.onSurface,
-                                                  ),
-                                                ),
-                                                trailing: cmd.shortcut != null
-                                                    ? _ShortcutBadge(
-                                                        shortcut: cmd.shortcut!,
-                                                      )
-                                                    : null,
-                                                onTap: () {
-                                                  Navigator.of(
-                                                    context,
-                                                  ).maybePop();
-                                                  cmd.onInvoke();
-                                                },
                                               ),
                                             ),
                                           ),
-                                        ],
-                                      );
-                                    },
-                                  ),
-                          ),
-                        ],
-                      ),
+                                        ),
+                                      ],
+                                    );
+                                  },
+                                ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -401,13 +375,12 @@ class _CommandPaletteState extends State<CommandPalette> {
   }
 }
 
-/// Renders a platform-appropriate keyboard shortcut badge for palette items.
+/// Renders a platform-appropriate keyboard shortcut as quiet text.
 ///
-/// On macOS each modifier is rendered as a key-cap icon (⌘ ⇧ ⌥ ⌃) with the
-/// macOS symbol. On other platforms the modifier label is shown as text
-/// (Ctrl / Shift / Alt).
-class _ShortcutBadge extends StatelessWidget {
-  const _ShortcutBadge({required this.shortcut});
+/// On macOS each modifier is rendered as the macOS symbol (⌘ ⇧ ⌥ ⌃); on other
+/// platforms the modifier label is shown as text (Ctrl / Shift / Alt).
+class _ShortcutHint extends StatelessWidget {
+  const _ShortcutHint({required this.shortcut});
 
   final String shortcut;
 
@@ -421,65 +394,19 @@ class _ShortcutBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isMacOS = Theme.of(context).platform == TargetPlatform.macOS;
-    final colorScheme = Theme.of(context).colorScheme;
 
     final parts = shortcut.split('+');
+    final label = parts
+        .map((part) => isMacOS ? (_macosMap[part] ?? part) : part)
+        .join(isMacOS ? '' : '+');
 
     return Padding(
-      padding: const EdgeInsets.only(left: 8),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (int i = 0; i < parts.length; i++) ...[
-            if (i > 0)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 1),
-                child: Text(
-                  '+',
-                  style: TextStyle(
-                    fontSize: 9,
-                    color: colorScheme.onSurface.withValues(alpha: 0.65),
-                  ),
-                ),
-              ),
-            _KeyCap(
-              label: isMacOS ? (_macosMap[parts[i]] ?? parts[i]) : parts[i],
-              colorScheme: colorScheme,
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-/// A single key cap rendered as a small rounded rect, matching the macOS
-/// key-cap aesthetic on all platforms.
-class _KeyCap extends StatelessWidget {
-  const _KeyCap({required this.label, required this.colorScheme});
-
-  final String label;
-  final ColorScheme colorScheme;
-
-  @override
-  Widget build(BuildContext context) {
-    final isSymbol = label.length == 1;
-    return Container(
-      padding: EdgeInsets.symmetric(horizontal: isSymbol ? 4 : 5, vertical: 1),
-      decoration: BoxDecoration(
-        color: colorScheme.surfaceContainer.withValues(alpha: 0.80),
-        borderRadius: BorderRadius.circular(3),
-        border: Border.all(
-          color: colorScheme.outlineVariant.withValues(alpha: 0.30),
-          width: 0.5,
-        ),
-      ),
+      padding: const EdgeInsets.only(left: 12),
       child: Text(
         label,
-        style: TextStyle(
-          fontSize: isSymbol ? 11 : 10,
+        style: context.quietHint.copyWith(
           fontWeight: FontWeight.w500,
-          color: colorScheme.onSurface.withValues(alpha: 0.65),
+          letterSpacing: 0.2,
         ),
       ),
     );

@@ -1,0 +1,80 @@
+From fe57908b16e258d2662544e3bd4b7844bc20624b Mon Sep 17 00:00:00 2001
+From: Syncter Automation <automation@syncter.local>
+Date: Fri, 23 Oct 2026 20:44:03 +0530
+Subject: [PATCH] fix(macos): repair WebDriverAgentMac deployment target for
+ Xcode 16+
+
+WebDriverAgentMac ships MACOSX_DEPLOYMENT_TARGET=10.15, which Xcode 16+
+(including 27.1) refuses to build, so Mac2 exits with code 65 before the
+session starts. Mac2 exposes no capability to override it, so patch the
+bundled Xcode project once per macOS session.
+
+Verified: xcodebuild build-for-testing now reports TEST BUILD SUCCEEDED.
+Launching the WDA runner still requires macOS Automation Mode.
+---
+ src/macOS.ts | 41 +++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 41 insertions(+)
+
+diff --git a/src/macOS.ts b/src/macOS.ts
+index 41f2e18..7025b85 100644
+--- a/src/macOS.ts
++++ b/src/macOS.ts
+@@ -1,14 +1,55 @@
++import fs from 'node:fs';
++import path from 'node:path';
++
+ import type { AppiumFlutterDriver } from './driver';
+ // @ts-ignore
+ import { Mac2Driver } from 'appium-mac2-driver';
+ import type { InitialOpts } from '@appium/types';
+ import { DEVICE_CONNECTIONS_FACTORY } from './iProxy';
+ 
++/// The oldest macOS deployment target Xcode 27 accepts.
++const MIN_MACOS_DEPLOYMENT_TARGET = '12.0';
++
++/**
++ * WebDriverAgentMac ships with a 10.15 deployment target, which Xcode 16+
++ * (and 27 in particular) refuses to build. There is no Mac2 capability to
++ * override it, so repair the bundled project once per Mac session.
++ */
++function ensureWdaDeploymentTarget(log: AppiumFlutterDriver['log']): void {
++   try {
++      const mac2Package = require.resolve('appium-mac2-driver/package.json');
++      const project = path.join(
++         path.dirname(mac2Package),
++         'WebDriverAgentMac',
++         'WebDriverAgentMac.xcodeproj',
++         'project.pbxproj',
++      );
++      const original = fs.readFileSync(project, 'utf8');
++      const patched = original.replace(
++         /MACOSX_DEPLOYMENT_TARGET = \d+(?:\.\d+)?;/g,
++         `MACOSX_DEPLOYMENT_TARGET = ${MIN_MACOS_DEPLOYMENT_TARGET};`,
++      );
++      if (patched !== original) {
++         fs.writeFileSync(project, patched);
++         log.info(
++            `Updated WebDriverAgentMac deployment target to ${MIN_MACOS_DEPLOYMENT_TARGET}`,
++         );
++      }
++   } catch (error) {
++      log.warn(
++         `Could not patch WebDriverAgentMac deployment target: ${
++            (error as Error).message
++         }`,
++      );
++   }
++}
++
+ export async function startMacOsSession(
+    this: AppiumFlutterDriver,
+    ...args: any[]
+ ): Promise<Mac2Driver> {
+    this.log.info(`Starting an MacOs proxy session`);
++   ensureWdaDeploymentTarget(this.log);
+    const macOsDriver = new Mac2Driver({} as InitialOpts);
+    await macOsDriver.createSession(...args);
+    return macOsDriver;
+-- 
+2.54.0 (Apple Git-157)
+

@@ -1,0 +1,5 @@
+# Copy to android/key.properties (git-ignored) for a real release upload key.
+storePassword=REPLACE
+keyPassword=REPLACE
+keyAlias=upload
+storeFile=upload-keystore.jks

@@ -1,9 +1,5 @@
 /// Sync mode for a repository.
-enum SyncMode {
-  backup,
-  oneWay,
-  twoWay,
-}
+enum SyncMode { backup, oneWay, twoWay }
 
 extension SyncModeX on SyncMode {
   bool get isBackup => this == SyncMode.backup;
@@ -12,11 +8,7 @@ extension SyncModeX on SyncMode {
 }
 
 /// Direction of sync for oneWay mode.
-enum SyncDirection {
-  localToRemote,
-  remoteToLocal,
-  bidirectional,
-}
+enum SyncDirection { localToRemote, remoteToLocal, bidirectional }
 
 extension SyncDirectionX on SyncDirection {
   bool get isLocalToRemote => this == SyncDirection.localToRemote;
@@ -25,12 +17,7 @@ extension SyncDirectionX on SyncDirection {
 }
 
 /// What triggers a sync job.
-enum SyncTrigger {
-  manual,
-  scheduled,
-  onFileChange,
-  onAppOpen,
-}
+enum SyncTrigger { manual, scheduled, onFileChange, onAppOpen }
 
 extension SyncTriggerX on SyncTrigger {
   bool get isManual => this == SyncTrigger.manual;
@@ -40,22 +27,10 @@ extension SyncTriggerX on SyncTrigger {
 }
 
 /// Conflict resolution strategy for two-way sync.
-enum ConflictResolution {
-  newer,
-  local,
-  remote,
-  manual,
-}
+enum ConflictResolution { newer, local, remote, manual }
 
 /// Status of a sync job.
-enum SyncJobStatus {
-  queued,
-  active,
-  done,
-  failed,
-  dead,
-  paused,
-}
+enum SyncJobStatus { queued, active, done, failed, dead, paused }
 
 extension SyncJobStatusX on SyncJobStatus {
   bool get isTerminal =>
@@ -67,11 +42,7 @@ extension SyncJobStatusX on SyncJobStatus {
 }
 
 /// Network constraint for sync jobs.
-enum NetworkConstraint {
-  any,
-  wifiOnly,
-  unmeteredOnly,
-}
+enum NetworkConstraint { any, wifiOnly, unmeteredOnly }
 
 /// Progress state for sync operations (rclone sync/copy/bisync).
 class SyncProgress {
@@ -108,7 +79,9 @@ class SyncProgress {
   });
 
   factory SyncProgress.fromMap(Map<String, dynamic> map) {
-    final percent = (_parseDouble(map['percent_done'])).clamp(0.0, 1.0).toDouble();
+    final percent = (_parseDouble(map['percent_done']))
+        .clamp(0.0, 1.0)
+        .toDouble();
     return SyncProgress(
       messageType: (map['message_type'] as String?) ?? 'status',
       running: map['running'] == true,
@@ -257,14 +230,19 @@ class SyncPolicy {
       mode: _parseSyncMode(json['mode'] as String?),
       direction: _parseSyncDirection(json['direction'] as String?),
       trigger: _parseSyncTrigger(json['trigger'] as String?),
-      cronExpression: (json['cronExpression'] as String?)?.trim().isNotEmpty == true
+      cronExpression:
+          (json['cronExpression'] as String?)?.trim().isNotEmpty == true
           ? json['cronExpression'] as String
           : null,
       debounceSeconds: (json['debounceSeconds'] as num?)?.toInt() ?? 60,
-      conflictResolution: _parseConflictResolution(json['conflictResolution'] as String?),
+      conflictResolution: _parseConflictResolution(
+        json['conflictResolution'] as String?,
+      ),
       syncSources: _parseStringList(json['syncSources']),
       retention: json['retention'] is Map
-          ? RetentionPolicy.fromJson(Map<String, dynamic>.from(json['retention'] as Map))
+          ? RetentionPolicy.fromJson(
+              Map<String, dynamic>.from(json['retention'] as Map),
+            )
           : const RetentionPolicy(),
       network: _parseNetworkConstraint(json['network'] as String?),
       batteryAware: json['batteryAware'] != false,
@@ -292,43 +270,60 @@ class SyncPolicy {
 
   static SyncMode _parseSyncMode(String? value) {
     switch (value) {
-      case 'oneWay': return SyncMode.oneWay;
-      case 'twoWay': return SyncMode.twoWay;
-      default: return SyncMode.backup;
+      case 'oneWay':
+        return SyncMode.oneWay;
+      case 'twoWay':
+        return SyncMode.twoWay;
+      default:
+        return SyncMode.backup;
     }
   }
 
   static SyncDirection _parseSyncDirection(String? value) {
     switch (value) {
-      case 'remoteToLocal': return SyncDirection.remoteToLocal;
-      case 'bidirectional': return SyncDirection.bidirectional;
-      default: return SyncDirection.localToRemote;
+      case 'remoteToLocal':
+        return SyncDirection.remoteToLocal;
+      case 'bidirectional':
+        return SyncDirection.bidirectional;
+      default:
+        return SyncDirection.localToRemote;
     }
   }
 
   static SyncTrigger _parseSyncTrigger(String? value) {
     switch (value) {
-      case 'scheduled': return SyncTrigger.scheduled;
-      case 'onFileChange': return SyncTrigger.onFileChange;
-      case 'onAppOpen': return SyncTrigger.onAppOpen;
-      default: return SyncTrigger.manual;
+      case 'scheduled':
+        return SyncTrigger.scheduled;
+      case 'onFileChange':
+        return SyncTrigger.onFileChange;
+      case 'onAppOpen':
+        return SyncTrigger.onAppOpen;
+      default:
+        return SyncTrigger.manual;
     }
   }
 
   static ConflictResolution _parseConflictResolution(String? value) {
     switch (value) {
-      case 'local': return ConflictResolution.local;
-      case 'remote': return ConflictResolution.remote;
-      case 'manual': return ConflictResolution.manual;
-      default: return ConflictResolution.newer;
+      case 'local':
+        return ConflictResolution.local;
+      case 'remote':
+        return ConflictResolution.remote;
+      case 'manual':
+        return ConflictResolution.manual;
+      default:
+        return ConflictResolution.newer;
     }
   }
 
   static NetworkConstraint _parseNetworkConstraint(String? value) {
     switch (value) {
-      case 'wifiOnly': return NetworkConstraint.wifiOnly;
-      case 'unmeteredOnly': return NetworkConstraint.unmeteredOnly;
-      default: return NetworkConstraint.any;
+      case 'wifiOnly':
+        return NetworkConstraint.wifiOnly;
+      case 'unmeteredOnly':
+        return NetworkConstraint.unmeteredOnly;
+      default:
+        return NetworkConstraint.any;
     }
   }
 
@@ -456,12 +451,18 @@ class SyncJob {
 
   static SyncJobStatus _parseJobStatusStatic(String? value) {
     switch (value) {
-      case 'active': return SyncJobStatus.active;
-      case 'done': return SyncJobStatus.done;
-      case 'failed': return SyncJobStatus.failed;
-      case 'dead': return SyncJobStatus.dead;
-      case 'paused': return SyncJobStatus.paused;
-      default: return SyncJobStatus.queued;
+      case 'active':
+        return SyncJobStatus.active;
+      case 'done':
+        return SyncJobStatus.done;
+      case 'failed':
+        return SyncJobStatus.failed;
+      case 'dead':
+        return SyncJobStatus.dead;
+      case 'paused':
+        return SyncJobStatus.paused;
+      default:
+        return SyncJobStatus.queued;
     }
   }
 
@@ -510,9 +511,11 @@ class SyncResult {
       filesChecked: (data?['files_checked'] as num?)?.toInt() ?? 0,
       filesSynced: (data?['files_synced'] as num?)?.toInt() ?? 0,
       differences: (data?['differences'] as num?)?.toInt() ?? 0,
-      conflicts: (data?['conflicts'] as List<dynamic>?)
-          ?.map((e) => e.toString())
-          .toList() ?? const [],
+      conflicts:
+          (data?['conflicts'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          const [],
       snapshotId: data?['snapshot_id'] as String?,
       totalFiles: (data?['total_files'] as num?)?.toInt() ?? 0,
       totalBytes: (data?['total_bytes'] as num?)?.toInt() ?? 0,

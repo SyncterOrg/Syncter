@@ -1,23 +1,19 @@
-import 'dart:ui' show ImageFilter;
-
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:window_manager/window_manager.dart';
 
-import '../theme/app_theme.dart';
+import 'quiet_ui.dart';
 
 /// Height of the custom desktop title bar (compact 38px).
 const double kDesktopTitleBarHeight = 38.0;
 
-/// Custom desktop title bar with the Syncter Midnight design — near-black
-/// canvas (dark) or warm off-white (light) with the SVG wordmark + "SYNCER"
-/// label, and platform-aware window controls.
+/// Custom desktop title bar with quiet chrome — canvas, one hairline, the
+/// Syncter mark + tracked wordmark, and platform-aware window controls.
 ///
 /// - **macOS:** traffic-light dots (close / minimize / maximize) on the left.
 /// - **Windows / Linux:** compact window buttons on the right.
 /// - **Center:** `DragToMoveArea` — double-tap toggles maximize.
-/// - **Background:** `surface` with backdrop blur when `glassBlurSigma > 0`,
-///   solid `surface` otherwise. Bottom border at `borderOpacity`.
+/// - **Background:** canvas with a single hairline bottom border. No glass,
+///   gradients or elevated surfaces.
 ///
 /// This widget replaces the native window frame on desktop and is injected
 /// at the `MaterialApp.builder` level so every route gets framed.
@@ -73,55 +69,23 @@ class _DesktopTitleBarState extends State<DesktopTitleBar> with WindowListener {
   @override
   Widget build(BuildContext context) {
     final isMacOS = Theme.of(context).platform == TargetPlatform.macOS;
-    final appTheme = context.appTheme;
-    final colorScheme = Theme.of(context).colorScheme;
-    final useGlass = appTheme.glassBlurSigma > 0;
 
     return Material(
-      color: Colors.transparent,
-      child: DecoratedBox(
+      color: context.quietCanvas,
+      child: Container(
+        height: kDesktopTitleBarHeight,
         decoration: BoxDecoration(
-          border: Border(
-            bottom: BorderSide(
-              color: colorScheme.outlineVariant.withValues(
-                alpha: appTheme.borderOpacity,
+          border: Border(bottom: BorderSide(color: context.quietHair)),
+        ),
+        child: isMacOS
+            ? _MacTitleBarLayout(
+                isMaximized: _isMaximized,
+                onToggleMaximize: _toggleMaximize,
+              )
+            : _WinTitleBarLayout(
+                isMaximized: _isMaximized,
+                onToggleMaximize: _toggleMaximize,
               ),
-            ),
-          ),
-        ),
-        child: ClipRect(
-          child: SizedBox(
-            height: kDesktopTitleBarHeight,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                // Background layer — glass blur or solid surface.
-                if (useGlass)
-                  BackdropFilter(
-                    filter: ImageFilter.blur(
-                      sigmaX: appTheme.glassBlurSigma,
-                      sigmaY: appTheme.glassBlurSigma,
-                    ),
-                    child: Container(color: colorScheme.surface),
-                  )
-                else
-                  Container(color: colorScheme.surface),
-
-                // Foreground content.
-                if (isMacOS)
-                  _MacTitleBarLayout(
-                    isMaximized: _isMaximized,
-                    onToggleMaximize: _toggleMaximize,
-                  )
-                else
-                  _WinTitleBarLayout(
-                    isMaximized: _isMaximized,
-                    onToggleMaximize: _toggleMaximize,
-                  ),
-              ],
-            ),
-          ),
-        ),
       ),
     );
   }
@@ -162,7 +126,7 @@ class _MacTitleBarLayout extends StatelessWidget {
         ),
         // Branding — drag-to-move.
         Expanded(child: _DragBranding(onDoubleTap: onToggleMaximize)),
-        _CommandPaletteHint(),
+        const _CommandPaletteHint(),
         const SizedBox(width: 12),
       ],
     );
@@ -188,7 +152,7 @@ class _WinTitleBarLayout extends StatelessWidget {
       children: [
         // Branding — drag-to-move.
         Expanded(child: _DragBranding(onDoubleTap: onToggleMaximize)),
-        _CommandPaletteHint(),
+        const _CommandPaletteHint(),
         // Window buttons.
         _WinButton(
           label: 'Minimize window',
@@ -302,52 +266,7 @@ class _WinButton extends StatelessWidget {
   }
 }
 
-/// App branding: the SVG mark + "SYNCTER" wordmark.
-///
-/// The mark is a vector "S" with two horizontal sync arrows — see DESIGN.md.
-/// On dark canvas the mark is rendered in primary (white); on light canvas
-/// the mark is rendered in the primary which is near-black. Both render
-/// correctly because the SVG ships in pure black and we tint it at runtime.
-class _AppBranding extends StatelessWidget {
-  const _AppBranding();
-
-  static const _logoAsset = 'assets/brand/syncter-logo.svg';
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    // Monochrome mark: ink on canvas. White on dark, black on light.
-    final markColor = colorScheme.primary;
-
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        SizedBox(
-          width: 18,
-          height: 18,
-          child: SvgPicture.asset(
-            _logoAsset,
-            colorFilter: ColorFilter.mode(markColor, BlendMode.srcIn),
-            fit: BoxFit.contain,
-          ),
-        ),
-        const SizedBox(width: 8),
-        Text(
-          'SYNCTER',
-          style: TextStyle(
-            fontFamily: 'Inter',
-            fontSize: 13,
-            fontWeight: FontWeight.w500,
-            letterSpacing: 1.04,
-            color: colorScheme.onSurface,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// Drag-to-move area wrapping the app branding, with double-tap support.
+/// Drag-to-move area wrapping the wordmark, with double-tap support.
 class _DragBranding extends StatelessWidget {
   const _DragBranding({required this.onDoubleTap});
 
@@ -359,9 +278,9 @@ class _DragBranding extends StatelessWidget {
       behavior: HitTestBehavior.translucent,
       onDoubleTap: onDoubleTap,
       child: DragToMoveArea(
-        child: Padding(
-          padding: const EdgeInsets.only(left: 14),
-          child: _AppBranding(),
+        child: const Padding(
+          padding: EdgeInsets.only(left: 14),
+          child: QuietWordmark(),
         ),
       ),
     );
@@ -387,44 +306,24 @@ Color _trafficLightGreen(BuildContext context) {
   return Theme.of(context).colorScheme.primary;
 }
 
-/// A small pill showing "⌘P" (macOS) or "Ctrl+P" (other desktop) to hint
-/// at the command palette keyboard shortcut.
+/// A quiet text hint showing "⌘P" (macOS) or "Ctrl+P" (other desktop) for the
+/// command-palette shortcut.
 class _CommandPaletteHint extends StatelessWidget {
   const _CommandPaletteHint();
 
   @override
   Widget build(BuildContext context) {
     final isMacOS = Theme.of(context).platform == TargetPlatform.macOS;
-    final colorScheme = Theme.of(context).colorScheme;
 
     final label = isMacOS ? '\u{2318}P' : 'Ctrl+P';
 
     return Padding(
       padding: const EdgeInsets.only(right: 10),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        decoration: BoxDecoration(
-          color: colorScheme.primary.withValues(alpha: 0.08),
-          borderRadius: BorderRadius.circular(4),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.search_rounded,
-              size: 11,
-              color: colorScheme.onSurface.withValues(alpha: 0.65),
-            ),
-            const SizedBox(width: 3),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w500,
-                color: colorScheme.onSurface.withValues(alpha: 0.65),
-              ),
-            ),
-          ],
+      child: Text(
+        label,
+        style: context.quietHint.copyWith(
+          fontWeight: FontWeight.w500,
+          letterSpacing: 0.2,
         ),
       ),
     );

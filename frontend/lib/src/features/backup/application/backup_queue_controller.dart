@@ -135,7 +135,7 @@ class BackupQueueJob {
       return 'No changes detected. Snapshot creation was skipped.';
     }
     if (snapshotId?.isNotEmpty == true) {
-      return 'Snapshot ${snapshotId!.substring(0, snapshotId!.length >= 8 ? 8 : snapshotId!.length)}';
+      return 'Version ${snapshotId!.substring(0, snapshotId!.length >= 8 ? 8 : snapshotId!.length)}';
     }
     return status.label;
   }
@@ -212,13 +212,15 @@ class BackupQueueController extends Notifier<BackupQueueState> {
 
     state = state.copyWith(jobs: [...state.jobs, job]);
 
-    await ref
-        .read(localNotificationServiceProvider)
-        .showQueued(
-          notificationId: _notificationIdFor(job.id),
-          title: 'Backup queued',
-          body: '${job.title} is waiting to run.',
-        );
+    final notifications = ref.read(localNotificationServiceProvider);
+    // Permission is requested here, with the first real backup, not during
+    // app startup (a prompt over the setup screen reads as spam).
+    unawaited(notifications.requestPermission());
+    await notifications.showQueued(
+      notificationId: _notificationIdFor(job.id),
+      title: 'Backup queued',
+      body: '${job.title} is waiting to run.',
+    );
 
     _ensureProcessing();
     return job.id;
@@ -235,9 +237,7 @@ class BackupQueueController extends Notifier<BackupQueueState> {
     final index = state.jobs.indexWhere((item) => item.id == jobId);
     if (index < 0) return;
     if (state.jobs[index].status != BackupQueueJobStatus.queued) return;
-    state = state.copyWith(
-      jobs: [...state.jobs]..removeAt(index),
-    );
+    state = state.copyWith(jobs: [...state.jobs]..removeAt(index));
   }
 
   void _ensureProcessing() {

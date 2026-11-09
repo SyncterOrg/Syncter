@@ -5,6 +5,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -18,12 +19,14 @@ import (
 // ============================================================================
 
 type User struct {
-	ID         string     `gorm:"primaryKey" json:"id"`
-	Email      string     `gorm:"uniqueIndex" json:"email"`
-	Password   string     `json:"-"` // Never exposed
-	CreatedAt  time.Time  `json:"created_at"`
-	UpdatedAt  time.Time  `json:"updated_at"`
-	LastSyncAt *time.Time `json:"last_sync_at"`
+	ID              string     `gorm:"primaryKey" json:"id"`
+	Email           string     `gorm:"uniqueIndex" json:"email"`
+	Password        string     `json:"-"` // Never exposed
+	EmailVerified   bool       `gorm:"default:false" json:"email_verified"`
+	EmailVerifiedAt *time.Time `json:"email_verified_at,omitempty"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
+	LastSyncAt      *time.Time `json:"last_sync_at"`
 }
 
 type RepositoryData struct {
@@ -122,6 +125,10 @@ type SyncServer struct {
 	dataEncryptionKey []byte
 	rateLimiter       map[string]*RateLimiter
 	oauthSessions     map[string]oauthPendingSession
+	mfaChallenges     map[string]*mfaLoginChallenge
+	otpCooldowns      map[string]time.Time
+	socialStates      map[string]*socialLoginState
+	mailer            accountOTPMailer
 	mu                sync.RWMutex
 }
 
@@ -135,13 +142,20 @@ type RateLimiter struct {
 
 func main() {
 	// Initialize database
-	db, err := gorm.Open(sqlite.Open("sync.db"), &gorm.Config{})
+	dbPath := strings.TrimSpace(os.Getenv("DB_PATH"))
+	if dbPath == "" {
+		dbPath = "sync.db"
+	}
+	db, err := gorm.Open(sqlite.Open(dbPath), &gorm.Config{})
 	if err != nil {
 		log.Fatalf("Failed to connect to database: %v", err)
 	}
 
 	// Auto-migrate tables
 	db.AutoMigrate(&User{}, &RepositoryData{}, &UserSettings{}, &AccessLog{}, &OAuthProviderCredential{}, &SyncDocument{})
+	if err := migrateAccountModels(db); err != nil {
+		log.Fatalf("Failed to migrate account tables: %v", err)
+	}
 
 	// Create server
 	server := &SyncServer{
@@ -155,6 +169,9 @@ func main() {
 		server.jwtSecret = "your-secret-key-change-in-production"
 	}
 	server.initDataEncryptionKey(os.Getenv("DATA_ENCRYPTION_KEY"))
+	if err := server.autoMigrateRecovery(); err != nil {
+		log.Fatalf("Failed to migrate recovery tables: %v", err)
+	}
 
 	// Setup routes
 	mux := http.NewServeMux()
@@ -169,6 +186,10 @@ func main() {
 	mux.HandleFunc("GET /api/v1/oauth/providers/{provider}/custom-app", server.corsMiddleware(server.requireAuth(server.handleGetCustomOAuthApp)))
 	mux.HandleFunc("PUT /api/v1/oauth/providers/{provider}/custom-app", server.corsMiddleware(server.requireAuth(server.handlePutCustomOAuthApp)))
 	mux.HandleFunc("DELETE /api/v1/oauth/providers/{provider}/custom-app", server.corsMiddleware(server.requireAuth(server.handleDeleteCustomOAuthApp)))
+
+	// Account, vault, MFA, email verification/reset, and social sign-in.
+	server.registerAccountRoutes(mux)
+	server.registerRecoveryRoutes(mux)
 
 	// Sync endpoints
 	mux.HandleFunc("POST /api/v1/sync", server.corsMiddleware(server.requireAuth(server.handleSync)))

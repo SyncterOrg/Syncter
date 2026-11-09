@@ -33,8 +33,12 @@ class MaintenanceRunner {
     required String password,
     RetentionPolicy? policy,
   }) async {
-    final retention = policy ?? (await _syncPolicyService.getPolicy(repositoryId)).retention;
-    final forgetResult = await FFIBridge.forgetByPolicy(password: password, policy: retention.toJson());
+    final retention =
+        policy ?? (await _syncPolicyService.getPolicy(repositoryId)).retention;
+    final forgetResult = await FFIBridge.forgetByPolicy(
+      password: password,
+      policy: retention.toJson(),
+    );
     return MaintenanceResult.fromMap(forgetResult);
   }
 
@@ -58,12 +62,16 @@ class MaintenanceRunner {
       for (final entry in repos) {
         final policy = entry.$2;
         if (policy.mode != SyncMode.backup) continue;
-        if (!policy.retention.autoPrune && !policy.retention.autoCheck) continue;
+        if (!policy.retention.autoPrune && !policy.retention.autoCheck) {
+          continue;
+        }
 
         final repo = await _getRepository(entry.$1);
         if (repo == null) continue;
 
-        final lastCheckRaw = await _readPreference('maintenance_last_check::${entry.$1}');
+        final lastCheckRaw = await _readPreference(
+          'maintenance_last_check::${entry.$1}',
+        );
         final lastCheck = lastCheckRaw != null
             ? DateTime.fromMillisecondsSinceEpoch(int.parse(lastCheckRaw))
             : null;
@@ -102,15 +110,18 @@ class MaintenanceRunner {
   }
 
   Future<String?> _readPreference(String key) async {
-    final row = await (_database.select(_database.appPreferences)
-      ..where((t) => t.key.equals(key))).getSingleOrNull();
+    final row = await (_database.select(
+      _database.appPreferences,
+    )..where((t) => t.key.equals(key))).getSingleOrNull();
     return row?.value;
   }
 
   Future<void> _writePreference(String key, String value) {
-    return _database.into(_database.appPreferences).insertOnConflictUpdate(
-      AppPreferencesCompanion.insert(key: key, value: value),
-    );
+    return _database
+        .into(_database.appPreferences)
+        .insertOnConflictUpdate(
+          AppPreferencesCompanion.insert(key: key, value: value),
+        );
   }
 }
 

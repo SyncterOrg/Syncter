@@ -7,24 +7,39 @@ import 'package:flutter/services.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'core/notifications/local_notification_service.dart';
+import 'core/platform/browser_url.dart';
+import 'core/platform_detection.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/appearance_settings.dart';
+import 'core/vault/vault_providers.dart';
+import 'features/recovery/data/recovery_providers.dart';
+import 'core/widgets/app_shell.dart';
 import 'core/widgets/command_palette.dart';
 import 'core/widgets/desktop_title_bar.dart';
-import 'core/platform_detection.dart';
+import 'core/widgets/error_view.dart';
+import 'core/widgets/shell_navigation.dart';
+import 'features/account/presentation/vault_gate.dart';
+import 'features/auth/application/auth_controller.dart';
+import 'features/auth/domain/user.dart';
 import 'features/backup/application/backup_queue_controller.dart';
 import 'features/connections/application/connect_controller.dart';
 import 'features/connections/presentation/connect_screen.dart';
+import 'features/dashboard/application/repository_browser_controller.dart';
 import 'features/dashboard/data/repository_config_service.dart';
 import 'features/dashboard/presentation/dashboard_screen.dart';
 import 'features/settings/data/backup_defaults_service.dart';
 import 'features/settings/data/sync_preferences_service.dart';
-import 'features/settings/presentation/settings_screen.dart';
 import 'features/setup/data/pending_oauth_session_service.dart';
+import 'features/welcome/presentation/welcome_screen.dart';
 import 'features/sync/data/mirrored_repository_sync_service.dart';
 import 'features/sync/data/synced_settings_sync_service.dart';
+import 'features/sync/presentation/sync_conflicts_screen.dart';
 
 // ---------------------------------------------------------------------------
+
+/// Root navigator key so the command palette and shortcuts keep working on
+/// routes pushed after Home.
+final GlobalKey<NavigatorState> _rootNavigatorKey = GlobalKey<NavigatorState>();
 
 class MyApp extends ConsumerWidget {
   const MyApp({super.key});
@@ -42,6 +57,7 @@ class MyApp extends ConsumerWidget {
     return MaterialApp(
       title: 'Syncter',
       debugShowCheckedModeBanner: false,
+      navigatorKey: _rootNavigatorKey,
       theme: AppThemeBuilder.build(
         preset: preset,
         brightness: Brightness.light,
@@ -54,12 +70,19 @@ class MyApp extends ConsumerWidget {
       builder: (context, child) {
         final content = child ?? const SizedBox.shrink();
 
+        // Host the shortcut layer above the Navigator so shortcuts and the
+        // command palette work on every route, not just Home.
+        final app = _CommandPaletteHost(
+          navigatorKey: _rootNavigatorKey,
+          child: content,
+        );
+
         if (!isDesktopPlatform()) {
-          return content;
+          return app;
         }
 
         // Wrap every page with the custom title bar on desktop.
-        Widget framed = _DesktopWindowChrome(child: content);
+        Widget framed = _DesktopWindowChrome(child: app);
 
         if (usesVirtualWindowFrame()) {
           framed = VirtualWindowFrame(child: framed);
@@ -75,7 +98,7 @@ class MyApp extends ConsumerWidget {
         // layout is unchanged because the entry fills the window.
         return _OverlayHost(child: framed);
       },
-      home: const _KeyboardShell(child: AppRoot()),
+      home: const AppRoot(),
     );
   }
 }
@@ -138,220 +161,347 @@ class _OverlayHostState extends State<_OverlayHost> {
   }
 }
 
-/// Wraps the entire app with a keyboard shortcut shell that intercepts
-/// Cmd/Ctrl+P for the command palette and other system-level shortcuts.
-class _KeyboardShell extends StatefulWidget {
-  const _KeyboardShell({required this.child});
+/// Wraps the whole app with the global shortcut layer and hosts the command
+/// palette above the Navigator, so both keep working on every pushed route.
+class _CommandPaletteHost extends ConsumerStatefulWidget {
+  const _CommandPaletteHost({required this.navigatorKey, required this.child});
 
+  final GlobalKey<NavigatorState> navigatorKey;
   final Widget child;
 
   @override
-  State<_KeyboardShell> createState() => _KeyboardShellState();
+  ConsumerState<_CommandPaletteHost> createState() =>
+      _CommandPaletteHostState();
 }
 
-class _KeyboardShellState extends State<_KeyboardShell> {
-  void _openCommandPalette() {
-    final navigator = Navigator.of(context);
-    if (navigator.canPop()) {
-      final topRoute = ModalRoute.of(context);
-      if (topRoute?.settings.name == 'commandPalette') return;
-    }
+class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
+  bool _paletteOpen = false;
+  bool _syncInFlight = false;
 
+  NavigatorState? get _navigator => widget.navigatorKey.currentState;
+
+  BuildContext? get _navigatorContext => _navigator?.overlay?.context;
+
+  void _openCommandPalette() {
+    final navigator = _navigator;
+    if (navigator == null || _paletteOpen) return;
+
+    _paletteOpen = true;
     final reduceMotion =
         MediaQuery.maybeOf(context)?.disableAnimations ?? false;
 
-    Navigator.of(context).push(
-      PageRouteBuilder(
-        opaque: false,
-        barrierDismissible: true,
-        barrierLabel: MaterialLocalizations.of(
-          context,
-        ).modalBarrierDismissLabel,
-        settings: const RouteSettings(name: 'commandPalette'),
-        pageBuilder: (_, _, _) => _buildPalette(context),
-        transitionsBuilder: (_, animation, _, child) {
-          if (reduceMotion) return child;
-          return FadeTransition(opacity: animation, child: child);
-        },
-        transitionDuration: reduceMotion
-            ? Duration.zero
-            : const Duration(milliseconds: 120),
-      ),
+    final route = PageRouteBuilder<void>(
+      opaque: false,
+      barrierDismissible: true,
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+      settings: const RouteSettings(name: 'commandPalette'),
+      pageBuilder: (_, _, _) => CommandPalette(commands: _buildCommands()),
+      transitionsBuilder: (_, animation, _, child) {
+        if (reduceMotion) return child;
+        return FadeTransition(opacity: animation, child: child);
+      },
+      transitionDuration: reduceMotion
+          ? Duration.zero
+          : const Duration(milliseconds: 120),
+    );
+
+    unawaited(
+      navigator.push(route).whenComplete(() {
+        _paletteOpen = false;
+      }),
     );
   }
 
-  Widget _buildPalette(BuildContext context) {
-    return CommandPalette(
-      commands: [
-        PaletteCommand(
-          id: 'new-backup',
-          label: 'New Backup',
-          category: 'Backup',
-          icon: Icons.backup_rounded,
-          keywords: ['backup', 'snapshot', 'create'],
-          shortcut: 'Ctrl+N',
-          onInvoke: () => Navigator.of(
-            context,
-          ).push(MaterialPageRoute(builder: (_) => const ConnectScreen())),
+  List<PaletteCommand> _buildCommands() {
+    final signedIn = ref.read(authControllerProvider).value != null;
+
+    return [
+      PaletteCommand(
+        id: 'new-backup',
+        label: 'New Backup',
+        category: 'Backup',
+        icon: Icons.backup_rounded,
+        keywords: ['backup', 'snapshot', 'create'],
+        shortcut: 'Ctrl+N',
+        onInvoke: () =>
+            _afterPaletteDismiss(() => _openDestination(AppDestination.backup)),
+      ),
+      PaletteCommand(
+        id: 'add-repository',
+        label: 'Add Repository',
+        category: 'Repository',
+        icon: Icons.add_circle_outline_rounded,
+        keywords: ['add', 'new', 'create', 'repo'],
+        onInvoke: () =>
+            _afterPaletteDismiss(() => _pushScreen(const ConnectScreen())),
+      ),
+      PaletteCommand(
+        id: 'refresh-dashboard',
+        label: 'Refresh Repositories',
+        category: 'Repository',
+        icon: Icons.refresh_rounded,
+        keywords: ['refresh', 'reload', 'sync'],
+        shortcut: 'Ctrl+R',
+        onInvoke: _refreshRepositories,
+      ),
+      PaletteCommand(
+        id: 'open-settings',
+        label: 'Open Settings',
+        category: 'Navigate',
+        icon: Icons.settings_rounded,
+        keywords: ['settings', 'preferences', 'config'],
+        shortcut: 'Ctrl+,',
+        onInvoke: () => _afterPaletteDismiss(
+          () => _openDestination(AppDestination.settings),
         ),
-        PaletteCommand(
-          id: 'add-repository',
-          label: 'Add Repository',
-          category: 'Repository',
-          icon: Icons.add_circle_outline_rounded,
-          keywords: ['add', 'new', 'create', 'repo'],
-          onInvoke: () => Navigator.of(
-            context,
-          ).push(MaterialPageRoute(builder: (_) => const ConnectScreen())),
+      ),
+      PaletteCommand(
+        id: 'go-dashboard',
+        label: 'Go to Dashboard',
+        category: 'Navigate',
+        icon: Icons.dashboard_rounded,
+        keywords: ['home', 'dashboard', 'repos'],
+        onInvoke: () => _afterPaletteDismiss(
+          () => _openDestination(AppDestination.dashboard),
         ),
-        PaletteCommand(
-          id: 'refresh-dashboard',
-          label: 'Refresh Repositories',
-          category: 'Repository',
-          icon: Icons.refresh_rounded,
-          keywords: ['refresh', 'reload', 'sync'],
-          shortcut: 'Ctrl+R',
-          onInvoke: () {
-            Navigator.of(context).popUntil((route) => route.isFirst);
-          },
-        ),
-        PaletteCommand(
-          id: 'open-settings',
-          label: 'Open Settings',
-          category: 'Navigate',
-          icon: Icons.settings_rounded,
-          keywords: ['settings', 'preferences', 'config'],
-          shortcut: 'Ctrl+,',
-          onInvoke: () => Navigator.of(
-            context,
-          ).push(MaterialPageRoute(builder: (_) => const SettingsScreen())),
-        ),
-        PaletteCommand(
-          id: 'go-dashboard',
-          label: 'Go to Dashboard',
-          category: 'Navigate',
-          icon: Icons.dashboard_rounded,
-          keywords: ['home', 'dashboard', 'repos'],
-          onInvoke: () {
-            Navigator.of(context).popUntil((route) => route.isFirst);
-          },
-        ),
-        PaletteCommand(
-          id: 'sync-now',
-          label: 'Sync Now',
-          category: 'Sync',
-          icon: Icons.sync_rounded,
-          keywords: ['sync', 'push', 'pull', 'mirror'],
-          onInvoke: () => Navigator.of(
-            context,
-          ).push(MaterialPageRoute(builder: (_) => const SettingsScreen())),
-        ),
+      ),
+      PaletteCommand(
+        id: 'sync-now',
+        label: 'Sync Now',
+        category: 'Sync',
+        icon: Icons.sync_rounded,
+        keywords: ['sync', 'push', 'pull', 'mirror'],
+        onInvoke: () => unawaited(_syncNow()),
+      ),
+      if (signedIn)
         PaletteCommand(
           id: 'logout',
           label: 'Log Out',
           category: 'Account',
           icon: Icons.logout_rounded,
           keywords: ['logout', 'sign out', 'disconnect'],
-          onInvoke: () => Navigator.of(
-            context,
-          ).push(MaterialPageRoute(builder: (_) => const SettingsScreen())),
+          onInvoke: () => unawaited(_logOut()),
         ),
-        PaletteCommand(
-          id: 'dark-mode',
-          label: 'Switch to Dark Mode',
-          category: 'Appearance',
-          icon: Icons.dark_mode_rounded,
-          keywords: ['dark', 'theme', 'mode', 'appearance'],
-          onInvoke: () => Navigator.of(
-            context,
-          ).push(MaterialPageRoute(builder: (_) => const SettingsScreen())),
+      PaletteCommand(
+        id: 'dark-mode',
+        label: 'Switch to Dark Mode',
+        category: 'Appearance',
+        icon: Icons.dark_mode_rounded,
+        keywords: ['dark', 'theme', 'mode', 'appearance'],
+        onInvoke: () => unawaited(_setThemeMode(ThemeMode.dark)),
+      ),
+      PaletteCommand(
+        id: 'light-mode',
+        label: 'Switch to Light Mode',
+        category: 'Appearance',
+        icon: Icons.light_mode_rounded,
+        keywords: ['light', 'theme', 'mode', 'appearance'],
+        onInvoke: () => unawaited(_setThemeMode(ThemeMode.light)),
+      ),
+      PaletteCommand(
+        id: 'restore',
+        label: 'Restore Snapshot',
+        category: 'Backup',
+        icon: Icons.restore_rounded,
+        keywords: ['restore', 'recover', 'extract'],
+        onInvoke: () => _afterPaletteDismiss(
+          () => _openDestination(AppDestination.restore),
         ),
-        PaletteCommand(
-          id: 'light-mode',
-          label: 'Switch to Light Mode',
-          category: 'Appearance',
-          icon: Icons.light_mode_rounded,
-          keywords: ['light', 'theme', 'mode', 'appearance'],
-          onInvoke: () => Navigator.of(
-            context,
-          ).push(MaterialPageRoute(builder: (_) => const SettingsScreen())),
+      ),
+      PaletteCommand(
+        id: 'browse-snapshots',
+        label: 'Browse Snapshots',
+        category: 'Backup',
+        icon: Icons.folder_open_rounded,
+        keywords: ['browse', 'snapshot', 'files', 'explore'],
+        onInvoke: () =>
+            _afterPaletteDismiss(() => _openDestination(AppDestination.browse)),
+      ),
+      PaletteCommand(
+        id: 'queue-panel',
+        label: 'View Backup Queue',
+        category: 'Backup',
+        icon: Icons.queue_rounded,
+        keywords: ['queue', 'jobs', 'running', 'pending'],
+        onInvoke: () =>
+            _afterPaletteDismiss(() => _openDestination(AppDestination.browse)),
+      ),
+      PaletteCommand(
+        id: 'conflicts',
+        label: 'Review Sync Conflicts',
+        category: 'Sync',
+        icon: Icons.rule_folder_rounded,
+        keywords: ['conflict', 'merge', 'review', 'sync'],
+        onInvoke: () => _afterPaletteDismiss(
+          () => _pushScreen(const SyncConflictsScreen()),
         ),
-        PaletteCommand(
-          id: 'restore',
-          label: 'Restore Snapshot',
-          category: 'Backup',
-          icon: Icons.restore_rounded,
-          keywords: ['restore', 'recover', 'extract'],
-          onInvoke: () {
-            Navigator.of(context).popUntil((route) => route.isFirst);
-          },
+      ),
+      PaletteCommand(
+        id: 'prune',
+        label: 'Prune Repository',
+        category: 'Repository',
+        icon: Icons.cleaning_services_rounded,
+        keywords: ['prune', 'clean', 'forget', 'remove'],
+        onInvoke: () => _afterPaletteDismiss(_openRepositorySettings),
+      ),
+    ];
+  }
+
+  /// Runs [action] once the palette route has left the navigator, so a
+  /// replacement targets the underlying destination rather than the overlay.
+  void _afterPaletteDismiss(VoidCallback action) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      action();
+    });
+  }
+
+  void _openDestination(AppDestination destination) {
+    final context = _navigatorContext;
+    if (context == null) return;
+    openShellDestination(context, ref, destination);
+  }
+
+  void _openRepositorySettings() {
+    final context = _navigatorContext;
+    if (context == null) return;
+    openShellRepositorySettings(context, ref);
+  }
+
+  void _pushScreen(Widget screen) {
+    _navigator?.push(MaterialPageRoute<void>(builder: (_) => screen));
+  }
+
+  void _refreshRepositories() {
+    ref.invalidate(repositoriesProvider);
+    _showMessage('Refreshing repositories…');
+  }
+
+  Future<void> _syncNow() async {
+    if (_syncInFlight) {
+      _showMessage('Sync is already running.');
+      return;
+    }
+
+    _syncInFlight = true;
+    _showMessage('Syncing…');
+    try {
+      final settingsResult = await ref
+          .read(syncedSettingsSyncServiceProvider)
+          .syncDocuments();
+      final repositoriesResult = await ref
+          .read(mirroredRepositorySyncServiceProvider)
+          .syncFromServer();
+
+      ref.invalidate(mirroredRepositoryConflictsProvider);
+      ref.invalidate(mirroredRepositoryConflictCountProvider);
+      ref.invalidate(syncedSettingsConflictsProvider);
+      ref.invalidate(syncedSettingsConflictCountProvider);
+      ref.invalidate(totalSyncConflictCountProvider);
+      ref.invalidate(repositoriesProvider);
+
+      if (settingsResult.skipped && repositoriesResult.skipped) {
+        _showMessage('Log in to the sync backend before syncing.');
+        return;
+      }
+
+      final conflictCount =
+          settingsResult.conflictCount + repositoriesResult.conflictCount;
+      _showMessage(
+        conflictCount == 0
+            ? 'Sync complete.'
+            : 'Sync complete: $conflictCount conflict'
+                  '${conflictCount == 1 ? '' : 's'} ready for review.',
+      );
+    } catch (error) {
+      debugPrint('[CommandPalette] sync failed: $error');
+      _showMessage(
+        'Sync failed. Check your connection and try again.',
+        action: SnackBarAction(
+          label: 'Retry',
+          onPressed: () => unawaited(_syncNow()),
         ),
-        PaletteCommand(
-          id: 'browse-snapshots',
-          label: 'Browse Snapshots',
-          category: 'Backup',
-          icon: Icons.folder_open_rounded,
-          keywords: ['browse', 'snapshot', 'files', 'explore'],
-          onInvoke: () {
-            Navigator.of(context).popUntil((route) => route.isFirst);
-          },
-        ),
-        PaletteCommand(
-          id: 'queue-panel',
-          label: 'View Backup Queue',
-          category: 'Backup',
-          icon: Icons.queue_rounded,
-          keywords: ['queue', 'jobs', 'running', 'pending'],
-          onInvoke: () {
-            Navigator.of(context).popUntil((route) => route.isFirst);
-          },
-        ),
-        PaletteCommand(
-          id: 'conflicts',
-          label: 'Review Sync Conflicts',
-          category: 'Sync',
-          icon: Icons.rule_folder_rounded,
-          keywords: ['conflict', 'merge', 'review', 'sync'],
-          onInvoke: () => Navigator.of(
-            context,
-          ).push(MaterialPageRoute(builder: (_) => const SettingsScreen())),
-        ),
-        PaletteCommand(
-          id: 'prune',
-          label: 'Prune Repository',
-          category: 'Repository',
-          icon: Icons.cleaning_services_rounded,
-          keywords: ['prune', 'clean', 'forget', 'remove'],
-          onInvoke: () => Navigator.of(
-            context,
-          ).push(MaterialPageRoute(builder: (_) => const SettingsScreen())),
-        ),
-      ],
-    );
+      );
+    } finally {
+      _syncInFlight = false;
+    }
+  }
+
+  Future<void> _setThemeMode(ThemeMode mode) async {
+    try {
+      await ref
+          .read(appearanceSettingsControllerProvider.notifier)
+          .updateThemeMode(mode);
+    } catch (error) {
+      debugPrint('[CommandPalette] theme update failed: $error');
+      _showMessage('Could not change the appearance. Try again.');
+    }
+  }
+
+  Future<void> _logOut() async {
+    try {
+      await ref.read(authControllerProvider.notifier).logout();
+      _showMessage('Signed out.');
+    } catch (error) {
+      debugPrint('[CommandPalette] logout failed: $error');
+      _showMessage('Could not sign out. Try again.');
+    }
+  }
+
+  void _showMessage(String message, {SnackBarAction? action}) {
+    final context = _navigatorContext;
+    if (context == null) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) return;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message), action: action));
+  }
+
+  /// Shortcuts stay dormant while the palette owns the keyboard.
+  void _runShortcut(VoidCallback action) {
+    if (_paletteOpen) return;
+    action();
   }
 
   @override
   Widget build(BuildContext context) {
-    if (!isDesktopPlatform()) return widget.child;
+    // Match the platform convention: Command on macOS, Control elsewhere
+    // (including the web build, where Theme mirrors the host OS).
+    final isMac = defaultTargetPlatform == TargetPlatform.macOS;
+
+    // Do not let app-wide shortcuts bypass the vault gate. The palette opens
+    // repository and onboarding routes, so it stays dormant while locked.
+    final shortcutsEnabled = !vaultGateBlocksApp(ref);
 
     return CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.keyP, control: true):
-            _openCommandPalette,
-        const SingleActivator(LogicalKeyboardKey.keyN, control: true): () {
-          Navigator.of(
-            context,
-          ).push(MaterialPageRoute(builder: (_) => const ConnectScreen()));
-        },
-        const SingleActivator(LogicalKeyboardKey.keyR, control: true): () {
-          Navigator.of(context).popUntil((route) => route.isFirst);
-        },
-        const SingleActivator(LogicalKeyboardKey.comma, control: true): () {
-          Navigator.of(
-            context,
-          ).push(MaterialPageRoute(builder: (_) => const SettingsScreen()));
-        },
-      },
+      bindings: shortcutsEnabled
+          ? <ShortcutActivator, VoidCallback>{
+              SingleActivator(
+                LogicalKeyboardKey.keyP,
+                meta: isMac,
+                control: !isMac,
+              ): _openCommandPalette,
+              SingleActivator(
+                LogicalKeyboardKey.keyN,
+                meta: isMac,
+                control: !isMac,
+              ): () =>
+                  _runShortcut(() => _openDestination(AppDestination.backup)),
+              SingleActivator(
+                LogicalKeyboardKey.keyR,
+                meta: isMac,
+                control: !isMac,
+              ): () =>
+                  _runShortcut(_refreshRepositories),
+              SingleActivator(
+                LogicalKeyboardKey.comma,
+                meta: isMac,
+                control: !isMac,
+              ): () =>
+                  _runShortcut(() => _openDestination(AppDestination.settings)),
+            }
+          : const <ShortcutActivator, VoidCallback>{},
       child: Focus(autofocus: true, canRequestFocus: true, child: widget.child),
     );
   }
@@ -365,11 +515,22 @@ class AppRoot extends ConsumerStatefulWidget {
 }
 
 class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
+  static const _startupTimeout = Duration(seconds: 20);
+
   bool? _hasRepos;
+  bool _starting = true;
+  bool _startupInFlight = false;
+  Object? _startupError;
+  Timer? _startupTimeoutTimer;
+  Completer<void>? _startupTimeoutCompleter;
   bool _showSetupForOAuthResume = false;
   Timer? _periodicSyncTimer;
   ProviderSubscription<AsyncValue<SyncPreferences>>?
   _syncPreferencesSubscription;
+  ProviderSubscription<VaultGateState>? _vaultGateSubscription;
+  ProviderSubscription<AsyncValue<User?>>? _authSubscription;
+  bool _servicesStarted = false;
+  DateTime? _pausedAt;
   bool _syncInFlight = false;
 
   @override
@@ -377,29 +538,155 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _configureSyncListeners();
+    _authSubscription = ref.listenManual(authControllerProvider, (
+      previous,
+      next,
+    ) {
+      if (next.hasValue && next.value != null) {
+        unawaited(_syncVaultToServer());
+      }
+    });
+    if (!vaultGateBlocksApp(ref)) {
+      _startServicesOnce();
+    } else {
+      _vaultGateSubscription = ref.listenManual(vaultGateControllerProvider, (
+        previous,
+        next,
+      ) {
+        if (!vaultGateBlocksApp(ref)) _startServicesOnce();
+      });
+    }
+  }
+
+  void _startServicesOnce() {
+    if (_servicesStarted) return;
+    _servicesStarted = true;
     unawaited(_initializeServices());
   }
 
   @override
   void dispose() {
     _periodicSyncTimer?.cancel();
+    _startupTimeoutTimer?.cancel();
+    final startupTimeout = _startupTimeoutCompleter;
+    if (startupTimeout != null && !startupTimeout.isCompleted) {
+      startupTimeout.completeError(
+        StateError('AppRoot was disposed before startup finished.'),
+      );
+    }
+    _startupTimeoutCompleter = null;
     _syncPreferencesSubscription?.close();
+    _vaultGateSubscription?.close();
+    _authSubscription?.close();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      _pausedAt = DateTime.now();
+      return;
+    }
     if (state == AppLifecycleState.resumed) {
+      final pausedAt = _pausedAt;
+      _pausedAt = null;
+      if (pausedAt != null &&
+          DateTime.now().difference(pausedAt) >= const Duration(minutes: 5) &&
+          ref.read(vaultGateControllerProvider) == VaultGateState.unlocked) {
+        ref.read(vaultGateControllerProvider.notifier).lock();
+        return;
+      }
       unawaited(_runSyncOnResumeIfNeeded());
     }
   }
 
   Future<void> _initializeServices() async {
+    if (_startupInFlight) return;
+    _startupInFlight = true;
+
+    final timeoutCompleter = Completer<void>();
+    _startupTimeoutCompleter = timeoutCompleter;
+    _startupTimeoutTimer?.cancel();
+    _startupTimeoutTimer = Timer(_startupTimeout, () {
+      if (!timeoutCompleter.isCompleted) {
+        timeoutCompleter.completeError(
+          TimeoutException(
+            'Startup did not finish within '
+            '${_startupTimeout.inSeconds} seconds.',
+            _startupTimeout,
+          ),
+        );
+      }
+    });
+
+    try {
+      // Start the real work and let the timer win if it stalls. The startup
+      // future keeps running after a timeout but its result is ignored.
+      await Future.any<void>([_runStartup(), timeoutCompleter.future]);
+      if (!mounted) return;
+      setState(() {
+        _starting = false;
+        _startupError = null;
+      });
+      unawaited(_initializeBackgroundServices());
+    } catch (error, stackTrace) {
+      debugPrint('[AppRoot] startup failed: $error\n$stackTrace');
+      if (mounted) {
+        setState(() {
+          _starting = false;
+          _startupError = error;
+        });
+      }
+    } finally {
+      _startupTimeoutTimer?.cancel();
+      _startupTimeoutTimer = null;
+      _startupTimeoutCompleter = null;
+      _startupInFlight = false;
+    }
+  }
+
+  Future<void> _runStartup() async {
     ref.read(backupQueueControllerProvider.notifier);
+    if (kIsWeb && Uri.base.queryParameters.containsKey('token')) {
+      try {
+        await ref
+            .read(authControllerProvider.notifier)
+            .completeSocialSignIn(Uri.base);
+      } on Object catch (error) {
+        debugPrint('[AppRoot] web social callback failed: $error');
+      } finally {
+        clearBrowserAuthQuery();
+      }
+    }
     await _resumePendingWebOAuthIfNeeded();
     await _checkRepos();
-    unawaited(_initializeBackgroundServices());
+    await _syncVaultToServer();
+  }
+
+  /// Uploads the encrypted vault so a new device can fetch it. This is a
+  /// best-effort background sync; the local vault remains authoritative.
+  Future<void> _syncVaultToServer() async {
+    final vault = ref.read(vaultServiceProvider);
+    final record = vault.currentRecord;
+    if (!vault.isUnlocked || record == null) return;
+    final user = ref.read(authControllerProvider).asData?.value;
+    if (user == null) return;
+    try {
+      await ref.read(vaultSyncServiceProvider).upload(record);
+    } on Object catch (error) {
+      debugPrint('[AppRoot] vault sync skipped: $error');
+    }
+  }
+
+  void _retryStartup() {
+    if (_startupInFlight) return;
+    setState(() {
+      _startupError = null;
+      _starting = true;
+      _hasRepos = null;
+    });
+    unawaited(_initializeServices());
   }
 
   Future<void> _initializeBackgroundServices() async {
@@ -558,18 +845,115 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    if (_hasRepos == null) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    // The account password guards the whole foreground app. AppRoot itself
+    // stays mounted so background services are not torn down on lock/unlock;
+    // only the visible subtree changes.
+    return VaultGate(child: _buildAppContent());
+  }
+
+  Widget _buildAppContent() {
+    if (_startupError != null) {
+      return Scaffold(
+        body: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: ErrorView(
+                title: "Syncter couldn't open",
+                message:
+                    'Something went wrong while loading your repositories. '
+                    'Your data has not been changed.',
+                error: _startupError,
+                onRetry: _retryStartup,
+                retryLabel: 'Try again',
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (_starting || _hasRepos == null) {
+      return const _StartupLoadingView();
     }
 
     if (_showSetupForOAuthResume) {
       return const ConnectScreen();
     }
 
+    // Local-first: one decision, two doors. Setup/Connect remain the flows
+    // behind each door, and "Add another repository" still uses ConnectScreen.
     if (_hasRepos == false) {
-      return const ConnectScreen();
+      return WelcomeScreen(onCompleted: _retryStartup);
     }
 
     return const DashboardScreen();
+  }
+}
+
+/// Full-screen startup state: labelled so a slow first launch never looks
+/// like a frozen blank spinner.
+class _StartupLoadingView extends StatelessWidget {
+  const _StartupLoadingView();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    return Scaffold(
+      body: Center(
+        child: Semantics(
+          liveRegion: true,
+          container: true,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 320),
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 56,
+                    height: 56,
+                    decoration: BoxDecoration(
+                      color: colorScheme.primary.withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Icon(
+                      Icons.sync_rounded,
+                      color: colorScheme.primary,
+                      size: 28,
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  Text(
+                    'Opening Syncter…',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Checking your repositories and settings.',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colorScheme.onSurface.withValues(alpha: 0.70),
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(3),
+                    child: const LinearProgressIndicator(minHeight: 4),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }

@@ -3,15 +3,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/ffi/selected_repository_session.dart';
 import '../../../core/platform/repository_capabilities.dart';
-import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/user_facing_errors.dart';
+import '../../../core/widgets/quiet_ui.dart';
 import '../../dashboard/application/repository_browser_controller.dart';
-import '../../dashboard/data/repository_metadata_cache_service.dart';
 import '../../dashboard/data/repository_config_service.dart';
+import '../../dashboard/data/repository_metadata_cache_service.dart';
 import '../../dashboard/domain/repository_config.dart';
-import '../data/sync_preferences_service.dart';
+import '../../setup/presentation/setup_screen.dart';
 import '../../sync/data/mirrored_repository_sync_service.dart';
 import '../data/backup_defaults_service.dart';
-import '../../setup/presentation/setup_screen.dart';
+import '../data/sync_preferences_service.dart';
 
 class RepositorySettingsScreen extends ConsumerStatefulWidget {
   final RepositoryConfig repository;
@@ -40,129 +41,50 @@ class _RepositorySettingsScreenState
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final appTheme = context.appTheme;
-    final colorScheme = theme.colorScheme;
     final repository = _repository;
     final isLocal = repository.type == 'local';
     final operations = RepositoryCapabilities.operationsFor(repository);
     final availability = operations.availability;
     final pruneSupport = operations.prune;
+    final subtitle =
+        '${isLocal ? 'Local repository' : 'Remote ${repository.type}'} '
+        '· ${repository.path}';
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Repository Settings')),
-      body: ListView(
-        padding: const EdgeInsets.symmetric(vertical: 8),
+    return QuietPage(
+      maxWidth: 560,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            child: Text(
-              repository.name,
-              style: theme.textTheme.headlineSmall?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
+          QuietHeader(
+            title: repository.name,
+            subtitle: subtitle,
+            onBack: () => Navigator.of(context).maybePop(),
           ),
-          Card(
-            margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      CircleAvatar(
-                        backgroundColor: colorScheme.primaryContainer,
-                        child: Icon(
-                          isLocal
-                              ? Icons.storage_rounded
-                              : Icons.cloud_done_rounded,
-                          color: colorScheme.onPrimaryContainer,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              isLocal
-                                  ? 'Local repository'
-                                  : 'Remote ${repository.type}',
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              repository.path,
-                              style: context.codeTextStyle(
-                                theme.textTheme.bodyMedium,
-                                color: colorScheme.onSurface.withValues(
-                                  alpha: 0.68,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  FilledButton.tonalIcon(
-                    onPressed: availability.isAvailable
-                        ? () async {
-                            ref
-                                .read(selectedRepositoryIdProvider.notifier)
-                                .set(repository.id);
-                            await ref
-                                .read(repositoryConfigServiceProvider)
-                                .setSelectedRepositoryId(repository.id);
-                            if (!context.mounted) return;
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  '${repository.name} is now active.',
-                                ),
-                              ),
-                            );
-                          }
-                        : null,
-                    icon: const Icon(Icons.check_circle_outline_rounded),
-                    label: const Text('Use This Repository'),
-                  ),
-                ],
-              ),
+          const SizedBox(height: 40),
+          if (!availability.isAvailable) ...[
+            _HairlineNotice(
+              message:
+                  availability.reason ??
+                  'This repository is unavailable in the current app variant.',
             ),
+            const SizedBox(height: 24),
+          ],
+          const QuietSectionLabel('Repository'),
+          QuietRow(title: 'Rename', onTap: _showRenameDialog),
+          QuietRow(
+            title: 'Password',
+            subtitle: 'Update the saved password for this location.',
+            onTap: _showPasswordDialog,
           ),
-          if (!availability.isAvailable)
-            Card(
-              margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              color: colorScheme.secondaryContainer,
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(
-                      Icons.info_outline_rounded,
-                      color: colorScheme.onSecondaryContainer,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        availability.reason ??
-                            'This repository is unavailable in the current app variant.',
-                        style: TextStyle(
-                          color: colorScheme.onSecondaryContainer,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+          QuietRow(
+            title: 'Use this repository',
+            subtitle: availability.isAvailable
+                ? 'Make this the active backup location.'
+                : 'Unavailable in this app variant.',
+            onTap: availability.isAvailable
+                ? () => _activateRepository(context)
+                : null,
+          ),
           FutureBuilder<String>(
             future: ref
                 .read(backupDefaultsServiceProvider)
@@ -176,134 +98,228 @@ class _RepositorySettingsScreenState
                   ? globalCompression
                   : normalizeBackupCompression(repoCompression);
 
-              return Card(
-                margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                child: ListTile(
-                  leading: const Icon(Icons.compress_rounded),
-                  title: const Text('Default backup compression'),
-                  subtitle: Text(
-                    repoCompression.isEmpty
-                        ? 'Inheriting global default: ${backupCompressionLabel(effectiveCompression)}'
-                        : 'Repository default: ${backupCompressionLabel(effectiveCompression)}',
-                  ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => _showCompressionDialog(globalCompression),
-                ),
+              return QuietRow(
+                title: 'Default backup compression',
+                subtitle: repoCompression.isEmpty
+                    ? 'Inheriting global default: '
+                          '${backupCompressionLabel(effectiveCompression)}'
+                    : 'Repository default: '
+                          '${backupCompressionLabel(effectiveCompression)}',
+                onTap: () => _showCompressionDialog(globalCompression),
               );
             },
           ),
-          _buildSectionHeader(
-            context,
-            'Maintenance',
-            Icons.health_and_safety_outlined,
+          const SizedBox(height: 32),
+          const QuietSectionLabel('Maintenance'),
+          QuietRow(
+            title: 'Health check',
+            subtitle: _isCheckingHealth
+                ? 'Checking…'
+                : (_healthResult == null
+                      ? 'Verify repository integrity.'
+                      : 'Status: $_healthResult'),
+            trailingChevron: false,
+            trailing: _isCheckingHealth
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      semanticsLabel: 'Running repository health check',
+                    ),
+                  )
+                : _QuietRowAction(
+                    label: 'Check',
+                    semanticsLabel: 'Run repository health check',
+                    onTap: availability.isAvailable ? _runHealthCheck : null,
+                  ),
           ),
-          Card(
-            margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          QuietRow(
+            title: 'Prune unused data',
+            subtitle: _isPruning
+                ? 'Pruning…'
+                : (_pruneResult ?? 'Reclaim unused space.'),
+            trailingChevron: false,
+            trailing: _isPruning
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      semanticsLabel: 'Pruning repository',
+                    ),
+                  )
+                : _QuietRowAction(
+                    label: 'Prune',
+                    semanticsLabel: 'Prune repository',
+                    onTap: pruneSupport.isAvailable
+                        ? () => _showPruneDialog(context)
+                        : null,
+                  ),
+          ),
+          const SizedBox(height: 32),
+          const QuietSectionLabel('Danger zone'),
+          _QuietDangerRow(
+            label: 'Remove this repository',
+            onTap: () => _confirmDeleteRepo(context),
+          ),
+          const SizedBox(height: 48),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _activateRepository(BuildContext context) async {
+    ref.read(selectedRepositoryIdProvider.notifier).set(_repository.id);
+    await ref
+        .read(repositoryConfigServiceProvider)
+        .setSelectedRepositoryId(_repository.id);
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('${_repository.name} is now active.')),
+    );
+  }
+
+  Future<void> _showRenameDialog() async {
+    final controller = TextEditingController(text: _repository.name);
+    final formKey = GlobalKey<FormState>();
+    final String? name;
+    try {
+      name = await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          scrollable: true,
+          title: const Text('Rename'),
+          content: Form(
+            key: formKey,
+            child: TextFormField(
+              controller: controller,
+              autofocus: true,
+              decoration: const InputDecoration(labelText: 'Name'),
+              textInputAction: TextInputAction.done,
+              validator: (value) {
+                if (value == null || value.trim().isEmpty) {
+                  return 'Please enter a name';
+                }
+                return null;
+              },
+              onFieldSubmitted: (_) {
+                if (formKey.currentState?.validate() ?? false) {
+                  Navigator.of(dialogContext).pop(controller.text.trim());
+                }
+              },
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (formKey.currentState?.validate() ?? false) {
+                  Navigator.of(dialogContext).pop(controller.text.trim());
+                }
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      controller.dispose();
+    }
+    if (!mounted || name == null || name == _repository.name) return;
+
+    final updated = _repository.copyWith(name: name);
+    await ref.read(repositoryConfigServiceProvider).addRepository(updated);
+    ref.invalidate(repositoriesProvider);
+    await _pushRepositoryUpdate(updated);
+    if (!mounted) return;
+    setState(() => _repository = updated);
+  }
+
+  Future<void> _showPasswordDialog() async {
+    final controller = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+    final String? password;
+    try {
+      password = await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          scrollable: true,
+          title: const Text('Repository password'),
+          content: Form(
+            key: formKey,
             child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                ListTile(
-                  leading: Icon(
-                    Icons.health_and_safety_outlined,
-                    color: _healthResult == null
-                        ? null
-                        : (_healthResult == 'healthy'
-                              ? appTheme.success
-                              : appTheme.warning),
-                  ),
-                  title: const Text('Repository Health Check'),
-                  subtitle: Text(
-                    _healthResult != null
-                        ? 'Status: $_healthResult'
-                        : 'Verify repository integrity',
-                  ),
-                  trailing: _isCheckingHealth
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : IconButton(
-                          tooltip: 'Run repository health check',
-                          icon: const Icon(Icons.play_arrow_rounded),
-                          onPressed: availability.isAvailable
-                              ? _runHealthCheck
-                              : null,
-                        ),
+                Text(
+                  'The saved password unlocks this backup location. Changing '
+                  'it does not re-encrypt existing backups, so it must match '
+                  "the repository's password.",
+                  style: context.quietBodySm,
                 ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: Icon(
-                    Icons.cleaning_services_outlined,
-                    color: _pruneResult != null ? appTheme.success : null,
-                  ),
-                  title: const Text('Prune Unused Data'),
-                  subtitle: Text(
-                    _pruneResult != null
-                        ? _pruneResult!
-                        : 'Reclaim storage space for this repository',
-                  ),
-                  trailing: _isPruning
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : IconButton(
-                          tooltip: 'Prune repository',
-                          icon: const Icon(Icons.play_arrow_rounded),
-                          onPressed: pruneSupport.isAvailable
-                              ? () => _showPruneDialog(context)
-                              : null,
-                        ),
+                const SizedBox(height: 16),
+                TextFormField(
+                  controller: controller,
+                  autofocus: true,
+                  obscureText: true,
+                  decoration: const InputDecoration(labelText: 'New password'),
+                  textInputAction: TextInputAction.done,
+                  validator: (value) {
+                    if (value == null || value.isEmpty) {
+                      return 'Please enter the repository password';
+                    }
+                    return null;
+                  },
+                  onFieldSubmitted: (_) {
+                    if (formKey.currentState?.validate() ?? false) {
+                      Navigator.of(dialogContext).pop(controller.text);
+                    }
+                  },
                 ),
               ],
             ),
           ),
-          _buildSectionHeader(context, 'Danger Zone', Icons.delete_outline),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: FilledButton.tonalIcon(
-              style: FilledButton.styleFrom(
-                foregroundColor: colorScheme.onErrorContainer,
-                backgroundColor: colorScheme.errorContainer,
-              ),
-              onPressed: () => _confirmDeleteRepo(context),
-              icon: const Icon(Icons.delete_outline_rounded),
-              label: Text('Remove ${repository.name}'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
             ),
-          ),
-        ],
-      ),
-    );
-  }
+            FilledButton(
+              onPressed: () {
+                if (formKey.currentState?.validate() ?? false) {
+                  Navigator.of(dialogContext).pop(controller.text);
+                }
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      controller.dispose();
+    }
+    if (!mounted || password == null || password == _repository.password) {
+      return;
+    }
 
-  Widget _buildSectionHeader(
-    BuildContext context,
-    String title,
-    IconData icon,
-  ) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-      child: Row(
-        children: [
-          Icon(icon, size: 18, color: Theme.of(context).colorScheme.primary),
-          const SizedBox(width: 8),
-          Text(
-            title,
-            style: Theme.of(context).textTheme.titleSmall?.copyWith(
-              fontWeight: FontWeight.w600,
-              color: Theme.of(context).colorScheme.primary,
-            ),
-          ),
-        ],
-      ),
+    final updated = _repository.copyWith(password: password);
+    await ref.read(repositoryConfigServiceProvider).addRepository(updated);
+    ref.invalidate(repositoriesProvider);
+    await _pushRepositoryUpdate(updated);
+    if (!mounted) return;
+    setState(() => _repository = updated);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Repository password updated')),
     );
   }
 
   Future<void> _runHealthCheck() async {
-    final availability = RepositoryCapabilities.operationsFor(
-      _repository,
-    ).availability;
+    final availability = RepositoryCapabilities.operationsFor(_repository)
+        .availability;
     if (!availability.isAvailable) {
       setState(() {
         _healthResult = availability.reason;
@@ -329,10 +345,14 @@ class _RepositorySettingsScreenState
         _isCheckingHealth = false;
         _healthResult = healthy ? 'healthy' : 'issues found';
       });
-    } catch (e) {
+    } catch (error) {
+      debugPrint('[RepositorySettings] health check failed: $error');
       setState(() {
         _isCheckingHealth = false;
-        _healthResult = 'error: $e';
+        _healthResult = uiErrorMessage(
+          error,
+          fallback: 'The health check could not finish. Please try again.',
+        );
       });
     }
   }
@@ -345,7 +365,7 @@ class _RepositorySettingsScreenState
           title: const Text('Prune Repository'),
           content: const Text(
             'This will remove unused data from the repository to reclaim storage space. '
-            'This operation is safe and will not affect your snapshots.',
+            'This operation is safe and will not affect your versions.',
           ),
           actions: [
             TextButton(
@@ -366,9 +386,8 @@ class _RepositorySettingsScreenState
   }
 
   Future<void> _runPrune() async {
-    final pruneSupport = RepositoryCapabilities.operationsFor(
-      _repository,
-    ).prune;
+    final pruneSupport = RepositoryCapabilities.operationsFor(_repository)
+        .prune;
     if (!pruneSupport.isAvailable) {
       setState(() {
         _pruneResult =
@@ -397,10 +416,14 @@ class _RepositorySettingsScreenState
         _isPruning = false;
         _pruneResult = 'Prune completed successfully';
       });
-    } catch (e) {
+    } catch (error) {
+      debugPrint('[RepositorySettings] prune failed: $error');
       setState(() {
         _isPruning = false;
-        _pruneResult = 'Error: $e';
+        _pruneResult = uiErrorMessage(
+          error,
+          fallback: 'Pruning could not finish. Please try again.',
+        );
       });
     }
   }
@@ -475,7 +498,7 @@ class _RepositorySettingsScreenState
       return 'This will remove the repository from this app only. The underlying local repository data will remain on the machine where it was created.';
     }
 
-    return 'This will remove the repository from this app only. It does not delete snapshots or data stored in the remote backend.';
+    return 'This removes the backup from this app only. It does not delete versions or data stored in the destination.';
   }
 
   Future<void> _showCompressionDialog(String globalCompression) async {
@@ -492,38 +515,24 @@ class _RepositorySettingsScreenState
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      ChoiceChip(
-                        label: const Text('Use global default'),
-                        selected: selected.isEmpty,
-                        onSelected: (_) {
-                          setDialogState(() => selected = '');
-                        },
-                      ),
-                      ...backupCompressionModes.map(
-                        (mode) => ChoiceChip(
-                          label: Text(backupCompressionLabel(mode)),
-                          selected: selected == mode,
-                          onSelected: (_) {
-                            setDialogState(() => selected = mode);
-                          },
-                        ),
-                      ),
-                    ],
+                  _DialogChoiceRow(
+                    label: 'Use global default',
+                    selected: selected.isEmpty,
+                    onTap: () => setDialogState(() => selected = ''),
                   ),
-                  const SizedBox(height: 12),
+                  for (final mode in backupCompressionModes)
+                    _DialogChoiceRow(
+                      label: backupCompressionLabel(mode),
+                      selected: selected == mode,
+                      onTap: () => setDialogState(() => selected = mode),
+                    ),
+                  const SizedBox(height: 14),
                   Text(
                     selected.isEmpty
-                        ? 'Using global default: ${backupCompressionLabel(globalCompression)}'
+                        ? 'Using global default: '
+                              '${backupCompressionLabel(globalCompression)}'
                         : selected,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(
-                        context,
-                      ).colorScheme.onSurface.withValues(alpha: 0.62),
-                    ),
+                    style: context.quietBodySm,
                   ),
                 ],
               ),
@@ -541,18 +550,7 @@ class _RepositorySettingsScreenState
                         .read(repositoryConfigServiceProvider)
                         .addRepository(updated);
                     ref.invalidate(repositoriesProvider);
-                    final syncPreferences = await ref
-                        .read(syncPreferencesServiceProvider)
-                        .getSettings();
-                    if (syncPreferences.syncOnConfigurationChange) {
-                      try {
-                        await ref
-                            .read(mirroredRepositorySyncServiceProvider)
-                            .pushLocalRepositories(onlyRepository: updated);
-                      } catch (_) {
-                        // Ignore backend sync failures during local edits.
-                      }
-                    }
+                    await _pushRepositoryUpdate(updated);
                     if (!mounted) return;
                     setState(() => _repository = updated);
                     if (dialogContext.mounted) {
@@ -566,6 +564,137 @@ class _RepositorySettingsScreenState
           },
         );
       },
+    );
+  }
+
+  Future<void> _pushRepositoryUpdate(RepositoryConfig updated) async {
+    final syncPreferences = await ref
+        .read(syncPreferencesServiceProvider)
+        .getSettings();
+    if (!syncPreferences.syncOnConfigurationChange) return;
+    try {
+      await ref
+          .read(mirroredRepositorySyncServiceProvider)
+          .pushLocalRepositories(onlyRepository: updated);
+    } catch (_) {
+      // Ignore backend sync failures during local edits.
+    }
+  }
+}
+
+class _QuietRowAction extends StatelessWidget {
+  const _QuietRowAction({
+    required this.label,
+    required this.semanticsLabel,
+    required this.onTap,
+  });
+
+  final String label;
+  final String semanticsLabel;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: semanticsLabel,
+      excludeSemantics: true,
+      onTap: onTap,
+      child: QuietLink(label: label, onTap: onTap),
+    );
+  }
+}
+
+class _QuietDangerRow extends StatelessWidget {
+  const _QuietDangerRow({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 56),
+          padding: const EdgeInsets.symmetric(vertical: 16),
+          decoration: BoxDecoration(
+            border: Border(top: BorderSide(color: context.quietHair)),
+          ),
+          child: Text(
+            label,
+            style: context.quietTitle.copyWith(
+              color: Theme.of(context).colorScheme.error,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HairlineNotice extends StatelessWidget {
+  const _HairlineNotice({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      decoration: BoxDecoration(
+        border: Border(
+          top: BorderSide(color: context.quietHair),
+          bottom: BorderSide(color: context.quietHair),
+        ),
+      ),
+      child: Text(message, style: context.quietBodySm),
+    );
+  }
+}
+
+class _DialogChoiceRow extends StatelessWidget {
+  const _DialogChoiceRow({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          decoration: BoxDecoration(
+            border: Border(top: BorderSide(color: context.quietHair)),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  style: context.quietBody.copyWith(color: context.quietInk),
+                ),
+              ),
+              if (selected) ...[
+                const SizedBox(width: 12),
+                Icon(Icons.check_rounded, size: 16, color: context.quietInk),
+              ],
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

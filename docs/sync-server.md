@@ -1,6 +1,6 @@
 # Sync Server
 
-The sync server lives in [`go/cmd/server/`](/go/cmd/server).
+The sync server lives in [`go/cmd/server/`](../go/cmd/server).
 
 It uses:
 
@@ -27,7 +27,7 @@ Those operations stay in the FFI and Wasm adapter layer.
 
 ## Main route groups
 
-From [`main.go`](/go/cmd/server/main.go):
+From [`main.go`](../go/cmd/server/main.go):
 
 - `/api/v1/auth/*`
 - `/api/v1/oauth/*`
@@ -59,14 +59,14 @@ The Flutter client can pull mirrored repository credentials from the server and 
 
 That flow is implemented in:
 
-- [`mirrored_repository_sync_service.dart`](/frontend/lib/src/features/sync/data/mirrored_repository_sync_service.dart)
-- [`sync_client_service.dart`](/frontend/lib/src/features/auth/data/sync_client_service.dart)
+- [`mirrored_repository_sync_service.dart`](../frontend/lib/src/features/sync/data/mirrored_repository_sync_service.dart)
+- [`sync_client_service.dart`](../frontend/lib/src/features/auth/data/sync_client_service.dart)
 
 ## Embedded web serving
 
 When the embedded web build is bundled into the server, the app is served from:
 
-- [`go/cmd/server/embedded_web/`](/go/cmd/server/embedded_web)
+- [`go/cmd/server/embedded_web/`](../go/cmd/server/embedded_web)
 
 This allows the browser client to operate against machine-local repositories on the server host where that mode is supported.
 

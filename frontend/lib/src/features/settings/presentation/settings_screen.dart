@@ -1,21 +1,28 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/appearance_settings.dart';
 import '../../../core/utils/user_facing_errors.dart';
+import '../../../core/widgets/app_icons.dart';
+import '../../../core/widgets/quiet_ui.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../auth/data/sync_client_service.dart';
+import '../../account/presentation/vault_security_screen.dart';
 import '../../auth/presentation/login_screen.dart';
 import '../../dashboard/application/repository_browser_controller.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/domain/repository_config.dart';
-import '../data/backup_defaults_service.dart';
-import '../data/sync_preferences_service.dart';
 import '../../sync/data/mirrored_repository_sync_service.dart';
 import '../../sync/data/synced_settings_sync_service.dart';
+import '../../recovery/presentation/cloud_recovery_screen.dart';
 import '../../sync/presentation/sync_conflicts_screen.dart';
+import '../data/backup_defaults_service.dart';
+import '../data/sync_preferences_service.dart';
 import 'repository_settings_screen.dart';
+import 'security_screen.dart';
+
+/// Shown in About. Keep in sync with the `version` in `pubspec.yaml`.
+const _appVersion = '1.0.0';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -25,6 +32,10 @@ class SettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
+  bool _showAdvanced = false;
+  bool _showHowItWorks = false;
+  bool _showPrivacy = false;
+
   Future<void> _runMirroredSync(BuildContext context) async {
     try {
       final settingsResult = await ref
@@ -50,19 +61,42 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       final skipped = result.skipped && settingsResult.skipped;
       final totalConflicts =
           result.conflictCount + settingsResult.conflictCount;
-      final message = skipped
-          ? 'Log in to the sync backend before running sync.'
-          : 'Sync complete: ${settingsResult.pushedCount} settings pushed, ${settingsResult.pulledCount} settings applied, ${result.importedCount} repositories imported, ${result.updatedCount} repositories updated, $totalConflicts conflicts.';
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(message)));
+      final changeCount =
+          settingsResult.pushedCount +
+          settingsResult.pulledCount +
+          result.importedCount +
+          result.updatedCount;
+      final String message;
+      if (skipped) {
+        message = 'Sign in to the sync service before running sync.';
+      } else if (totalConflicts > 0) {
+        message =
+            'Sync complete. $changeCount ${_plural(changeCount, 'change')} '
+            'applied; $totalConflicts ${_plural(totalConflicts, 'conflict')} '
+            'to review.';
+      } else if (changeCount == 0) {
+        message = 'Sync complete. Everything is up to date.';
+      } else {
+        message =
+            'Sync complete. $changeCount '
+            '${_plural(changeCount, 'change')} applied.';
+      }
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
     } catch (error) {
       if (!context.mounted) {
         return;
       }
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(uiErrorMessage(error))));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            uiErrorMessage(
+              error,
+              fallback: 'Sync could not finish. Please try again.',
+            ),
+          ),
+        ),
+      );
     }
   }
 
@@ -70,13 +104,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Widget build(BuildContext context) {
     final userAsync = ref.watch(authControllerProvider);
     final user = userAsync.value;
-    final theme = Theme.of(context);
     final appearanceAsync = ref.watch(appearanceSettingsControllerProvider);
     final appearance =
         appearanceAsync.asData?.value ?? AppearanceSettings.defaults;
-    final selectedPreset = AppThemeCatalog.resolve(appearance.presetId);
-    final appTheme = context.appTheme;
-    final colorScheme = theme.colorScheme;
     final serverUrlAsync = ref.watch(syncServerUrlProvider);
     final defaultsAsync = ref.watch(globalBackupDefaultsProvider);
     final repositoriesAsync = ref.watch(repositoriesProvider);
@@ -84,348 +114,258 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final compression = normalizeBackupCompression(
       defaultsAsync.asData?.value.compression,
     );
+    final hasAccount = user != null;
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Global Settings')),
-      body: Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 840),
-          child: ListView(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            children: [
-              // ─── Account Section ───
-              _buildSectionHeader(context, 'Account', Icons.person_outline),
-
-              if (user == null)
-                Card(
-                  margin: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 4,
-                  ),
-                  child: ListTile(
-                    leading: CircleAvatar(
-                      backgroundColor: colorScheme.primaryContainer,
-                      child: Icon(Icons.login, color: colorScheme.primary),
-                    ),
-                    title: const Text('Login / Sign Up'),
-                    subtitle: const Text('Enable settings sync across devices'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (context) => const LoginScreen(),
-                        ),
-                      );
-                    },
-                  ),
-                )
-              else ...[
-                Card(
-                  margin: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 4,
-                  ),
-                  child: Column(
-                    children: [
-                      ListTile(
-                        leading: CircleAvatar(
-                          backgroundColor: colorScheme.primaryContainer,
-                          child: Text(
-                            user.email[0].toUpperCase(),
-                            style: TextStyle(
-                              color: colorScheme.primary,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                        title: Text(user.email),
-                        subtitle: const Text('Logged in'),
-                        trailing: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: appTheme.successSurface,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.check_circle,
-                                color: appTheme.success,
-                                size: 14,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                'Connected',
-                                style: TextStyle(
-                                  color: appTheme.success,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const Divider(height: 1),
-                      ListTile(
-                        leading: const Icon(Icons.sync),
-                        title: const Text('Sync Server'),
-                        subtitle: Text(switch (serverUrlAsync) {
-                          AsyncData(:final value) => value,
-                          AsyncError() => 'Sync server unavailable',
-                          _ => 'Loading sync server…',
-                        }),
-                        trailing: IconButton(
-                          tooltip: 'Edit sync server',
-                          icon: const Icon(Icons.edit_outlined),
-                          onPressed: () => _showSyncServerDialog(context, ref),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-
-              const SizedBox(height: 16),
-
-              _buildSectionHeader(context, 'Sync', Icons.sync_rounded),
-              _buildSyncSettingsCard(context, ref, user != null),
-
-              const SizedBox(height: 16),
-
-              _buildSectionHeader(
-                context,
-                'Appearance',
-                Icons.palette_outlined,
+    return QuietPage(
+      maxWidth: 720,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          QuietHeader(
+            title: 'Settings',
+            onBack: () => Navigator.of(context).maybePop(),
+          ),
+          const SizedBox(height: 44),
+          const QuietSectionLabel('Backup & storage'),
+          ..._buildRepositoryRows(
+            context,
+            repositoriesAsync,
+            selectedRepositoryId,
+          ),
+          QuietRow(
+            title: 'Default backup compression',
+            subtitle: '${backupCompressionLabel(compression)} for new backups.',
+            onTap: () => _showGlobalCompressionDialog(context, ref),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: QuietLink(
+              label: _showAdvanced ? 'Hide advanced' : 'Advanced',
+              onTap: () => setState(() => _showAdvanced = !_showAdvanced),
+            ),
+          ),
+          if (_showAdvanced) ..._buildBrowseCacheRows(context, defaultsAsync),
+          const SizedBox(height: 40),
+          const QuietSectionLabel('Appearance'),
+          ..._buildThemeRows(context, appearance),
+          const SizedBox(height: 40),
+          const QuietSectionLabel('Account & sync'),
+          ..._buildAccountRows(context, user?.email, serverUrlAsync),
+          const SizedBox(height: 40),
+          const QuietSectionLabel('Vault & recovery'),
+          QuietRow(
+            title: 'Vault security',
+            subtitle: 'Account password, recovery code, lock now',
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const VaultSecurityScreen(),
               ),
-              _buildAppearanceCard(context, ref, appearance, selectedPreset),
-
-              const SizedBox(height: 16),
-
-              // ─── Repositories ───
-              _buildSectionHeader(
-                context,
-                'Repositories',
-                Icons.folder_outlined,
+            ),
+          ),
+          QuietRow(
+            title: 'Cloud Recovery',
+            subtitle: 'Optional provider-assisted recovery',
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const CloudRecoveryScreen(),
               ),
-
-              Card(
-                margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                child: Column(
-                  children: [
-                    ListTile(
-                      leading: Icon(
-                        Icons.tune_rounded,
-                        color: colorScheme.primary,
-                      ),
-                      title: const Text('Global repository preferences'),
-                      subtitle: const Text(
-                        'Choose an active repository and open per-repository settings.',
-                      ),
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.compress_rounded),
-                      title: const Text('Default backup compression'),
-                      subtitle: Text(
-                        '${backupCompressionLabel(compression)} for new backup runs unless a repository override is set.',
-                      ),
-                      trailing: const Icon(Icons.chevron_right_rounded),
-                      onTap: () => _showGlobalCompressionDialog(context, ref),
-                    ),
-                  ],
-                ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          const QuietSectionLabel('When Syncter syncs'),
+          if (!hasAccount)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                'Saved now. These settings apply after you sign in.',
+                style: context.quietBodySm,
               ),
+            ),
+          ..._buildSyncRows(context, hasAccount: hasAccount),
+          const SizedBox(height: 40),
+          const QuietSectionLabel('About & help'),
+          QuietRow(
+            title: 'Syncter',
+            subtitle: 'Version $_appVersion',
+            trailingChevron: false,
+          ),
+          QuietRow(
+            title: 'How Syncter works',
+            trailing: _showHowItWorks
+                ? QuietGlyph(
+                    'chevron-down',
+                    size: 15,
+                    color: context.quietFaint,
+                  )
+                : null,
+            onTap: () => setState(() => _showHowItWorks = !_showHowItWorks),
+          ),
+          if (_showHowItWorks) _buildHowItWorks(context),
+          QuietRow(
+            title: 'Privacy',
+            trailing: _showPrivacy
+                ? QuietGlyph(
+                    'chevron-down',
+                    size: 15,
+                    color: context.quietFaint,
+                  )
+                : null,
+            onTap: () => setState(() => _showPrivacy = !_showPrivacy),
+          ),
+          if (_showPrivacy) _buildPrivacy(context),
+          if (hasAccount) ...[
+            const SizedBox(height: 40),
+            const QuietSectionLabel('Session'),
+            _QuietDangerRow(label: 'Sign out', onTap: () => _signOut(context)),
+          ],
+          const SizedBox(height: 48),
+        ],
+      ),
+    );
+  }
 
-              const SizedBox(height: 8),
+  List<Widget> _buildRepositoryRows(
+    BuildContext context,
+    AsyncValue<List<RepositoryConfig>> repositoriesAsync,
+    String? selectedRepositoryId,
+  ) {
+    return repositoriesAsync.when(
+      data: (repositories) => [
+        for (final repository in repositories)
+          QuietRow(
+            title: repository.name,
+            subtitle: selectedRepositoryId == repository.id
+                ? 'Active · ${repository.path}'
+                : repository.path,
+            leading: RoleIcon(_repositoryRole(repository), size: 20),
+            onTap: () => _openRepositorySettings(context, ref, repository),
+          ),
+      ],
+      loading: () => const [_QuietLoading(label: 'Loading backup locations')],
+      error: (error, _) => [
+        _QuietInlineError(
+          message: uiErrorMessage(
+            error,
+            fallback:
+                'Your backup locations could not be loaded. '
+                'Please try again.',
+          ),
+          onRetry: () => ref.invalidate(repositoriesProvider),
+        ),
+      ],
+    );
+  }
 
-              _buildRepositoryList(
-                context,
-                ref,
-                repositoriesAsync,
-                selectedRepositoryId,
-              ),
+  List<Widget> _buildBrowseCacheRows(
+    BuildContext context,
+    AsyncValue<GlobalBackupDefaults> defaultsAsync,
+  ) {
+    return defaultsAsync.when(
+      data: (defaults) => [
+        QuietRow(
+          title: 'Browse cache',
+          subtitle:
+              'Up to ${defaults.browseCacheMemoryCapMB} MB kept in memory.',
+          onTap: () => _showMemoryCapDialog(
+            context,
+            ref,
+            defaults.browseCacheMemoryCapMB,
+          ),
+        ),
+      ],
+      loading: () => const [
+        _QuietLoading(label: 'Loading browse cache settings'),
+      ],
+      error: (error, _) => [
+        _QuietInlineError(
+          message: uiErrorMessage(
+            error,
+            fallback:
+                'The browse cache setting could not be loaded. '
+                'Please try again.',
+          ),
+          onRetry: () => ref.invalidate(globalBackupDefaultsProvider),
+        ),
+      ],
+    );
+  }
 
-              const SizedBox(height: 16),
+  List<Widget> _buildThemeRows(
+    BuildContext context,
+    AppearanceSettings appearance,
+  ) {
+    return [
+      for (final mode in ThemeMode.values)
+        Semantics(
+          selected: appearance.themeMode == mode,
+          child: QuietRow(
+            title: _themeModeLabel(mode),
+            trailingChevron: false,
+            trailing: appearance.themeMode == mode
+                ? Icon(Icons.check_rounded, size: 16, color: context.quietInk)
+                : null,
+            onTap: () => ref
+                .read(appearanceSettingsControllerProvider.notifier)
+                .updateThemeMode(mode),
+          ),
+        ),
+    ];
+  }
 
-              _buildSectionHeader(
-                context,
-                'Snapshot Browsing',
-                Icons.folder_copy_rounded,
-              ),
-              defaultsAsync.when(
-                data: (defaults) => Card(
-                  margin: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 4,
-                  ),
-                  child: Column(
-                    children: [
-                      ListTile(
-                        leading: const Icon(Icons.memory_rounded),
-                        title: const Text('Browse Cache Memory'),
-                        subtitle: Text(
-                          '${defaults.browseCacheMemoryCapMB} MB memory cap for rclone directory listing cache.',
-                        ),
-                        trailing: const Icon(Icons.chevron_right_rounded),
-                        onTap: () => _showMemoryCapDialog(
-                          context,
-                          ref,
-                          defaults.browseCacheMemoryCapMB,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                loading: () => const Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(16.0),
-                    child: CircularProgressIndicator(),
-                  ),
-                ),
-                error: (e, stack) =>
-                    ListTile(title: Text('Error loading cloud settings: $e')),
-              ),
+  List<Widget> _buildAccountRows(
+    BuildContext context,
+    String? email,
+    AsyncValue<String> serverUrlAsync,
+  ) {
+    if (email == null) {
+      return [
+        QuietRow(
+          title: 'Sign in or create an account',
+          subtitle: 'Sync your settings and backup locations across devices.',
+          onTap: () {
+            Navigator.of(context).push(
+              MaterialPageRoute(builder: (context) => const LoginScreen()),
+            );
+          },
+        ),
+      ];
+    }
 
-              const SizedBox(height: 16),
-
-              // ─── Session ───
-              if (user != null) ...[
-                _buildSectionHeader(context, 'Session', Icons.logout),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: OutlinedButton.icon(
-                    onPressed: () async {
-                      await ref.read(authControllerProvider.notifier).logout();
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Logged out')),
-                        );
-                      }
-                    },
-                    icon: Icon(Icons.logout, color: colorScheme.error),
-                    label: Text(
-                      'Logout',
-                      style: TextStyle(color: appTheme.danger),
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      side: BorderSide(color: appTheme.danger),
-                      foregroundColor: appTheme.danger,
-                    ),
-                  ),
-                ),
-              ],
-            ],
+    return [
+      QuietRow(title: email, trailingChevron: false),
+      QuietRow(
+        title: 'Sync server',
+        subtitle: switch (serverUrlAsync) {
+          AsyncData(:final value) => value,
+          AsyncError() => 'Sync server is unavailable.',
+          _ => 'Loading sync server…',
+        },
+        trailingChevron: false,
+        trailing: Semantics(
+          button: true,
+          label: 'Edit sync server address',
+          excludeSemantics: true,
+          onTap: () => _showSyncServerDialog(context, ref),
+          child: QuietLink(
+            label: 'Edit',
+            onTap: () => _showSyncServerDialog(context, ref),
           ),
         ),
       ),
-    );
-  }
-
-  Widget _buildAppearanceCard(
-    BuildContext context,
-    WidgetRef ref,
-    AppearanceSettings appearance,
-    AppThemePreset selectedPreset,
-  ) {
-    final appTheme = context.appTheme;
-    final colorScheme = Theme.of(context).colorScheme;
-
-    return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: colorScheme.surfaceContainer,
-                  borderRadius: BorderRadius.circular(
-                    appTheme.iconContainerRadius,
-                  ),
-                ),
-                child: Icon(
-                  Icons.auto_awesome_rounded,
-                  color: colorScheme.onPrimaryContainer,
-                ),
-              ),
-              title: Text(selectedPreset.label),
-              subtitle: Text(
-                '${selectedPreset.description}\n'
-                'Fonts: ${selectedPreset.typography.displayFontFamily} / '
-                '${selectedPreset.typography.bodyFontFamily} / '
-                '${selectedPreset.typography.codeFontFamily}',
-              ),
-            ),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: AppThemeCatalog.presets
-                  .map(
-                    (preset) => ChoiceChip(
-                      label: Text(preset.label),
-                      selected: appearance.presetId == preset.id,
-                      onSelected: (_) => ref
-                          .read(appearanceSettingsControllerProvider.notifier)
-                          .updatePreset(preset.id),
-                    ),
-                  )
-                  .toList(),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'Theme mode',
-              style: Theme.of(
-                context,
-              ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: ThemeMode.values
-                  .map(
-                    (mode) => ChoiceChip(
-                      label: Text(_themeModeLabel(mode)),
-                      selected: appearance.themeMode == mode,
-                      onSelected: (_) => ref
-                          .read(appearanceSettingsControllerProvider.notifier)
-                          .updateThemeMode(mode),
-                    ),
-                  )
-                  .toList(),
-            ),
-          ],
-        ),
+      QuietRow(
+        title: 'Account security',
+        subtitle: 'Two-factor authentication and email verification',
+        onTap: () => Navigator.of(
+          context,
+        ).push(MaterialPageRoute<void>(builder: (_) => const SecurityScreen())),
       ),
-    );
+    ];
   }
 
-  String _themeModeLabel(ThemeMode mode) {
-    switch (mode) {
-      case ThemeMode.system:
-        return 'System';
-      case ThemeMode.light:
-        return 'Light';
-      case ThemeMode.dark:
-        return 'Dark';
-    }
-  }
-
-  Widget _buildSyncSettingsCard(
-    BuildContext context,
-    WidgetRef ref,
-    bool hasAccount,
-  ) {
-    final colorScheme = Theme.of(context).colorScheme;
+  List<Widget> _buildSyncRows(
+    BuildContext context, {
+    required bool hasAccount,
+  }) {
     final syncPreferencesAsync = ref.watch(syncPreferencesControllerProvider);
     final conflictCountAsync = ref.watch(totalSyncConflictCountProvider);
 
@@ -439,292 +379,273 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           return notifier.updateWith(transform);
         }
 
-        return Card(
-          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-          child: Column(
-            children: [
-              ListTile(
-                leading: CircleAvatar(
-                  backgroundColor: colorScheme.primaryContainer,
-                  child: Icon(
-                    hasAccount
-                        ? Icons.sync_rounded
-                        : Icons.sync_disabled_rounded,
-                    color: colorScheme.primary,
-                  ),
-                ),
-                title: const Text('Sync timing and conflict policy'),
-                subtitle: Text(
-                  hasAccount
-                      ? 'Choose when settings, metadata, and encrypted credential state should sync with the backend.'
-                      : 'These preferences are stored locally now and will apply once a sync account is connected.',
-                ),
-              ),
-              const Divider(height: 1),
-              SwitchListTile(
-                value: settings.syncOnLaunch,
-                onChanged: (value) =>
-                    update((current) => current.copyWith(syncOnLaunch: value)),
-                title: const Text('Sync on app launch'),
-                subtitle: const Text('Run a sync pass when the app starts.'),
-              ),
-              const Divider(height: 1),
-              SwitchListTile(
-                value: settings.syncOnResume,
-                onChanged: (value) =>
-                    update((current) => current.copyWith(syncOnResume: value)),
-                title: const Text('Sync when returning to foreground'),
-                subtitle: const Text(
-                  'Refresh state after the app becomes active again.',
-                ),
-              ),
-              const Divider(height: 1),
-              SwitchListTile(
-                value: settings.syncAfterBackup,
-                onChanged: (value) => update(
-                  (current) => current.copyWith(syncAfterBackup: value),
-                ),
-                title: const Text('Sync after backup completes'),
-                subtitle: const Text(
-                  'Push snapshot and repository metadata right after a successful backup.',
-                ),
-              ),
-              const Divider(height: 1),
-              SwitchListTile(
-                value: settings.syncOnConfigurationChange,
-                onChanged: (value) => update(
-                  (current) =>
-                      current.copyWith(syncOnConfigurationChange: value),
-                ),
-                title: const Text('Sync after repository or OAuth changes'),
-                subtitle: const Text(
-                  'Apply configuration edits to other devices sooner.',
-                ),
-              ),
-              const Divider(height: 1),
-              SwitchListTile(
-                value: settings.periodicSyncEnabled,
-                onChanged: (value) => update(
-                  (current) => current.copyWith(periodicSyncEnabled: value),
-                ),
-                title: const Text('Enable periodic sync'),
-                subtitle: const Text(
-                  'Keep devices converging even when no manual action occurs.',
-                ),
-              ),
-              if (settings.periodicSyncEnabled) ...[
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.timer_outlined),
-                  title: const Text('Periodic interval'),
-                  subtitle: Text(
-                    'Run every ${syncIntervalLabel(settings.periodicIntervalMinutes)}',
-                  ),
-                  trailing: DropdownButtonHideUnderline(
-                    child: DropdownButton<int>(
-                      value: settings.periodicIntervalMinutes,
-                      items: syncIntervalOptions
-                          .map(
-                            (minutes) => DropdownMenuItem<int>(
-                              value: minutes,
-                              child: Text(syncIntervalLabel(minutes)),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (value) {
-                        if (value == null) return;
-                        update(
-                          (current) =>
-                              current.copyWith(periodicIntervalMinutes: value),
-                        );
-                      },
-                    ),
-                  ),
-                ),
-              ],
-              const Divider(height: 1),
-              SwitchListTile(
-                value: settings.requireConflictReview,
-                onChanged: (value) => update(
-                  (current) => current.copyWith(requireConflictReview: value),
-                ),
-                title: const Text('Require conflict review before applying'),
-                subtitle: const Text(
-                  'Keep future conflict-resolution flows backup-wise and explicit.',
-                ),
-              ),
-              const Divider(height: 1),
-              ListTile(
-                leading: Icon(
-                  Icons.sync_alt_rounded,
-                  color: hasAccount ? colorScheme.primary : colorScheme.outline,
-                ),
-                title: const Text('Sync mirrored repositories now'),
-                subtitle: Text(
-                  hasAccount
-                      ? 'Sync appearance, app preferences, and mirrored repositories with conflict detection.'
-                      : 'Connect an account first to run synced settings and repository sync.',
-                ),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: hasAccount ? () => _runMirroredSync(context) : null,
-              ),
-              const Divider(height: 1),
-              ListTile(
-                leading: Icon(
-                  Icons.rule_folder_rounded,
-                  color: conflictCountAsync.asData?.value == 0
-                      ? colorScheme.outline
-                      : colorScheme.primary,
-                ),
-                title: const Text('Conflict center'),
-                subtitle: Text(switch (conflictCountAsync) {
-                  AsyncData(:final value) when value > 0 =>
-                    '$value sync conflicts need review.',
-                  AsyncData() => 'No sync conflicts are waiting.',
-                  AsyncError(:final error) => '$error',
-                  _ => 'Loading sync conflicts...',
-                }),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => const SyncConflictsScreen(),
-                    ),
-                  );
-                },
-              ),
-            ],
+        return [
+          _QuietToggleRow(
+            title: 'Sync on app launch',
+            value: settings.syncOnLaunch,
+            onChanged: (value) =>
+                update((current) => current.copyWith(syncOnLaunch: value)),
           ),
-        );
+          _QuietToggleRow(
+            title: 'Sync when you return to Syncter',
+            value: settings.syncOnResume,
+            onChanged: (value) =>
+                update((current) => current.copyWith(syncOnResume: value)),
+          ),
+          _QuietToggleRow(
+            title: 'Sync after backup completes',
+            value: settings.syncAfterBackup,
+            onChanged: (value) =>
+                update((current) => current.copyWith(syncAfterBackup: value)),
+          ),
+          _QuietToggleRow(
+            title: 'Sync after storage changes',
+            value: settings.syncOnConfigurationChange,
+            onChanged: (value) => update(
+              (current) => current.copyWith(syncOnConfigurationChange: value),
+            ),
+          ),
+          _QuietToggleRow(
+            title: 'Sync on a schedule',
+            value: settings.periodicSyncEnabled,
+            onChanged: (value) => update(
+              (current) => current.copyWith(periodicSyncEnabled: value),
+            ),
+          ),
+          if (settings.periodicSyncEnabled)
+            QuietRow(
+              title: 'Sync interval',
+              trailingChevron: false,
+              trailing: Semantics(
+                label: 'Sync interval',
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<int>(
+                    value: settings.periodicIntervalMinutes,
+                    items: syncIntervalOptions
+                        .map(
+                          (minutes) => DropdownMenuItem<int>(
+                            value: minutes,
+                            child: Text(syncIntervalLabel(minutes)),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (value) {
+                      if (value == null) return;
+                      update(
+                        (current) =>
+                            current.copyWith(periodicIntervalMinutes: value),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+          _QuietToggleRow(
+            title: 'Review changes before applying',
+            description: 'Ask before overwriting a newer version.',
+            value: settings.requireConflictReview,
+            onChanged: (value) => update(
+              (current) => current.copyWith(requireConflictReview: value),
+            ),
+          ),
+          QuietRow(
+            title: 'Sync now',
+            subtitle: hasAccount ? null : 'Sign in first.',
+            onTap: hasAccount ? () => _runMirroredSync(context) : null,
+          ),
+          QuietRow(
+            title: 'Review sync conflicts',
+            subtitle: switch (conflictCountAsync) {
+              AsyncData(:final value) when value > 0 =>
+                '$value ${_plural(value, 'conflict')} to review.',
+              AsyncData() => 'No conflicts to review.',
+              AsyncError() => "Sync conflicts couldn't be checked.",
+              _ => 'Checking for sync conflicts…',
+            },
+            onTap: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const SyncConflictsScreen()),
+              );
+            },
+          ),
+        ];
       },
-      loading: () => const Card(
-        margin: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-        child: Padding(
-          padding: EdgeInsets.all(20),
-          child: Center(child: CircularProgressIndicator()),
+      loading: () => const [_QuietLoading(label: 'Loading sync settings')],
+      error: (error, _) => [
+        _QuietInlineError(
+          message: uiErrorMessage(
+            error,
+            fallback:
+                'Your sync settings could not be loaded. Please try again.',
+          ),
+          onRetry: () => ref.invalidate(syncPreferencesControllerProvider),
         ),
-      ),
-      error: (error, _) => Card(
-        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-        child: ListTile(
-          leading: const Icon(Icons.error_outline_rounded),
-          title: const Text('Sync preferences unavailable'),
-          subtitle: Text('$error'),
-        ),
-      ),
+      ],
     );
   }
 
-  Widget _buildSectionHeader(
-    BuildContext context,
-    String title,
-    IconData icon,
-  ) {
+  Widget _buildHowItWorks(BuildContext context) {
+    const entries = [
+      ('Backup', 'A copy of your files saved at a specific time.'),
+      (
+        'Backup location (repository)',
+        'Where your backups are stored. It can be a folder on this device '
+            'or storage you connect, such as Google Drive.',
+      ),
+      (
+        'Version',
+        'A saved version of your files at a specific time. Choose one when '
+            'you restore.',
+      ),
+      ('Restore', 'Copy files from a restore point back to this device.'),
+      (
+        'Under the hood',
+        'Syncter uses restic for encrypted backups and rclone to connect to '
+            'cloud storage. On the web, a WebAssembly (WASM) bridge runs the '
+            'backup engine in your browser.',
+      ),
+    ];
+
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-      child: Row(
+      padding: const EdgeInsets.only(bottom: 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 18, color: Theme.of(context).colorScheme.primary),
-          const SizedBox(width: 8),
-          Text(
-            title,
-            style: Theme.of(context).textTheme.titleSmall?.copyWith(
-              fontWeight: FontWeight.w600,
-              color: Theme.of(context).colorScheme.primary,
-            ),
-          ),
+          for (final entry in entries) ...[
+            Text(entry.$1, style: context.quietTitleSm),
+            const SizedBox(height: 3),
+            Text(entry.$2, style: context.quietBodySm),
+            const SizedBox(height: 14),
+          ],
         ],
       ),
     );
   }
 
-  Widget _buildRepositoryList(
-    BuildContext context,
-    WidgetRef ref,
-    AsyncValue<List<RepositoryConfig>> repositoriesAsync,
-    String? selectedRepositoryId,
-  ) {
-    return repositoriesAsync.when(
-      data: (repos) {
-        if (repos.isEmpty) return const SizedBox.shrink();
-        return Card(
-          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-          child: Column(
-            children: repos.map((repo) {
-              final isSelected = selectedRepositoryId == repo.id;
-              return ListTile(
-                leading: Icon(
-                  repo.type == 'local'
-                      ? Icons.folder_outlined
-                      : Icons.cloud_outlined,
-                ),
-                title: Text(repo.name),
-                subtitle: Text(
-                  isSelected ? 'Active • ${repo.path}' : repo.path,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                onTap: () => _openRepositorySettings(context, ref, repo),
-                trailing: IconButton(
-                  tooltip: 'Open ${repo.name} settings',
-                  icon: const Icon(Icons.chevron_right_rounded),
-                  onPressed: () => _openRepositorySettings(context, ref, repo),
-                ),
-              );
-            }).toList(),
-          ),
-        );
-      },
-      loading: () => const Padding(
-        padding: EdgeInsets.all(20),
-        child: Center(child: CircularProgressIndicator()),
-      ),
-      error: (error, _) => ListTile(
-        leading: const Icon(Icons.error_outline_rounded),
-        title: const Text('Repositories unavailable'),
-        subtitle: Text('$error'),
+  Widget _buildPrivacy(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 20),
+      child: Text(
+        'Your backups go only to the backup location you choose. '
+        "Syncter's sync service handles sign-in and mirrors the settings and "
+        'backup location details you choose to sync between your devices. '
+        'It does not run backups or store your backed-up files.',
+        style: context.quietBodySm,
       ),
     );
+  }
+
+  Future<void> _signOut(BuildContext context) async {
+    await ref.read(authControllerProvider.notifier).logout();
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('Signed out')));
+  }
+
+  String _themeModeLabel(ThemeMode mode) {
+    switch (mode) {
+      case ThemeMode.system:
+        return 'System';
+      case ThemeMode.light:
+        return 'Light';
+      case ThemeMode.dark:
+        return 'Dark';
+    }
+  }
+
+  String _compressionDescription(String compression) {
+    switch (normalizeBackupCompression(compression)) {
+      case kBackupCompressionOff:
+        return 'No compression. Backups may be larger but faster to create.';
+      case kBackupCompressionFastest:
+        return 'Fastest backups with larger files.';
+      case kBackupCompressionBetter:
+        return 'A balance between backup size and speed.';
+      case kBackupCompressionMax:
+        return 'Smallest backups, but slower to create.';
+      case kBackupCompressionAuto:
+        return 'Chooses a level automatically.';
+    }
+
+    return 'Chooses a level automatically.';
   }
 
   Future<void> _showSyncServerDialog(
     BuildContext context,
     WidgetRef ref,
   ) async {
-    final currentUrl = await ref.read(syncClientServiceProvider).getServerUrl();
+    final String currentUrl;
+    try {
+      currentUrl = await ref.read(syncClientServiceProvider).getServerUrl();
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            uiErrorMessage(
+              error,
+              fallback:
+                  'Could not load the sync server address. Please try again.',
+            ),
+          ),
+        ),
+      );
+      return;
+    }
     if (!context.mounted) return;
 
     final controller = TextEditingController(text: currentUrl);
-    showDialog(
+    await showDialog(
       context: context,
       builder: (context) {
+        final navigator = Navigator.of(context);
+        final messenger = ScaffoldMessenger.of(context);
+
         return AlertDialog(
-          title: const Text('Sync Server URL'),
+          scrollable: true,
+          title: const Text('Sync server address'),
           content: TextField(
             controller: controller,
+            keyboardType: TextInputType.url,
+            textInputAction: TextInputAction.done,
             decoration: const InputDecoration(
-              hintText: 'Enter server URL',
-              border: OutlineInputBorder(),
-              prefixIcon: Icon(Icons.link),
+              labelText: 'Sync server address',
+              hintText: 'https://example.com',
             ),
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(context),
+              onPressed: () => navigator.pop(),
               child: const Text('Cancel'),
             ),
             FilledButton(
               onPressed: () async {
-                await ref
-                    .read(syncClientServiceProvider)
-                    .setServerUrl(controller.text);
-                if (context.mounted) {
-                  ref.invalidate(syncServerUrlProvider);
-                  Navigator.pop(context);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Server URL updated')),
+                try {
+                  await ref
+                      .read(syncClientServiceProvider)
+                      .setServerUrl(controller.text);
+                } catch (error) {
+                  if (!context.mounted) return;
+                  messenger.showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        uiErrorMessage(
+                          error,
+                          fallback:
+                              'Could not save the sync server address. '
+                              'Please try again.',
+                        ),
+                      ),
+                    ),
                   );
+                  return;
                 }
+                if (!context.mounted) return;
+                ref.invalidate(syncServerUrlProvider);
+                navigator.pop();
+                messenger.showSnackBar(
+                  const SnackBar(content: Text('Sync server address updated')),
+                );
               },
               child: const Text('Save'),
             ),
@@ -732,6 +653,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         );
       },
     );
+    controller.dispose();
   }
 
   Future<void> _openRepositorySettings(
@@ -769,34 +691,24 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         return StatefulBuilder(
           builder: (context, setDialogState) {
             return AlertDialog(
-              title: const Text('Default Backup Compression'),
+              scrollable: true,
+              title: const Text('Default backup compression'),
               content: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: backupCompressionModes
-                        .map(
-                          (mode) => ChoiceChip(
-                            label: Text(backupCompressionLabel(mode)),
-                            selected: selected == mode,
-                            onSelected: (_) {
-                              setDialogState(() => selected = mode);
-                            },
-                          ),
-                        )
-                        .toList(),
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    selected,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(
-                        context,
-                      ).colorScheme.onSurface.withValues(alpha: 0.62),
+                  for (final mode in backupCompressionModes)
+                    _DialogChoiceRow(
+                      label: backupCompressionLabel(mode),
+                      selected: selected == mode,
+                      onTap: () {
+                        setDialogState(() => selected = mode);
+                      },
                     ),
+                  const SizedBox(height: 14),
+                  Text(
+                    _compressionDescription(selected),
+                    style: context.quietBodySm,
                   ),
                 ],
               ),
@@ -836,27 +748,26 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     await showDialog<void>(
       context: context,
       builder: (dialogContext) {
-        final colorScheme = Theme.of(dialogContext).colorScheme;
         return AlertDialog(
-          title: const Text('Browse Cache Memory'),
+          scrollable: true,
+          title: const Text('Browse cache'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Maximum memory budget for the snapshot-browser LRUs in the Go backend. '
-                'Higher values keep more snapshot trees hot and make repeat navigation faster.',
-                style: TextStyle(
-                  fontSize: 13,
-                  color: colorScheme.onSurfaceVariant,
-                ),
+                'Syncter can keep recently viewed folders in memory so repeat '
+                'browsing is faster. Higher limits use more memory but reduce '
+                'loading.',
+                style: context.quietBodySm,
               ),
               const SizedBox(height: 16),
               TextField(
                 controller: controller,
                 keyboardType: TextInputType.number,
+                textInputAction: TextInputAction.done,
                 decoration: const InputDecoration(
-                  labelText: 'Cache Memory (MB)',
-                  border: OutlineInputBorder(),
+                  labelText: 'Memory limit',
                   suffixText: 'MB',
                 ),
               ),
@@ -874,8 +785,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   await ref
                       .read(backupDefaultsServiceProvider)
                       .setBrowseCacheMemoryCap(val);
-                  ref.invalidate(globalBackupDefaultsProvider);
                   if (dialogContext.mounted) {
+                    ref.invalidate(globalBackupDefaultsProvider);
                     Navigator.pop(dialogContext);
                   }
                 }
@@ -887,4 +798,209 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       },
     );
   }
+}
+
+QuietRole _repositoryRole(RepositoryConfig repository) {
+  switch (repository.type) {
+    case 'local':
+      return QuietRole.device;
+    case 'sftp':
+      return QuietRole.sftp;
+    case 'smb':
+      return QuietRole.smb;
+    case 'webdav':
+      return QuietRole.webdav;
+    default:
+      return QuietRole.cloud;
+  }
+}
+
+class _QuietToggleRow extends StatelessWidget {
+  const _QuietToggleRow({
+    required this.title,
+    this.description,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final String title;
+  final String? description;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = description == null ? title : '$title. $description';
+    return Semantics(
+      container: true,
+      excludeSemantics: true,
+      label: label,
+      toggled: value,
+      onTap: () => onChanged(!value),
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 48),
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: context.quietHair)),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: context.quietTitle),
+                  if (description != null) ...[
+                    const SizedBox(height: 4),
+                    Text(description!, style: context.quietBodySm),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            Switch(value: value, onChanged: onChanged),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _QuietDangerRow extends StatelessWidget {
+  const _QuietDangerRow({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 56),
+          padding: const EdgeInsets.symmetric(vertical: 16),
+          decoration: BoxDecoration(
+            border: Border(top: BorderSide(color: context.quietHair)),
+          ),
+          child: Text(
+            label,
+            style: context.quietTitle.copyWith(
+              color: Theme.of(context).colorScheme.error,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _QuietInlineError extends StatelessWidget {
+  const _QuietInlineError({required this.message, this.onRetry});
+
+  final String message;
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      liveRegion: true,
+      container: true,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: context.quietHair)),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Text(
+                message,
+                style: context.quietBodySm.copyWith(
+                  color: Theme.of(context).colorScheme.error,
+                ),
+              ),
+            ),
+            if (onRetry != null) ...[
+              const SizedBox(width: 12),
+              QuietLink(label: 'Try again', onTap: onRetry),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _QuietLoading extends StatelessWidget {
+  const _QuietLoading({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 24),
+      child: Center(
+        child: SizedBox(
+          width: 18,
+          height: 18,
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            semanticsLabel: label,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DialogChoiceRow extends StatelessWidget {
+  const _DialogChoiceRow({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          decoration: BoxDecoration(
+            border: Border(top: BorderSide(color: context.quietHair)),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  style: context.quietBody.copyWith(color: context.quietInk),
+                ),
+              ),
+              if (selected) ...[
+                const SizedBox(width: 12),
+                Icon(Icons.check_rounded, size: 16, color: context.quietInk),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+String _plural(int count, String singular) {
+  return count == 1 ? singular : '${singular}s';
 }

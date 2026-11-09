@@ -15,36 +15,51 @@ class SyncSettingsScreen extends ConsumerWidget {
       appBar: AppBar(title: const Text('Sync Settings')),
       body: ListView(
         children: [
-          _section(context, 'Background Sync',
+          _section(
+            context,
+            'Background Sync',
             SwitchListTile(
               title: const Text('Enable background sync'),
-              subtitle: const Text('Automatically sync repositories in the background'),
+              subtitle: const Text(
+                'Automatically sync repositories in the background',
+              ),
               value: true,
               onChanged: (_) {},
             ),
           ),
-          _section(context, 'Recent Sync Jobs',
+          _section(
+            context,
+            'Recent Sync Jobs',
             jobsAsync.when(
               data: (jobs) {
                 if (jobs.isEmpty) {
                   return const Padding(
                     padding: EdgeInsets.all(16),
-                    child: Text('No sync jobs yet. Configure a policy and tap "Sync Now".'),
+                    child: Text(
+                      'No sync jobs yet. Configure a policy and tap "Sync Now".',
+                    ),
                   );
                 }
                 final colorScheme = Theme.of(context).colorScheme;
                 return Column(
-                  children: jobs.take(10).map((job) => _jobTile(job, colorScheme)).toList(),
+                  children: jobs
+                      .take(10)
+                      .map((job) => _jobTile(job, colorScheme))
+                      .toList(),
                 );
               },
               loading: () => const Center(child: CircularProgressIndicator()),
               error: (e, _) => Center(child: Text('Error: $e')),
             ),
           ),
-          _section(context, 'Repositories',
+          _section(
+            context,
+            'Repositories',
             const Padding(
               padding: EdgeInsets.all(16),
-              child: Text('Repository sync policies can be configured from the dashboard.'),
+              child: Text(
+                'Repository sync policies can be configured from the dashboard.',
+              ),
             ),
           ),
         ],
@@ -58,7 +73,11 @@ class SyncSettingsScreen extends ConsumerWidget {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-          child: Text(title, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+          child: Text(
+            title,
+            style: Theme.of(context).textTheme.titleMedium
+                ?.copyWith(fontWeight: FontWeight.w600),
+          ),
         ),
         child,
         const Divider(),
@@ -91,7 +110,10 @@ class SyncSettingsScreen extends ConsumerWidget {
           ? SizedBox(
               width: 24,
               height: 24,
-              child: CircularProgressIndicator(value: job.progress, strokeWidth: 2),
+              child: CircularProgressIndicator(
+                value: job.progress,
+                strokeWidth: 2,
+              ),
             )
           : null,
     );

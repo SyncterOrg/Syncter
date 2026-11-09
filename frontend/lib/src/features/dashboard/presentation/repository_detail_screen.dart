@@ -2,8 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/platform/repository_capabilities.dart';
-import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/transfer_formatters.dart';
+import '../../../core/widgets/app_icons.dart';
+import '../../../core/widgets/quiet_ui.dart';
 import '../../backup/presentation/backup_queue_panel.dart';
 import '../../backup/presentation/backup_screen.dart';
 import '../../restore/presentation/restore_screen.dart';
@@ -35,16 +36,22 @@ class RepositoryDetailScreen extends ConsumerWidget {
         ? ref.watch(repositoryStatsProvider(repository))
         : null;
 
-    return Scaffold(
-      body: RefreshIndicator(
+    return QuietPage(
+      maxWidth: 880,
+      scrollable: false,
+      child: RefreshIndicator(
         onRefresh: () => _refresh(ref),
-        child: CustomScrollView(
+        child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          slivers: [
-            SliverAppBar(
-              pinned: true,
-              title: Text(repository.name),
+          children: [
+            QuietHeader(
+              title: repository.name,
+              subtitle: '${availability.kindLabel} · ${repository.path}',
+              onBack: () => Navigator.of(context).maybePop(),
               actions: [
+                // QuietHeader packs actions next to the back row when both are
+                // present; the spacer keeps them at the trailing edge.
+                const Spacer(),
                 IconButton(
                   tooltip: 'Repository Settings',
                   onPressed: () => Navigator.of(context).push(
@@ -62,107 +69,65 @@ class RepositoryDetailScreen extends ConsumerWidget {
                 ),
               ],
             ),
-            SliverToBoxAdapter(
-              child: _CenteredSection(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                child: _RepositoryLocation(repository: repository),
-              ),
-            ),
+            const SizedBox(height: 32),
             if (!availability.isAvailable)
-              SliverToBoxAdapter(
-                child: _CenteredSection(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                  child: _RepositoryUnavailableCard(
-                    message:
-                        availability.reason ??
-                        'This repository is unavailable in the current app variant.',
-                  ),
-                ),
+              _QuietNotice(
+                availability.reason ??
+                    'This repository is unavailable in the current app '
+                        'variant.',
               )
             else
-              SliverToBoxAdapter(
-                child: _CenteredSection(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                  child: statsAsync!.when(
-                    data: (stats) => _RepositoryStatusStrip(stats: stats),
-                    loading: () => const _RepositoryStatusSkeleton(),
-                    error: (error, _) => _InlineNotice(
-                      message:
-                          'Repository status is unavailable. Pull to retry.',
-                      isError: true,
-                    ),
-                  ),
+              statsAsync!.when(
+                data: (stats) => _RepositoryFacts(stats: stats),
+                loading: () =>
+                    Text('Loading status…', style: context.quietBodySm),
+                error: (error, _) => _QuietNotice(
+                  'Repository status is unavailable. Pull to retry.',
+                  isError: true,
                 ),
               ),
-            SliverToBoxAdapter(
-              child: _CenteredSection(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                child: BackupQueuePanel(
-                  compact: true,
-                  repositoryId: repository.id,
-                ),
-              ),
+            const SizedBox(height: 24),
+            BackupQueuePanel(compact: true, repositoryId: repository.id),
+            const SizedBox(height: 32),
+            _SnapshotToolbar(
+              onRestore: restoreSupport.isAvailable
+                  ? () => _openRestore(context, ref)
+                  : null,
+              onBackup: backupSupport.isAvailable
+                  ? () => _openBackup(context, ref)
+                  : null,
             ),
-            SliverToBoxAdapter(
-              child: _CenteredSection(
-                padding: const EdgeInsets.fromLTRB(16, 24, 16, 4),
-                child: _SnapshotToolbar(
-                  onRestore: restoreSupport.isAvailable
-                      ? () => _openRestore(context, ref)
-                      : null,
-                  onBackup: backupSupport.isAvailable
-                      ? () => _openBackup(context, ref)
-                      : null,
-                ),
-              ),
-            ),
+            const SizedBox(height: 8),
             if (snapshotsAsync != null)
               ...snapshotsAsync.when(
                 data: (snapshots) {
                   if (snapshots.isEmpty) {
                     return [
-                      SliverToBoxAdapter(
-                        child: _CenteredSection(
-                          padding: const EdgeInsets.all(24),
-                          child: _EmptySnapshotState(repository: repository),
-                        ),
+                      QuietEmptyState(
+                        title: 'No versions yet',
+                        body:
+                            'Run a backup to start browsing history for this '
+                            'location.',
                       ),
                     ];
                   }
 
                   final groups = SnapshotGroup.groupSnapshots(snapshots);
                   return [
-                    SliverList.builder(
-                      itemCount: groups.length,
-                      itemBuilder: (context, index) => _SnapshotGroupTile(
-                        repository: repository,
-                        group: groups[index],
-                      ),
-                    ),
+                    for (final group in groups)
+                      _SnapshotGroupRow(repository: repository, group: group),
+                    const _ListEndHairline(),
                   ];
                 },
-                loading: () => [
-                  const SliverToBoxAdapter(
-                    child: _CenteredSection(
-                      padding: EdgeInsets.fromLTRB(16, 4, 16, 16),
-                      child: _SnapshotSkeletonList(),
-                    ),
-                  ),
-                ],
+                loading: () => const [_SnapshotSkeletonList()],
                 error: (error, _) => [
-                  SliverToBoxAdapter(
-                    child: _CenteredSection(
-                      padding: const EdgeInsets.all(16),
-                      child: _InlineNotice(
-                        message:
-                            'Snapshots could not be loaded. Pull to retry.',
-                        isError: true,
-                      ),
-                    ),
+                  const _QuietNotice(
+                    'Versions could not be loaded. Pull to retry.',
+                    isError: true,
                   ),
                 ],
               ),
-            const SliverToBoxAdapter(child: SizedBox(height: 32)),
+            const SizedBox(height: 40),
           ],
         ),
       ),
@@ -205,241 +170,75 @@ String _formatDaysAgo(int? days) {
   return '$days days ago';
 }
 
-class _CenteredSection extends StatelessWidget {
-  const _CenteredSection({required this.child, required this.padding});
-
-  final Widget child;
-  final EdgeInsetsGeometry padding;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1040),
-        child: Padding(padding: padding, child: child),
-      ),
-    );
-  }
-}
-
-class _RepositoryLocation extends StatelessWidget {
-  final RepositoryConfig repository;
-
-  const _RepositoryLocation({required this.repository});
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final appTheme = context.appTheme;
-    final isLocal = repository.type == 'local';
-
-    return Material(
-      color: colorScheme.surfaceContainerLow,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(appTheme.cardRadius),
-        side: BorderSide(
-          color: colorScheme.outlineVariant.withValues(
-            alpha: appTheme.borderOpacity,
-          ),
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        child: Row(
-          children: [
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: colorScheme.surfaceContainerHigh,
-                borderRadius: BorderRadius.circular(
-                  appTheme.iconContainerRadius,
-                ),
-              ),
-              child: Icon(
-                isLocal ? Icons.storage_rounded : Icons.cloud_done_rounded,
-                color: colorScheme.primary,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    isLocal ? 'Local repository' : 'Remote ${repository.type}',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurface.withValues(
-                        alpha: appTheme.mutedMedium,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    repository.path,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: context.codeTextStyle(
-                      Theme.of(context).textTheme.bodyMedium,
-                      color: colorScheme.onSurface.withValues(alpha: 0.82),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _RepositoryStatusStrip extends StatelessWidget {
-  const _RepositoryStatusStrip({required this.stats});
+/// Snapshot facts as one quiet line: no strip, no ring, no tiles.
+class _RepositoryFacts extends StatelessWidget {
+  const _RepositoryFacts({required this.stats});
 
   final DashboardStats stats;
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final appTheme = context.appTheme;
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      decoration: BoxDecoration(
-        border: Border.all(
-          color: colorScheme.outlineVariant.withValues(
-            alpha: appTheme.borderOpacity,
-          ),
+    final count = stats.totalSnapshots;
+    final facts = <Widget>[
+      Text(
+        '$count ${count == 1 ? 'version' : 'versions'}',
+        style: context.quietBodySm,
+      ),
+      Text(
+        _formatDaysAgo(stats.daysSinceLastBackup),
+        style: context.quietBodySm,
+      ),
+      if (stats.statsLoaded)
+        Text(
+          TransferFormatters.formatBytes(stats.totalSizeBytes),
+          style: context.quietBodySm,
         ),
-        borderRadius: BorderRadius.circular(appTheme.cardRadius),
-      ),
-      child: Row(
-        children: [
-          _CompressionRing(
-            percent: stats.compressionSpaceSaving,
-            isAvailable: stats.statsLoaded,
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Wrap(
-              spacing: 28,
-              runSpacing: 12,
-              children: [
-                _StatusFact(
-                  value: stats.totalSnapshots.toString(),
-                  label: stats.totalSnapshots == 1 ? 'snapshot' : 'snapshots',
-                ),
-                _StatusFact(
-                  value: _formatDaysAgo(stats.daysSinceLastBackup),
-                  label: 'last backup',
-                ),
-                _StatusFact(
-                  value: stats.statsLoaded
-                      ? TransferFormatters.formatBytes(stats.totalSizeBytes)
-                      : '—',
-                  label: 'stored',
-                ),
-                if (stats.statsLoaded && stats.totalFileCount > 0)
-                  _StatusFact(
-                    value: _formatCount(stats.totalFileCount),
-                    label: 'files',
-                  ),
-              ],
+      if (stats.statsLoaded)
+        _CompressionFact(percent: stats.compressionSpaceSaving),
+    ];
+
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      runSpacing: 6,
+      children: [
+        for (var index = 0; index < facts.length; index++) ...[
+          if (index > 0)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Text(
+                '·',
+                style: context.quietBodySm.copyWith(color: context.quietFaint),
+              ),
             ),
-          ),
+          facts[index],
         ],
-      ),
+      ],
     );
   }
 }
 
-class _CompressionRing extends StatelessWidget {
-  const _CompressionRing({required this.percent, required this.isAvailable});
+class _CompressionFact extends StatelessWidget {
+  const _CompressionFact({required this.percent});
 
   final double percent;
-  final bool isAvailable;
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final appTheme = context.appTheme;
-    final normalized = percent.clamp(0, 100).toDouble();
-
+    final normalized = percent.clamp(0, 100).round();
     return Semantics(
       container: true,
       excludeSemantics: true,
-      label: isAvailable
-          ? '${normalized.round()} percent storage saved by compression'
-          : 'Compression saving unavailable',
-      child: SizedBox(
-        width: 52,
-        height: 52,
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            SizedBox(
-              width: 48,
-              height: 48,
-              child: CircularProgressIndicator(
-                value: isAvailable ? normalized / 100 : 0,
-                strokeWidth: 3,
-                backgroundColor: colorScheme.surfaceContainerHighest,
-                color: colorScheme.primary,
-              ),
-            ),
-            if (isAvailable)
-              Text(
-                '${normalized.round()}%',
-                style: Theme.of(
-                  context,
-                ).textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w700),
-              )
-            else
-              Icon(
-                Icons.storage_outlined,
-                size: 19,
-                color: colorScheme.onSurface.withValues(
-                  alpha: appTheme.mutedMedium,
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _StatusFact extends StatelessWidget {
-  const _StatusFact({required this.value, required this.label});
-
-  final String value;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final appTheme = context.appTheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          value,
-          style: Theme.of(
-            context,
-          ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          label,
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-            color: colorScheme.onSurface.withValues(
-              alpha: appTheme.mutedMedium,
-            ),
+      label: '$normalized percent storage saved by compression',
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text('$normalized%', style: context.quietBodySm),
+          Text(
+            ' saved',
+            style: context.quietBodySm.copyWith(color: context.quietFaint),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -452,43 +251,27 @@ class _SnapshotToolbar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     return LayoutBuilder(
       builder: (context, constraints) {
-        final compact = constraints.maxWidth < 520;
+        final compact = constraints.maxWidth < 480;
         return Row(
           children: [
-            Text(
-              'Snapshots',
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const Spacer(),
+            const Expanded(child: QuietSectionLabel('Versions')),
             if (compact) ...[
               IconButton(
                 tooltip: onRestore == null ? 'Restore unavailable' : 'Restore',
                 onPressed: onRestore,
                 icon: const Icon(Icons.restore_rounded),
               ),
-              const SizedBox(width: 8),
               IconButton.filled(
                 tooltip: onBackup == null ? 'Backup unavailable' : 'Back up',
                 onPressed: onBackup,
                 icon: const Icon(Icons.backup_rounded),
               ),
             ] else ...[
-              OutlinedButton.icon(
-                onPressed: onRestore,
-                icon: const Icon(Icons.restore_rounded),
-                label: const Text('Restore'),
-              ),
-              const SizedBox(width: 10),
-              FilledButton.icon(
-                onPressed: onBackup,
-                icon: const Icon(Icons.backup_rounded),
-                label: const Text('Back up'),
-              ),
+              TextButton(onPressed: onRestore, child: const Text('Restore')),
+              const SizedBox(width: 8),
+              FilledButton(onPressed: onBackup, child: const Text('Back up')),
             ],
           ],
         );
@@ -497,69 +280,11 @@ class _SnapshotToolbar extends StatelessWidget {
   }
 }
 
-String _formatCount(int value) {
-  if (value < 1000) return value.toString();
-  if (value < 1000000) return '${(value / 1000).toStringAsFixed(1)}K';
-  return '${(value / 1000000).toStringAsFixed(1)}M';
-}
-
-class _RepositoryUnavailableCard extends StatelessWidget {
-  final String message;
-
-  const _RepositoryUnavailableCard({required this.message});
-
-  @override
-  Widget build(BuildContext context) {
-    return _InlineNotice(message: message);
-  }
-}
-
-class _EmptySnapshotState extends StatelessWidget {
-  final RepositoryConfig repository;
-
-  const _EmptySnapshotState({required this.repository});
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final appTheme = context.appTheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 48),
-      child: Column(
-        children: [
-          Icon(
-            Icons.cloud_off_rounded,
-            size: 52,
-            color: colorScheme.onSurface.withValues(alpha: 0.35),
-          ),
-          const SizedBox(height: 14),
-          Text(
-            'No snapshots in ${repository.name}',
-            style: Theme.of(
-              context,
-            ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Run a backup for this repository to start browsing history.',
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              color: colorScheme.onSurface.withValues(
-                alpha: appTheme.mutedMedium,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SnapshotGroupTile extends StatelessWidget {
+class _SnapshotGroupRow extends StatelessWidget {
   final RepositoryConfig repository;
   final SnapshotGroup group;
 
-  const _SnapshotGroupTile({required this.repository, required this.group});
+  const _SnapshotGroupRow({required this.repository, required this.group});
 
   void _openLatestSnapshot(BuildContext context) {
     final latest = group.latest;
@@ -590,86 +315,52 @@ class _SnapshotGroupTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final appTheme = context.appTheme;
     final latest = group.latest;
+    final meta = <String>[
+      if (group.hostname.isNotEmpty) group.hostname,
+      _formatSnapshotTime(latest.time),
+      if (group.versionCount > 1) '${group.versionCount} versions',
+      if (latest.tags.isNotEmpty) latest.tags.join(', '),
+    ].join(' · ');
 
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1040),
+    return Container(
+      constraints: const BoxConstraints(minHeight: 64),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: context.quietHair)),
+      ),
+      child: InkWell(
+        onTap: () => _openLatestSnapshot(context),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: () => _openLatestSnapshot(context),
-              child: Container(
-                constraints: const BoxConstraints(minHeight: 72),
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                decoration: BoxDecoration(
-                  border: Border(
-                    bottom: BorderSide(
-                      color: colorScheme.outlineVariant.withValues(
-                        alpha: appTheme.borderOpacity,
-                      ),
-                    ),
-                  ),
-                ),
-                child: Row(
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    SizedBox(
-                      width: 52,
-                      child: Icon(
-                        group.versionCount > 1
-                            ? Icons.folder_copy_outlined
-                            : Icons.folder_outlined,
-                        size: 28,
-                        color: colorScheme.primary,
-                      ),
+                    Text(
+                      group.displayLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.quietTitle,
                     ),
-                    const SizedBox(width: 4),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            group.displayLabel,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.bodyLarge
-                                ?.copyWith(fontWeight: FontWeight.w600),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            '${group.hostname} • ${_formatSnapshotTime(latest.time)}'
-                            '${group.versionCount > 1 ? ' • ${group.versionCount} versions' : ''}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.bodySmall
-                                ?.copyWith(
-                                  color: colorScheme.onSurface.withValues(
-                                    alpha: appTheme.mutedMedium,
-                                  ),
-                                ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (group.versionCount > 1)
-                      _SnapshotActionsButton(
-                        onVersionHistory: () => _openVersionHistory(context),
-                      ),
-                    Icon(
-                      Icons.chevron_right_rounded,
-                      color: colorScheme.onSurface.withValues(
-                        alpha: appTheme.mutedMedium,
-                      ),
+                    const SizedBox(height: 4),
+                    Text(
+                      meta,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.quietBodySm,
                     ),
                   ],
                 ),
               ),
-            ),
+              if (group.versionCount > 1)
+                _SnapshotActionsButton(
+                  onVersionHistory: () => _openVersionHistory(context),
+                ),
+              QuietGlyph('chevron-right', size: 15, color: context.quietFaint),
+            ],
           ),
         ),
       ),
@@ -707,11 +398,11 @@ class _SnapshotActionsButtonState extends State<_SnapshotActionsButton> {
       container: true,
       button: true,
       excludeSemantics: true,
-      label: 'Snapshot actions',
+      label: 'Version actions',
       onTap: _showMenu,
       child: PopupMenuButton<_SnapshotGroupMenuAction>(
         key: _menuKey,
-        tooltip: 'Snapshot actions',
+        tooltip: 'Version actions',
         onSelected: (action) {
           if (action == _SnapshotGroupMenuAction.versionHistory) {
             widget.onVersionHistory();
@@ -720,13 +411,7 @@ class _SnapshotActionsButtonState extends State<_SnapshotActionsButton> {
         itemBuilder: (context) => const [
           PopupMenuItem<_SnapshotGroupMenuAction>(
             value: _SnapshotGroupMenuAction.versionHistory,
-            child: Row(
-              children: [
-                Icon(Icons.compare_arrows_rounded),
-                SizedBox(width: 12),
-                Text('Version history'),
-              ],
-            ),
+            child: Text('Version history'),
           ),
         ],
         icon: const Icon(Icons.more_vert_rounded),
@@ -735,143 +420,31 @@ class _SnapshotActionsButtonState extends State<_SnapshotActionsButton> {
   }
 }
 
-// ignore: unused_element
-class _SnapshotDetailSheet extends StatelessWidget {
-  final RepositoryConfig repository;
-  final SnapshotSummary snapshot;
+class _QuietNotice extends StatelessWidget {
+  const _QuietNotice(this.message, {this.isError = false});
 
-  const _SnapshotDetailSheet({
-    required this.repository,
-    required this.snapshot,
-  });
+  final String message;
+  final bool isError;
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final shortId = snapshot.id.length >= 8
-        ? snapshot.id.substring(0, 8)
-        : snapshot.id;
-
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: Container(
-                width: 42,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: colorScheme.outlineVariant,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-              ),
-            ),
-            const SizedBox(height: 20),
-            Text(
-              'Snapshot $shortId…',
-              style: Theme.of(
-                context,
-              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 16),
-            _DetailRow(label: 'ID', value: snapshot.id),
-            _DetailRow(label: 'Hostname', value: snapshot.hostname),
-            _DetailRow(label: 'User', value: snapshot.username),
-            _DetailRow(label: 'Time', value: snapshot.time.toIso8601String()),
-            if (snapshot.tags.isNotEmpty)
-              _DetailRow(label: 'Tags', value: snapshot.tags.join(', ')),
-            const SizedBox(height: 12),
-            Text(
-              'Paths',
-              style: Theme.of(
-                context,
-              ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 8),
-            ...snapshot.paths.map(
-              (path) => Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Text(path),
-              ),
-            ),
-            const SizedBox(height: 20),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () {
-                      Navigator.of(context).pop();
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => SnapshotBrowserScreen(
-                            snapshotID: snapshot.id,
-                            password: repository.password,
-                            snapshotLabel: shortId,
-                            repository: repository,
-                          ),
-                        ),
-                      );
-                    },
-                    icon: const Icon(Icons.folder_open_rounded),
-                    label: const Text('Browse'),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: () {
-                      Navigator.of(context).pop();
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => RestoreScreen(repository: repository),
-                        ),
-                      );
-                    },
-                    icon: const Icon(Icons.restore_rounded),
-                    label: const Text('Restore'),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
+    return Text(
+      message,
+      style: context.quietBodySm.copyWith(
+        color: isError
+            ? Theme.of(context).colorScheme.error
+            : context.quietMuted,
       ),
     );
   }
 }
 
-class _DetailRow extends StatelessWidget {
-  final String label;
-  final String value;
-
-  const _DetailRow({required this.label, required this.value});
+class _ListEndHairline extends StatelessWidget {
+  const _ListEndHairline();
 
   @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final appTheme = context.appTheme;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: Theme.of(context).textTheme.labelMedium?.copyWith(
-              color: colorScheme.onSurface.withValues(
-                alpha: appTheme.mutedMedium,
-              ),
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(value),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) =>
+      Container(height: 1, color: context.quietHair);
 }
 
 class _SnapshotSkeletonList extends StatelessWidget {
@@ -880,124 +453,45 @@ class _SnapshotSkeletonList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Column(
-      children: List.generate(
-        5,
-        (index) => const Padding(
-          padding: EdgeInsets.only(bottom: 10),
-          child: _SnapshotSkeletonCard(),
-        ),
-      ),
-    );
-  }
-}
-
-class _SnapshotSkeletonCard extends StatelessWidget {
-  const _SnapshotSkeletonCard();
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final appTheme = context.appTheme;
-    return Container(
-      height: 72,
-      decoration: BoxDecoration(
-        border: Border(
-          bottom: BorderSide(
-            color: colorScheme.outlineVariant.withValues(
-              alpha: appTheme.borderOpacity,
-            ),
-          ),
-        ),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 14),
-      child: Row(
-        children: [
+      children: [
+        for (var index = 0; index < 3; index++)
           Container(
-            width: 44,
-            height: 28,
+            constraints: const BoxConstraints(minHeight: 64),
+            padding: const EdgeInsets.symmetric(vertical: 14),
             decoration: BoxDecoration(
-              color: colorScheme.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(8),
+              border: Border(top: BorderSide(color: context.quietHair)),
             ),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  height: 14,
-                  width: double.infinity,
-                  decoration: BoxDecoration(
-                    color: colorScheme.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Container(
-                  height: 12,
-                  width: 180,
-                  decoration: BoxDecoration(
-                    color: colorScheme.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                ),
+                _SnapshotSkeletonBar(width: index.isEven ? 220 : 176),
+                const SizedBox(height: 8),
+                const _SnapshotSkeletonBar(width: 132, height: 10),
               ],
             ),
           ),
-        ],
-      ),
-    );
-  }
-}
-
-class _RepositoryStatusSkeleton extends StatelessWidget {
-  const _RepositoryStatusSkeleton();
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final appTheme = context.appTheme;
-    return Container(
-      height: 82,
-      decoration: BoxDecoration(
-        border: Border.all(
-          color: colorScheme.outlineVariant.withValues(
-            alpha: appTheme.borderOpacity,
-          ),
-        ),
-        borderRadius: BorderRadius.circular(appTheme.cardRadius),
-      ),
-    );
-  }
-}
-
-class _InlineNotice extends StatelessWidget {
-  final String message;
-  final bool isError;
-
-  const _InlineNotice({required this.message, this.isError = false});
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final appTheme = context.appTheme;
-    final foreground = colorScheme.onSurface.withValues(
-      alpha: isError ? 1 : appTheme.mutedHigh,
-    );
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(
-          isError ? Icons.error_outline_rounded : Icons.info_outline_rounded,
-          color: isError ? appTheme.danger : foreground,
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Text(message, style: TextStyle(color: foreground)),
-        ),
+        const _ListEndHairline(),
       ],
+    );
+  }
+}
+
+class _SnapshotSkeletonBar extends StatelessWidget {
+  const _SnapshotSkeletonBar({required this.width, this.height = 12});
+
+  final double width;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        color: context.quietHair,
+        borderRadius: BorderRadius.circular(6),
+      ),
     );
   }
 }

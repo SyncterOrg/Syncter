@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // coverage:ignore-file
-// ignore_for_file: type=lint
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
 // ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
 
 part of 'extract_progress.dart';
@@ -9,6 +9,7 @@ part of 'extract_progress.dart';
 // FreezedGenerator
 // **************************************************************************
 
+// GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 T _$identity<T>(T value) => value;
 
@@ -28,16 +29,21 @@ $ExtractProgressCopyWith<ExtractProgress> get copyWith => _$ExtractProgressCopyW
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is ExtractProgress&&(identical(other.active, active) || other.active == active)&&(identical(other.filesFinished, filesFinished) || other.filesFinished == filesFinished)&&(identical(other.filesTotal, filesTotal) || other.filesTotal == filesTotal)&&(identical(other.bytesWritten, bytesWritten) || other.bytesWritten == bytesWritten)&&(identical(other.bytesTotal, bytesTotal) || other.bytesTotal == bytesTotal)&&(identical(other.currentPath, currentPath) || other.currentPath == currentPath));
+  final _this = this as ExtractProgress;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is ExtractProgress&&(identical(other.active, _this.active) || other.active == _this.active)&&(identical(other.filesFinished, _this.filesFinished) || other.filesFinished == _this.filesFinished)&&(identical(other.filesTotal, _this.filesTotal) || other.filesTotal == _this.filesTotal)&&(identical(other.bytesWritten, _this.bytesWritten) || other.bytesWritten == _this.bytesWritten)&&(identical(other.bytesTotal, _this.bytesTotal) || other.bytesTotal == _this.bytesTotal)&&(identical(other.currentPath, _this.currentPath) || other.currentPath == _this.currentPath));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,active,filesFinished,filesTotal,bytesWritten,bytesTotal,currentPath);
+int get hashCode {
+  final _this = this as ExtractProgress;
+  return Object.hash(runtimeType,_this.active,_this.filesFinished,_this.filesTotal,_this.bytesWritten,_this.bytesTotal,_this.currentPath);
+}
 
 @override
 String toString() {
-  return 'ExtractProgress(active: $active, filesFinished: $filesFinished, filesTotal: $filesTotal, bytesWritten: $bytesWritten, bytesTotal: $bytesTotal, currentPath: $currentPath)';
+  final _this = this as ExtractProgress;
+  return 'ExtractProgress(active: ${_this.active}, filesFinished: ${_this.filesFinished}, filesTotal: ${_this.filesTotal}, bytesWritten: ${_this.bytesWritten}, bytesTotal: ${_this.bytesTotal}, currentPath: ${_this.currentPath})';
 }
 
 
@@ -66,7 +72,7 @@ class _$ExtractProgressCopyWithImpl<$Res>
 /// Create a copy of ExtractProgress
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? active = null,Object? filesFinished = null,Object? filesTotal = null,Object? bytesWritten = null,Object? bytesTotal = null,Object? currentPath = null,}) {
-  return _then(_self.copyWith(
+  return _then(ExtractProgress(
 active: null == active ? _self.active : active // ignore: cast_nullable_to_non_nullable
 as bool,filesFinished: null == filesFinished ? _self.filesFinished : filesFinished // ignore: cast_nullable_to_non_nullable
 as int,filesTotal: null == filesTotal ? _self.filesTotal : filesTotal // ignore: cast_nullable_to_non_nullable
@@ -237,16 +243,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _ExtractProgress&&(identical(other.active, active) || other.active == active)&&(identical(other.filesFinished, filesFinished) || other.filesFinished == filesFinished)&&(identical(other.filesTotal, filesTotal) || other.filesTotal == filesTotal)&&(identical(other.bytesWritten, bytesWritten) || other.bytesWritten == bytesWritten)&&(identical(other.bytesTotal, bytesTotal) || other.bytesTotal == bytesTotal)&&(identical(other.currentPath, currentPath) || other.currentPath == currentPath));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _ExtractProgress&&(identical(other.active, active) || other.active == active)&&(identical(other.filesFinished, filesFinished) || other.filesFinished == filesFinished)&&(identical(other.filesTotal, filesTotal) || other.filesTotal == filesTotal)&&(identical(other.bytesWritten, bytesWritten) || other.bytesWritten == bytesWritten)&&(identical(other.bytesTotal, bytesTotal) || other.bytesTotal == bytesTotal)&&(identical(other.currentPath, currentPath) || other.currentPath == currentPath));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,active,filesFinished,filesTotal,bytesWritten,bytesTotal,currentPath);
+int get hashCode {
+    return Object.hash(runtimeType,active,filesFinished,filesTotal,bytesWritten,bytesTotal,currentPath);
+}
 
 @override
 String toString() {
-  return 'ExtractProgress(active: $active, filesFinished: $filesFinished, filesTotal: $filesTotal, bytesWritten: $bytesWritten, bytesTotal: $bytesTotal, currentPath: $currentPath)';
+    return 'ExtractProgress(active: $active, filesFinished: $filesFinished, filesTotal: $filesTotal, bytesWritten: $bytesWritten, bytesTotal: $bytesTotal, currentPath: $currentPath)';
 }
 
 

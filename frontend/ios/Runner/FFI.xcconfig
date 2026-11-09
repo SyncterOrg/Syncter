@@ -1,0 +1,8 @@
+// Go restic FFI is linked statically on iOS. DynamicLibrary.process() resolves
+// these symbols at runtime. Build both archives with:
+//   ./build_ios_ffi.sh
+FFI_SIM_ARCHIVE = $(SRCROOT)/FFI/librestic_ffi_sim_arm64.a
+FFI_DEVICE_ARCHIVE = $(SRCROOT)/FFI/librestic_ffi_device_arm64.a
+
+OTHER_LDFLAGS[sdk=iphonesimulator*] = $(inherited) -force_load "$(FFI_SIM_ARCHIVE)" -lresolv
+OTHER_LDFLAGS[sdk=iphoneos*] = $(inherited) -force_load "$(FFI_DEVICE_ARCHIVE)" -lresolv

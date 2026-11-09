@@ -19,7 +19,8 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 version: 1.0.0+1
 
 environment:
-  sdk: ^3.10.4
+  sdk: ^3.13.5
+  flutter: ">=3.47.0"
 
 # Dependencies specify other packages that your package needs in order to work.
 # To automatically upgrade your package dependencies to the latest versions
@@ -33,38 +34,42 @@ dependencies:
 
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
-  cupertino_icons: ^1.0.8
-  flutter_riverpod: ^3.0.3
-  riverpod_annotation: ^3.0.3
+  cupertino_icons: ^2.0.0
+  flutter_riverpod: ^3.4.3
+  riverpod_annotation: ^4.0.7
   freezed_annotation: ^3.1.0
-  json_annotation: ^4.9.0
+  json_annotation: ^4.12.0
   ffi: ^2.1.4
-  drift: ^2.29.0
-  sqlite3_flutter_libs: ^0.5.39
-  flutter_secure_storage: ^10.0.0
+  drift: ^2.35.2
+  # Held at the last functional release: 0.6.0+eol is a tombstone telling
+  # users to migrate to package:sqlite3 3.x native assets. That migration is
+  # tracked separately; upgrading the constraint here would break the build.
+  sqlite3_flutter_libs: ^0.5.42
+  flutter_secure_storage: ^11.2.0
   http: ^1.6.0
-  uuid: ^4.5.2
+  uuid: ^4.6.0
   path: ^1.9.0
-  url_launcher: ^6.3.1
-  app_links: ^6.4.0
-  window_manager: ^0.5.0
+  url_launcher: ^6.3.3
+  app_links: ^7.2.2
+  window_manager: ^0.5.2
   crypto: ^3.0.6
-  file_picker: ^8.0.0
-  path_provider: ^2.1.5
-  open_file: ^3.5.10
-  web: ^1.1.1
-  flutter_local_notifications: ^17.2.4
+  file_picker: ^13.1.0
+  path_provider: ^2.1.6
+  open_file: ^4.0.0
+  web: ^1.1.2
+  flutter_local_notifications: ^22.3.2
   flutter_svg: ^2.0.10+1
-
+  cryptography: ^2.9.0
+  passkeys: ^2.23.1
 dev_dependencies:
   flutter_test:
     sdk: flutter
   integration_test:
     sdk: flutter
-  # This pair is the compatibility-table match for Patrol's 4.9 manifest
-  # discovery protocol (CLI 4.7+, framework 4.9+).
-  patrol: 4.9.0
-  patrol_cli: 4.7.0
+  # Appium harnesses (compared in docs/testing-strategy.md).
+  appium_flutter_server: ^0.0.33
+  flutter_driver:
+    sdk: flutter
 
   # The "flutter_lints" package below contains a set of recommended lints to
   # encourage good coding practices. The lint set provided by the package is
@@ -72,25 +77,13 @@ dev_dependencies:
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
-  riverpod_generator: ^3.0.3
-  build_runner: ^2.10.4
-  drift_dev: ^2.29.0
-  custom_lint: ^0.8.1
-  riverpod_lint: ^3.0.3
-  freezed: ^3.2.3
-  json_serializable: ^6.11.2
+  riverpod_generator: ^4.0.9
+  build_runner: ^2.15.1
+  drift_dev: ^2.35.1
+  riverpod_lint: ^3.1.9
+  freezed: ^4.0.1
+  json_serializable: ^6.15.2
   test: ^1.26.3
-
-patrol:
-  app_name: Syncter
-  test_directory: patrol_test
-  emit_test_manifest: true
-  android:
-    package_name: org.syncter.app
-  ios:
-    bundle_id: org.syncter.app
-  macos:
-    bundle_id: org.syncter.app
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
@@ -114,6 +107,9 @@ flutter:
     - assets/brand/syncter-logo.svg
     - assets/brand/syncter-logo.png
     - assets/icons/
+    - assets/icons/ui/
+    - assets/icons/ui-color/
+    - assets/icons/providers/
 
   # Bundled fonts for offline availability across all platforms.
   fonts:

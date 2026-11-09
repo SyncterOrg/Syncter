@@ -10,12 +10,12 @@ part of 'repository.dart';
 // ignore_for_file: type=lint, type=warning
 
 @ProviderFor(ffiRepository)
-const ffiRepositoryProvider = FfiRepositoryProvider._();
+final ffiRepositoryProvider = FfiRepositoryProvider._();
 
 final class FfiRepositoryProvider
     extends $FunctionalProvider<FFIRepository, FFIRepository, FFIRepository>
     with $Provider<FFIRepository> {
-  const FfiRepositoryProvider._()
+  FfiRepositoryProvider._()
     : super(
         from: null,
         argument: null,

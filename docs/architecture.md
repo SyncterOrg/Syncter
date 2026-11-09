@@ -4,7 +4,7 @@ Syncter has three main execution layers.
 
 ## 1. Flutter client
 
-The Flutter app lives under [`frontend/lib/src/`](/frontend/lib/src).
+The Flutter app lives under [`frontend/lib/src/`](../frontend/lib/src).
 
 Key areas:
 
@@ -27,15 +27,15 @@ The Flutter client now keeps most cross-platform branching behind a small set of
 shared coordination layers instead of repeating runtime checks inside each
 screen or controller.
 
-- [`frontend/lib/src/core/platform/app_runtime.dart`](/frontend/lib/src/core/platform/app_runtime.dart):
+- [`frontend/lib/src/core/platform/app_runtime.dart`](../frontend/lib/src/core/platform/app_runtime.dart):
   canonical runtime classification for native, standalone web, and embedded web
-- [`frontend/lib/src/core/platform/repository_capabilities.dart`](/frontend/lib/src/core/platform/repository_capabilities.dart):
+- [`frontend/lib/src/core/platform/repository_capabilities.dart`](../frontend/lib/src/core/platform/repository_capabilities.dart):
   typed capability policy for repository availability, backup UI mode, restore UI mode, and mutation support
-- [`frontend/lib/src/core/ffi/selected_repository_session.dart`](/frontend/lib/src/core/ffi/selected_repository_session.dart):
+- [`frontend/lib/src/core/ffi/selected_repository_session.dart`](../frontend/lib/src/core/ffi/selected_repository_session.dart):
   small application facade for loading the selected or explicit repository, deriving the effective remote, and connecting consistently across UI and background flows
-- [`frontend/lib/src/core/ffi/repository.dart`](/frontend/lib/src/core/ffi/repository.dart):
+- [`frontend/lib/src/core/ffi/repository.dart`](../frontend/lib/src/core/ffi/repository.dart):
   public repository API that stays stable for callers while delegating runtime-specific behavior to transport strategies
-- [`frontend/lib/src/core/ffi/repository_transport.dart`](/frontend/lib/src/core/ffi/repository_transport.dart):
+- [`frontend/lib/src/core/ffi/repository_transport.dart`](../frontend/lib/src/core/ffi/repository_transport.dart):
   internal transport implementations for bridge-backed repositories and embedded-web machine-local repositories, plus bridge-side remote config refresh and restore
 
 This keeps screens such as backup, restore, dashboard, settings, snapshot
@@ -44,12 +44,12 @@ connection contract.
 
 ## 2. Go adapter
 
-The Go code under [`go/`](/go) is the operational core.
+The Go code under [`go/`](../go) is the operational core.
 
 It provides:
 
-- native FFI exports from [`go/cmd/ffi/`](/go/cmd/ffi)
-- browser-safe Wasm entrypoints from [`go/cmd/wasm/`](/go/cmd/wasm)
+- native FFI exports from [`go/cmd/ffi/`](../go/cmd/ffi)
+- browser-safe Wasm entrypoints from [`go/cmd/wasm/`](../go/cmd/wasm)
 - repository and backend abstractions in `go/internal/backend` and `go/internal/adapter`
 
 The adapter currently exposes operations for:
@@ -64,7 +64,7 @@ The adapter currently exposes operations for:
 
 ## 3. Sync server
 
-The server entrypoint is [`go/cmd/server/main.go`](/go/cmd/server/main.go).
+The server entrypoint is [`go/cmd/server/main.go`](../go/cmd/server/main.go).
 
 It is responsible for:
 
@@ -100,10 +100,10 @@ In practice, the runtime affects two separate decisions:
 
 Native builds store Drift data in `syncter.sqlite`. Existing installs are migrated forward from the legacy `restic_client.sqlite` filename on first launch.
 
-Repository metadata is normalized into Drift tables, with legacy secure-storage migration still present in [`repository_config_service.dart`](/frontend/lib/src/features/dashboard/data/repository_config_service.dart).
+Repository metadata is normalized into Drift tables, with legacy secure-storage migration still present in [`repository_config_service.dart`](../frontend/lib/src/features/dashboard/data/repository_config_service.dart).
 
 ## Restic fork workspace
 
-[`restic-fork/`](/restic-fork) is a separate git repository checked out on `expose-internals`.
+[`restic-fork/`](../restic-fork) is a separate git repository checked out on `expose-internals`.
 
 Use it when Syncter needs changes that must live in the restic fork itself. The intended remote target for that fork is `github.com/SyncterOrg/restic`.

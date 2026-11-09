@@ -10,12 +10,12 @@ part of 'connect_controller.dart';
 // ignore_for_file: type=lint, type=warning
 
 @ProviderFor(ConnectController)
-const connectControllerProvider = ConnectControllerProvider._();
+final connectControllerProvider = ConnectControllerProvider._();
 
 final class ConnectControllerProvider
     extends
         $NotifierProvider<ConnectController, AsyncValue<ConnectProgressState>> {
-  const ConnectControllerProvider._()
+  ConnectControllerProvider._()
     : super(
         from: null,
         argument: null,
@@ -44,15 +44,14 @@ final class ConnectControllerProvider
   }
 }
 
-String _$connectControllerHash() => r'64d541902c4c036abe135db26674ae5d7313d1cc';
+String _$connectControllerHash() => r'81e5e6923c8c4f4dc7efa142da680eb78cde2e92';
 
 abstract class _$ConnectController
     extends $Notifier<AsyncValue<ConnectProgressState>> {
   AsyncValue<ConnectProgressState> build();
   @$mustCallSuper
   @override
-  void runBuild() {
-    final created = build();
+  WhenComplete runBuild() {
     final ref =
         this.ref
             as $Ref<
@@ -70,6 +69,6 @@ abstract class _$ConnectController
               Object?,
               Object?
             >;
-    element.handleValue(ref, created);
+    return element.handleCreate(ref, build);
   }
 }

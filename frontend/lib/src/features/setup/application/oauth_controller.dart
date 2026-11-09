@@ -244,8 +244,7 @@ class OAuthController extends _$OAuthController {
     _setProgress(
       OAuthStep.launching,
       title: 'Preparing secure sign-in',
-      detail:
-          'Opening the provider authorization page and setting up the callback.',
+      detail: 'Opening the provider authorization page and setting up the callback.',
     );
 
     try {
@@ -736,8 +735,7 @@ class OAuthController extends _$OAuthController {
     _setProgress(
       OAuthStep.receivingCallback,
       title: 'Authorization received',
-      detail:
-          'Verifying the browser callback and exchanging the authorization code.',
+      detail: 'Verifying the browser callback and exchanging the authorization code.',
     );
     unawaited(_exchangeCode(code, returnedState: returnedState));
   }
@@ -840,8 +838,7 @@ class OAuthController extends _$OAuthController {
         _setProgress(
           OAuthStep.fetchingCloudMetadata,
           title: 'Reading OneDrive details',
-          detail:
-              'Loading drive metadata required to finish the OneDrive connection.',
+          detail: 'Loading drive metadata required to finish the OneDrive connection.',
         );
         final driveInfo = await service.fetchOneDriveInfo(tokens.accessToken);
         _setProgress(
@@ -977,8 +974,7 @@ class OAuthController extends _$OAuthController {
     _setProgress(
       OAuthStep.registeringRemote,
       title: 'Connecting cloud backend',
-      detail:
-          'Writing the cloud remote configuration locally so rclone can use it.',
+      detail: 'Writing the cloud remote configuration locally so rclone can use it.',
     );
 
     final provider = _pendingProvider!;
@@ -1078,10 +1074,8 @@ class OAuthController extends _$OAuthController {
       rcloneConfig: rcloneConfig,
       connectedExistingRepository: true,
       doneTitle: 'Cloud account reconnected',
-      doneDetail:
-          'The cloud account was reconnected. You can continue on the same repository.',
-      savingDetail:
-          'Saving the refreshed cloud credentials locally so reconnect is not needed again after restart.',
+      doneDetail: 'The cloud account was reconnected. You can continue on the same repository.',
+      savingDetail: 'Saving the refreshed cloud credentials locally so reconnect is not needed again after restart.',
       existingRepository: reconnectRepository,
     );
 
@@ -1122,7 +1116,6 @@ class OAuthController extends _$OAuthController {
           repositoryName: repository.name,
           repositoryPath: repository.path,
           repositoryType: repository.type,
-          repositoryPassword: repository.password,
         );
       } catch (e) {
         // ignore: avoid_print
@@ -1341,8 +1334,7 @@ class OAuthController extends _$OAuthController {
     required String doneTitle,
     required String doneDetail,
     RepositoryConfig? existingRepository,
-    String savingDetail =
-        'Storing the repository configuration locally so it is available on restart.',
+    String savingDetail = 'Storing the repository configuration locally so it is available on restart.',
   }) async {
     _setProgress(
       OAuthStep.savingRepository,

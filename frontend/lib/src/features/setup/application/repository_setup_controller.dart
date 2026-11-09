@@ -443,7 +443,6 @@ class RepositorySetupController extends _$RepositorySetupController {
           repositoryName: repository.name,
           repositoryPath: repository.path,
           repositoryType: repository.type,
-          repositoryPassword: repository.password,
         );
       } catch (e) {
         debugPrint(

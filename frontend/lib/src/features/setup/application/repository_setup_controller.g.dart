@@ -10,7 +10,7 @@ part of 'repository_setup_controller.dart';
 // ignore_for_file: type=lint, type=warning
 
 @ProviderFor(RepositorySetupController)
-const repositorySetupControllerProvider = RepositorySetupControllerProvider._();
+final repositorySetupControllerProvider = RepositorySetupControllerProvider._();
 
 final class RepositorySetupControllerProvider
     extends
@@ -18,7 +18,7 @@ final class RepositorySetupControllerProvider
           RepositorySetupController,
           AsyncValue<RepoSetupProgressState>
         > {
-  const RepositorySetupControllerProvider._()
+  RepositorySetupControllerProvider._()
     : super(
         from: null,
         argument: null,
@@ -48,15 +48,14 @@ final class RepositorySetupControllerProvider
 }
 
 String _$repositorySetupControllerHash() =>
-    r'9260603cffc51217f34352cdd0b023bba3e62be6';
+    r'5edf97e49f176eebea69147e84a8718873c71334';
 
 abstract class _$RepositorySetupController
     extends $Notifier<AsyncValue<RepoSetupProgressState>> {
   AsyncValue<RepoSetupProgressState> build();
   @$mustCallSuper
   @override
-  void runBuild() {
-    final created = build();
+  WhenComplete runBuild() {
     final ref =
         this.ref
             as $Ref<
@@ -74,6 +73,6 @@ abstract class _$RepositorySetupController
               Object?,
               Object?
             >;
-    element.handleValue(ref, created);
+    return element.handleCreate(ref, build);
   }
 }

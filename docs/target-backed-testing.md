@@ -5,9 +5,13 @@ Syncter has two complementary test layers:
 - `go/tests/integration` talks to real storage servers started by Docker
   (MinIO/S3, OpenSSH/SFTP, Samba/SMB, WebDAV and rest-server) and to the
   real HTTP sync server.
-- `frontend/patrol_test` drives the actual Flutter application on Android.
-  The same user journey is exposed through `frontend/integration_test` for
-  web, Linux, Android, iOS, macOS and Windows entry points.
+- `frontend/integration_test` drives the actual Flutter application through
+  Flutter's native `integration_test` runner (Android, iOS, web, macOS, Linux,
+  Windows). The portable smoke journey is `integration_test/smoke_test.dart`;
+  server-backed journeys use the platform entry points.
+  Appium cross-check harnesses live in the same directory
+  (`appium_test.dart`, `appium_legacy_test.dart`, `appium_mac_test.dart`) and are
+  compared in `docs/testing-strategy.md`.
 
 The default OAuth path is deterministic but still HTTP-realistic. The
 `go/tests/oauthmock` server renders a consent page, performs a browser-style

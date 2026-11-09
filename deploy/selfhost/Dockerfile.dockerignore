@@ -1,0 +1,13 @@
+# Dockerfile-specific ignore file for deploy/selfhost/Dockerfile.
+#
+# The build context is the repository root, but the server image only needs the
+# Go module and the restic fork. In particular this prevents deploy/selfhost/.env,
+# backups/, data/, and secrets/ from ever being sent to the Docker daemon.
+#
+# If the builder does not support <Dockerfile>.dockerignore, the repository-root
+# .dockerignore still applies; do not remove this file.
+*
+!go/
+!go/**
+!restic-fork/
+!restic-fork/**

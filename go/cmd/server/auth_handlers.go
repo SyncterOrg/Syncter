@@ -78,7 +78,7 @@ func (s *SyncServer) handleSignup(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Log action
-	s.logAction(user.ID, r.RemoteAddr, "signup", "User registered")
+	s.logAction(user.ID, accountClientIP(r), "signup", "User registered")
 
 	resp := AuthResponse{
 		Token:     token,
@@ -98,7 +98,7 @@ func (s *SyncServer) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Rate limiting
-	if !s.checkRateLimit(r.RemoteAddr) {
+	if !s.checkRateLimit(accountClientIP(r)) {
 		http.Error(w, `{"error":"Too many requests"}`, http.StatusTooManyRequests)
 		return
 	}
@@ -122,6 +122,30 @@ func (s *SyncServer) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Optional MFA: never enforced at signup, but required at login when the
+	// account has enabled a method. Return a challenge instead of a token.
+	factor, err := s.accountLoadMFAFactor(user.ID)
+	if err != nil {
+		http.Error(w, `{"error":"Internal server error"}`, http.StatusInternalServerError)
+		return
+	}
+	if factor.enabled() {
+		methods := s.accountMFAMethods(user.ID, factor)
+		challengeToken, err := s.accountCreateMFAChallenge(&user, methods)
+		if err != nil {
+			http.Error(w, `{"error":"Failed to create MFA challenge"}`, http.StatusInternalServerError)
+			return
+		}
+		s.logAction(user.ID, accountClientIP(r), "mfa_challenge", "Password verified; MFA challenge issued")
+		accountWriteJSON(w, http.StatusOK, mfaChallengeResponse{
+			MFARequired:    true,
+			ChallengeToken: challengeToken,
+			Methods:        methods,
+			ExpiresIn:      int(mfaChallengeTTL.Seconds()),
+		})
+		return
+	}
+
 	// Generate token
 	token, err := s.generateToken(&user)
 	if err != nil {
@@ -134,7 +158,7 @@ func (s *SyncServer) handleLogin(w http.ResponseWriter, r *http.Request) {
 	s.db.Model(&user).Update("last_sync_at", now)
 
 	// Log action
-	s.logAction(user.ID, r.RemoteAddr, "login", "User logged in")
+	s.logAction(user.ID, accountClientIP(r), "login", "User logged in")
 
 	resp := AuthResponse{
 		Token:     token,

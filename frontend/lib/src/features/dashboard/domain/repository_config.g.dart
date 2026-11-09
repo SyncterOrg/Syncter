@@ -24,7 +24,6 @@ Map<String, dynamic> _$RepositoryConfigToJson(_RepositoryConfig instance) =>
       'id': instance.id,
       'name': instance.name,
       'path': instance.path,
-      'password': instance.password,
       'rcloneConfig': instance.rcloneConfig,
       'type': instance.type,
       'remoteName': instance.remoteName,

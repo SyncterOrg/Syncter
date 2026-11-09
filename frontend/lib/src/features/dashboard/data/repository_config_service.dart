@@ -6,6 +6,9 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/platform/local_repository_cleanup.dart';
+import '../../../core/vault/vault_models.dart';
+import '../../../core/vault/vault_providers.dart';
+import '../../../core/vault/vault_service.dart';
 import '../domain/repository_config.dart';
 
 part 'repository_config_service.g.dart';
@@ -15,23 +18,80 @@ RepositoryConfigService repositoryConfigService(Ref ref) {
   return RepositoryConfigService(
     ref.watch(appDatabaseProvider),
     const FlutterSecureStorage(),
+    ref.watch(vaultServiceProvider),
   );
 }
 
+/// Loads and saves repository metadata.
+///
+/// Restic backup keys are never persisted to SQLite. They live in the local
+/// [VaultService], keyed by repository id; the legacy `repositories.password`
+/// column is always written as an empty string. Rows written by older builds
+/// are migrated into the vault when they are read (or by
+/// [migrateLegacyPasswords]).
 class RepositoryConfigService {
   final AppDatabase _database;
   final FlutterSecureStorage _storage;
+  final VaultService _vault;
   static const _key = 'syncter_repositories';
   static const _legacyKey = 'restic_repositories';
   static const _selectedRepositoryKey = 'selected_repository_id';
   Future<void>? _migrationFuture;
+  VaultException? _lastVaultError;
 
-  RepositoryConfigService(this._database, this._storage);
+  RepositoryConfigService(this._database, this._storage, this._vault);
+
+  /// The vault failure from the most recent [getRepositories] call, if any.
+  ///
+  /// Reads degrade to empty passwords while the vault is locked. Callers that
+  /// need to distinguish "no key configured" from "vault locked" can inspect
+  /// this value. Writes throw instead of silently dropping a backup key.
+  VaultException? get lastVaultError => _lastVaultError;
 
   Future<List<RepositoryConfig>> getRepositories() async {
-    await _ensureMigrated();
+    _lastVaultError = null;
+    if (_vault.isUnlocked) {
+      await _ensureMigrated();
+    } else {
+      _lastVaultError = _vaultUnavailableError();
+    }
+
     final rows = await _database.select(_database.repositories).get();
-    return rows.map(_mapRepositoryRow).toList();
+    if (!_vault.isUnlocked) {
+      _lastVaultError ??= _vaultUnavailableError();
+      return rows.map((row) => _mapRepositoryRow(row, '')).toList();
+    }
+
+    final repositories = <RepositoryConfig>[];
+    for (final row in rows) {
+      repositories.add(_mapRepositoryRow(row, await _resolvePassword(row)));
+    }
+    return repositories;
+  }
+
+  /// Moves every plaintext password left in the repository table into the
+  /// vault and clears the column.
+  ///
+  /// Migration is idempotent and applied one row at a time: the key is written
+  /// to the vault first, then the single row is cleared. If the process stops
+  /// between the two steps, the stale plaintext remains and the next run
+  /// migrates it again. If the vault already holds a key for a row, the vault
+  /// value wins and the stale plaintext is only cleared.
+  ///
+  /// Returns the number of rows that contained a plaintext password.
+  Future<int> migrateLegacyPasswords() async {
+    _requireVaultUnlocked();
+    final rows = await (_database.select(
+      _database.repositories,
+    )..where((table) => table.password.isNotValue(''))).get();
+
+    for (final row in rows) {
+      if (_vault.backupKey(row.id) == null) {
+        await _vault.setBackupKey(row.id, row.password);
+      }
+      await _clearPersistedPassword(row.id);
+    }
+    return rows.length;
   }
 
   Future<void> addRepository(RepositoryConfig repo) async {
@@ -42,6 +102,9 @@ class RepositoryConfigService {
   }
 
   Future<void> removeRepository(String id) async {
+    // Check before deleting the on-disk backup folder: a locked vault would
+    // otherwise destroy the data and then fail to update the row.
+    _requireVaultUnlocked();
     final current = await getRepositories();
     final repo = current.firstWhere(
       (r) => r.id == id,
@@ -53,6 +116,9 @@ class RepositoryConfigService {
     }
     final updated = current.where((r) => r.id != id).toList();
     await _save(updated);
+    if (_vault.backupKey(id) != null) {
+      await _vault.removeBackupKey(id);
+    }
     await _ensureSelectedRepositoryId(updated);
   }
 
@@ -122,16 +188,31 @@ class RepositoryConfigService {
   }
 
   Future<void> _save(List<RepositoryConfig> repos) async {
+    // Refuse metadata writes while locked: the caller could otherwise persist
+    // a config whose key was loaded as empty, losing access to the backup.
+    if (repos.isNotEmpty) {
+      _requireVaultUnlocked();
+    }
+
+    final companions = <RepositoriesCompanion>[];
+    for (final repo in repos) {
+      final password = repo.password;
+      if (password.isNotEmpty && _vault.backupKey(repo.id) != password) {
+        await _vault.setBackupKey(repo.id, password);
+      }
+      companions.add(_mapRepositoryToCompanion(repo));
+    }
+
     await _database.transaction(() async {
       await _database.delete(_database.repositories).go();
-      if (repos.isEmpty) {
+      if (companions.isEmpty) {
         return;
       }
 
       await _database.batch((batch) {
         batch.insertAll(
           _database.repositories,
-          repos.map(_mapRepositoryToCompanion).toList(),
+          companions,
           mode: drift.InsertMode.insertOrReplace,
         );
       });
@@ -242,8 +323,27 @@ class RepositoryConfigService {
     await _writePreference(_selectedRepositoryKey, selected);
   }
 
-  Future<void> _ensureMigrated() {
-    return _migrationFuture ??= _migrateLegacyStorage();
+  Future<void> _ensureMigrated() async {
+    if (!_vault.isUnlocked) {
+      _lastVaultError = _vaultUnavailableError();
+      return;
+    }
+
+    final pending = _migrationFuture;
+    if (pending != null) {
+      return pending;
+    }
+
+    final future = _migrateLegacyStorage();
+    _migrationFuture = future;
+    try {
+      await future;
+    } catch (_) {
+      if (identical(_migrationFuture, future)) {
+        _migrationFuture = null;
+      }
+      rethrow;
+    }
   }
 
   Future<void> _migrateLegacyStorage() async {
@@ -255,20 +355,24 @@ class RepositoryConfigService {
           await _storage.read(key: _key) ??
           await _storage.read(key: _legacyKey);
       if (jsonStr != null && jsonStr.trim().isNotEmpty) {
+        List<RepositoryConfig>? normalized;
         try {
           final List<dynamic> list = jsonDecode(jsonStr) as List<dynamic>;
           final decoded = list
               .map((entry) => RepositoryConfig.fromJson(entry))
               .toList();
-          final normalized = _normalizeRepositories(decoded);
-          if (normalized.isNotEmpty) {
-            await _save(normalized);
-          }
-          await _storage.delete(key: _key);
-          await _storage.delete(key: _legacyKey);
+          normalized = _normalizeRepositories(decoded);
         } catch (_) {
           // Ignore malformed legacy payloads and continue with a clean DB.
         }
+
+        if (normalized != null && normalized.isNotEmpty) {
+          // Let vault/DB failures propagate: deleting the only copy of these
+          // keys after a failed write would lose access to the backups.
+          await _save(normalized);
+        }
+        await _storage.delete(key: _key);
+        await _storage.delete(key: _legacyKey);
       }
     }
 
@@ -280,6 +384,49 @@ class RepositoryConfigService {
         await _storage.delete(key: _selectedRepositoryKey);
       }
     }
+  }
+
+  Future<String> _resolvePassword(Repository row) async {
+    final storedKey = _vault.backupKey(row.id);
+    if (storedKey != null) {
+      // The vault is authoritative. Drop any stale plaintext copy left behind
+      // by an older build.
+      if (row.password.isNotEmpty) {
+        await _clearPersistedPassword(row.id);
+      }
+      return storedKey;
+    }
+
+    if (row.password.isEmpty) {
+      return '';
+    }
+
+    // Legacy row: move the key into the vault before clearing the column.
+    await _vault.setBackupKey(row.id, row.password);
+    await _clearPersistedPassword(row.id);
+    return row.password;
+  }
+
+  Future<void> _clearPersistedPassword(String repositoryId) {
+    return (_database.update(_database.repositories)
+          ..where((table) => table.id.equals(repositoryId)))
+        .write(const RepositoriesCompanion(password: drift.Value('')));
+  }
+
+  void _requireVaultUnlocked() {
+    if (_vault.isUnlocked) {
+      return;
+    }
+    throw _vaultUnavailableError();
+  }
+
+  VaultException _vaultUnavailableError() {
+    return VaultException(
+      'Unlock your vault before accessing backup keys.',
+      code: _vault.status == VaultStatus.uninitialized
+          ? 'vault_uninitialized'
+          : 'vault_locked',
+    );
   }
 
   Future<String?> _readPreference(String key) async {
@@ -303,12 +450,12 @@ class RepositoryConfigService {
     )..where((table) => table.key.equals(key))).go();
   }
 
-  RepositoryConfig _mapRepositoryRow(Repository row) {
+  RepositoryConfig _mapRepositoryRow(Repository row, String password) {
     return RepositoryConfig(
       id: row.id,
       name: row.name,
       path: row.path,
-      password: row.password,
+      password: password,
       rcloneConfig: row.rcloneConfig,
       type: row.type,
       remoteName: row.remoteName,
@@ -322,7 +469,8 @@ class RepositoryConfigService {
       id: repo.id,
       name: repo.name,
       path: repo.path,
-      password: repo.password,
+      // The restic key is stored in the vault under the repository id.
+      password: '',
       rcloneConfig: drift.Value(repo.rcloneConfig),
       type: drift.Value(repo.type),
       remoteName: drift.Value(repo.remoteName),
@@ -331,3 +479,10 @@ class RepositoryConfigService {
     );
   }
 }
+
+/// Generates a random 256-bit restic repository key for a new backup.
+///
+/// Call sites use this seam instead of rolling their own random source, so the
+/// vault can own generation once its key API is available on every platform.
+String generateRepositoryBackupKey(VaultService vault) =>
+    vault.generateBackupKey();

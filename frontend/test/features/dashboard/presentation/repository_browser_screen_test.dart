@@ -53,8 +53,7 @@ void main() {
 
       expect(find.text('Repositories'), findsOneWidget);
       expect(find.text(repository.name), findsOneWidget);
-      expect(find.text(repository.path), findsOneWidget);
-      expect(find.text('2 snapshots'), findsOneWidget);
+      expect(find.textContaining('2 versions'), findsOneWidget);
       expect(find.text('Active'), findsNothing);
       expect(find.text('Selected'), findsNothing);
       expect(find.text('Open'), findsNothing);
@@ -92,9 +91,8 @@ void main() {
     ];
     final container = ProviderContainer(
       overrides: [
-        repositorySnapshotsProvider(
-          repository,
-        ).overrideWith((ref) async => snapshots),
+        repositorySnapshotsProvider(repository)
+            .overrideWith((ref) async => snapshots),
         repositoryStatsProvider(repository).overrideWith((ref) async => stats),
       ],
     );
@@ -109,16 +107,16 @@ void main() {
       );
 
       expect(find.text(repository.name), findsOneWidget);
-      expect(find.text(repository.path), findsOneWidget);
+      expect(find.textContaining(repository.path), findsOneWidget);
       expect(find.text('36%'), findsOneWidget);
       expect(find.text('4.0 GB'), findsOneWidget);
-      expect(find.text('Snapshots'), findsOneWidget);
+      expect(find.text('Versions'), findsOneWidget);
       expect(find.text('/home/alex/Documents'), findsOneWidget);
-      expect(find.textContaining('2 versions'), findsOneWidget);
+      expect(find.textContaining('2 versions'), findsWidgets);
       final snapshotActions = tester.getSemantics(
-        find.byTooltip('Snapshot actions'),
+        find.byTooltip('Version actions'),
       );
-      expect(snapshotActions.label, contains('Snapshot actions'));
+      expect(snapshotActions.label, contains('Version actions'));
       expect(
         snapshotActions.getSemanticsData().hasAction(SemanticsAction.tap),
         isTrue,
@@ -135,9 +133,8 @@ void main() {
     final semantics = tester.ensureSemantics();
     final container = ProviderContainer(
       overrides: [
-        repositorySnapshotsProvider(
-          repository,
-        ).overrideWith((ref) async => const []),
+        repositorySnapshotsProvider(repository)
+            .overrideWith((ref) async => const []),
         repositoryStatsProvider(repository).overrideWith(
           (ref) async => stats.copyWith(compressionSpaceSaving: 0),
         ),

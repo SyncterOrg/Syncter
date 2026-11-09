@@ -10,7 +10,7 @@ part of 'repository_config_service.dart';
 // ignore_for_file: type=lint, type=warning
 
 @ProviderFor(repositoryConfigService)
-const repositoryConfigServiceProvider = RepositoryConfigServiceProvider._();
+final repositoryConfigServiceProvider = RepositoryConfigServiceProvider._();
 
 final class RepositoryConfigServiceProvider
     extends
@@ -20,7 +20,7 @@ final class RepositoryConfigServiceProvider
           RepositoryConfigService
         >
     with $Provider<RepositoryConfigService> {
-  const RepositoryConfigServiceProvider._()
+  RepositoryConfigServiceProvider._()
     : super(
         from: null,
         argument: null,
@@ -55,4 +55,4 @@ final class RepositoryConfigServiceProvider
 }
 
 String _$repositoryConfigServiceHash() =>
-    r'b5df32fa2d747c7cf5408604e667c2b32661009a';
+    r'cfdd5e647c6463992e748bc86783749e749d43b7';

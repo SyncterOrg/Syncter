@@ -1,0 +1,102 @@
+# Minimal values for the Syncter self-host chart.
+#
+# SECURITY: do not commit real secrets here. Use --set-file/--set at install
+# time or, preferably, create a Secret yourself and set secrets.existingSecret.
+#
+# The recovery KMS is IN-PROCESS in this deployment. There is no separate
+# recovery-kms Deployment/StatefulSet and no Syncter Cloud endpoint.
+
+nameOverride: ""
+fullnameOverride: ""
+
+# SQLite + one in-process KMS = exactly one writer. Do not scale this up.
+replicaCount: 1
+
+image:
+  repository: syncter-server
+  tag: selfhost
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+podAnnotations: {}
+podLabels: {}
+
+service:
+  type: ClusterIP
+  port: 80
+
+persistence:
+  enabled: true
+  # Use a StorageClass that gives ReadWriteOnce block/file storage.
+  storageClassName: ""
+  accessModes:
+    - ReadWriteOnce
+  size: 10Gi
+
+resources: {}
+  # requests:
+  #   cpu: 100m
+  #   memory: 256Mi
+  # limits:
+  #   memory: 1Gi
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+# Non-secret configuration rendered into a ConfigMap.
+config:
+  APP_ENV: production
+  PORT: "8080"
+  DB_PATH: /data/sync.db
+  SYNC_SERVER_PUBLIC_URL: https://sync.example.com
+  TRUST_PROXY: "true"
+  INSTANCE_NAME: Syncter Self-Host
+
+  SMTP_HOST: smtp.example.com
+  SMTP_PORT: "587"
+  SMTP_USER: ""
+  SMTP_TLS: starttls
+  SMTP_FROM: "Syncter <noreply@example.com>"
+
+  RECOVERY_DELAY_DEFAULT_HOURS: "24"
+  RECOVERY_DELAY_MIN_HOURS: "12"
+  RECOVERY_DELAY_MAX_HOURS: "72"
+
+  # In-process KMS. The current server consumes the inline private key in the
+  # Secret. RECOVERY_KMS_KEY_FILE is reserved for a future HSM/TPM provider.
+  RECOVERY_KMS_KEY_FILE: ""
+
+  # Social login (authentication only). Leave blank to disable a provider.
+  GOOGLE_CLIENT_ID: ""
+  GOOGLE_CLIENT_SECRET: ""
+  APPLE_CLIENT_ID: ""
+  APPLE_CLIENT_SECRET: ""
+  MICROSOFT_CLIENT_ID: ""
+  MICROSOFT_CLIENT_SECRET: ""
+  MICROSOFT_TENANT: common
+  GITHUB_CLIENT_ID: ""
+  GITHUB_CLIENT_SECRET: ""
+  SOCIAL_REDIRECT_URIS: ""
+  SOCIAL_CALLBACK_BASE_URL: ""
+
+  # Server-managed destination OAuth (backup connections, not sign-in).
+  ONEDRIVE_CLIENT_ID: ""
+  ONEDRIVE_CLIENT_SECRET: ""
+  DROPBOX_CLIENT_ID: ""
+  DROPBOX_CLIENT_SECRET: ""
+
+secrets:
+  # Preferred: name of a pre-created Secret with keys:
+  #   JWT_SECRET, DATA_ENCRYPTION_KEY, SMTP_PASS,
+  #   RECOVERY_KMS_PRIVATE_KEY_B64
+  # When set, the chart does not create a Secret.
+  existingSecret: ""
+
+  # Used only when existingSecret is empty.
+  create: true
+  jwtSecret: ""
+  dataEncryptionKey: ""
+  smtpPassword: ""
+  # DEV/SMALL-INSTALL ONLY. Prefer RECOVERY_KMS_KEY_FILE or an HSM.
+  recoveryKmsPrivateKeyB64: ""

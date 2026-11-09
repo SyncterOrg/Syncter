@@ -12,6 +12,10 @@ import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/platform/extracted_file_actions.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/transfer_formatters.dart';
+import '../../../core/utils/user_facing_errors.dart';
+import '../../../core/widgets/accessible_modal.dart';
+import '../../../core/widgets/app_icons.dart';
+import '../../../core/widgets/quiet_ui.dart';
 import '../../dashboard/application/snapshot_version_controller.dart';
 import '../../dashboard/data/repository_metadata_cache_service.dart';
 import '../../dashboard/domain/extract_progress.dart';
@@ -33,7 +37,7 @@ void _snapshotBrowserLog(String message) {
 class SnapshotBrowserScreen extends ConsumerStatefulWidget {
   final String snapshotID;
   final String password;
-  final String snapshotLabel; // short human-readable id for the AppBar
+  final String snapshotLabel; // short human-readable id for the header
   final RepositoryConfig repository;
 
   const SnapshotBrowserScreen({
@@ -79,6 +83,9 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
   SnapshotBrowserSortOption _sortOption = SnapshotBrowserSortOption.nameAsc;
 
   String get _currentPath => _pathStack.last;
+
+  String get _selectedFileCountLabel =>
+      '${_selectedPaths.length} file${_selectedPaths.length == 1 ? '' : 's'}';
 
   @override
   void initState() {
@@ -486,11 +493,29 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       if (!mounted) {
         return const <Map<String, dynamic>>[];
       }
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Failed to open folder: $error')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            uiErrorMessage(
+              error,
+              fallback: 'Could not open that folder. Try again.',
+            ),
+          ),
+          action: SnackBarAction(
+            label: 'Retry',
+            onPressed: () => _retryDirectoryLoad(next),
+          ),
+        ),
+      );
       return const <Map<String, dynamic>>[];
     });
+  }
+
+  void _retryDirectoryLoad(String path) {
+    _loadDirectory(
+      path,
+      forceRefresh: true,
+    ).catchError((_) => const <Map<String, dynamic>>[]);
   }
 
   void _jumpToPath(String path) {
@@ -516,18 +541,16 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
           ..addAll(nextStack);
       });
     }
-    _loadDirectory(
-      normalizedPath,
-    ).catchError((_) => const <Map<String, dynamic>>[]);
+    _loadDirectory(normalizedPath)
+        .catchError((_) => const <Map<String, dynamic>>[]);
   }
 
   bool _onPop() {
     if (_pathStack.length > 1) {
       final parentPath = _pathStack[_pathStack.length - 2];
       setState(() => _pathStack.removeLast());
-      _loadDirectory(
-        parentPath,
-      ).catchError((_) => const <Map<String, dynamic>>[]);
+      _loadDirectory(parentPath)
+          .catchError((_) => const <Map<String, dynamic>>[]);
       return false;
     }
     return true;
@@ -588,16 +611,46 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         final errorMessage = await openExtractedFile(localPath);
         if (errorMessage != null && mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Cannot open file: $errorMessage')),
+            SnackBar(
+              content: Text(
+                uiErrorMessage(
+                  Exception(errorMessage),
+                  fallback: 'The file was extracted, but this device could not open it.',
+                ),
+              ),
+              action: SnackBarAction(
+                label: 'Retry',
+                onPressed: () {
+                  if (mounted) {
+                    _openFile(name, fullPath, entry);
+                  }
+                },
+              ),
+            ),
           );
         }
       }
     } on Exception catch (error) {
       dismissDialog();
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Failed to extract file: $error')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            uiErrorMessage(
+              error,
+              fallback: 'Could not extract that file. Check the connection and try again.',
+            ),
+          ),
+          action: SnackBarAction(
+            label: 'Retry',
+            onPressed: () {
+              if (mounted) {
+                _openFile(name, fullPath, entry);
+              }
+            },
+          ),
+        ),
+      );
     } finally {
       ref.read(extractProgressControllerProvider.notifier).stopPolling();
       if (mounted) {
@@ -695,7 +748,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
           return AlertDialog(
             title: const Text('Reconnect Cloud Account'),
             content: Text(
-              'Cloud access for this repository has expired. Reconnect the account to keep browsing this snapshot without leaving the current screen.',
+              'Cloud access for this backup has expired. Reconnect the account to keep browsing this version without leaving the current screen.',
             ),
             actions: [
               TextButton(
@@ -790,24 +843,23 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     return _loadingPaths.contains(_cacheKey(path));
   }
 
-  Widget _buildCurrentDirectoryBody(ColorScheme cs, ThemeData theme) {
+  Widget _buildCurrentDirectoryBody() {
     final currentKey = _cacheKey(_currentPath);
     final loadedEntries = _getLoadedEntries(currentKey);
     if (loadedEntries != null) {
-      return _buildDirectoryContent(loadedEntries, cs, theme);
+      return _buildDirectoryContent(loadedEntries);
     }
 
     final error = _loadErrors[currentKey];
     if (error != null) {
-      return _buildDirectoryError(error, cs, theme);
+      return _buildDirectoryError(error);
     }
 
     if (!_isPathLoading(_currentPath)) {
-      _loadDirectory(
-        _currentPath,
-      ).catchError((_) => const <Map<String, dynamic>>[]);
+      _loadDirectory(_currentPath)
+          .catchError((_) => const <Map<String, dynamic>>[]);
     }
-    return _buildDirectorySkeleton(cs);
+    return _buildDirectorySkeleton();
   }
 
   void _retryCurrentPath() {
@@ -834,10 +886,12 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     });
   }
 
-  void _enterSelectMode(String fullPath) {
+  void _enterSelectMode([String? fullPath]) {
     setState(() {
       _selectMode = true;
-      _selectedPaths.add(fullPath);
+      if (fullPath != null) {
+        _selectedPaths.add(fullPath);
+      }
     });
   }
 
@@ -865,9 +919,8 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
 
   Future<void> _extractSelected() async {
     if (_selectedPaths.isEmpty) return;
-    final extractSupport = RepositoryCapabilities.operationsFor(
-      _repository,
-    ).multiExtract;
+    final extractSupport = RepositoryCapabilities.operationsFor(_repository)
+        .multiExtract;
     if (!extractSupport.isAvailable) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -907,8 +960,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            openError ??
-                'Prepared download for ${_selectedPaths.length} file(s)',
+            openError ?? 'Prepared download for $_selectedFileCountLabel',
           ),
         ),
       );
@@ -917,9 +969,24 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       }
     } on Exception catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Extract failed: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            uiErrorMessage(
+              e,
+              fallback: 'Could not prepare the download. Check the connection and try again.',
+            ),
+          ),
+          action: SnackBarAction(
+            label: 'Retry',
+            onPressed: () {
+              if (mounted && !_extractingSelection) {
+                _extractSelected();
+              }
+            },
+          ),
+        ),
+      );
     } finally {
       progressController.stopPolling();
       if (mounted) setState(() => _extractingSelection = false);
@@ -927,24 +994,39 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
   }
 
   Future<void> _showImagePreview(String localPath, String name) async {
-    final cs = Theme.of(context).colorScheme;
     await showDialog<void>(
       context: context,
-      builder: (_) => Dialog(
-        backgroundColor: cs.surface,
+      builder: (dialogContext) => Dialog(
+        backgroundColor: Theme.of(dialogContext).colorScheme.surface,
         insetPadding: const EdgeInsets.all(12),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            AppBar(
-              title: Text(
-                name,
-                style: const TextStyle(fontSize: 14),
-                overflow: TextOverflow.ellipsis,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 8, 0),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.quietBodySm.copyWith(
+                        color: context.quietInk,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Close',
+                    icon: Icon(
+                      Icons.close_rounded,
+                      size: 18,
+                      color: context.quietMuted,
+                    ),
+                    onPressed: () => Navigator.of(dialogContext).maybePop(),
+                  ),
+                ],
               ),
-              backgroundColor: Colors.transparent,
-              foregroundColor: cs.onSurface,
-              elevation: 0,
             ),
             Flexible(
               child: InteractiveViewer(
@@ -993,24 +1075,6 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     return Icons.insert_drive_file_rounded;
   }
 
-  Color _colorFor(
-    Map<String, dynamic> entry,
-    ColorScheme cs,
-    AppThemeTokens appTheme,
-  ) {
-    final type = entry['type'] as String? ?? '';
-    if (type == 'dir') return cs.primary;
-    final name = entry['name'] as String? ?? '';
-    if (!name.contains('.')) return cs.onSurface;
-    final ext = name.split('.').last.toLowerCase();
-    if (_isImage(ext)) return appTheme.success;
-    if (const {'mp4', 'mov', 'mkv', 'avi', 'webm'}.contains(ext)) {
-      return cs.tertiary;
-    }
-    if (const {'pdf'}.contains(ext)) return appTheme.danger;
-    return cs.onSurface.withValues(alpha: 0.7);
-  }
-
   String _fmtSize(dynamic raw) {
     final bytes = (raw as num?)?.toInt() ?? 0;
     if (bytes < 1024) return '${bytes}B';
@@ -1019,6 +1083,25 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       return '${(bytes / (1024 * 1024)).toStringAsFixed(1)}MB';
     }
     return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)}GB';
+  }
+
+  String? _fmtEntryDate(Map<String, dynamic> entry) {
+    final raw = entry['mtime'];
+    if (raw is! String || raw.trim().isEmpty) return null;
+    final parsed = DateTime.tryParse(raw)?.toLocal();
+    if (parsed == null) return null;
+    return '${parsed.year}-${parsed.month.toString().padLeft(2, '0')}-'
+        '${parsed.day.toString().padLeft(2, '0')}';
+  }
+
+  String _entrySubtitle(Map<String, dynamic> entry) {
+    final type = entry['type'] as String? ?? 'file';
+    final date = _fmtEntryDate(entry);
+    if (type == 'dir') {
+      return date == null ? 'Folder' : 'Folder · $date';
+    }
+    final size = _fmtSize(entry['size']);
+    return date == null ? size : '$size · $date';
   }
 
   int _entrySize(Map<String, dynamic> entry) {
@@ -1065,30 +1148,22 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     }
   }
 
-  Widget _buildViewSwitcher(ColorScheme cs) {
-    return Container(
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.35)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final type in SnapshotBrowserViewType.values)
-            _ViewToggleButton(
-              label: _viewLabel(type),
-              icon: switch (type) {
-                SnapshotBrowserViewType.list => Icons.view_agenda_rounded,
-                SnapshotBrowserViewType.compact => Icons.reorder_rounded,
-                SnapshotBrowserViewType.grid => Icons.grid_view_rounded,
-              },
-              selected: _viewType == type,
-              onTap: () => setState(() => _viewType = type),
-            ),
-        ],
-      ),
+  Widget _buildViewSwitcher() {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final type in SnapshotBrowserViewType.values)
+          _ViewToggleButton(
+            label: _viewLabel(type),
+            icon: switch (type) {
+              SnapshotBrowserViewType.list => Icons.view_agenda_rounded,
+              SnapshotBrowserViewType.compact => Icons.reorder_rounded,
+              SnapshotBrowserViewType.grid => Icons.grid_view_rounded,
+            },
+            selected: _viewType == type,
+            onTap: () => setState(() => _viewType = type),
+          ),
+      ],
     );
   }
 
@@ -1100,24 +1175,19 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     };
   }
 
-  Widget _buildPathRow(ColorScheme cs, ThemeData theme) {
+  Widget _buildPathRow() {
     final segments = _currentPath == '/'
         ? const <String>[]
         : _currentPath
               .split('/')
               .where((segment) => segment.isNotEmpty)
               .toList();
+    final compact = MediaQuery.sizeOf(context).width < 600;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+      padding: const EdgeInsets.only(top: 20, bottom: 4),
       child: Row(
         children: [
-          IconButton(
-            tooltip: 'Close snapshot browser',
-            onPressed: () => Navigator.of(context).pop(),
-            icon: Icon(Icons.folder_open_rounded, size: 18, color: cs.primary),
-          ),
-          const SizedBox(width: 8),
           Expanded(
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
@@ -1132,10 +1202,10 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                   for (var index = 0; index < segments.length; index++) ...[
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: Icon(
-                        Icons.chevron_right_rounded,
-                        size: 15,
-                        color: cs.onSurface.withValues(alpha: 0.36),
+                      child: QuietGlyph(
+                        'chevron-right',
+                        size: 13,
+                        color: context.quietFaint,
                       ),
                     ),
                     _PathSegment(
@@ -1165,122 +1235,62 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                           option == _sortOption
                               ? Icons.check_rounded
                               : Icons.swap_vert_rounded,
-                          size: 18,
+                          size: 16,
                           color: option == _sortOption
-                              ? cs.primary
-                              : cs.onSurface.withValues(alpha: 0.55),
+                              ? context.quietInk
+                              : context.quietFaint,
                         ),
                         const SizedBox(width: 10),
-                        Text(_sortLabel(option)),
+                        Text(_sortLabel(option), style: context.quietBodySm),
                       ],
                     ),
                   ),
                 )
                 .toList(),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              decoration: BoxDecoration(
-                color: cs.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: cs.outlineVariant.withValues(alpha: 0.35),
-                ),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.swap_vert_rounded,
-                    size: 16,
-                    color: cs.onSurface.withValues(alpha: 0.68),
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    _sortLabel(_sortOption),
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: cs.onSurface.withValues(alpha: 0.72),
-                      fontWeight: FontWeight.w600,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: SizedBox(
+                height: 48,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.swap_vert_rounded,
+                      size: 16,
+                      color: context.quietMuted,
                     ),
-                  ),
-                ],
+                    if (!compact) ...[
+                      const SizedBox(width: 6),
+                      Text(_sortLabel(_sortOption), style: context.quietLabel),
+                    ],
+                  ],
+                ),
               ),
             ),
           ),
+          if (!compact) ...[const SizedBox(width: 8), _buildViewSwitcher()],
         ],
       ),
     );
   }
 
   Widget _buildListTile(
-    Map<String, dynamic> entry,
-    ColorScheme cs, {
+    Map<String, dynamic> entry, {
     required bool compact,
+    required bool isLast,
   }) {
     final name = entry['name'] as String? ?? '';
     final type = entry['type'] as String? ?? 'file';
     final fullPath = _currentPath == '/' ? '/$name' : '$_currentPath/$name';
     final icon = _iconFor(entry);
-    final color = _colorFor(entry, cs, context.appTheme);
     final isExtracting = _extracting.contains(fullPath);
     final isFolderLoading = type == 'dir' && _isFolderLoading(fullPath);
     final isSelected = _selectMode && _selectedPaths.contains(fullPath);
     final isFile = type != 'dir';
 
-    return Material(
-      color: isSelected
-          ? cs.primaryContainer.withValues(alpha: 0.35)
-          : Colors.transparent,
-      child: ListTile(
-        dense: compact,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        contentPadding: EdgeInsets.symmetric(
-          horizontal: compact ? 10 : 12,
-          vertical: compact ? 2 : 6,
-        ),
-        leading: _selectMode && isFile
-            ? Checkbox(
-                value: isSelected,
-                onChanged: (_) => _toggleSelect(fullPath),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(4),
-                ),
-              )
-            : Container(
-                width: compact ? 34 : 40,
-                height: compact ? 34 : 40,
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Center(
-                  child: Icon(
-                    isExtracting ? Icons.more_horiz_rounded : icon,
-                    color: color,
-                    size: compact ? 18 : 20,
-                  ),
-                ),
-              ),
-        title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
-        subtitle: isFolderLoading
-            ? const _TileSkeletonLines(compact: true)
-            : type == 'dir'
-            ? const Text('Folder')
-            : Text(_fmtSize(entry['size'])),
-        trailing: type == 'dir'
-            ? isFolderLoading
-                  ? const _TileTrailingSkeleton()
-                  : Icon(
-                      Icons.chevron_right_rounded,
-                      color: cs.onSurface.withValues(alpha: 0.35),
-                    )
-            : Text(
-                _fmtSize(entry['size']),
-                style: TextStyle(
-                  color: cs.onSurface.withValues(alpha: 0.52),
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
+    final tile = Material(
+      color: Colors.transparent,
+      child: InkWell(
         onTap: isExtracting
             ? null
             : _selectMode
@@ -1305,28 +1315,113 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                   _enterSelectMode(fullPath);
                 }
               },
+        child: Container(
+          constraints: BoxConstraints(minHeight: compact ? 48 : 56),
+          padding: EdgeInsets.symmetric(vertical: compact ? 9 : 13),
+          decoration: BoxDecoration(
+            border: Border(
+              top: BorderSide(color: context.quietHair),
+              bottom: isLast
+                  ? BorderSide(color: context.quietHair)
+                  : BorderSide.none,
+            ),
+          ),
+          child: Row(
+            children: [
+              if (_selectMode && isFile)
+                SizedBox(
+                  width: 32,
+                  child: Checkbox(
+                    value: isSelected,
+                    onChanged: (_) => _toggleSelect(fullPath),
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                )
+              else
+                SizedBox(
+                  width: 32,
+                  child: Center(
+                    child: isFolderLoading
+                        ? const _TileTrailingSkeleton()
+                        : Icon(
+                            isExtracting ? Icons.more_horiz_rounded : icon,
+                            size: 18,
+                            color: type == 'dir'
+                                ? context.quietMuted
+                                : context.quietFaint,
+                          ),
+                  ),
+                ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.quietTitleSm.copyWith(
+                        fontSize: compact ? 14.5 : 15,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    if (isFolderLoading)
+                      const _TileSkeletonLines(compact: true)
+                    else
+                      Text(
+                        _entrySubtitle(entry),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: context.quietBodySm.copyWith(fontSize: 12.5),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              if (type == 'dir')
+                isFolderLoading
+                    ? const _TileTrailingSkeleton()
+                    : QuietGlyph(
+                        'chevron-right',
+                        size: 15,
+                        color: context.quietFaint,
+                      )
+              else if (!_selectMode)
+                QuietGlyph(
+                  'chevron-right',
+                  size: 15,
+                  color: context.quietFaint,
+                ),
+            ],
+          ),
+        ),
       ),
+    );
+
+    return MergeSemantics(
+      child: Semantics(checked: isFile ? isSelected : null, child: tile),
     );
   }
 
-  Widget _buildGridTile(Map<String, dynamic> entry, ColorScheme cs) {
+  Widget _buildGridTile(Map<String, dynamic> entry) {
     final name = entry['name'] as String? ?? '';
     final type = entry['type'] as String? ?? 'file';
     final fullPath = _currentPath == '/' ? '/$name' : '$_currentPath/$name';
     final icon = _iconFor(entry);
-    final color = _colorFor(entry, cs, context.appTheme);
     final isExtracting = _extracting.contains(fullPath);
     final isFolderLoading = type == 'dir' && _isFolderLoading(fullPath);
     final isSelected = _selectMode && _selectedPaths.contains(fullPath);
     final isFile = type != 'dir';
 
-    return Material(
-      color: isSelected
-          ? cs.primaryContainer.withValues(alpha: 0.35)
-          : cs.surfaceContainerLowest,
-      borderRadius: BorderRadius.circular(22),
+    final tile = Material(
+      color: Colors.transparent,
       child: InkWell(
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(8),
         onTap: isExtracting
             ? null
             : _selectMode
@@ -1351,146 +1446,157 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                   _enterSelectMode(fullPath);
                 }
               },
-        child: Stack(
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
                 children: [
-                  Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: color.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: Center(
-                      child: Icon(
-                        isExtracting ? Icons.more_horiz_rounded : icon,
-                        color: color,
-                      ),
-                    ),
-                  ),
-                  const Spacer(),
-                  Text(
-                    name,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w600,
-                      height: 1.2,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
                   if (isFolderLoading)
-                    const _TileSkeletonLines(compact: false)
+                    const _TileTrailingSkeleton()
                   else
-                    Text(
-                      type == 'dir' ? 'Folder' : _fmtSize(entry['size']),
-                      style: TextStyle(
-                        color: cs.onSurface.withValues(alpha: 0.65),
-                      ),
+                    Icon(
+                      isExtracting ? Icons.more_horiz_rounded : icon,
+                      size: 18,
+                      color: type == 'dir'
+                          ? context.quietMuted
+                          : context.quietFaint,
+                    ),
+                  const Spacer(),
+                  if (_selectMode && isFile)
+                    Checkbox(
+                      value: isSelected,
+                      onChanged: isExtracting
+                          ? null
+                          : (_) => _toggleSelect(fullPath),
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
                 ],
               ),
-            ),
-            if (_selectMode && isFile)
-              Positioned(
-                top: 8,
-                right: 8,
-                child: Icon(
-                  isSelected
-                      ? Icons.check_circle_rounded
-                      : Icons.circle_outlined,
-                  color: isSelected ? cs.primary : cs.outline,
-                  size: 22,
-                ),
+              const SizedBox(height: 12),
+              Text(
+                name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: context.quietTitleSm.copyWith(fontSize: 14),
               ),
-          ],
+              const SizedBox(height: 5),
+              if (isFolderLoading)
+                const _TileSkeletonLines(compact: true)
+              else
+                Text(
+                  _entrySubtitle(entry),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.quietHint,
+                ),
+            ],
+          ),
         ),
       ),
     );
+
+    return MergeSemantics(
+      child: Semantics(checked: isFile ? isSelected : null, child: tile),
+    );
   }
 
-  Widget _buildDirectoryError(Object error, ColorScheme cs, ThemeData theme) {
+  Widget _buildDirectoryError(Object error) {
+    final cs = Theme.of(context).colorScheme;
     final canReconnect =
         error is FfiException &&
         error.isRemoteAuthExpired &&
         _reconnectLabel() != null;
+    final reconnectLabel = _reconnectLabel();
+    final friendlyMessage = uiErrorMessage(
+      error,
+      fallback: 'This version could not be loaded. Check the connection and try again.',
+    );
+
     return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.error_outline_rounded, size: 32, color: cs.error),
-            const SizedBox(height: 10),
-            Text(
-              'Unable to load this folder',
-              style: theme.textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              '$error',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: cs.onSurface.withValues(alpha: 0.62),
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 12),
-            if (canReconnect)
-              FilledButton.icon(
-                onPressed: _reconnectingAuth ? null : _startReconnectFlow,
-                icon: _reconnectingAuth
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.link_rounded),
-                label: Text(
-                  _reconnectingAuth ? 'Reconnecting...' : _reconnectLabel()!,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+        child: AccessibleStatus(
+          message: 'Could not open this folder. $friendlyMessage',
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                QuietGlyph('cloud', size: 20, color: cs.error),
+                const SizedBox(height: 20),
+                Text(
+                  "Couldn't open this folder",
+                  style: context.quietTitle.copyWith(fontSize: 18),
                 ),
-              ),
-            const SizedBox(height: 8),
-            TextButton.icon(
-              onPressed: _retryCurrentPath,
-              icon: const Icon(Icons.refresh_rounded),
-              label: const Text('Retry'),
+                const SizedBox(height: 8),
+                Text(friendlyMessage, style: context.quietBodySm),
+                const SizedBox(height: 20),
+                Wrap(
+                  spacing: 20,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (canReconnect)
+                      FilledButton.icon(
+                        onPressed: _reconnectingAuth
+                            ? null
+                            : _startReconnectFlow,
+                        icon: _reconnectingAuth
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  semanticsLabel: 'Reconnecting account',
+                                ),
+                              )
+                            : const Icon(Icons.link_rounded, size: 18),
+                        label: Text(
+                          _reconnectingAuth
+                              ? 'Reconnecting...'
+                              : reconnectLabel!,
+                        ),
+                      ),
+                    QuietLink(label: 'Retry', onTap: _retryCurrentPath),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Theme(
+                  data: Theme.of(context)
+                      .copyWith(dividerColor: Colors.transparent),
+                  child: ExpansionTile(
+                    title: Text('Details', style: context.quietHint),
+                    tilePadding: EdgeInsets.zero,
+                    childrenPadding: const EdgeInsets.only(bottom: 8),
+                    expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SelectableText(
+                        '$error',
+                        style: context.quietHint.copyWith(height: 1.4),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildDirectoryContent(
-    List<Map<String, dynamic>> entries,
-    ColorScheme cs,
-    ThemeData theme,
-  ) {
+  Widget _buildDirectoryContent(List<Map<String, dynamic>> entries) {
     if (entries.isEmpty) {
       return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.folder_open_rounded,
-              size: 34,
-              color: cs.onSurface.withValues(alpha: 0.3),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              'This folder is empty',
-              style: theme.textTheme.titleSmall?.copyWith(
-                color: cs.onSurface.withValues(alpha: 0.7),
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: const QuietEmptyState(
+            title: 'This folder is empty',
+            body: 'Nothing was backed up from this location.',
+          ),
         ),
       );
     }
@@ -1499,100 +1605,89 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
 
     switch (_viewType) {
       case SnapshotBrowserViewType.list:
-        return ListView.separated(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+        return ListView.builder(
+          padding: const EdgeInsets.only(bottom: 24),
           itemCount: sorted.length,
-          separatorBuilder: (_, _) => const SizedBox(height: 8),
-          itemBuilder: (context, index) =>
-              _buildListTile(sorted[index], cs, compact: false),
+          itemBuilder: (context, index) => _buildListTile(
+            sorted[index],
+            compact: false,
+            isLast: index == sorted.length - 1,
+          ),
         );
       case SnapshotBrowserViewType.compact:
-        return ListView.separated(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+        return ListView.builder(
+          padding: const EdgeInsets.only(bottom: 24),
           itemCount: sorted.length,
-          separatorBuilder: (_, _) => const SizedBox(height: 6),
-          itemBuilder: (context, index) =>
-              _buildListTile(sorted[index], cs, compact: true),
+          itemBuilder: (context, index) => _buildListTile(
+            sorted[index],
+            compact: true,
+            isLast: index == sorted.length - 1,
+          ),
         );
       case SnapshotBrowserViewType.grid:
-        return LayoutBuilder(
-          builder: (context, constraints) {
-            final crossAxisCount = constraints.maxWidth >= 1100
-                ? 5
-                : constraints.maxWidth >= 820
-                ? 4
-                : constraints.maxWidth >= 560
-                ? 3
-                : 2;
-            return GridView.builder(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: crossAxisCount,
-                crossAxisSpacing: 12,
-                mainAxisSpacing: 12,
-                childAspectRatio: 1.1,
-              ),
-              itemCount: sorted.length,
-              itemBuilder: (context, index) =>
-                  _buildGridTile(sorted[index], cs),
-            );
-          },
+        return GridView.builder(
+          padding: const EdgeInsets.only(bottom: 24),
+          gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+            maxCrossAxisExtent: 200,
+            crossAxisSpacing: 16,
+            mainAxisSpacing: 8,
+            mainAxisExtent: _gridTileExtent(context),
+          ),
+          itemCount: sorted.length,
+          itemBuilder: (context, index) => _buildGridTile(sorted[index]),
         );
     }
   }
 
-  Widget _buildDirectorySkeleton(ColorScheme cs) {
+  /// Grid tiles grow with the user's text size instead of clipping content at
+  /// a fixed aspect ratio.
+  double _gridTileExtent(BuildContext context) {
+    final textScale = MediaQuery.textScalerOf(context).scale(1);
+    return (132 + (textScale - 1) * 64).clamp(132.0, 360.0);
+  }
+
+  Widget _buildDirectorySkeleton() {
     switch (_viewType) {
       case SnapshotBrowserViewType.list:
-        return ListView.separated(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+        return ListView.builder(
+          padding: const EdgeInsets.only(bottom: 24),
           itemCount: 8,
-          separatorBuilder: (_, _) => const SizedBox(height: 8),
           itemBuilder: (_, _) => const _DirectoryListSkeleton(compact: false),
         );
       case SnapshotBrowserViewType.compact:
-        return ListView.separated(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+        return ListView.builder(
+          padding: const EdgeInsets.only(bottom: 24),
           itemCount: 10,
-          separatorBuilder: (_, _) => const SizedBox(height: 6),
           itemBuilder: (_, _) => const _DirectoryListSkeleton(compact: true),
         );
       case SnapshotBrowserViewType.grid:
-        return LayoutBuilder(
-          builder: (context, constraints) {
-            final crossAxisCount = constraints.maxWidth >= 1100
-                ? 5
-                : constraints.maxWidth >= 820
-                ? 4
-                : constraints.maxWidth >= 560
-                ? 3
-                : 2;
-            return GridView.builder(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: crossAxisCount,
-                crossAxisSpacing: 12,
-                mainAxisSpacing: 12,
-                childAspectRatio: 1.1,
-              ),
-              itemCount: crossAxisCount * 2,
-              itemBuilder: (_, _) => const _DirectoryGridSkeleton(),
-            );
-          },
+        return GridView.builder(
+          padding: const EdgeInsets.only(bottom: 24),
+          gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+            maxCrossAxisExtent: 200,
+            crossAxisSpacing: 16,
+            mainAxisSpacing: 8,
+            mainAxisExtent: _gridTileExtent(context),
+          ),
+          itemCount: 10,
+          itemBuilder: (_, _) => const _DirectoryGridSkeleton(),
         );
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final theme = Theme.of(context);
     final extractProgress = ref.watch(extractProgressControllerProvider);
     final extractTransferSpeed = ref.watch(extractTransferSpeedProvider);
-    final compactAppBar = MediaQuery.sizeOf(context).width < 600;
+    final compactHeader = MediaQuery.sizeOf(context).width < 600;
 
     // Gather current entries for "select all"
-    final currentEntries = _loadedEntriesByPath[_currentPath];
+    final currentEntries = _getLoadedEntries(_cacheKey(_currentPath));
+    final hasSelectableFiles =
+        currentEntries?.any(
+          (entry) => (entry['type'] as String? ?? '') != 'dir',
+        ) ??
+        false;
 
     return PopScope(
       canPop: _pathStack.length <= 1 && !_selectMode,
@@ -1605,163 +1700,144 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
           }
         }
       },
-      child: Scaffold(
-        backgroundColor: cs.surface,
-        appBar: AppBar(
-          backgroundColor: cs.surface,
-          surfaceTintColor: Colors.transparent,
-          titleSpacing: 8,
-          title: _selectMode
-              ? Text(
-                  '${_selectedPaths.length} selected',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                )
-              : Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Snapshot ${widget.snapshotLabel}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    if (!compactAppBar) ...[
-                      const SizedBox(width: 12),
-                      _buildViewSwitcher(cs),
-                    ],
-                  ],
-                ),
-          leading: _selectMode
-              ? IconButton(
-                  tooltip: 'Exit selection mode',
-                  icon: const Icon(Icons.close_rounded),
-                  onPressed: _exitSelectMode,
-                )
-              : _pathStack.length > 1
-              ? IconButton(
-                  tooltip: 'Go to parent folder',
-                  icon: const Icon(Icons.arrow_back_rounded),
-                  onPressed: _onPop,
-                )
-              : null,
-          actions: _selectMode
-              ? [
-                  if (currentEntries != null)
-                    TextButton(
-                      onPressed: () => _selectAll(currentEntries),
-                      child: const Text('Select All'),
-                    ),
-                ]
-              : compactAppBar
-              ? <Widget>[
-                  PopupMenuButton<SnapshotBrowserViewType>(
-                    tooltip: 'Change file view',
-                    initialValue: _viewType,
-                    icon: const Icon(Icons.view_agenda_rounded),
-                    onSelected: (value) => setState(() => _viewType = value),
-                    itemBuilder: (context) => [
-                      for (final type in SnapshotBrowserViewType.values)
-                        PopupMenuItem(
-                          value: type,
-                          child: Text(_viewLabel(type)),
-                        ),
-                    ],
-                  ),
-                ]
-              : null,
-        ),
-        bottomNavigationBar: _selectMode && _selectedPaths.isNotEmpty
-            ? SafeArea(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 10,
-                  ),
-                  decoration: BoxDecoration(
-                    color: cs.surfaceContainerHighest,
-                    border: Border(top: BorderSide(color: cs.outlineVariant)),
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              '${_selectedPaths.length} file(s)',
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                          FilledButton.icon(
-                            onPressed: _extractingSelection
-                                ? null
-                                : _extractSelected,
-                            icon: _extractingSelection
-                                ? const SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                : const Icon(Icons.download_rounded, size: 18),
-                            label: Text(
-                              _extractingSelection ? 'Extracting…' : 'Download',
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (_extractingSelection) ...[
-                        const SizedBox(height: 10),
-                        LinearProgressIndicator(
-                          value: extractProgress.bytesTotal > 0
-                              ? extractProgress.fraction
-                              : null,
-                          minHeight: 8,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          _buildExtractProgressSummary(
-                            extractProgress,
-                            extractTransferSpeed,
-                          ),
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: cs.onSurface.withValues(alpha: 0.72),
-                          ),
-                        ),
-                        if (_buildExtractProgressCurrentPath(extractProgress)
-                            case final currentPath?) ...[
-                          const SizedBox(height: 4),
-                          Text(
-                            currentPath,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: cs.onSurface.withValues(alpha: 0.64),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ],
-                  ),
-                ),
-              )
+      child: QuietPage(
+        maxWidth: 1040,
+        vertical: 40,
+        scrollable: false,
+        bottom: _selectMode && _selectedPaths.isNotEmpty
+            ? _buildSelectionBar(extractProgress, extractTransferSpeed)
             : null,
-        body: Column(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _buildPathRow(cs, theme),
-            Expanded(child: _buildCurrentDirectoryBody(cs, theme)),
+            QuietHeader(
+              title: 'Version ${widget.snapshotLabel}',
+              subtitle: _repository.name,
+              compactTitle: true,
+              onBack: _selectMode
+                  ? _exitSelectMode
+                  : _pathStack.length > 1
+                  ? _onPop
+                  : () => Navigator.of(context).maybePop(),
+              actions: _selectMode
+                  ? [
+                      if (currentEntries != null)
+                        QuietLink(
+                          label: 'Select all',
+                          onTap: () => _selectAll(currentEntries),
+                        ),
+                      QuietLink(label: 'Cancel', onTap: _exitSelectMode),
+                    ]
+                  : [
+                      QuietLink(
+                        label: 'Select',
+                        onTap: hasSelectableFiles ? _enterSelectMode : null,
+                      ),
+                      if (compactHeader)
+                        PopupMenuButton<SnapshotBrowserViewType>(
+                          tooltip: 'Change file view',
+                          initialValue: _viewType,
+                          icon: Icon(
+                            Icons.view_agenda_rounded,
+                            size: 18,
+                            color: context.quietMuted,
+                          ),
+                          onSelected: (value) =>
+                              setState(() => _viewType = value),
+                          itemBuilder: (context) => [
+                            for (final type in SnapshotBrowserViewType.values)
+                              PopupMenuItem(
+                                value: type,
+                                child: Text(
+                                  _viewLabel(type),
+                                  style: context.quietBodySm,
+                                ),
+                              ),
+                          ],
+                        ),
+                    ],
+            ),
+            _buildPathRow(),
+            Expanded(child: _buildCurrentDirectoryBody()),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildSelectionBar(
+    ExtractProgress extractProgress,
+    double extractTransferSpeed,
+  ) {
+    final currentPath = _buildExtractProgressCurrentPath(extractProgress);
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: context.quietHair)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Semantics(
+                  liveRegion: true,
+                  label:
+                      '${_selectedPaths.length} ${_selectedPaths.length == 1 ? 'file' : 'files'} selected',
+                  child: ExcludeSemantics(
+                    child: Text(
+                      _selectedFileCountLabel,
+                      style: context.quietBody.copyWith(
+                        fontSize: 14,
+                        color: context.quietInk,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 16),
+              SizedBox(
+                width: 150,
+                child: QuietPrimaryButton(
+                  label: 'Download',
+                  busy: _extractingSelection,
+                  onPressed: _extractSelected,
+                ),
+              ),
+            ],
+          ),
+          if (_extractingSelection) ...[
+            const SizedBox(height: 12),
+            LinearProgressIndicator(
+              value: extractProgress.bytesTotal > 0
+                  ? extractProgress.fraction
+                  : null,
+              minHeight: 4,
+              borderRadius: BorderRadius.circular(2),
+              semanticsLabel: 'Downloading selected files',
+            ),
+            const SizedBox(height: 8),
+            Text(
+              _buildExtractProgressSummary(
+                extractProgress,
+                extractTransferSpeed,
+              ),
+              style: context.quietHint,
+            ),
+            if (currentPath != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                currentPath,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: context.codeTextStyle(context.quietHint),
+              ),
+            ],
+          ],
+        ],
       ),
     );
   }
@@ -1809,26 +1885,26 @@ class _TileSkeletonLines extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    final tone = context.quietHair;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
           width: compact ? 52 : 72,
-          height: 10,
+          height: 9,
           decoration: BoxDecoration(
-            color: cs.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(999),
+            color: tone,
+            borderRadius: BorderRadius.circular(4),
           ),
         ),
         SizedBox(height: compact ? 4 : 6),
         Container(
           width: compact ? 34 : 48,
-          height: 8,
+          height: 7,
           decoration: BoxDecoration(
-            color: cs.surfaceContainerHighest.withValues(alpha: 0.7),
-            borderRadius: BorderRadius.circular(999),
+            color: tone,
+            borderRadius: BorderRadius.circular(4),
           ),
         ),
       ],
@@ -1841,13 +1917,12 @@ class _TileTrailingSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     return Container(
       width: 18,
       height: 18,
       decoration: BoxDecoration(
-        color: cs.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(999),
+        color: context.quietHair,
+        borderRadius: BorderRadius.circular(4),
       ),
     );
   }
@@ -1860,26 +1935,15 @@ class _DirectoryListSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: compact ? 10 : 12,
-        vertical: compact ? 8 : 12,
-      ),
+      constraints: BoxConstraints(minHeight: compact ? 48 : 56),
+      padding: EdgeInsets.symmetric(vertical: compact ? 9 : 13),
       decoration: BoxDecoration(
-        color: cs.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(18),
+        border: Border(top: BorderSide(color: context.quietHair)),
       ),
       child: Row(
         children: [
-          Container(
-            width: compact ? 34 : 40,
-            height: compact ? 34 : 40,
-            decoration: BoxDecoration(
-              color: cs.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(12),
-            ),
-          ),
+          const _TileTrailingSkeleton(),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -1887,19 +1951,17 @@ class _DirectoryListSkeleton extends StatelessWidget {
               children: [
                 Container(
                   width: compact ? 120 : 160,
-                  height: 12,
+                  height: 10,
                   decoration: BoxDecoration(
-                    color: cs.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(999),
+                    color: context.quietHair,
+                    borderRadius: BorderRadius.circular(4),
                   ),
                 ),
-                SizedBox(height: compact ? 6 : 8),
+                const SizedBox(height: 6),
                 const _TileSkeletonLines(compact: true),
               ],
             ),
           ),
-          const SizedBox(width: 12),
-          const _TileTrailingSkeleton(),
         ],
       ),
     );
@@ -1911,35 +1973,23 @@ class _DirectoryGridSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(22),
-      ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          const _TileTrailingSkeleton(),
+          const SizedBox(height: 12),
           Container(
-            width: 44,
-            height: 44,
+            width: 96,
+            height: 10,
             decoration: BoxDecoration(
-              color: cs.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(16),
-            ),
-          ),
-          const Spacer(),
-          Container(
-            width: 110,
-            height: 13,
-            decoration: BoxDecoration(
-              color: cs.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(999),
+              color: context.quietHair,
+              borderRadius: BorderRadius.circular(4),
             ),
           ),
           const SizedBox(height: 8),
-          const _TileSkeletonLines(compact: false),
+          const _TileSkeletonLines(compact: true),
         ],
       ),
     );
@@ -1961,7 +2011,6 @@ class _ViewToggleButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     return Semantics(
       button: true,
       selected: selected,
@@ -1971,22 +2020,14 @@ class _ViewToggleButton extends StatelessWidget {
         excludeFromSemantics: true,
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(9),
-          child: Container(
+          borderRadius: BorderRadius.circular(8),
+          child: SizedBox(
             width: 48,
             height: 48,
-            decoration: BoxDecoration(
-              color: selected
-                  ? cs.primary.withValues(alpha: 0.14)
-                  : Colors.transparent,
-              borderRadius: BorderRadius.circular(9),
-            ),
             child: Icon(
               icon,
               size: 18,
-              color: selected
-                  ? cs.primary
-                  : cs.onSurface.withValues(alpha: 0.62),
+              color: selected ? context.quietInk : context.quietFaint,
             ),
           ),
         ),
@@ -2003,20 +2044,23 @@ class _PathSegment extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     final text = Text(
       label,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-        color: onTap == null
-            ? cs.onSurface.withValues(alpha: 0.74)
-            : cs.primary,
+      style: context.codeTextStyle(
+        context.quietBodySm.copyWith(fontSize: 12.5),
         fontWeight: onTap == null ? FontWeight.w600 : FontWeight.w500,
+        color: onTap == null ? context.quietInk : context.quietMuted,
       ),
     );
 
-    if (onTap == null) return text;
+    if (onTap == null) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 12),
+        child: text,
+      );
+    }
 
     return Semantics(
       button: true,
@@ -2027,7 +2071,7 @@ class _PathSegment extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 48),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 12),
             child: Center(child: text),
           ),
         ),
@@ -2042,69 +2086,48 @@ class _ExtractingDialog extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final cs = Theme.of(context).colorScheme;
-    final theme = Theme.of(context);
     final progress = ref.watch(extractProgressControllerProvider);
     final transferSpeed = ref.watch(extractTransferSpeedProvider);
     final progressValue = progress.active && progress.bytesTotal > 0
         ? (progress.fraction >= 1 ? 0.99 : progress.fraction)
         : null;
+    final currentPath = _buildExtractProgressCurrentPath(progress);
+
     return AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       contentPadding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
       content: Column(
         mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SizedBox(
-            width: 40,
-            height: 40,
-            child: CircularProgressIndicator(strokeWidth: 3, color: cs.primary),
-          ),
-          const SizedBox(height: 20),
-          Text(
-            'Extracting file',
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w600,
-            ),
-          ),
+          Text('Extracting', style: context.quietTitle.copyWith(fontSize: 18)),
           const SizedBox(height: 8),
           Text(
             fileName,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: cs.onSurface.withValues(alpha: 0.6),
-            ),
+            style: context.quietBodySm,
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 20),
           LinearProgressIndicator(
             value: progressValue,
-            minHeight: 8,
-            borderRadius: BorderRadius.circular(999),
+            minHeight: 4,
+            borderRadius: BorderRadius.circular(2),
+            semanticsLabel: 'Extracting file',
           ),
           const SizedBox(height: 10),
           Text(
             _buildExtractProgressSummary(progress, transferSpeed),
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: cs.onSurface.withValues(alpha: 0.6),
-            ),
+            style: context.quietHint,
           ),
-          if (_buildExtractProgressCurrentPath(progress)
-              case final currentPath?)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text(
-                currentPath,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: cs.onSurface.withValues(alpha: 0.56),
-                ),
-              ),
+          if (currentPath != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              currentPath,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: context.codeTextStyle(context.quietHint),
             ),
+          ],
         ],
       ),
     );

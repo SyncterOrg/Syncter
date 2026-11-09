@@ -6,6 +6,7 @@
 #   ./build_ffi.sh              # build all platforms (auto-detected host)
 #   ./build_ffi.sh linux        # build Linux .so only
 #   ./build_ffi.sh android      # build Android arm64-v8a + x86_64 .so
+#   ./build_ffi.sh ios          # build iOS static archives for Xcode
 #   ./build_ffi.sh macos        # build macOS .dylib only
 #   ./build_ffi.sh windows      # build Windows .dll only
 #   ./build_ffi.sh web          # build Go wasm module for Flutter web
@@ -70,14 +71,18 @@ build_macos() {
   rm -f "$arm64" "$amd64"
   info "  Built universal: $out"
 
-  # macOS: copy into Frameworks directory inside the Runner app
-  local frameworks_dir="$FRONTEND_DIR/macos/Runner/Frameworks"
-  copy_to "$out" "$frameworks_dir" "librestic_ffi.dylib"
+  copy_to "$out" "$FRONTEND_DIR" "librestic_ffi.dylib"
 
-  # Also copy next to the macOS debug bundle executable if it exists
+  # If a debug bundle already exists, embed the dylib and sign it ad-hoc so
+  # Xcode's subsequent code-signing step accepts it. Release builds must use
+  # the project's real signing identity (CODESIGN_IDENTITY).
   local macos_debug="$FRONTEND_DIR/build/macos/Build/Products/Debug/Syncter.app/Contents/MacOS"
   if [ -d "$macos_debug" ]; then
     copy_to "$out" "$macos_debug" "librestic_ffi.dylib"
+    if command -v codesign >/dev/null; then
+      codesign --force --sign "${CODESIGN_IDENTITY:--}" "$macos_debug/librestic_ffi.dylib"
+      info "  Signed debug dylib (identity: ${CODESIGN_IDENTITY:--})"
+    fi
   fi
 }
 
@@ -102,8 +107,28 @@ build_android() {
   fi
   info "  NDK: $ndk"
 
-  local api="${ANDROID_API_LEVEL:-21}"
+  local api="${ANDROID_API_LEVEL:-24}"
   local jni_dir="$FRONTEND_DIR/android/app/src/main/jniLibs"
+  # NDK prebuilt toolchain tags differ per host; pick the matching one.
+  local host_tag
+  case "$(uname -s)" in
+    Darwin)
+      # NDK r27/r30 ship darwin-x86_64 even on Apple Silicon (Rosetta); newer
+      # packages may ship darwin-arm64. Pick whichever exists.
+      if [ -d "$ndk/toolchains/llvm/prebuilt/darwin-arm64" ]; then
+        host_tag="darwin-arm64"
+      else
+        host_tag="darwin-x86_64"
+      fi
+      ;;
+    Linux) host_tag="linux-x86_64" ;;
+    MINGW*|MSYS*|CYGWIN*) host_tag="windows-x86_64" ;;
+    *) error "Unsupported NDK host: $(uname -s)"; return 1 ;;
+  esac
+  if [ ! -d "$ndk/toolchains/llvm/prebuilt/$host_tag" ]; then
+    error "NDK toolchain not found for host $host_tag under $ndk"
+    return 1
+  fi
 
   build_android_abi() {
     local abi="$1" goarch="$2" cc_bin="$3"
@@ -111,7 +136,7 @@ build_android() {
     local out="$GO_DIR/librestic_ffi_${abi}.so"
     (cd "$GO_DIR" && \
       GOOS=android GOARCH="$goarch" CGO_ENABLED=1 \
-      CC="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/${cc_bin}${api}-clang" \
+      CC="$ndk/toolchains/llvm/prebuilt/${host_tag}/bin/${cc_bin}${api}-clang" \
       go build -buildmode=c-shared -o "$out" $FFI_PKG)
     copy_to "$out" "$jni_dir/$abi" "librestic_ffi.so"
     rm -f "$out"
@@ -183,6 +208,7 @@ case "$TARGET" in
   linux)    build_linux;   update_header ;;
   macos)    build_macos;   update_header ;;
   android)  build_android; update_header ;;
+  ios)      "$SCRIPT_DIR/build_ios_ffi.sh" ;;
   windows)  build_windows; update_header ;;
   web)      build_web ;;
   all)

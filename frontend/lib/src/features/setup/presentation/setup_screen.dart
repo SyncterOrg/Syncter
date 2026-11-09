@@ -9,18 +9,18 @@ import 'package:uuid/uuid.dart';
 import '../../../core/ffi/repository.dart';
 import '../../../core/ffi/selected_repository_session.dart';
 import '../../../core/platform/repository_capabilities.dart';
-import '../../../core/platform_detection.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/utils/user_facing_errors.dart';
+import '../../../core/vault/vault_providers.dart';
 import '../../../core/widgets/accessible_modal.dart';
-import '../../auth/data/sync_client_service.dart';
+import '../../../core/widgets/app_icons.dart';
+import '../../../core/widgets/quiet_ui.dart';
+import '../../connections/presentation/connect_screen.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../../dashboard/presentation/dashboard_screen.dart';
 import '../../settings/data/sync_preferences_service.dart';
 import '../../sync/data/mirrored_repository_sync_service.dart';
 import '../application/oauth_controller.dart';
-import 'brand_icons.dart';
 
 // ── Root screen ───────────────────────────────────────────────────────────────
 
@@ -28,10 +28,21 @@ class SetupScreen extends ConsumerStatefulWidget {
   final RepositoryConfig? reconnectRepository;
   final String? reconnectPassword;
 
+  /// Called after setup finishes when the screen is hosted as the app's home
+  /// route. The root shell uses this to re-check repositories instead of
+  /// replacing the home route, which would dispose its background services.
+  final VoidCallback? onCompleted;
+
+  /// Opens the local-repository sheet immediately. Used by the quiet welcome
+  /// screen's "This Mac" door.
+  final bool startLocalSetup;
+
   const SetupScreen({
     super.key,
     this.reconnectRepository,
     this.reconnectPassword,
+    this.onCompleted,
+    this.startLocalSetup = false,
   });
 
   @override
@@ -42,11 +53,32 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
   bool _handledOAuthCompletion = false;
   bool _startedReconnect = false;
 
+  /// Hands completion back to the host when one is provided. Standalone
+  /// pushes (reconnect flows) keep the old replacement behavior.
+  void _completeSetup(NavigatorState navigator) {
+    final onCompleted = widget.onCompleted;
+    if (onCompleted != null) {
+      onCompleted();
+      return;
+    }
+    navigator.pushReplacement(
+      MaterialPageRoute(builder: (_) => const DashboardScreen()),
+    );
+  }
+
   @override
   void initState() {
     super.initState();
     final reconnectRepository = widget.reconnectRepository;
     if (reconnectRepository == null) {
+      if (widget.startLocalSetup) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          unawaited(
+            _showManualSetupSheet(isCreate: true, presetBackend: 'local'),
+          );
+        });
+      }
       return;
     }
 
@@ -89,9 +121,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
             if (!mounted) {
               return;
             }
-            hostNavigator.pushReplacement(
-              MaterialPageRoute(builder: (_) => const DashboardScreen()),
-            );
+            _completeSetup(hostNavigator);
           },
         );
       },
@@ -143,9 +173,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
             });
             return;
           }
-          navigator.pushReplacement(
-            MaterialPageRoute(builder: (_) => const DashboardScreen()),
-          );
+          _completeSetup(navigator);
         },
       );
     });
@@ -159,13 +187,16 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
     final modalActive = step != OAuthStep.idle || oauthState.hasError;
 
     return Scaffold(
+      backgroundColor: context.quietCanvas,
       body: Stack(
         children: [
           ModalBackground(modalActive: modalActive, child: _buildBody(context)),
           if (modalActive)
-            AccessibleModal(
-              label: 'Cloud connection setup',
-              child: _OAuthOverlay(status: status, error: oauthState.error),
+            Positioned.fill(
+              child: AccessibleModal(
+                label: 'Cloud connection setup',
+                child: _OAuthOverlay(status: status, error: oauthState.error),
+              ),
             ),
         ],
       ),
@@ -173,903 +204,55 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
   }
 
   Widget _buildBody(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final mediaQuery = MediaQuery.of(context);
-    final reduceMotion = mediaQuery.disableAnimations;
+    final support = RepositoryCapabilities.localRepositoryCreationSupport;
+    final canCreateLocal = support.isAvailable;
 
-    return CustomScrollView(
-      slivers: [
-        // ── Hero (mobile/web only) ────────────────────────────────────────
-        if (!isDesktopPlatform())
-          SliverAppBar(
-            expandedHeight: mediaQuery.textScaler.scale(160).clamp(160, 240),
-            pinned: true,
-            backgroundColor: cs.surface,
-            surfaceTintColor: Colors.transparent,
-            flexibleSpace: FlexibleSpaceBar(
-              background: _HeroHeader(),
-              collapseMode: reduceMotion
-                  ? CollapseMode.none
-                  : CollapseMode.parallax,
-            ),
-            title: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(5),
-                  decoration: BoxDecoration(
-                    color: cs.surfaceContainerHigh,
-                    borderRadius: BorderRadius.circular(7),
-                  ),
-                  child: Icon(
-                    Icons.backup_rounded,
-                    color: cs.onSurface,
-                    size: 16,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                const Text(
-                  'Syncter',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                ),
-              ],
-            ),
-          )
-        else
-          // On desktop, show a subtle inline header instead.
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 4),
-              child: _DesktopSetupHeader(),
-            ),
-          ),
-
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
-            child: _QuickConnectPanel(
-              oauthCards: [
-                _ProviderGridCard(
-                  brandIcon: const GoogleDriveIcon(size: 28),
-                  iconColor: const Color(0xFFFFFFFF),
-                  title: 'Google Drive',
-                  subtitle: 'Browser sign-in with folder picker.',
-                  badgeLabel: 'OAuth',
-                  ctaLabel: 'Sign in',
-                  onConnect: () => _showProviderSheet(context, ref, 'google'),
-                ),
-                _ProviderGridCard(
-                  brandIcon: const OneDriveIcon(size: 28),
-                  iconColor: const Color(0xFFFFFFFF),
-                  title: 'Microsoft OneDrive',
-                  subtitle: 'Microsoft account auth and folder selection.',
-                  badgeLabel: 'OAuth',
-                  ctaLabel: 'Sign in',
-                  onConnect: () => _showProviderSheet(context, ref, 'onedrive'),
-                ),
-                _ProviderGridCard(
-                  icon: Icons.inventory_2_rounded,
-                  iconColor: const Color(0xFFFFFFFF),
-                  title: 'Dropbox',
-                  subtitle: 'Dropbox OAuth with guided folder setup.',
-                  badgeLabel: 'OAuth',
-                  ctaLabel: 'Sign in',
-                  onConnect: () => _showProviderSheet(context, ref, 'dropbox'),
-                ),
-              ],
-              objectStorageCards: [
-                _ProviderGridCard(
-                  icon: Icons.storage_rounded,
-                  iconColor: const Color(0xFFFFFFFF),
-                  title: 'Cloudflare R2',
-                  subtitle: 'Guided bucket flow using your Cloudflare token.',
-                  badgeLabel: 'Guided',
-                  ctaLabel: 'Open flow',
-                  onConnect: () =>
-                      _showProviderSheet(context, ref, 'cloudflare'),
-                ),
-                _ProviderGridCard(
-                  icon: Icons.cloud_outlined,
-                  iconColor: const Color(0xFFFFFFFF),
-                  title: 'Backblaze B2',
-                  subtitle: 'Pre-fills the manual form for B2 credentials.',
-                  badgeLabel: 'Keys',
-                  ctaLabel: 'Open form',
-                  onConnect: () => _showManualSetupSheet(
-                    isCreate: false,
-                    presetBackend: 'b2',
-                  ),
-                ),
-                _ProviderGridCard(
-                  icon: Icons.dns_outlined,
-                  iconColor: const Color(0xFFFFFFFF),
-                  title: 'S3 Compatible',
-                  subtitle: 'Use AWS S3 or any compatible object endpoint.',
-                  badgeLabel: 'Keys',
-                  ctaLabel: 'Open form',
-                  onConnect: () => _showManualSetupSheet(
-                    isCreate: false,
-                    presetBackend: 's3',
-                  ),
-                ),
-              ],
-              selfHostedCards: [
-                _ProviderGridCard(
-                  icon: Icons.computer_rounded,
-                  iconColor: const Color(0xFFFFFFFF),
-                  title: 'SFTP',
-                  subtitle:
-                      'Jump straight into the SSH-backed repository form.',
-                  badgeLabel: 'Manual',
-                  ctaLabel: 'Open form',
-                  onConnect: () => _showManualSetupSheet(
-                    isCreate: false,
-                    presetBackend: 'sftp',
-                  ),
-                ),
-                _ProviderGridCard(
-                  icon: Icons.lan_rounded,
-                  iconColor: const Color(0xFFFFFFFF),
-                  title: 'SMB / CIFS',
-                  subtitle: 'Connect directly to a network share repository.',
-                  badgeLabel: 'Manual',
-                  ctaLabel: 'Open form',
-                  onConnect: () => _showManualSetupSheet(
-                    isCreate: false,
-                    presetBackend: 'smb',
-                  ),
-                ),
-                _ProviderGridCard(
-                  icon: Icons.web_rounded,
-                  iconColor: const Color(0xFFFFFFFF),
-                  title: 'WebDAV',
-                  subtitle: 'Use Nextcloud, SharePoint, or a generic endpoint.',
-                  badgeLabel: 'Manual',
-                  ctaLabel: 'Open form',
-                  onConnect: () => _showManualSetupSheet(
-                    isCreate: false,
-                    presetBackend: 'webdav',
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-
-        // ── Manual setup ───────────────────────────────────────────────────
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 28, 20, 14),
-            child: _SectionLabel(
-              icon: Icons.tune_rounded,
-              label: 'Manual Setup',
-              description: RepositoryCapabilities
-                  .localRepositoryCreationSupport
-                  .supportedBackendsSummary,
-            ),
-          ),
-        ),
-        if (!RepositoryCapabilities.canCreateLocalRepository)
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
-              child: _InlineSetupNotice(
-                message: RepositoryCapabilities
-                    .localRepositoryCreationSupport
-                    .unavailableReason!,
-              ),
-            ),
-          ),
-
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: _ManualSetupLauncherPanel(
-              onCreate: () => _showManualSetupSheet(isCreate: true),
-              onConnect: () => _showManualSetupSheet(isCreate: false),
-            ),
-          ),
-        ),
-
-        const SliverToBoxAdapter(child: SizedBox(height: 48)),
-      ],
-    );
-  }
-}
-
-// ── Hero header (mobile/web) ─────────────────────────────────────────────────
-
-class _HeroHeader extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Container(
-      color: cs.surfaceContainer,
-      child: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: cs.surfaceContainerHigh,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Icon(
-                  Icons.backup_rounded,
-                  color: cs.onPrimary,
-                  size: 30,
-                ),
-              ),
-              const SizedBox(width: 16),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Text(
-                    'Syncter',
-                    style: TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: -0.4,
-                    ),
-                  ),
-                  Text(
-                    'Encrypted backups, anywhere',
-                    style: TextStyle(
-                      color: cs.onSurface.withValues(alpha: 0.55),
-                      fontSize: 13,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ── Desktop inline header (subtle glow, no heavy gradient) ────────────────────
-
-class _DesktopSetupHeader extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final appTheme = context.appTheme;
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(appTheme.cardRadius + 2),
-        border: Border.all(
-          color: cs.outlineVariant.withValues(alpha: appTheme.borderOpacity),
-        ),
-      ),
-      child: Stack(
+    return QuietPage(
+      maxWidth: 560,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: cs.primary.withValues(alpha: 0.10),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: cs.primary.withValues(alpha: 0.20)),
-                ),
-                child: Icon(Icons.backup_rounded, color: cs.primary, size: 24),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'SYNCTER',
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w500,
-                        letterSpacing: 0.08 * 20, // +8% tracking
-                        color: cs.onSurface,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Encrypted backups, anywhere',
-                      style: TextStyle(
-                        color: cs.onSurface.withValues(
-                          alpha: appTheme.mutedMedium,
-                        ),
-                        fontSize: 13,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+          QuietHeader(
+            title: 'Add a backup location',
+            onBack: Navigator.of(context).canPop()
+                ? () => Navigator.of(context).maybePop()
+                : null,
           ),
-        ],
-      ),
-    );
-  }
-}
-
-// ── Section label ─────────────────────────────────────────────────────────────
-
-class _SectionLabel extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final String description;
-
-  const _SectionLabel({
-    required this.icon,
-    required this.label,
-    required this.description,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final appTheme = context.appTheme;
-    return Row(
-      children: [
-        Container(
-          padding: const EdgeInsets.all(7),
-          decoration: BoxDecoration(
-            color: cs.primary.withValues(alpha: appTheme.iconContainerOpacity),
-            borderRadius: BorderRadius.circular(9),
-          ),
-          child: Icon(icon, size: 15, color: cs.primary),
-        ),
-        const SizedBox(width: 10),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              label,
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+          const SizedBox(height: 36),
+          Opacity(
+            opacity: canCreateLocal ? 1 : 0.45,
+            child: QuietRow(
+              title: 'This device',
+              leading: const RoleIcon(QuietRole.device),
+              onTap: canCreateLocal
+                  ? () => _showManualSetupSheet(
+                      isCreate: true,
+                      presetBackend: 'local',
+                    )
+                  : null,
             ),
-            Text(
-              description,
-              style: TextStyle(
-                color: cs.onSurface.withValues(alpha: 0.5),
-                fontSize: 12,
-              ),
+          ),
+          QuietRow(
+            title: 'Cloud or remote storage',
+            leading: const RoleIcon(QuietRole.cloud),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const ConnectScreen()),
+            ),
+          ),
+          QuietRow(
+            title: 'Connect an existing backup',
+            leading: const RoleIcon(QuietRole.cloud),
+            onTap: () => _showManualSetupSheet(isCreate: false),
+          ),
+          if (!canCreateLocal) ...[
+            const SizedBox(height: 20),
+            QuietEmptyState(
+              title: 'This device is not available',
+              body:
+                  support.unavailableReason ??
+                  'Local backups are not available in this version.',
             ),
           ],
-        ),
-      ],
-    );
-  }
-}
-
-// ── Quick connect panel ───────────────────────────────────────────────────────
-
-class _QuickConnectPanel extends StatelessWidget {
-  final List<Widget> oauthCards;
-  final List<Widget> objectStorageCards;
-  final List<Widget> selfHostedCards;
-
-  const _QuickConnectPanel({
-    required this.oauthCards,
-    required this.objectStorageCards,
-    required this.selfHostedCards,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final appTheme = context.appTheme;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _SectionLabel(
-          icon: Icons.bolt_rounded,
-          label: 'Quick Connect',
-          description: 'Pick a provider and land in the right flow immediately',
-        ),
-        const SizedBox(height: 14),
-        Container(
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            color: cs.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(appTheme.cardRadius + 4),
-            border: Border.all(
-              color: cs.outlineVariant.withValues(
-                alpha: appTheme.borderOpacity,
-              ),
-            ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Guided cloud setup without the clutter.',
-                style: Theme.of(
-                  context,
-                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'OAuth providers open browser sign-in. Infrastructure backends jump straight to a pre-filled manual form below.',
-                style: TextStyle(
-                  fontSize: 13,
-                  height: 1.45,
-                  color: cs.onSurface.withValues(alpha: 0.7),
-                ),
-              ),
-              const SizedBox(height: 14),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: const [
-                  _QuickConnectTag(
-                    icon: Icons.login_rounded,
-                    label: 'OAuth sign-in',
-                  ),
-                  _QuickConnectTag(
-                    icon: Icons.key_rounded,
-                    label: 'API-key flows',
-                  ),
-                  _QuickConnectTag(
-                    icon: Icons.router_rounded,
-                    label: 'Self-hosted endpoints',
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 14),
-        _QuickConnectGroup(
-          icon: Icons.cloud_done_rounded,
-          title: 'Cloud Accounts',
-          description:
-              'Google Drive, OneDrive, and Dropbox with folder pickers.',
-          children: oauthCards,
-        ),
-        const SizedBox(height: 12),
-        _QuickConnectGroup(
-          icon: Icons.storage_rounded,
-          title: 'Object Storage',
-          description:
-              'R2 guided setup plus direct B2 and S3-compatible forms.',
-          children: objectStorageCards,
-        ),
-        const SizedBox(height: 12),
-        _QuickConnectGroup(
-          icon: Icons.apartment_rounded,
-          title: 'Self-Hosted Endpoints',
-          description: 'Open the exact manual flow for SFTP, SMB, or WebDAV.',
-          children: selfHostedCards,
-        ),
-      ],
-    );
-  }
-}
-
-class _QuickConnectTag extends StatelessWidget {
-  final IconData icon;
-  final String label;
-
-  const _QuickConnectTag({required this.icon, required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: cs.surface.withValues(alpha: 0.72),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: cs.outlineVariant),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 14, color: cs.primary),
-          const SizedBox(width: 6),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: cs.onSurface.withValues(alpha: 0.8),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _QuickConnectGroup extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final String description;
-  final List<Widget> children;
-
-  const _QuickConnectGroup({
-    required this.icon,
-    required this.title,
-    required this.description,
-    required this.children,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final appTheme = context.appTheme;
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(appTheme.cardRadius + 2),
-        border: Border.all(
-          color: cs.outlineVariant.withValues(alpha: appTheme.borderOpacity),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(9),
-                decoration: BoxDecoration(
-                  color: cs.primary.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(icon, size: 18, color: cs.primary),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      description,
-                      style: TextStyle(
-                        fontSize: 12,
-                        height: 1.4,
-                        color: cs.onSurface.withValues(alpha: 0.62),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              const spacing = 12.0;
-              final columnCount = constraints.maxWidth >= 760 ? 2 : 1;
-              final cardWidth = columnCount == 1
-                  ? constraints.maxWidth
-                  : (constraints.maxWidth - spacing) / 2;
-
-              return Wrap(
-                spacing: spacing,
-                runSpacing: spacing,
-                children: [
-                  for (final child in children)
-                    SizedBox(width: cardWidth, child: child),
-                ],
-              );
-            },
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ── Provider grid card ────────────────────────────────────────────────────────
-
-class _ProviderGridCard extends StatelessWidget {
-  final IconData? icon;
-  final Widget? brandIcon;
-  final Color iconColor;
-  final String title;
-  final String subtitle;
-  final String badgeLabel;
-  final String ctaLabel;
-  final VoidCallback onConnect;
-
-  const _ProviderGridCard({
-    this.icon,
-    this.brandIcon,
-    required this.iconColor,
-    required this.title,
-    required this.subtitle,
-    required this.badgeLabel,
-    this.ctaLabel = 'Continue',
-    required this.onConnect,
-  }) : assert(
-         icon != null || brandIcon != null,
-         'Either icon or brandIcon must be provided',
-       );
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final appTheme = context.appTheme;
-
-    return Material(
-      color: Colors.transparent,
-      borderRadius: BorderRadius.circular(appTheme.cardRadius - 2),
-      child: InkWell(
-        onTap: onConnect,
-        borderRadius: BorderRadius.circular(appTheme.cardRadius - 2),
-        child: Ink(
-          decoration: BoxDecoration(
-            color: cs.surfaceContainer,
-            borderRadius: BorderRadius.circular(appTheme.cardRadius - 2),
-            border: Border.all(
-              color: cs.outlineVariant.withValues(
-                alpha: appTheme.borderOpacity,
-              ),
-            ),
-          ),
-          child: Stack(
-            children: [
-              Positioned(
-                top: 12,
-                left: 16,
-                right: 16,
-                child: Container(
-                  height: 3,
-                  decoration: BoxDecoration(
-                    color: cs.primary.withValues(alpha: 0.16),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 20, 16, 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          width: 46,
-                          height: 46,
-                          decoration: BoxDecoration(
-                            color: cs.surfaceContainerHigh,
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(
-                              color: iconColor.withValues(alpha: 0.24),
-                            ),
-                          ),
-                          child: Center(
-                            child:
-                                brandIcon ??
-                                Icon(icon, color: iconColor, size: 22),
-                          ),
-                        ),
-                        const Spacer(),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: cs.surface.withValues(alpha: 0.82),
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(color: cs.outlineVariant),
-                          ),
-                          child: Text(
-                            badgeLabel,
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: cs.onSurface.withValues(alpha: 0.72),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    Text(
-                      title,
-                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        height: 1.15,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      subtitle,
-                      style: TextStyle(
-                        color: cs.onSurface.withValues(alpha: 0.64),
-                        fontSize: 12,
-                        height: 1.4,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 7,
-                          ),
-                          decoration: BoxDecoration(
-                            color: iconColor.withValues(alpha: 0.10),
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Text(
-                            ctaLabel,
-                            style: TextStyle(
-                              color: iconColor,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                        const Spacer(),
-                        Icon(
-                          Icons.arrow_forward_rounded,
-                          size: 18,
-                          color: cs.onSurface.withValues(alpha: 0.42),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ── Manual setup launcher ─────────────────────────────────────────────────────
-
-class _ManualSetupLauncherPanel extends StatelessWidget {
-  final VoidCallback onCreate;
-  final VoidCallback onConnect;
-
-  const _ManualSetupLauncherPanel({
-    required this.onCreate,
-    required this.onConnect,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final appTheme = context.appTheme;
-
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: cs.surfaceContainer,
-        borderRadius: BorderRadius.circular(appTheme.cardRadius + 4),
-        border: Border.all(
-          color: cs.outlineVariant.withValues(alpha: appTheme.borderOpacity),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: cs.primary.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Icon(Icons.tune_rounded, size: 18, color: cs.primary),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Guided Manual Setup',
-                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Open a focused sheet for create or connect flows without crowding the setup page.',
-                      style: TextStyle(
-                        fontSize: 12,
-                        height: 1.4,
-                        color: cs.onSurface.withValues(alpha: 0.62),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              const spacing = 12.0;
-              final stacked = constraints.maxWidth < 560;
-              final itemWidth = stacked
-                  ? constraints.maxWidth
-                  : (constraints.maxWidth - spacing) / 2;
-
-              return Wrap(
-                spacing: spacing,
-                runSpacing: spacing,
-                children: [
-                  SizedBox(
-                    width: itemWidth,
-                    child: _ModeCard(
-                      icon: Icons.add_circle_rounded,
-                      iconColor: cs.primary,
-                      title: 'Create New',
-                      subtitle: 'Open the guided repository creation sheet.',
-                      isSelected: false,
-                      onTap: onCreate,
-                    ),
-                  ),
-                  SizedBox(
-                    width: itemWidth,
-                    child: _ModeCard(
-                      icon: Icons.link_rounded,
-                      iconColor: cs.primary,
-                      title: 'Connect Existing',
-                      subtitle: 'Enter remote credentials in the guided flow.',
-                      isSelected: false,
-                      onTap: onConnect,
-                    ),
-                  ),
-                ],
-              );
-            },
-          ),
-          const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              color: cs.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: cs.outlineVariant),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(Icons.shield_outlined, size: 16, color: cs.primary),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Backend coverage is unchanged: local path, S3, B2, SFTP, SMB, and WebDAV still use the same repository creation and connection logic.',
-                    style: TextStyle(
-                      fontSize: 12,
-                      height: 1.4,
-                      color: cs.onSurface.withValues(alpha: 0.72),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
         ],
       ),
     );
@@ -1091,28 +274,13 @@ class _ManualSetupSheet extends StatelessWidget {
     required this.onCompleted,
   });
 
-  String _backendLabel(String backend) {
-    return switch (backend) {
-      'local' => 'Local filesystem',
-      's3' => 'S3-compatible storage',
-      'b2' => 'Backblaze B2',
-      'sftp' => 'SFTP',
-      'smb' => 'SMB / CIFS',
-      'webdav' => 'WebDAV',
-      _ => backend,
-    };
-  }
-
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final appTheme = context.appTheme;
     final reduceMotion =
         MediaQuery.maybeOf(context)?.disableAnimations ?? false;
-    final title = isCreate ? 'Create Repository' : 'Connect Repository';
-    final subtitle = presetBackend == null
-        ? 'Step through backend selection, endpoint details, and encryption in one focused flow.'
-        : 'Starting from ${_backendLabel(presetBackend!)}. You can still switch backend before submitting.';
+    final title = isCreate
+        ? 'Create backup location'
+        : 'Connect backup location';
 
     return AnimatedPadding(
       duration: reduceMotion
@@ -1123,16 +291,11 @@ class _ManualSetupSheet extends StatelessWidget {
         bottom: MediaQuery.of(context).viewInsets.bottom,
       ),
       child: FractionallySizedBox(
-        heightFactor: 0.92,
+        heightFactor: 0.98,
         child: Container(
           decoration: BoxDecoration(
-            color: cs.surface,
-            borderRadius: BorderRadius.circular(appTheme.cardRadius + 8),
-            border: Border.all(
-              color: cs.outlineVariant.withValues(
-                alpha: appTheme.borderOpacity,
-              ),
-            ),
+            color: context.quietCanvas,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
           ),
           child: Column(
             children: [
@@ -1141,255 +304,36 @@ class _ManualSetupSheet extends StatelessWidget {
                 width: 42,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: cs.outlineVariant,
-                  borderRadius: BorderRadius.circular(999),
+                  color: context.quietHair,
+                  borderRadius: BorderRadius.circular(2),
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 18, 20, 12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                padding: const EdgeInsets.fromLTRB(24, 20, 12, 0),
+                child: Row(
                   children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(11),
-                          decoration: BoxDecoration(
-                            color: cs.primary.withValues(alpha: 0.14),
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: Icon(
-                            isCreate
-                                ? Icons.rocket_launch_rounded
-                                : Icons.link_rounded,
-                            size: 20,
-                            color: cs.primary,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                title,
-                                style: Theme.of(context).textTheme.titleLarge
-                                    ?.copyWith(fontWeight: FontWeight.w700),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                subtitle,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  height: 1.45,
-                                  color: cs.onSurface.withValues(alpha: 0.68),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: 'Close setup',
-                          onPressed: onDone,
-                          icon: const Icon(Icons.close_rounded),
-                          visualDensity: VisualDensity.compact,
-                        ),
-                      ],
+                    Expanded(
+                      child: Text(
+                        title,
+                        style: context.quietTitle.copyWith(fontSize: 18),
+                      ),
                     ),
-                    const SizedBox(height: 14),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: const [
-                        _ManualStepPill(
-                          step: '1',
-                          label: 'Backend',
-                          icon: Icons.storage_rounded,
-                        ),
-                        _ManualStepPill(
-                          step: '2',
-                          label: 'Endpoint',
-                          icon: Icons.route_rounded,
-                        ),
-                        _ManualStepPill(
-                          step: '3',
-                          label: 'Security',
-                          icon: Icons.lock_rounded,
-                        ),
-                      ],
-                    ),
+                    QuietLink(label: 'Close', onTap: onDone),
                   ],
                 ),
               ),
-              const Divider(height: 1),
               Expanded(
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
+                  padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
                   child: _ManualForm(
                     isCreate: isCreate,
                     presetBackend: presetBackend,
                     ref: ref,
-                    onDone: onDone,
                     onCompleted: onCompleted,
-                    showHeader: false,
                   ),
                 ),
               ),
             ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ManualStepPill extends StatelessWidget {
-  final String step;
-  final String label;
-  final IconData icon;
-
-  const _ManualStepPill({
-    required this.step,
-    required this.label,
-    required this.icon,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: cs.outlineVariant),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 18,
-            height: 18,
-            decoration: BoxDecoration(
-              color: cs.primary,
-              shape: BoxShape.circle,
-            ),
-            child: Center(
-              child: Text(
-                step,
-                style: TextStyle(
-                  color: cs.onPrimary,
-                  fontSize: 10,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Icon(icon, size: 14, color: cs.primary),
-          const SizedBox(width: 6),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: cs.onSurface.withValues(alpha: 0.8),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ── Mode card ─────────────────────────────────────────────────────────────────
-
-class _ModeCard extends StatelessWidget {
-  final IconData icon;
-  final Color iconColor;
-  final String title;
-  final String subtitle;
-  final bool isSelected;
-  final VoidCallback onTap;
-
-  const _ModeCard({
-    required this.icon,
-    required this.iconColor,
-    required this.title,
-    required this.subtitle,
-    required this.isSelected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final appTheme = context.appTheme;
-    final reduceMotion =
-        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
-    return Semantics(
-      button: true,
-      selected: isSelected,
-      label: '$title. $subtitle',
-      child: AnimatedContainer(
-        duration: reduceMotion
-            ? Duration.zero
-            : const Duration(milliseconds: 200),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isSelected
-                ? iconColor
-                : cs.outlineVariant.withValues(alpha: appTheme.borderOpacity),
-            width: isSelected ? 2 : 1,
-          ),
-          color: isSelected
-              ? iconColor.withValues(alpha: 0.08)
-              : cs.surfaceContainer,
-        ),
-        child: Material(
-          color: Colors.transparent,
-          borderRadius: BorderRadius.circular(16),
-          child: InkWell(
-            onTap: onTap,
-            borderRadius: BorderRadius.circular(16),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: iconColor.withValues(
-                        alpha: appTheme.iconContainerOpacity,
-                      ),
-                      borderRadius: BorderRadius.circular(
-                        appTheme.iconContainerRadius - 8,
-                      ),
-                    ),
-                    child: Icon(icon, color: iconColor, size: 22),
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 14,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    style: TextStyle(
-                      color: cs.onSurface.withValues(alpha: appTheme.mutedLow),
-                      fontSize: 12,
-                    ),
-                  ),
-                ],
-              ),
-            ),
           ),
         ),
       ),
@@ -1403,17 +347,13 @@ class _ManualForm extends StatefulWidget {
   final bool isCreate;
   final String? presetBackend;
   final WidgetRef ref;
-  final VoidCallback onDone;
   final Future<void> Function()? onCompleted;
-  final bool showHeader;
 
   const _ManualForm({
     required this.isCreate,
     this.presetBackend,
     required this.ref,
-    required this.onDone,
     this.onCompleted,
-    this.showHeader = true,
   });
 
   @override
@@ -1423,7 +363,6 @@ class _ManualForm extends StatefulWidget {
 class _ManualFormState extends State<_ManualForm> {
   final _pathCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
-  final _confirmPasswordCtrl = TextEditingController();
   final _remoteCtrl = TextEditingController();
   final _hostCtrl = TextEditingController();
   final _portCtrl = TextEditingController();
@@ -1438,9 +377,7 @@ class _ManualFormState extends State<_ManualForm> {
   String _webdavVendor = 'other';
   bool _isLoading = false;
   bool _obscurePwd = true;
-  bool _obscureConfirmPwd = true;
   bool _obscureBackendPwd = true;
-  bool _rememberPassword = true;
 
   @override
   void initState() {
@@ -1456,7 +393,6 @@ class _ManualFormState extends State<_ManualForm> {
   void dispose() {
     _pathCtrl.dispose();
     _passwordCtrl.dispose();
-    _confirmPasswordCtrl.dispose();
     _remoteCtrl.dispose();
     _hostCtrl.dispose();
     _portCtrl.dispose();
@@ -1496,24 +432,12 @@ class _ManualFormState extends State<_ManualForm> {
     }
   }
 
-  String _repoTypeLabel(String repoType) {
-    return switch (repoType) {
-      'local' => 'Local filesystem',
-      's3' => 'S3-compatible storage',
-      'b2' => 'Backblaze B2',
-      'sftp' => 'SFTP',
-      'smb' => 'SMB / CIFS',
-      'webdav' => 'WebDAV',
-      _ => repoType,
-    };
-  }
-
   String get _pathLabel {
-    if (_repoType == 'local') return 'Local Path';
-    if (_repoType == 'sftp') return 'Remote Path';
-    if (_repoType == 'smb') return 'Share / Path';
-    if (_repoType == 'webdav') return 'Remote Folder';
-    return 'Bucket / Path';
+    if (_repoType == 'local') return 'Backup folder';
+    if (_repoType == 'sftp') return 'Remote path';
+    if (_repoType == 'smb') return 'Share / path';
+    if (_repoType == 'webdav') return 'Remote folder';
+    return 'Bucket / path';
   }
 
   String get _pathHint {
@@ -1620,12 +544,8 @@ class _ManualFormState extends State<_ManualForm> {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final appTheme = context.appTheme;
-    final accentColor = cs.primary;
-    final localRepositoryCreationSupport =
-        RepositoryCapabilities.localRepositoryCreationSupport;
-    final canCreateLocalRepository = localRepositoryCreationSupport.isAvailable;
+    final support = RepositoryCapabilities.localRepositoryCreationSupport;
+    final canCreateLocalRepository = support.isAvailable;
     final backendItems = [
       if (canCreateLocalRepository)
         const DropdownMenuItem(value: 'local', child: Text('Local filesystem')),
@@ -1639,501 +559,222 @@ class _ManualFormState extends State<_ManualForm> {
       const DropdownMenuItem(value: 'webdav', child: Text('WebDAV')),
     ];
 
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: accentColor.withValues(alpha: 0.35),
-          width: 1.5,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const QuietSectionLabel('Storage'),
+        const SizedBox(height: 10),
+        DropdownButtonFormField<String>(
+          initialValue: _repoType,
+          isExpanded: true,
+          decoration: const InputDecoration(),
+          items: backendItems,
+          onChanged: _isLoading
+              ? null
+              : (value) {
+                  if (value != null) {
+                    _setRepoType(value);
+                  }
+                },
         ),
-        color: cs.surfaceContainer,
-      ),
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (widget.showHeader) ...[
-            Row(
-              children: [
-                Icon(
-                  widget.isCreate
-                      ? Icons.add_circle_rounded
-                      : Icons.link_rounded,
-                  color: accentColor,
-                  size: 20,
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  widget.isCreate
-                      ? 'Create New Repository'
-                      : 'Connect Repository',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 15,
-                  ),
-                ),
-                const Spacer(),
-                IconButton(
-                  tooltip: 'Close manual setup',
-                  icon: const Icon(Icons.close_rounded, size: 18),
-                  onPressed: widget.onDone,
-                  visualDensity: VisualDensity.compact,
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-          ],
-
-          if (widget.presetBackend != null) ...[
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: accentColor.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: accentColor.withValues(alpha: 0.25)),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(
-                    Icons.auto_awesome_rounded,
-                    size: 16,
-                    color: accentColor,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Quick Connect opened the ${_repoTypeLabel(_repoType)} flow. You can still change the backend or edit any field before continuing.',
-                      style: TextStyle(
-                        fontSize: 12,
-                        height: 1.4,
-                        color: cs.onSurface.withValues(alpha: 0.78),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 14),
-          ],
-
-          DropdownButtonFormField<String>(
-            initialValue: _repoType,
-            isExpanded: true,
-            decoration: InputDecoration(
-              labelText: 'Storage backend',
-              prefixIcon: const Icon(Icons.storage_rounded),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-              filled: true,
-              fillColor: cs.surface,
-            ),
-            items: backendItems,
-            onChanged: _isLoading
-                ? null
-                : (value) {
-                    if (value != null) {
-                      _setRepoType(value);
-                    }
-                  },
+        if (_repoType != 'local') ...[
+          const SizedBox(height: 20),
+          _field(
+            ctrl: _remoteCtrl,
+            label: 'Connection name',
+            hint: 'e.g. myb2backup',
+            helper: 'Used by rclone to identify this storage.',
           ),
-          if (!canCreateLocalRepository) ...[
-            const SizedBox(height: 10),
-            _InlineSetupNotice(
-              message: RepositoryCapabilities
-                  .localRepositoryCreationUnavailableReason,
-            ),
-          ],
-          const SizedBox(height: 14),
-
-          // Remote name (non-local)
-          if (_repoType != 'local') ...[
-            _field(
-              ctrl: _remoteCtrl,
-              label: 'Rclone Remote Name',
-              hint: 'e.g. myb2backup',
-              icon: Icons.settings_ethernet_rounded,
-            ),
-            const SizedBox(height: 10),
-          ],
-
+        ],
+        if (_repoType == 'sftp' ||
+            _repoType == 'smb' ||
+            _repoType == 'webdav') ...[
+          const SizedBox(height: 24),
+          const QuietSectionLabel('Connection'),
+          const SizedBox(height: 10),
           if (_repoType == 'sftp' || _repoType == 'smb') ...[
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
                   flex: 3,
                   child: _field(
                     ctrl: _hostCtrl,
-                    label: _repoType == 'sftp' ? 'SSH Host' : 'SMB Host',
+                    label: _repoType == 'sftp' ? 'SSH host' : 'SMB host',
                     hint: 'example.com',
-                    icon: Icons.router_rounded,
                   ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 12),
                 Expanded(
                   child: _field(
                     ctrl: _portCtrl,
                     label: 'Port',
                     hint: _repoType == 'sftp' ? '22' : '445',
-                    icon: Icons.pin_outlined,
                     keyboardType: TextInputType.number,
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 16),
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
                   child: _field(
                     ctrl: _userCtrl,
                     label: _repoType == 'sftp'
-                        ? 'SSH Username'
-                        : 'SMB Username',
+                        ? 'SSH username'
+                        : 'SMB username',
                     hint: 'backup-user',
-                    icon: Icons.person_outline_rounded,
                   ),
                 ),
                 if (_repoType == 'smb') ...[
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: _field(
                       ctrl: _domainCtrl,
                       label: 'Domain',
                       hint: 'WORKGROUP',
-                      icon: Icons.domain_rounded,
                     ),
                   ),
                 ],
               ],
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 16),
             _field(
               ctrl: _backendPasswordCtrl,
-              label: 'Connection Password',
+              label: 'Connection password',
               hint: 'Password used by the remote server',
-              icon: Icons.key_rounded,
               obscure: _obscureBackendPwd,
-              suffixIcon: IconButton(
-                tooltip: _obscureBackendPwd
-                    ? 'Show backend password'
-                    : 'Hide backend password',
-                icon: Icon(
-                  _obscureBackendPwd
-                      ? Icons.visibility_outlined
-                      : Icons.visibility_off_outlined,
-                ),
-                onPressed: () =>
-                    setState(() => _obscureBackendPwd = !_obscureBackendPwd),
-              ),
+              onToggleObscure: () =>
+                  setState(() => _obscureBackendPwd = !_obscureBackendPwd),
               helper: _repoType == 'sftp'
                   ? 'Configured for password authentication with shell access disabled.'
                   : 'Use the account password for the target SMB share.',
             ),
-            const SizedBox(height: 10),
-          ],
-
-          if (_repoType == 'webdav') ...[
+          ] else ...[
             _field(
               ctrl: _urlCtrl,
               label: 'WebDAV URL',
               hint: 'https://example.com/remote.php/webdav/',
-              icon: Icons.link_rounded,
               keyboardType: TextInputType.url,
             ),
-            const SizedBox(height: 10),
-            DropdownButtonFormField<String>(
-              initialValue: _webdavVendor,
-              isExpanded: true,
-              decoration: InputDecoration(
-                labelText: 'WebDAV vendor',
-                prefixIcon: const Icon(Icons.public_rounded),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                filled: true,
-                fillColor: cs.surface,
+            const SizedBox(height: 16),
+            _labelled(
+              'WebDAV vendor',
+              DropdownButtonFormField<String>(
+                initialValue: _webdavVendor,
+                isExpanded: true,
+                decoration: const InputDecoration(),
+                items: const [
+                  DropdownMenuItem(
+                    value: 'other',
+                    child: Text('Other / generic'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'nextcloud',
+                    child: Text('Nextcloud'),
+                  ),
+                  DropdownMenuItem(value: 'owncloud', child: Text('ownCloud')),
+                  DropdownMenuItem(
+                    value: 'fastmail',
+                    child: Text('Fastmail Files'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'sharepoint',
+                    child: Text('SharePoint Online'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'sharepoint-ntlm',
+                    child: Text('SharePoint NTLM'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'rclone',
+                    child: Text('rclone WebDAV server'),
+                  ),
+                ],
+                onChanged: _isLoading
+                    ? null
+                    : (value) {
+                        if (value != null) {
+                          setState(() => _webdavVendor = value);
+                        }
+                      },
               ),
-              items: const [
-                DropdownMenuItem(
-                  value: 'other',
-                  child: Text('Other / generic'),
-                ),
-                DropdownMenuItem(value: 'nextcloud', child: Text('Nextcloud')),
-                DropdownMenuItem(value: 'owncloud', child: Text('ownCloud')),
-                DropdownMenuItem(
-                  value: 'fastmail',
-                  child: Text('Fastmail Files'),
-                ),
-                DropdownMenuItem(
-                  value: 'sharepoint',
-                  child: Text('SharePoint Online'),
-                ),
-                DropdownMenuItem(
-                  value: 'sharepoint-ntlm',
-                  child: Text('SharePoint NTLM'),
-                ),
-                DropdownMenuItem(
-                  value: 'rclone',
-                  child: Text('rclone WebDAV server'),
-                ),
-              ],
-              onChanged: _isLoading
-                  ? null
-                  : (value) {
-                      if (value != null) {
-                        setState(() => _webdavVendor = value);
-                      }
-                    },
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 16),
             _field(
               ctrl: _userCtrl,
-              label: 'WebDAV Username',
+              label: 'WebDAV username',
               hint: _webdavVendor == 'sharepoint-ntlm'
                   ? 'DOMAIN\\username'
                   : 'username',
-              icon: Icons.person_outline_rounded,
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 16),
             _field(
               ctrl: _backendPasswordCtrl,
-              label: 'WebDAV Password',
+              label: 'WebDAV password',
               hint: 'Password for the WebDAV account',
-              icon: Icons.key_rounded,
               obscure: _obscureBackendPwd,
-              suffixIcon: IconButton(
-                tooltip: _obscureBackendPwd
-                    ? 'Show backend password'
-                    : 'Hide backend password',
-                icon: Icon(
-                  _obscureBackendPwd
-                      ? Icons.visibility_outlined
-                      : Icons.visibility_off_outlined,
-                ),
-                onPressed: () =>
-                    setState(() => _obscureBackendPwd = !_obscureBackendPwd),
-              ),
+              onToggleObscure: () =>
+                  setState(() => _obscureBackendPwd = !_obscureBackendPwd),
             ),
-            const SizedBox(height: 10),
           ],
-
-          _field(
-            ctrl: _pathCtrl,
-            label: _pathLabel,
-            hint: _pathHint,
-            icon: _repoType == 'local'
-                ? Icons.folder_open_rounded
-                : Icons.dns_rounded,
-            onPickFolder:
-                _repoType == 'local' &&
-                    canCreateLocalRepository &&
-                    localRepositoryCreationSupport.supportsFolderPicker
-                ? _pickRepoFolder
-                : null,
-            helper: _pathHelper,
-          ),
-
-          // Creation note for local path (create mode)
-          if (widget.isCreate &&
+        ],
+        const SizedBox(height: 24),
+        _field(
+          ctrl: _pathCtrl,
+          label: _pathLabel,
+          hint: _pathHint,
+          helper: _pathHelper,
+          onPickFolder:
               _repoType == 'local' &&
-              canCreateLocalRepository) ...[
-            const SizedBox(height: 6),
-            _buildCreationNote(context),
-          ],
-          const SizedBox(height: 10),
-
-          // Password
-          TextField(
-            controller: _passwordCtrl,
-            obscureText: _obscurePwd,
-            decoration: InputDecoration(
-              labelText: 'Repository Password',
-              hintText: widget.isCreate
-                  ? 'Choose a strong password'
-                  : 'Enter password',
-              prefixIcon: const Icon(Icons.lock_outline_rounded),
-              suffixIcon: IconButton(
-                tooltip: _obscurePwd ? 'Show password' : 'Hide password',
-                icon: Icon(
-                  _obscurePwd
-                      ? Icons.visibility_outlined
-                      : Icons.visibility_off_outlined,
-                ),
-                onPressed: () => setState(() => _obscurePwd = !_obscurePwd),
-              ),
-              helperText: widget.isCreate
-                  ? 'Store this safely — data is unrecoverable without it'
-                  : null,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-              filled: true,
-              fillColor: cs.surface,
-            ),
-          ),
-          if (widget.isCreate) ...[
-            const SizedBox(height: 10),
-            TextField(
-              controller: _confirmPasswordCtrl,
-              obscureText: _obscureConfirmPwd,
-              decoration: InputDecoration(
-                labelText: 'Confirm Password',
-                hintText: 'Re-enter password',
-                prefixIcon: const Icon(Icons.lock_reset_rounded),
-                suffixIcon: IconButton(
-                  tooltip: _obscureConfirmPwd
-                      ? 'Show password confirmation'
-                      : 'Hide password confirmation',
-                  icon: Icon(
-                    _obscureConfirmPwd
-                        ? Icons.visibility_outlined
-                        : Icons.visibility_off_outlined,
-                  ),
-                  onPressed: () =>
-                      setState(() => _obscureConfirmPwd = !_obscureConfirmPwd),
-                ),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                filled: true,
-                fillColor: cs.surface,
-              ),
-            ),
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: appTheme.successSurface,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: appTheme.success.withValues(alpha: 0.35),
-                ),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.save_rounded, size: 16, color: appTheme.success),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Password will be saved securely on this device',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: appTheme.success.withValues(alpha: 0.9),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ] else ...[
-            const SizedBox(height: 6),
-            InkWell(
-              onTap: () =>
-                  setState(() => _rememberPassword = !_rememberPassword),
-              borderRadius: BorderRadius.circular(10),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-                child: Row(
-                  children: [
-                    Checkbox(
-                      value: _rememberPassword,
-                      activeColor: cs.primary,
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      onChanged: (v) =>
-                          setState(() => _rememberPassword = v ?? true),
-                    ),
-                    const SizedBox(width: 4),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Remember password',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                          Text(
-                            _rememberPassword
-                                ? 'Saved securely — no need to re-enter'
-                                : 'You will be asked each time you back up',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: cs.onSurface.withValues(alpha: 0.5),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-          const SizedBox(height: 20),
-
-          // Submit
-          FilledButton.icon(
-            onPressed: _isLoading ? null : _submit,
-            style: FilledButton.styleFrom(
-              backgroundColor: accentColor,
-              padding: const EdgeInsets.symmetric(vertical: 14),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-            icon: _isLoading
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
-                    ),
-                  )
-                : Icon(
-                    widget.isCreate
-                        ? Icons.rocket_launch_rounded
-                        : Icons.link_rounded,
-                  ),
-            label: Text(
-              widget.isCreate ? 'Initialize Repository' : 'Connect Repository',
-            ),
+                  canCreateLocalRepository &&
+                  support.supportsFolderPicker
+              ? _pickRepoFolder
+              : null,
+        ),
+        if (widget.isCreate &&
+            _repoType == 'local' &&
+            canCreateLocalRepository) ...[
+          const SizedBox(height: 8),
+          Text(
+            'A new encrypted folder will be created here.',
+            style: context.quietHint,
           ),
         ],
-      ),
+        const SizedBox(height: 24),
+        const QuietSectionLabel('Security'),
+        const SizedBox(height: 10),
+        if (widget.isCreate)
+          Text(
+            'Syncter creates a random encryption key for this backup and '
+            'stores it in your encrypted vault.',
+            style: context.quietHint,
+          )
+        else
+          _field(
+            ctrl: _passwordCtrl,
+            label: 'Existing backup password',
+            hint: 'Password that protects this backup',
+            obscure: _obscurePwd,
+            onToggleObscure: () => setState(() => _obscurePwd = !_obscurePwd),
+            helper: 'The key this backup already uses. It is stored in your encrypted vault.',
+          ),
+        const SizedBox(height: 28),
+        QuietPrimaryButton(
+          label: widget.isCreate ? 'Create' : 'Connect',
+          onPressed: _submit,
+          busy: _isLoading,
+        ),
+      ],
     );
   }
 
-  Widget _buildCreationNote(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final appTheme = context.appTheme;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: appTheme.infoSurface,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: cs.outlineVariant),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.info_outline_rounded, size: 15, color: cs.primary),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              'A new folder with the repository name will be created at this location.',
-              style: TextStyle(
-                fontSize: 12,
-                color: cs.onSurface.withValues(alpha: 0.75),
-              ),
-            ),
-          ),
-        ],
-      ),
+  Widget _labelled(String label, Widget child) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [QuietFieldLabel(label), const SizedBox(height: 8), child],
     );
   }
 
@@ -2141,88 +782,46 @@ class _ManualFormState extends State<_ManualForm> {
     required TextEditingController ctrl,
     required String label,
     required String hint,
-    required IconData icon,
-    VoidCallback? onPickFolder,
     String? helper,
     bool obscure = false,
+    VoidCallback? onToggleObscure,
+    VoidCallback? onPickFolder,
     TextInputType? keyboardType,
-    Widget? suffixIcon,
   }) {
-    final cs = Theme.of(context).colorScheme;
-    if (onPickFolder != null) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          InkWell(
-            onTap: onPickFolder,
-            borderRadius: BorderRadius.circular(12),
-            child: InputDecorator(
-              decoration: InputDecoration(
-                labelText: label,
-                hintText: hint,
-                prefixIcon: Icon(icon),
-                suffixIcon: const Icon(Icons.drive_folder_upload_rounded),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                filled: true,
-                fillColor: cs.surface,
-              ),
-              child: Text(
-                ctrl.text.trim().isEmpty ? hint : ctrl.text.trim(),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: ctrl.text.trim().isEmpty
-                      ? cs.onSurface.withValues(alpha: 0.55)
-                      : cs.onSurface,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          TextField(
-            controller: ctrl,
-            decoration: InputDecoration(
-              labelText: '$label (manual path)',
-              hintText: hint,
-              helperText:
-                  helper ??
-                  'Tap the picker above to choose a folder, or type a path here.',
-              prefixIcon: const Icon(Icons.edit_location_alt_rounded),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-              filled: true,
-              fillColor: cs.surface,
-            ),
-          ),
-        ],
-      );
-    }
-
-    return TextField(
-      controller: ctrl,
-      obscureText: obscure,
-      keyboardType: keyboardType,
-      decoration: InputDecoration(
-        labelText: label,
-        hintText: hint,
-        helperText: helper,
-        prefixIcon: Icon(icon),
-        suffixIcon: suffixIcon,
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-        filled: true,
-        fillColor: cs.surface,
+    final quiet = context;
+    return _labelled(
+      label,
+      TextField(
+        controller: ctrl,
+        obscureText: obscure,
+        keyboardType: keyboardType,
+        decoration: InputDecoration(
+          hintText: hint,
+          helperText: helper,
+          helperMaxLines: 2,
+          suffixIcon: onPickFolder != null
+              ? IconButton(
+                  tooltip: 'Choose folder',
+                  onPressed: onPickFolder,
+                  icon: QuietGlyph('folder', size: 16, color: quiet.quietMuted),
+                )
+              : onToggleObscure != null
+              ? IconButton(
+                  tooltip: obscure ? 'Show password' : 'Hide password',
+                  onPressed: onToggleObscure,
+                  icon: QuietGlyph('eye', size: 16, color: quiet.quietMuted),
+                )
+              : null,
+        ),
       ),
     );
   }
 
   Future<void> _pickRepoFolder() async {
-    final dir = await FilePicker.platform.getDirectoryPath(
-      dialogTitle: 'Select repository folder',
+    final dir = await FilePicker.getDirectoryPath(
+      dialogTitle: 'Select backup folder',
     );
-    if (dir != null) {
+    if (dir != null && mounted) {
       setState(() => _pathCtrl.text = dir);
     }
   }
@@ -2244,43 +843,39 @@ class _ManualFormState extends State<_ManualForm> {
       return;
     }
 
-    if (path.isEmpty || password.isEmpty) {
+    if (path.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Path and password are required')),
+        const SnackBar(content: Text('Choose a backup location.')),
       );
       return;
     }
-    if (widget.isCreate) {
-      final confirm = _confirmPasswordCtrl.text.trim();
-      if (confirm.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Please confirm your password')),
-        );
-        return;
-      }
-      if (password != confirm) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Passwords do not match')));
-        return;
-      }
+    if (!widget.isCreate && password.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Enter the password that protects this backup.'),
+        ),
+      );
+      return;
     }
     if (_repoType != 'local' && remoteName.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Remote name is required for cloud repos'),
-        ),
+        const SnackBar(content: Text('Give this storage connection a name.')),
       );
       return;
     }
 
     final backendValidationError = _validateBackendFields();
     if (backendValidationError != null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(backendValidationError)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(backendValidationError)));
       return;
     }
+
+    // New backups get a random key that never has to be typed by the user.
+    // Existing backups keep their current key; both are stored in the vault.
+    final repositoryKey = widget.isCreate
+        ? generateRepositoryBackupKey(widget.ref.read(vaultServiceProvider))
+        : password;
 
     setState(() => _isLoading = true);
 
@@ -2297,13 +892,13 @@ class _ManualFormState extends State<_ManualForm> {
       }
 
       if (widget.isCreate) {
-        await repository.initRepository(effectiveRemote, path, password);
+        await repository.initRepository(effectiveRemote, path, repositoryKey);
       } else {
         final temporaryRepository = RepositoryConfig(
           id: 'setup-preview',
           name: _repositoryName(effectiveRemote, path),
           path: path,
-          password: password,
+          password: repositoryKey,
           rcloneConfig: inlineConfig == null ? null : jsonEncode(inlineConfig),
           type: _repoType,
           remoteName: effectiveRemote,
@@ -2314,14 +909,14 @@ class _ManualFormState extends State<_ManualForm> {
               ? null
               : jsonEncode(inlineConfig),
         );
-        await session.ffiRepository.check(password);
+        await session.ffiRepository.check(repositoryKey);
       }
 
       final repo = RepositoryConfig(
         id: const Uuid().v4(),
         name: _repositoryName(effectiveRemote, path),
         path: path,
-        password: (widget.isCreate || _rememberPassword) ? password : '',
+        password: repositoryKey,
         rcloneConfig: inlineConfig == null ? null : jsonEncode(inlineConfig),
         type: _repoType,
         remoteName: effectiveRemote,
@@ -2353,465 +948,27 @@ class _ManualFormState extends State<_ManualForm> {
         );
       }
     } catch (e) {
+      debugPrint('[SetupScreen] manual setup failed: $e');
+      if (!mounted) return;
       setState(() => _isLoading = false);
-      if (mounted) {
-        final isPasswordError = e is FfiException && e.isWrongPassword;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              isPasswordError
-                  ? 'Wrong password — please check and try again'
-                  : '${widget.isCreate ? "Creation" : "Connection"} failed: $e',
-            ),
-            backgroundColor: Theme.of(context).colorScheme.error,
-          ),
-        );
-      }
-    }
-  }
-}
-
-class _InlineSetupNotice extends StatelessWidget {
-  final String message;
-
-  const _InlineSetupNotice({required this.message});
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: cs.secondaryContainer,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: cs.outlineVariant),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.info_outline_rounded, size: 16, color: cs.primary),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              message,
-              style: TextStyle(
-                fontSize: 12,
-                height: 1.35,
-                color: cs.onSecondaryContainer,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ── Provider bottom sheet ─────────────────────────────────────────────────────
-
-void _showProviderSheet(BuildContext context, WidgetRef ref, String provider) {
-  final isCloudflareGuided = provider == 'cloudflare';
-
-  showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-    ),
-    builder: (ctx) => _ProviderSheet(
-      provider: provider,
-      isCloudflareGuided: isCloudflareGuided,
-      ref: ref,
-    ),
-  );
-}
-
-class _ProviderSheet extends StatefulWidget {
-  final String provider;
-  final bool isCloudflareGuided;
-  final WidgetRef ref;
-
-  const _ProviderSheet({
-    required this.provider,
-    required this.isCloudflareGuided,
-    required this.ref,
-  });
-
-  @override
-  State<_ProviderSheet> createState() => _ProviderSheetState();
-}
-
-class _ProviderSheetState extends State<_ProviderSheet> {
-  final _passwordCtrl = TextEditingController();
-  // OAuth providers: this becomes the repo/folder name chosen after sign-in
-  // Cloudflare: bucket path
-  final _pathCtrl = TextEditingController(text: 'restic-backups');
-  final _cfApiTokenCtrl = TextEditingController();
-  final _customClientIdCtrl = TextEditingController();
-  final _customClientSecretCtrl = TextEditingController();
-
-  bool _isLoading = false;
-  bool _useCustomProviderCredentials = false;
-
-  @override
-  void dispose() {
-    _passwordCtrl.dispose();
-    _pathCtrl.dispose();
-    _cfApiTokenCtrl.dispose();
-    _customClientIdCtrl.dispose();
-    _customClientSecretCtrl.dispose();
-    super.dispose();
-  }
-
-  bool get _isOAuthProvider =>
-      widget.provider == 'google' ||
-      widget.provider == 'onedrive' ||
-      widget.provider == 'dropbox';
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-
-    return Padding(
-      padding: EdgeInsets.only(
-        bottom: MediaQuery.of(context).viewInsets.bottom,
-        left: 24,
-        right: 24,
-        top: 24,
-      ),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: cs.outlineVariant,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
-            const SizedBox(height: 20),
-            Text(
-              _sheetTitle(),
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 12),
-
-            // Info banner for OAuth providers explaining the folder-picker step
-            if (_isOAuthProvider) ...[
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 10,
-                ),
-                decoration: BoxDecoration(
-                  color: cs.primary.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: cs.outlineVariant),
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(
-                      Icons.info_outline_rounded,
-                      size: 15,
-                      color: cs.primary,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'After signing in, you\'ll pick a folder in your '
-                        '${widget.provider == 'google'
-                            ? 'Google Drive'
-                            : widget.provider == 'onedrive'
-                            ? 'OneDrive'
-                            : 'Dropbox'}. '
-                        'A new sub-folder named after your repository will be '
-                        'created there automatically.',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: cs.onSurface.withValues(alpha: 0.75),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  'OAuth app',
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 10,
-                runSpacing: 10,
-                children: [
-                  ChoiceChip(
-                    label: const Text('Server-managed'),
-                    selected: !_useCustomProviderCredentials,
-                    onSelected: _isLoading
-                        ? null
-                        : (_) => setState(() {
-                            _useCustomProviderCredentials = false;
-                          }),
-                  ),
-                  ChoiceChip(
-                    label: const Text('Custom app'),
-                    selected: _useCustomProviderCredentials,
-                    onSelected: _isLoading
-                        ? null
-                        : (_) => setState(() {
-                            _useCustomProviderCredentials = true;
-                          }),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 10,
-                ),
-                decoration: BoxDecoration(
-                  color: cs.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: cs.outlineVariant),
-                ),
-                child: Text(
-                  _useCustomProviderCredentials
-                      ? 'Use your own OAuth app registration. If you already saved one on another device, leave the fields below blank and continue.'
-                      : 'Use the sync backend to start and exchange OAuth with the server-managed app. Client secrets stay off the frontend.',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: cs.onSurface.withValues(alpha: 0.75),
-                  ),
-                ),
-              ),
-              if (_useCustomProviderCredentials) ...[
-                const SizedBox(height: 12),
-                _field(
-                  _customClientIdCtrl,
-                  'Custom OAuth Client ID',
-                  hint: 'Paste the client ID to save or replace it',
-                  helper:
-                      'Optional if a custom app was already saved to the sync backend for this provider.',
-                ),
-                const SizedBox(height: 12),
-                _field(
-                  _customClientSecretCtrl,
-                  'Custom OAuth Client Secret',
-                  hint: 'Paste the client secret if your provider requires it',
-                  helper:
-                      'Leave blank for providers that do not issue a secret to public clients.',
-                ),
-              ],
-              const SizedBox(height: 16),
-            ],
-
-            if (widget.isCloudflareGuided) ...[
-              _field(
-                _cfApiTokenCtrl,
-                'Cloudflare API Token',
-                hint: 'Paste your API token',
-                helper:
-                    'Create at dash.cloudflare.com → My Profile → API Tokens',
-              ),
-              const SizedBox(height: 12),
-            ],
-
-            if (_isOAuthProvider)
-              _field(
-                _pathCtrl,
-                'Repository folder name',
-                hint: 'restic-backups',
-                helper:
-                    'A folder with this name will be created inside the location you choose after sign-in',
-              )
-            else
-              _field(
-                _pathCtrl,
-                widget.provider == 'cloudflare' ? 'Bucket Name' : 'Folder path',
-                hint: widget.provider == 'cloudflare'
-                    ? 'my-r2-bucket'
-                    : 'restic-backups',
-              ),
-            const SizedBox(height: 12),
-
-            _field(
-              _passwordCtrl,
-              'Encryption password',
-              obscure: true,
-              helper:
-                  'Choose a strong password — required to access your backup',
-            ),
-            const SizedBox(height: 24),
-
-            FilledButton(
-              onPressed: _isLoading ? null : _onConnect,
-              style: FilledButton.styleFrom(
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              child: _isLoading
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
-                      ),
-                    )
-                  : Text(
-                      widget.isCloudflareGuided
-                          ? 'Fetch Buckets'
-                          : 'Sign in & choose folder',
-                    ),
-            ),
-            const SizedBox(height: 24),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _field(
-    TextEditingController ctrl,
-    String label, {
-    String? hint,
-    bool obscure = false,
-    String? helper,
-  }) {
-    return TextField(
-      controller: ctrl,
-      obscureText: obscure,
-      decoration: InputDecoration(
-        labelText: label,
-        hintText: hint,
-        helperText: helper,
-        helperMaxLines: 2,
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-      ),
-    );
-  }
-
-  String _sheetTitle() {
-    switch (widget.provider) {
-      case 'google':
-        return 'Connect Google Drive';
-      case 'onedrive':
-        return 'Connect Microsoft OneDrive';
-      case 'dropbox':
-        return 'Connect Dropbox';
-      case 'cloudflare':
-        return 'Connect Cloudflare R2';
-      default:
-        return 'Connect Cloud Storage';
-    }
-  }
-
-  Future<void> _onConnect() async {
-    final path = _pathCtrl.text.trim();
-    final encryptionPassword = _passwordCtrl.text.trim();
-    final apiToken = _cfApiTokenCtrl.text.trim();
-    final customClientId = _customClientIdCtrl.text.trim();
-    final customClientSecret = _customClientSecretCtrl.text.trim();
-
-    if (path.isEmpty) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Path / name is required')));
-      return;
-    }
-
-    if (encryptionPassword.isEmpty) {
+      final isPasswordError = e is FfiException && e.isWrongPassword;
+      final vaultError = asVaultException(e);
+      final isVaultLocked =
+          vaultError?.code == 'vault_locked' ||
+          vaultError?.code == 'vault_uninitialized';
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Password and path / name are required')),
-      );
-      return;
-    }
-
-    if (widget.isCloudflareGuided) {
-      if (apiToken.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Cloudflare API Token is required')),
-        );
-        return;
-      }
-    }
-
-    if (_useCustomProviderCredentials &&
-        customClientSecret.isNotEmpty &&
-        customClientId.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Client ID is required when saving a custom OAuth app'),
+        SnackBar(
+          content: Text(
+            isVaultLocked
+                ? 'Unlock your encrypted vault before saving this backup location.'
+                : isPasswordError
+                ? 'Wrong password — please check and try again'
+                : widget.isCreate
+                ? 'Could not create the backup location. Check the details and try again.'
+                : 'Could not connect to that backup location. Check the details and try again.',
+          ),
         ),
       );
-      return;
-    }
-
-    setState(() => _isLoading = true);
-
-    try {
-      if (_isOAuthProvider &&
-          _useCustomProviderCredentials &&
-          customClientId.isNotEmpty) {
-        await widget.ref
-            .read(syncClientServiceProvider)
-            .saveCustomOAuthApp(
-              provider: widget.provider,
-              clientId: customClientId,
-              clientSecret: customClientSecret,
-            );
-      }
-
-      final notifier = widget.ref.read(oAuthControllerProvider.notifier);
-      if (!mounted) {
-        return;
-      }
-
-      Navigator.pop(context);
-
-      if (widget.isCloudflareGuided) {
-        await notifier.startCloudflareGuided(
-          apiToken: apiToken,
-          password: encryptionPassword,
-          path: path,
-        );
-      } else {
-        await notifier.startOAuth(
-          provider: widget.provider,
-          password: encryptionPassword,
-          path: path,
-          useCustomProviderCredentials: _useCustomProviderCredentials,
-          clientIdHint: customClientId.isNotEmpty ? customClientId : null,
-        );
-      }
-    } catch (error) {
-      if (!mounted) {
-        return;
-      }
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(uiErrorMessage(error))));
-      setState(() => _isLoading = false);
     }
   }
 }
@@ -3063,8 +1220,8 @@ class _StageTimeline extends StatelessWidget {
         'Create cloud credentials',
         'Build the remote configuration',
         'Connect the cloud backend',
-        'Initialize the encrypted repository',
-        'Save the repository locally',
+        'Create the encrypted backup',
+        'Save the backup location',
       ];
     }
 
@@ -3076,8 +1233,8 @@ class _StageTimeline extends StatelessWidget {
       'Build the remote configuration',
       'Connect to cloud & verify access',
       'Choose a folder on the cloud storage',
-      'Initialize the encrypted repository',
-      'Save the repository locally',
+      'Create the encrypted backup',
+      'Save the backup location',
     ];
   }
 }
@@ -3174,7 +1331,7 @@ class _FolderPickerState extends ConsumerState<_FolderPicker> {
         ),
         const SizedBox(height: 8),
         Text(
-          'Select where to store the repository. A new restic folder named '
+          'Select where to store your backup. A new encrypted folder named '
           '"$repoName" will be created inside the chosen location.',
           textAlign: TextAlign.center,
           style: TextStyle(
@@ -3203,7 +1360,7 @@ class _FolderPickerState extends ConsumerState<_FolderPicker> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'The repository folder "$repoName" will be created inside the location you select.',
+                  'The backup folder "$repoName" will be created inside the location you select.',
                   style: TextStyle(
                     fontSize: 11,
                     color: cs.onSurface.withValues(alpha: 0.8),
@@ -3248,8 +1405,7 @@ class _FolderPickerState extends ConsumerState<_FolderPicker> {
           decoration: InputDecoration(
             labelText: 'Create a new parent folder',
             hintText: 'e.g. Backups',
-            helperText:
-                'A new folder will be created on the cloud, then the repository will be placed inside it.',
+            helperText: 'A new folder will be created on the cloud, then your encrypted backup will be placed inside it.',
             prefixIcon: const Icon(Icons.create_new_folder_outlined),
             suffixIcon: TextButton(
               onPressed: isBusy
@@ -3300,7 +1456,7 @@ class _FolderPickerState extends ConsumerState<_FolderPicker> {
                   leading: const Icon(Icons.cloud_rounded),
                   title: const Text('Root (top level)'),
                   subtitle: const Text(
-                    'Create the repository folder at the top level of your storage',
+                    'Create the backup folder at the top level of your storage',
                   ),
                   onTap: () => controller.selectFolder(null),
                 ),
