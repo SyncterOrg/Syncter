@@ -167,6 +167,26 @@ class FFIBridge {
     });
   }
 
+  static Future<Map<String, dynamic>> pruneAdvanced({
+    required String password,
+    String unusedPercent = '5',
+    bool dryRun = false,
+    bool repackCacheableOnly = false,
+    bool repackUncompressed = false,
+    int maxRepackBytes = 0,
+    int smallPackBytes = 0,
+  }) {
+    return _invoke('pruneAdvanced', {
+      'password': password,
+      'unusedPercent': unusedPercent,
+      'dryRun': dryRun,
+      'repackCacheableOnly': repackCacheableOnly,
+      'repackUncompressed': repackUncompressed,
+      'maxRepackBytes': maxRepackBytes,
+      'smallPackBytes': smallPackBytes,
+    });
+  }
+
   static Future<Map<String, dynamic>> disconnect() {
     return _invoke('disconnect');
   }

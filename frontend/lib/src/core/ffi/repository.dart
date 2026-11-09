@@ -637,8 +637,24 @@ class FFIRepository {
     return _requireConnectedTransport('check').check(password);
   }
 
-  Future<void> prune(String password, String unusedPercent) async {
-    return _requireConnectedTransport('prune').prune(password, unusedPercent);
+  Future<void> prune(
+    String password,
+    String unusedPercent, {
+    bool dryRun = false,
+    bool repackCacheableOnly = false,
+    bool repackUncompressed = false,
+    int maxRepackBytes = 0,
+    int smallPackBytes = 0,
+  }) async {
+    return _requireConnectedTransport('prune').prune(
+      password,
+      unusedPercent,
+      dryRun: dryRun,
+      repackCacheableOnly: repackCacheableOnly,
+      repackUncompressed: repackUncompressed,
+      maxRepackBytes: maxRepackBytes,
+      smallPackBytes: smallPackBytes,
+    );
   }
 
   Future<void> disconnect() async {

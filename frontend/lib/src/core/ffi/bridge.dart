@@ -164,6 +164,9 @@ typedef ResticPrune = Pointer<Utf8> Function(
   Pointer<Utf8> unusedPercent,
 );
 
+typedef ResticPruneAdvancedFunc = Pointer<Utf8> Function(Pointer<Utf8> input);
+typedef ResticPruneAdvanced = Pointer<Utf8> Function(Pointer<Utf8> input);
+
 typedef RcloneDisconnectFunc = Pointer<Utf8> Function();
 typedef RcloneDisconnect = Pointer<Utf8> Function();
 
@@ -330,6 +333,19 @@ Map<String, dynamic> _runCheckInBackground(String password) {
     return _decodeJsonResponse(check(pwdPtr));
   } finally {
     malloc.free(pwdPtr);
+  }
+}
+
+Map<String, dynamic> _runPruneAdvancedInBackground(String inputJson) {
+  final lib = loadLibrary();
+  final prune = lib
+      .lookup<NativeFunction<ResticPruneAdvancedFunc>>('ResticPruneAdvanced')
+      .asFunction<ResticPruneAdvanced>();
+  final inputPtr = inputJson.toNativeUtf8();
+  try {
+    return _decodeJsonResponse(prune(inputPtr));
+  } finally {
+    malloc.free(inputPtr);
   }
 }
 
@@ -1088,6 +1104,42 @@ class FFIBridge {
       return result;
     } catch (e, st) {
       _ffiLogError('ResticPrune', e, st, stopwatch);
+      rethrow;
+    }
+  }
+
+  static Future<Map<String, dynamic>> pruneAdvanced({
+    required String password,
+    String unusedPercent = '5',
+    bool dryRun = false,
+    bool repackCacheableOnly = false,
+    bool repackUncompressed = false,
+    int maxRepackBytes = 0,
+    int smallPackBytes = 0,
+  }) async {
+    final stopwatch = Stopwatch()..start();
+    _ffiLogCall('ResticPruneAdvanced', {
+      'unusedPercent': unusedPercent,
+      'dryRun': dryRun,
+      'repackCacheableOnly': repackCacheableOnly,
+      'repackUncompressed': repackUncompressed,
+      'password': '***',
+    });
+    final requestJson = jsonEncode({
+      'password': password,
+      'unused_percent': unusedPercent,
+      'dry_run': dryRun,
+      'repack_cacheable_only': repackCacheableOnly,
+      'repack_uncompressed': repackUncompressed,
+      'max_repack_bytes': maxRepackBytes,
+      'small_pack_bytes': smallPackBytes,
+    });
+    try {
+      final result = await compute(_runPruneAdvancedInBackground, requestJson);
+      _ffiLogResult('ResticPruneAdvanced', result, stopwatch);
+      return result;
+    } catch (e, st) {
+      _ffiLogError('ResticPruneAdvanced', e, st, stopwatch);
       rethrow;
     }
   }

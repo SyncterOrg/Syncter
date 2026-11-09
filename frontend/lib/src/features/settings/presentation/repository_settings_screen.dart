@@ -357,35 +357,16 @@ class _RepositorySettingsScreenState
     }
   }
 
-  void _showPruneDialog(BuildContext context) {
-    showDialog(
+  Future<void> _showPruneDialog(BuildContext context) async {
+    final settings = await showDialog<_PruneSettings>(
       context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: const Text('Prune Repository'),
-          content: const Text(
-            'This will remove unused data from the repository to reclaim storage space. '
-            'This operation is safe and will not affect your versions.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                Navigator.pop(context);
-                _runPrune();
-              },
-              child: const Text('Prune'),
-            ),
-          ],
-        );
-      },
+      builder: (_) => const _PruneDialog(),
     );
+    if (settings == null || !mounted) return;
+    await _runPrune(settings);
   }
 
-  Future<void> _runPrune() async {
+  Future<void> _runPrune(_PruneSettings settings) async {
     final pruneSupport = RepositoryCapabilities.operationsFor(_repository)
         .prune;
     if (!pruneSupport.isAvailable) {
@@ -407,14 +388,22 @@ class _RepositorySettingsScreenState
           .read(selectedRepositorySessionFacadeProvider)
           .connectRepository(_repository);
 
-      await session.ffiRepository.prune(session.repository.password, '5');
+      await session.ffiRepository.prune(
+        session.repository.password,
+        settings.unusedPercent.toStringAsFixed(0),
+        dryRun: settings.dryRun,
+        repackCacheableOnly: settings.repackCacheableOnly,
+        repackUncompressed: settings.repackUncompressed,
+      );
       await ref
           .read(repositoryMetadataStoreProvider)
           .removeRepositoryStats(session.repository.id);
       ref.invalidate(repositoryStatsProvider(session.repository));
       setState(() {
         _isPruning = false;
-        _pruneResult = 'Prune completed successfully';
+        _pruneResult = settings.dryRun
+            ? 'Prune dry run complete. No data was removed.'
+            : 'Prune completed successfully';
       });
     } catch (error) {
       debugPrint('[RepositorySettings] prune failed: $error');
@@ -579,6 +568,117 @@ class _RepositorySettingsScreenState
     } catch (_) {
       // Ignore backend sync failures during local edits.
     }
+  }
+}
+
+class _PruneSettings {
+  const _PruneSettings({
+    required this.unusedPercent,
+    required this.dryRun,
+    required this.repackCacheableOnly,
+    required this.repackUncompressed,
+  });
+
+  final double unusedPercent;
+  final bool dryRun;
+  final bool repackCacheableOnly;
+  final bool repackUncompressed;
+}
+
+class _PruneDialog extends StatefulWidget {
+  const _PruneDialog();
+
+  @override
+  State<_PruneDialog> createState() => _PruneDialogState();
+}
+
+class _PruneDialogState extends State<_PruneDialog> {
+  double _unusedPercent = 5;
+  bool _dryRun = false;
+  bool _repackCacheableOnly = false;
+  bool _repackUncompressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Prune Repository'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Removes unused data and repacks packs that waste space. '
+              'This does not remove versions.',
+            ),
+            const SizedBox(height: 16),
+            DropdownButtonFormField<double>(
+              initialValue: _unusedPercent,
+              decoration: const InputDecoration(
+                labelText: 'Maximum unused space',
+              ),
+              items: const [
+                DropdownMenuItem(value: 0, child: Text('0%')),
+                DropdownMenuItem(value: 5, child: Text('5% (default)')),
+                DropdownMenuItem(value: 10, child: Text('10%')),
+                DropdownMenuItem(value: 20, child: Text('20%')),
+                DropdownMenuItem(value: 50, child: Text('50%')),
+              ],
+              onChanged: (value) {
+                if (value != null) setState(() => _unusedPercent = value);
+              },
+            ),
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Dry run'),
+              subtitle: const Text(
+                'Show what would be repacked, remove nothing.',
+              ),
+              value: _dryRun,
+              onChanged: (value) => setState(() => _dryRun = value),
+            ),
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Repack cacheable packs only'),
+              value: _repackCacheableOnly,
+              onChanged: (value) => setState(() {
+                _repackCacheableOnly = value;
+                if (value) _repackUncompressed = false;
+              }),
+            ),
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Repack uncompressed packs'),
+              value: _repackUncompressed,
+              onChanged: (value) => setState(() {
+                _repackUncompressed = value;
+                if (value) _repackCacheableOnly = false;
+              }),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () {
+            Navigator.pop(
+              context,
+              _PruneSettings(
+                unusedPercent: _unusedPercent,
+                dryRun: _dryRun,
+                repackCacheableOnly: _repackCacheableOnly,
+                repackUncompressed: _repackUncompressed,
+              ),
+            );
+          },
+          child: Text(_dryRun ? 'Preview prune' : 'Prune'),
+        ),
+      ],
+    );
   }
 }
 

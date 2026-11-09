@@ -249,7 +249,15 @@ abstract class _RepositoryTransport {
 
   Future<Map<String, dynamic>> check(String password);
 
-  Future<void> prune(String password, String unusedPercent);
+  Future<void> prune(
+    String password,
+    String unusedPercent, {
+    bool dryRun = false,
+    bool repackCacheableOnly = false,
+    bool repackUncompressed = false,
+    int maxRepackBytes = 0,
+    int smallPackBytes = 0,
+  });
 
   Future<void> disconnect();
 
@@ -504,8 +512,24 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
   }
 
   @override
-  Future<void> prune(String password, String unusedPercent) async {
-    final result = await FFIBridge.prune(password, unusedPercent);
+  Future<void> prune(
+    String password,
+    String unusedPercent, {
+    bool dryRun = false,
+    bool repackCacheableOnly = false,
+    bool repackUncompressed = false,
+    int maxRepackBytes = 0,
+    int smallPackBytes = 0,
+  }) async {
+    final result = await FFIBridge.pruneAdvanced(
+      password: password,
+      unusedPercent: unusedPercent,
+      dryRun: dryRun,
+      repackCacheableOnly: repackCacheableOnly,
+      repackUncompressed: repackUncompressed,
+      maxRepackBytes: maxRepackBytes,
+      smallPackBytes: smallPackBytes,
+    );
     _require(result, 'prune');
   }
 
@@ -917,7 +941,25 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
   }
 
   @override
-  Future<void> prune(String password, String unusedPercent) async {
+  Future<void> prune(
+    String password,
+    String unusedPercent, {
+    bool dryRun = false,
+    bool repackCacheableOnly = false,
+    bool repackUncompressed = false,
+    int maxRepackBytes = 0,
+    int smallPackBytes = 0,
+  }) async {
+    if (dryRun ||
+        repackCacheableOnly ||
+        repackUncompressed ||
+        maxRepackBytes != 0 ||
+        smallPackBytes != 0) {
+      throw const FfiException(
+        'Advanced prune options are not available for embedded local repositories.',
+        code: 'UNSUPPORTED_PLATFORM',
+      );
+    }
     final result = await _invoke(
       'prune',
       payload: _payloadWithPath({
