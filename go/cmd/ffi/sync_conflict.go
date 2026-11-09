@@ -11,9 +11,11 @@ import (
 	"C"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path"
 	"strings"
+	"time"
 
 	syncterrclone "github.com/SyncterOrg/Syncter/go/internal/rclone"
 	"github.com/rclone/rclone/fs"
@@ -32,6 +34,7 @@ type syncConflictResolveResponse struct {
 	Original string   `json:"original"`
 	Kept     string   `json:"kept"`
 	Deleted  []string `json:"deleted"`
+	Renamed  []string `json:"renamed"`
 }
 
 func resolveConflictEndpoints(req *syncConflictResolveRequest) error {
@@ -46,9 +49,9 @@ func resolveConflictEndpoints(req *syncConflictResolveRequest) error {
 		return fmt.Errorf("source and destination paths are required")
 	}
 	switch strings.ToLower(strings.TrimSpace(req.Choice)) {
-	case "local", "remote":
+	case "local", "remote", "both":
 	default:
-		return fmt.Errorf("choice must be local or remote")
+		return fmt.Errorf("choice must be local, remote or both")
 	}
 	if strings.TrimSpace(req.ConflictSuffix) == "" {
 		req.ConflictSuffix = ".syncter-conflict"
@@ -84,6 +87,40 @@ func resolveConflict(ctx context.Context, req *syncConflictResolveRequest) (*syn
 	}
 
 	choice := strings.ToLower(strings.TrimSpace(req.Choice))
+	if choice == "both" {
+		stamp := time.Now().Format("20060102-150405")
+		renamed := make([]string, 0, 4)
+		for _, endpoint := range []struct {
+			f    fs.Fs
+			side string
+		}{
+			{srcFs, "local"},
+			{dstFs, "remote"},
+		} {
+			for _, candidate := range []struct {
+				name string
+				kind string
+			}{
+				{localConflict, "local"},
+				{remoteConflict, "remote"},
+			} {
+				target := original + ".syncter-kept-" + candidate.kind + "-" + stamp
+				moved, err := renameConflictIfPresent(ctx, endpoint.f, candidate.name, target)
+				if err != nil {
+					return nil, fmt.Errorf("keep %s conflict on %s: %w", candidate.kind, endpoint.side, err)
+				}
+				if moved {
+					renamed = append(renamed, target)
+				}
+			}
+		}
+		return &syncConflictResolveResponse{
+			Original: original,
+			Kept:     "both",
+			Renamed:  renamed,
+		}, nil
+	}
+
 	var kept string
 	if choice == "local" {
 		kept = localConflict
@@ -123,6 +160,19 @@ func resolveConflict(ctx context.Context, req *syncConflictResolveRequest) (*syn
 		Kept:     kept,
 		Deleted:  deleted,
 	}, nil
+}
+
+func renameConflictIfPresent(ctx context.Context, f fs.Fs, source, target string) (bool, error) {
+	if _, err := f.NewObject(ctx, source); err != nil {
+		if errors.Is(err, fs.ErrorObjectNotFound) {
+			return false, nil
+		}
+		return false, err
+	}
+	if err := operations.MoveFile(ctx, f, f, target, source); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func deleteMatchingConflicts(ctx context.Context, f fs.Fs, original, marker string) ([]string, error) {

@@ -512,10 +512,10 @@ class FolderSyncRunner {
     SyncConflict conflict,
     String choice,
   ) async {
-    if (choice != 'local' && choice != 'remote') {
+    if (choice != 'local' && choice != 'remote' && choice != 'both') {
       throw const FolderSyncException(
         'INVALID_CONFLICT_CHOICE',
-        'Conflict choice must be local or remote.',
+        'Conflict choice must be local, remote or both.',
       );
     }
     final pair = await _pairs.get(pairId);

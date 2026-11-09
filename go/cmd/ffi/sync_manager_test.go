@@ -1010,6 +1010,80 @@ func TestRcloneSyncRunnerTwoWayReportsConflicts(t *testing.T) {
 	if len(matches) != 0 || len(rightMatches) != 0 {
 		t.Fatalf("conflict files remain: %v %v", matches, rightMatches)
 	}
+
+}
+
+func TestResolveConflictKeepBoth(t *testing.T) {
+	root, err := os.MkdirTemp("/tmp", "syncter-keepboth-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(root) })
+	left := filepath.Join(root, "left")
+	right := filepath.Join(root, "right")
+	workdir := filepath.Join(root, "work")
+	for _, dir := range []string{left, right, workdir} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", dir, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(left, "file.txt"), []byte("base"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(left, "stable.txt"), []byte("stable"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(right, "stable.txt"), []byte("stable"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	req := &syncStartRequest{
+		RunID:           "keepboth-1",
+		Mode:            syncModeTwoWay,
+		Sources:         []syncEndpoint{{Path: left}},
+		Destinations:    []syncEndpoint{{Path: right}},
+		Workdir:         workdir,
+		Resync:          true,
+		ResyncMode:      "newer",
+		MaxDelete:       100,
+		ConflictResolve: "none",
+		ConflictLoser:   "num",
+	}
+	if err := (&rcloneSyncRunner{}).Run(context.Background(), req, &syncConflictTestReporter{}); err != nil {
+		t.Fatalf("resync: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(left, "file.txt"), []byte("left edit"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(right, "file.txt"), []byte("right edit"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	req.RunID = "keepboth-2"
+	req.Resync = false
+	req.ResyncMode = "none"
+	reporter := &syncConflictTestReporter{}
+	if err := (&rcloneSyncRunner{}).Run(context.Background(), req, reporter); err != nil {
+		t.Fatalf("conflict run: %v", err)
+	}
+	if len(reporter.conflicts) == 0 {
+		t.Fatal("no conflicts reported")
+	}
+	response, err := resolveConflict(context.Background(), &syncConflictResolveRequest{
+		Source:         syncEndpoint{Path: left},
+		Destination:    syncEndpoint{Path: right},
+		Path:           reporter.conflicts[0].Path,
+		Choice:         "both",
+		ConflictSuffix: ".syncter-conflict",
+	})
+	if err != nil {
+		t.Fatalf("resolve both: %v", err)
+	}
+	if response.Kept != "both" || len(response.Renamed) == 0 {
+		t.Fatalf("keep-both response = %+v", response)
+	}
+	kept, _ := filepath.Glob(filepath.Join(left, "file.txt.syncter-kept-*"))
+	if len(kept) == 0 {
+		t.Fatal("keep-both did not create a kept copy")
+	}
 }
 
 func TestValidateRemoteSourcePath(t *testing.T) {
