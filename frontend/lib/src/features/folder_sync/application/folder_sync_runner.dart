@@ -246,7 +246,7 @@ class FolderSyncRunner {
       'trashPath': pair.trashEnabled ? pair.trashPath : '',
       if (twoWay) ...{
         'resync': resync,
-        'resyncMode': resyncMode,
+        'resyncMode': resync ? resyncMode : 'none',
         'conflictResolve': _conflictResolve(pair.conflictPolicy),
         'conflictLoser': 'num',
         'workdir': await _bisyncWorkdir(pair),

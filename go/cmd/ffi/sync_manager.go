@@ -883,9 +883,16 @@ func (r *rcloneSyncRunner) executePlans(ctx context.Context, req *syncStartReque
 }
 
 func (r *rcloneSyncRunner) runBisyncPlan(ctx context.Context, req *syncStartRequest, plan syncPairPlan, reporter syncReporter) error {
+	resyncMode := bisync.PreferNone
+	if req.Resync {
+		resyncMode = parseBisyncPrefer(req.ResyncMode, bisync.PreferNone)
+		if resyncMode == bisync.PreferNone {
+			resyncMode = bisync.PreferNewer
+		}
+	}
 	opts := &bisync.Options{
 		Resync:             req.Resync,
-		ResyncMode:         parseBisyncPrefer(req.ResyncMode, bisync.PreferNewer),
+		ResyncMode:         resyncMode,
 		CheckAccess:        req.CheckAccess,
 		CreateEmptySrcDirs: true,
 		MaxDelete:          int(req.MaxDelete),
