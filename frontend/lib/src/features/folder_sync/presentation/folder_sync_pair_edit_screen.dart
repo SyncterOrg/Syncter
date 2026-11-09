@@ -1,0 +1,366 @@
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uuid/uuid.dart';
+
+import '../../../core/widgets/quiet_ui.dart';
+import '../../connections/data/connection_service.dart';
+import '../../connections/domain/connection.dart';
+import '../../dashboard/domain/repository_config.dart';
+import '../../folder_sync/application/folder_sync_runner.dart';
+import '../domain/sync_endpoint.dart';
+import '../domain/sync_enums.dart';
+import '../domain/sync_pair.dart';
+
+class FolderSyncPairEditScreen extends ConsumerStatefulWidget {
+  const FolderSyncPairEditScreen({
+    super.key,
+    required this.repository,
+    this.pair,
+  });
+
+  final RepositoryConfig repository;
+  final SyncPair? pair;
+
+  @override
+  ConsumerState<FolderSyncPairEditScreen> createState() =>
+      _FolderSyncPairEditScreenState();
+}
+
+class _FolderSyncPairEditScreenState
+    extends ConsumerState<FolderSyncPairEditScreen> {
+  final _name = TextEditingController();
+  final _destinationPath = TextEditingController();
+  final _filters = TextEditingController();
+  final _maxDelete = TextEditingController(text: '100');
+
+  List<Connection> _connections = const [];
+  String? _connectionId;
+  String? _sourcePath;
+  SyncMode _mode = SyncMode.copy;
+  bool _includeSourceFolder = true;
+  bool _trashEnabled = true;
+  bool _loading = true;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final pair = widget.pair;
+    if (pair != null) {
+      _name.text = pair.name;
+      _mode = pair.mode;
+      _includeSourceFolder = pair.includeSourceFolder;
+      _trashEnabled = pair.trashEnabled;
+      _maxDelete.text = pair.maxDeleteCount.toString();
+      _filters.text = pair.filters.join('\n');
+      _sourcePath = pair.sources.isEmpty
+          ? null
+          : (pair.sources.first.localPath ?? pair.sources.first.path);
+      _connectionId = pair.destinations.isEmpty
+          ? null
+          : pair.destinations.first.connectionId;
+      _destinationPath.text = pair.destinations.isEmpty
+          ? ''
+          : pair.destinations.first.path;
+    }
+    _loadConnections();
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _destinationPath.dispose();
+    _filters.dispose();
+    _maxDelete.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadConnections() async {
+    try {
+      final connections = await ref
+          .read(connectionServiceProvider)
+          .getAllConnections();
+      if (!mounted) return;
+      setState(() {
+        _connections = connections;
+        _connectionId ??=
+            widget.repository.connectionId ??
+            (connections.isEmpty ? null : connections.first.id);
+        _loading = false;
+      });
+    } on Object catch (error) {
+      debugPrint('[FolderSyncPairEdit] connections failed: $error');
+      if (!mounted) return;
+      setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _pickSource() async {
+    final selected = await FilePicker.getDirectoryPath(
+      dialogTitle: 'Select the folder to sync',
+    );
+    if (selected == null || selected.trim().isEmpty) return;
+    setState(() => _sourcePath = selected);
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    final name = _name.text.trim();
+    final source = (_sourcePath ?? '').trim();
+    final destination = _destinationPath.text.trim();
+    final connection = _connections
+        .where((entry) => entry.id == _connectionId)
+        .firstOrNull;
+
+    if (name.isEmpty || source.isEmpty || destination.isEmpty) {
+      _show('Add a name, source folder and destination path.');
+      return;
+    }
+    if (connection == null) {
+      _show('Choose a backend connection for the destination.');
+      return;
+    }
+    if (destination == widget.repository.path.trim()) {
+      // User decision Q43: warn, do not hard-block. The runner still refuses
+      // source==destination roots, and this warning is deliberately explicit.
+      _show(
+        'Warning: that is the restic repository path. Writing a working tree '
+        'there can corrupt the backup repository.',
+      );
+    }
+
+    setState(() => _saving = true);
+    try {
+      final existing = widget.pair;
+      final now = DateTime.now();
+      final pair =
+          (existing ??
+                  SyncPair(
+                    id: const Uuid().v4(),
+                    repositoryId: widget.repository.id,
+                    name: name,
+                    createdAt: now,
+                    updatedAt: now,
+                  ))
+              .copyWith(
+                name: name,
+                sources: [
+                  SyncEndpoint(kind: 'local', path: source, localPath: source),
+                ],
+                destinations: [
+                  SyncEndpoint(
+                    kind: 'remote',
+                    connectionId: connection.id,
+                    remoteName: connection.id,
+                    path: destination,
+                  ),
+                ],
+                mode: _mode,
+                includeSourceFolder: _includeSourceFolder,
+                filters: _filters.text
+                    .split('\n')
+                    .map((line) => line.trim())
+                    .where((line) => line.isNotEmpty)
+                    .toList(growable: false),
+                maxDeleteCount: int.tryParse(_maxDelete.text.trim()) ?? 100,
+                trashEnabled: _trashEnabled,
+                // Encryption is required by product decision, but the crypt
+                // engine is not wired yet. Keep the setting honest and block the
+                // run in FolderSyncRunner rather than uploading plaintext.
+                encryptionMode: existing?.encryptionMode ?? 'required',
+                updatedAt: now,
+              );
+
+      await ref.read(syncPairServiceProvider).save(pair);
+      if (!mounted) return;
+      Navigator.of(context).pop();
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      _show(error.toString());
+    }
+  }
+
+  void _show(String message) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return QuietPage(
+      maxWidth: 720,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          QuietHeader(
+            title: widget.pair == null ? 'New sync pair' : 'Edit sync pair',
+            subtitle: widget.repository.name,
+            onBack: () => Navigator.of(context).maybePop(),
+          ),
+          const SizedBox(height: 24),
+          const QuietSectionLabel('Pair'),
+          _LabeledField(
+            label: 'Name',
+            child: TextField(
+              controller: _name,
+              decoration: const InputDecoration(hintText: 'Documents mirror'),
+            ),
+          ),
+          const SizedBox(height: 16),
+          _LabeledField(
+            label: 'Local folder',
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _sourcePath ?? 'No folder selected',
+                    style: context.quietBodySm,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                QuietLink(label: 'Choose', onTap: _pickSource),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+          const QuietSectionLabel('Destination'),
+          if (_loading)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: LinearProgressIndicator(),
+            )
+          else if (_connections.isEmpty)
+            const QuietEmptyState(
+              title: 'No backend connection',
+              body:
+                  'Add a cloud or remote backend in Connections first. '
+                  'The sync data path never uses Syncter cloud.',
+            )
+          else ...[
+            DropdownButtonFormField<String>(
+              initialValue: _connectionId,
+              decoration: const InputDecoration(labelText: 'Connection'),
+              items: [
+                for (final connection in _connections)
+                  DropdownMenuItem(
+                    value: connection.id,
+                    child: Text(connection.displayName),
+                  ),
+              ],
+              onChanged: (value) => setState(() => _connectionId = value),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _destinationPath,
+              decoration: const InputDecoration(
+                labelText: 'Destination path',
+                hintText: 'mirrors/documents',
+                helperText: 'A prefix on the backend. Never the restic repository path.',
+              ),
+            ),
+          ],
+          const SizedBox(height: 20),
+          const QuietSectionLabel('Behavior'),
+          DropdownButtonFormField<SyncMode>(
+            initialValue: _mode,
+            decoration: const InputDecoration(labelText: 'Mode'),
+            items: const [
+              DropdownMenuItem(value: SyncMode.copy, child: Text('Copy')),
+              DropdownMenuItem(value: SyncMode.mirror, child: Text('Mirror')),
+            ],
+            onChanged: (value) {
+              if (value != null) setState(() => _mode = value);
+            },
+          ),
+          const SizedBox(height: 6),
+          Text(
+            _mode == SyncMode.copy
+                ? 'Copy is additive and never overwrites existing files.'
+                : 'Mirror deletes destination extras. The trash engine is still '
+                      'being wired; runs are blocked until it lands.',
+            style: context.quietHint,
+          ),
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Include source folder name'),
+            subtitle: const Text(
+              'Prevents flattening the folder into the destination root.',
+            ),
+            value: _includeSourceFolder,
+            onChanged: (value) => setState(() => _includeSourceFolder = value),
+          ),
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Keep a trash copy'),
+            value: _trashEnabled,
+            onChanged: (value) => setState(() => _trashEnabled = value),
+          ),
+          _LabeledField(
+            label: 'Max deletes',
+            child: TextField(
+              controller: _maxDelete,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                helperText: 'Mirror safety guard. 0 means unlimited.',
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          _LabeledField(
+            label: 'Filters (one rclone rule per line)',
+            child: TextField(
+              controller: _filters,
+              minLines: 3,
+              maxLines: 6,
+              decoration: const InputDecoration(
+                hintText: '- .git/**\n- node_modules/**',
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'Encryption: required by default. The encrypted destination engine '
+            'is not wired yet, so runs will be blocked until it is; this pair '
+            'will never upload plaintext silently.',
+            style: context.quietHint,
+          ),
+          const SizedBox(height: 28),
+          Row(
+            children: [
+              FilledButton(
+                onPressed: _saving ? null : _save,
+                child: Text(_saving ? 'Saving…' : 'Save pair'),
+              ),
+              const SizedBox(width: 12),
+              QuietLink(
+                label: 'Cancel',
+                onTap: () => Navigator.of(context).maybePop(),
+              ),
+            ],
+          ),
+          const SizedBox(height: 32),
+        ],
+      ),
+    );
+  }
+}
+
+class _LabeledField extends StatelessWidget {
+  const _LabeledField({required this.label, required this.child});
+
+  final String label;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [QuietFieldLabel(label), const SizedBox(height: 6), child],
+      ),
+    );
+  }
+}

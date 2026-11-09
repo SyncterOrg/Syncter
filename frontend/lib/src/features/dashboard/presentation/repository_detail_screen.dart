@@ -7,6 +7,7 @@ import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/quiet_ui.dart';
 import '../../backup/presentation/backup_queue_panel.dart';
 import '../../backup/presentation/backup_screen.dart';
+import '../../folder_sync/presentation/folder_sync_section.dart';
 import '../../restore/presentation/restore_screen.dart';
 import '../../settings/presentation/repository_settings_screen.dart';
 import '../../snapshot_browser/presentation/snapshot_browser_screen.dart';
@@ -88,6 +89,8 @@ class RepositoryDetailScreen extends ConsumerWidget {
               ),
             const SizedBox(height: 24),
             BackupQueuePanel(compact: true, repositoryId: repository.id),
+            const SizedBox(height: 24),
+            FolderSyncSection(repository: repository),
             const SizedBox(height: 32),
             _SnapshotToolbar(
               onRestore: restoreSupport.isAvailable
