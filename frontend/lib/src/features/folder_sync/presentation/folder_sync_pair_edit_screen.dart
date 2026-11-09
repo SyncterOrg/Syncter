@@ -31,6 +31,7 @@ class FolderSyncPairEditScreen extends ConsumerStatefulWidget {
 class _FolderSyncPairEditScreenState
     extends ConsumerState<FolderSyncPairEditScreen> {
   final _name = TextEditingController();
+  final _sourceRemotePath = TextEditingController();
   final _destinationPath = TextEditingController();
   final _filters = TextEditingController();
   final _maxDelete = TextEditingController(text: '100');
@@ -38,7 +39,9 @@ class _FolderSyncPairEditScreenState
 
   List<Connection> _connections = const [];
   String? _connectionId;
+  String? _sourceConnectionId;
   String? _sourcePath;
+  String _sourceKind = 'local';
   SyncMode _mode = SyncMode.copy;
   bool _includeSourceFolder = true;
   bool _trashEnabled = true;
@@ -59,9 +62,14 @@ class _FolderSyncPairEditScreenState
       _interval.text = pair.intervalMinutes.toString();
       _maxDelete.text = pair.maxDeleteCount.toString();
       _filters.text = pair.filters.join('\n');
-      _sourcePath = pair.sources.isEmpty
-          ? null
-          : (pair.sources.first.localPath ?? pair.sources.first.path);
+      if (pair.sources.isNotEmpty) {
+        final source = pair.sources.first;
+        _sourceKind = source.kind == 'remote' ? 'remote' : 'local';
+        _sourcePath =
+            source.localPath ?? (source.kind == 'local' ? source.path : null);
+        _sourceConnectionId = source.connectionId;
+        _sourceRemotePath.text = source.kind == 'remote' ? source.path : '';
+      }
       _connectionId = pair.destinations.isEmpty
           ? null
           : pair.destinations.first.connectionId;
@@ -75,6 +83,7 @@ class _FolderSyncPairEditScreenState
   @override
   void dispose() {
     _name.dispose();
+    _sourceRemotePath.dispose();
     _destinationPath.dispose();
     _filters.dispose();
     _maxDelete.dispose();
@@ -93,6 +102,7 @@ class _FolderSyncPairEditScreenState
         _connectionId ??=
             widget.repository.connectionId ??
             (connections.isEmpty ? null : connections.first.id);
+        _sourceConnectionId ??= _connectionId;
         _loading = false;
       });
     } on Object catch (error) {
@@ -113,14 +123,28 @@ class _FolderSyncPairEditScreenState
   Future<void> _save() async {
     if (_saving) return;
     final name = _name.text.trim();
-    final source = (_sourcePath ?? '').trim();
+    final localSource = (_sourcePath ?? '').trim();
+    final remoteSourcePath = _sourceRemotePath.text.trim();
     final destination = _destinationPath.text.trim();
     final connection = _connections
         .where((entry) => entry.id == _connectionId)
         .firstOrNull;
+    final sourceConnection = _connections
+        .where((entry) => entry.id == _sourceConnectionId)
+        .firstOrNull;
+    final isRemoteSource = _sourceKind == 'remote';
 
-    if (name.isEmpty || source.isEmpty || destination.isEmpty) {
-      _show('Add a name, source folder and destination path.');
+    if (name.isEmpty || destination.isEmpty) {
+      _show('Add a name and destination path.');
+      return;
+    }
+    if (isRemoteSource) {
+      if (sourceConnection == null || remoteSourcePath.isEmpty) {
+        _show('Choose a source connection and path.');
+        return;
+      }
+    } else if (localSource.isEmpty) {
+      _show('Choose a local source folder.');
       return;
     }
     if (connection == null) {
@@ -152,7 +176,19 @@ class _FolderSyncPairEditScreenState
               .copyWith(
                 name: name,
                 sources: [
-                  SyncEndpoint(kind: 'local', path: source, localPath: source),
+                  if (isRemoteSource)
+                    SyncEndpoint(
+                      kind: 'remote',
+                      connectionId: sourceConnection!.id,
+                      remoteName: sourceConnection.id,
+                      path: remoteSourcePath,
+                    )
+                  else
+                    SyncEndpoint(
+                      kind: 'local',
+                      path: localSource,
+                      localPath: localSource,
+                    ),
                 ],
                 destinations: [
                   SyncEndpoint(
@@ -218,21 +254,57 @@ class _FolderSyncPairEditScreenState
             ),
           ),
           const SizedBox(height: 16),
-          _LabeledField(
-            label: 'Local folder',
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    _sourcePath ?? 'No folder selected',
-                    style: context.quietBodySm,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                QuietLink(label: 'Choose', onTap: _pickSource),
-              ],
-            ),
+          const QuietSectionLabel('Source'),
+          DropdownButtonFormField<String>(
+            initialValue: _sourceKind,
+            decoration: const InputDecoration(labelText: 'Source type'),
+            items: const [
+              DropdownMenuItem(value: 'local', child: Text('Local folder')),
+              DropdownMenuItem(value: 'remote', child: Text('Backend path')),
+            ],
+            onChanged: (value) {
+              if (value != null) setState(() => _sourceKind = value);
+            },
           ),
+          const SizedBox(height: 12),
+          if (_sourceKind == 'local')
+            _LabeledField(
+              label: 'Local folder',
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      _sourcePath ?? 'No folder selected',
+                      style: context.quietBodySm,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  QuietLink(label: 'Choose', onTap: _pickSource),
+                ],
+              ),
+            )
+          else ...[
+            DropdownButtonFormField<String>(
+              initialValue: _sourceConnectionId,
+              decoration: const InputDecoration(labelText: 'Source connection'),
+              items: [
+                for (final connection in _connections)
+                  DropdownMenuItem(
+                    value: connection.id,
+                    child: Text(connection.displayName),
+                  ),
+              ],
+              onChanged: (value) => setState(() => _sourceConnectionId = value),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _sourceRemotePath,
+              decoration: const InputDecoration(
+                labelText: 'Source path',
+                hintText: 'path/on/backend',
+              ),
+            ),
+          ],
           const SizedBox(height: 20),
           const QuietSectionLabel('Destination'),
           if (_loading)

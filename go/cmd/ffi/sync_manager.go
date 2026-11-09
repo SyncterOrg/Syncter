@@ -567,7 +567,8 @@ func validateSyncRequest(req *syncStartRequest) error {
 		if strings.TrimSpace(req.Sources[i].Path) == "" {
 			return newSyncError(syncCodeEmptySourcePath, "source[%d].path is required", i)
 		}
-		if !filepath.IsAbs(req.Sources[i].Path) {
+		if normalizeSyncRemote(req.Sources[i].Remote) == "local" &&
+			!filepath.IsAbs(req.Sources[i].Path) {
 			return newSyncError(syncCodeSourceNotAbsolute, "source[%d].path must be an absolute local path: %q", i, req.Sources[i].Path)
 		}
 	}

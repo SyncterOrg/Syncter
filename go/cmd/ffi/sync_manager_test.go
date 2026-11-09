@@ -1011,3 +1011,21 @@ func TestRcloneSyncRunnerTwoWayReportsConflicts(t *testing.T) {
 		t.Fatalf("conflict files remain: %v %v", matches, rightMatches)
 	}
 }
+
+func TestValidateRemoteSourcePath(t *testing.T) {
+	raw := validSyncRequestJSON(t, func(request map[string]interface{}) {
+		request["sources"] = []map[string]string{{"remote": "syncter_conn_1", "path": "bucket/source"}}
+		request["destinations"] = []map[string]string{{"remote": "syncter_conn_2", "path": "bucket/dest"}}
+	})
+	if _, err := parseSyncStartRequest(raw); err != nil {
+		t.Fatalf("remote source rejected: %v", err)
+	}
+
+	raw = validSyncRequestJSON(t, func(request map[string]interface{}) {
+		request["sources"] = []map[string]string{{"remote": "", "path": "relative/source"}}
+	})
+	if _, err := parseSyncStartRequest(raw); err == nil ||
+		syncErrorCode(err) != syncCodeSourceNotAbsolute {
+		t.Fatalf("local relative source error = %v", err)
+	}
+}
