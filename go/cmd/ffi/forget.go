@@ -12,6 +12,23 @@ import (
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
+const emptyExpirePolicyCode = "EMPTY_POLICY"
+
+// validateExpirePolicy rejects policies that would cause ApplyPolicy to select
+// every snapshot for removal. Unknown or absent policy JSON decodes to zero
+// values, so this guard runs before the repository is opened.
+func validateExpirePolicy(p client_adapter.ExpirePolicy) error {
+	if p.Last == 0 &&
+		p.Hourly == 0 &&
+		p.Daily == 0 &&
+		p.Weekly == 0 &&
+		p.Monthly == 0 &&
+		p.Yearly == 0 {
+		return fmt.Errorf("empty retention policy: all keep counts are zero; refusing to forget snapshots")
+	}
+	return nil
+}
+
 //export RcloneForgetSnapshots
 func RcloneForgetSnapshots(inputJSON *C.char) *C.char {
 	startedAt := time.Now()
@@ -86,6 +103,21 @@ func RcloneForgetByPolicy(inputJSON *C.char) *C.char {
 		return encodeResponse(false, nil, fmt.Sprintf("invalid input: %v", err), "INVALID_INPUT")
 	}
 
+	policy := client_adapter.ExpirePolicy{
+		Last:    req.Policy.Last,
+		Hourly:  req.Policy.Hourly,
+		Daily:   req.Policy.Daily,
+		Weekly:  req.Policy.Weekly,
+		Monthly: req.Policy.Monthly,
+		Yearly:  req.Policy.Yearly,
+	}
+	// Refuse to run an empty policy: ApplyPolicy would select every snapshot
+	// for removal. This also catches unknown/absent policy JSON, which
+	// unmarshals to all zero values.
+	if err := validateExpirePolicy(policy); err != nil {
+		return encodeResponse(false, nil, err.Error(), emptyExpirePolicyCode)
+	}
+
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {
 		return encodeResticError(err, err.Error(), "REPO_ERROR")
@@ -113,15 +145,6 @@ func RcloneForgetByPolicy(inputJSON *C.char) *C.char {
 	groups, _, err := client_adapter.GroupSnapshots(snapshots, groupBy)
 	if err != nil {
 		return encodeResponse(false, nil, fmt.Sprintf("group snapshots: %v", err), "GROUP_ERROR")
-	}
-
-	policy := client_adapter.ExpirePolicy{
-		Last:    req.Policy.Last,
-		Hourly:  req.Policy.Hourly,
-		Daily:   req.Policy.Daily,
-		Weekly:  req.Policy.Weekly,
-		Monthly: req.Policy.Monthly,
-		Yearly:  req.Policy.Yearly,
 	}
 
 	type groupResult struct {

@@ -1708,6 +1708,19 @@ func forgetEmbeddedLocalSnapshots(ctx context.Context, path string, snapshotIDs 
 }
 
 func forgetEmbeddedLocalSnapshotsByPolicy(ctx context.Context, path, password string, policyPayload, groupByPayload map[string]interface{}, dryRun bool) map[string]interface{} {
+	policy := client_adapter.ExpirePolicy{
+		Last:    payloadInt(policyPayload, "last"),
+		Hourly:  payloadInt(policyPayload, "hourly"),
+		Daily:   payloadInt(policyPayload, "daily"),
+		Weekly:  payloadInt(policyPayload, "weekly"),
+		Monthly: payloadInt(policyPayload, "monthly"),
+		Yearly:  payloadInt(policyPayload, "yearly"),
+	}
+	if policy.Last == 0 && policy.Hourly == 0 && policy.Daily == 0 &&
+		policy.Weekly == 0 && policy.Monthly == 0 && policy.Yearly == 0 {
+		return embeddedLocalResponseWithExitCode(false, nil, "empty retention policy: all keep counts are zero; refusing to forget snapshots", "EMPTY_POLICY", client_adapter.ResticExitFailure)
+	}
+
 	_, repo, err := openEmbeddedLocalRepository(ctx, path, password)
 	if err != nil {
 		return embeddedLocalResticErrorResponse(err, err.Error(), "REPO_ERROR")
@@ -1733,15 +1746,6 @@ func forgetEmbeddedLocalSnapshotsByPolicy(ctx context.Context, path, password st
 	groups, _, err := client_adapter.GroupSnapshots(snapshots, groupBy)
 	if err != nil {
 		return embeddedLocalResponseWithExitCode(false, nil, fmt.Sprintf("group snapshots: %v", err), "GROUP_ERROR", client_adapter.ResticExitFailure)
-	}
-
-	policy := client_adapter.ExpirePolicy{
-		Last:    payloadInt(policyPayload, "last"),
-		Hourly:  payloadInt(policyPayload, "hourly"),
-		Daily:   payloadInt(policyPayload, "daily"),
-		Weekly:  payloadInt(policyPayload, "weekly"),
-		Monthly: payloadInt(policyPayload, "monthly"),
-		Yearly:  payloadInt(policyPayload, "yearly"),
 	}
 
 	type groupResult struct {

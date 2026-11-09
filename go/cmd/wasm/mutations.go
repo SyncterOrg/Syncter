@@ -122,6 +122,21 @@ func forgetByPolicyFromJSON(payload string) string {
 		return encodeResponseJSON(false, nil, fmt.Sprintf("invalid retention request: %v", err), "INVALID_INPUT")
 	}
 
+	policy := client_adapter.ExpirePolicy{
+		Last:    req.Policy.Last,
+		Hourly:  req.Policy.Hourly,
+		Daily:   req.Policy.Daily,
+		Weekly:  req.Policy.Weekly,
+		Monthly: req.Policy.Monthly,
+		Yearly:  req.Policy.Yearly,
+	}
+	// Unknown or absent policy JSON decodes to zero values. ApplyPolicy would
+	// then select every snapshot for removal, so refuse before opening the repo.
+	if policy.Last == 0 && policy.Hourly == 0 && policy.Daily == 0 &&
+		policy.Weekly == 0 && policy.Monthly == 0 && policy.Yearly == 0 {
+		return encodeResponseJSON(false, nil, "empty retention policy: all keep counts are zero; refusing to forget snapshots", "EMPTY_POLICY")
+	}
+
 	ctx := context.Background()
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {
@@ -153,15 +168,6 @@ func forgetByPolicyFromJSON(payload string) string {
 		GroupKey string   `json:"group_key"`
 		Keep     []string `json:"keep"`
 		Remove   []string `json:"remove"`
-	}
-
-	policy := client_adapter.ExpirePolicy{
-		Last:    req.Policy.Last,
-		Hourly:  req.Policy.Hourly,
-		Daily:   req.Policy.Daily,
-		Weekly:  req.Policy.Weekly,
-		Monthly: req.Policy.Monthly,
-		Yearly:  req.Policy.Yearly,
 	}
 
 	results := make([]groupResult, 0, len(groups))

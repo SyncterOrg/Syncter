@@ -170,11 +170,11 @@ class RetentionPolicy {
 
   factory RetentionPolicy.fromJson(Map<String, dynamic> json) {
     return RetentionPolicy(
-      keepHourly: (json['keepHourly'] as num?)?.toInt() ?? 24,
-      keepDaily: (json['keepDaily'] as num?)?.toInt() ?? 7,
-      keepWeekly: (json['keepWeekly'] as num?)?.toInt() ?? 4,
-      keepMonthly: (json['keepMonthly'] as num?)?.toInt() ?? 6,
-      keepYearly: (json['keepYearly'] as num?)?.toInt() ?? 2,
+      keepHourly: _readInt(json, 'hourly', 'keepHourly', 24),
+      keepDaily: _readInt(json, 'daily', 'keepDaily', 7),
+      keepWeekly: _readInt(json, 'weekly', 'keepWeekly', 4),
+      keepMonthly: _readInt(json, 'monthly', 'keepMonthly', 6),
+      keepYearly: _readInt(json, 'yearly', 'keepYearly', 2),
       autoPrune: json['autoPrune'] != false,
       autoCheck: json['autoCheck'] != false,
       checkIntervalHours: (json['checkIntervalHours'] as num?)?.toInt() ?? 168,
@@ -182,15 +182,30 @@ class RetentionPolicy {
   }
 
   Map<String, dynamic> toJson() => {
-    'keepHourly': keepHourly,
-    'keepDaily': keepDaily,
-    'keepWeekly': keepWeekly,
-    'keepMonthly': keepMonthly,
-    'keepYearly': keepYearly,
+    'hourly': keepHourly,
+    'daily': keepDaily,
+    'weekly': keepWeekly,
+    'monthly': keepMonthly,
+    'yearly': keepYearly,
     'autoPrune': autoPrune,
     'autoCheck': autoCheck,
     'checkIntervalHours': checkIntervalHours,
   };
+
+  /// Reads a keep count, preferring the current lower-case key but falling
+  /// back to the legacy camelCase key for policies persisted by older builds.
+  static int _readInt(
+    Map<String, dynamic> json,
+    String key,
+    String legacyKey,
+    int fallback,
+  ) {
+    final value = json[key];
+    if (value is num) return value.toInt();
+    final legacyValue = json[legacyKey];
+    if (legacyValue is num) return legacyValue.toInt();
+    return fallback;
+  }
 
   static const defaults = RetentionPolicy();
 }

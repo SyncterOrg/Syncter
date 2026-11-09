@@ -35,11 +35,38 @@ class MaintenanceRunner {
   }) async {
     final retention =
         policy ?? (await _syncPolicyService.getPolicy(repositoryId)).retention;
-    final forgetResult = await FFIBridge.forgetByPolicy(
-      password: password,
-      policy: retention.toJson(),
+
+    final forget = MaintenanceResult.fromMap(
+      await FFIBridge.forgetByPolicy(
+        password: password,
+        policy: retention.toJson(),
+      ),
     );
-    return MaintenanceResult.fromMap(forgetResult);
+    if (!forget.success) {
+      return forget;
+    }
+    if (!retention.autoPrune) {
+      return forget;
+    }
+
+    // There is no UI field for the prune threshold yet; runPrune defaults to 5%.
+    final prune = await runPrune(password: password);
+    if (!prune.success) {
+      return MaintenanceResult(
+        success: false,
+        message: forget.message,
+        error:
+            'Retention forget succeeded but prune failed: '
+            '${prune.error ?? 'unknown error'}',
+        removedSnapshots: forget.removedSnapshots,
+      );
+    }
+    return MaintenanceResult(
+      success: true,
+      message: 'Retention forget and prune completed successfully',
+      removedSnapshots: forget.removedSnapshots,
+      pruned: true,
+    );
   }
 
   Future<MaintenanceResult> runCheck({required String password}) async {
@@ -136,12 +163,14 @@ class MaintenanceResult {
   final String? message;
   final String? error;
   final int? removedSnapshots;
+  final bool pruned;
 
   const MaintenanceResult({
     required this.success,
     this.message,
     this.error,
     this.removedSnapshots,
+    this.pruned = false,
   });
 
   factory MaintenanceResult.fromMap(Map<String, dynamic> map) {
@@ -150,7 +179,9 @@ class MaintenanceResult {
       success: map['success'] == true,
       message: data?['message'] as String?,
       error: map['error'] as String?,
-      removedSnapshots: (data?['removed_snapshots'] as num?)?.toInt(),
+      removedSnapshots:
+          (data?['removed_snapshots'] as num?)?.toInt() ??
+          (data?['removed'] as List?)?.length,
     );
   }
 }

@@ -7,14 +7,42 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"strconv"
+	"strings"
 
-		"github.com/restic/restic/pkg/client_adapter"
+	"github.com/restic/restic/pkg/client_adapter"
 )
+
+const defaultPruneUnusedPercent = 5.0
+
+// parsePrunePercent accepts a bare number or a percentage string (for example
+// "5" or "5%"). An empty value falls back to the historical 5% default.
+func parsePrunePercent(raw string) (float64, error) {
+	value := strings.TrimSpace(raw)
+	if value == "" {
+		return defaultPruneUnusedPercent, nil
+	}
+	value = strings.TrimSpace(strings.TrimSuffix(value, "%"))
+	percent, err := strconv.ParseFloat(value, 64)
+	if err != nil ||
+		math.IsNaN(percent) ||
+		math.IsInf(percent, 0) ||
+		percent < 0 ||
+		percent > 100 {
+		return 0, fmt.Errorf("invalid unused percent %q: expected a number between 0 and 100", raw)
+	}
+	return percent, nil
+}
 
 //export ResticPrune
 func ResticPrune(password *C.char, unusedPercent *C.char) *C.char {
 	pass := C.GoString(password)
 	unusedPercStr := C.GoString(unusedPercent)
+
+	pVal, err := parsePrunePercent(unusedPercStr)
+	if err != nil {
+		return encodeResponse(false, nil, err.Error(), "INVALID_PERCENT")
+	}
 
 	// Use initRepo from main.go (in the same package)
 	// It relies on currentRcloneBackend being set via RcloneConnect.
@@ -48,22 +76,12 @@ func ResticPrune(password *C.char, unusedPercent *C.char) *C.char {
 
 	ctx := context.Background()
 
-	// Parse unused percentage
-	// var maxUnusedStr string
-	if unusedPercStr != "" {
-		// maxUnusedStr = unusedPercStr
-	} else {
-		// maxUnusedStr = "5%" // Method default
-	}
-
-	// For now, hardcode PruneOptions similarly to how 'restic prune' does defaults
+	// PruneOptions defaults mirror 'restic prune'.
 	opts := client_adapter.PruneOptions{
 		MaxRepackBytes: math.MaxUint64, // No limit by default
-	}
-
-	pVal := 5.0 // Default
-	opts.MaxUnusedBytes = func(used uint64) uint64 {
-		return uint64(float64(used) * pVal / 100.0)
+		MaxUnusedBytes: func(used uint64) uint64 {
+			return uint64(float64(used) * pVal / 100.0)
+		},
 	}
 
 	printer := client_adapter.NewNoopPrinter()
