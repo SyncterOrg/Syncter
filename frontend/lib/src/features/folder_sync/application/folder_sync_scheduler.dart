@@ -94,6 +94,7 @@ class FolderSyncScheduler {
     try {
       final pairs = await _pairs.enabledPairs();
       for (final pair in pairs) {
+        if (pair.scheduleType == 'manual') continue;
         if (_runner.isRunning(pair.id)) continue;
         try {
           await _runner.start(pair.id, trigger: 'scheduled');

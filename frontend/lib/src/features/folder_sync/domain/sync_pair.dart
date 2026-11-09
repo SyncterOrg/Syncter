@@ -16,7 +16,7 @@ class SyncPair {
     this.includeSourceFolder = true,
     this.destinationPrefix = '',
     this.filters = const [],
-    this.scheduleType = 'manual',
+    this.scheduleType = 'onChange',
     this.intervalMinutes = 30,
     this.debounceSeconds = 5,
     this.conflictPolicy = 'ask',

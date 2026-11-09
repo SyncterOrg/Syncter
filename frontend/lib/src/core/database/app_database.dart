@@ -130,7 +130,7 @@ class SyncJobs extends Table {
   TextColumn get id => text()();
   TextColumn get repositoryId => text()();
   TextColumn get syncMode => text().withDefault(const Constant('backup'))();
-  TextColumn get triggerType => text().withDefault(const Constant('manual'))();
+  TextColumn get triggerType => text().withDefault(const Constant('onChange'))();
   TextColumn get status => text().withDefault(const Constant('queued'))();
   RealColumn get progress => real().withDefault(const Constant(0))();
   IntColumn get filesChecked => integer().withDefault(const Constant(0))();

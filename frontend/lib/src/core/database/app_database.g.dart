@@ -3078,7 +3078,7 @@ class $SyncJobsTable extends SyncJobs with TableInfo<$SyncJobsTable, SyncJob> {
     false,
     type: DriftSqlType.string,
     requiredDuringInsert: false,
-    defaultValue: const Constant('manual'),
+    defaultValue: const Constant('onChange'),
   );
   static const VerificationMeta _statusMeta = const VerificationMeta('status');
   @override
