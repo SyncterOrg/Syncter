@@ -187,6 +187,28 @@ class FFIBridge {
     });
   }
 
+  static Future<Map<String, dynamic>> listRepositoryKeys(
+    String password,
+  ) async {
+    return _unsupported('repository keys');
+  }
+
+  static Future<Map<String, dynamic>> addRepositoryKey({
+    required String password,
+    required String newPassword,
+    String username = '',
+    String hostname = '',
+  }) async {
+    return _unsupported('repository keys');
+  }
+
+  static Future<Map<String, dynamic>> removeRepositoryKey({
+    required String password,
+    required String id,
+  }) async {
+    return _unsupported('repository keys');
+  }
+
   static Future<Map<String, dynamic>> disconnect() {
     return _invoke('disconnect');
   }

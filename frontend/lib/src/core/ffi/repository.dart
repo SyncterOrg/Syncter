@@ -410,6 +410,35 @@ RepositoryTransportKind repositoryTransportKindFor({
   return RepositoryTransportKind.bridge;
 }
 
+class RepositoryKeyInfo {
+  const RepositoryKeyInfo({
+    required this.id,
+    required this.current,
+    this.username = '',
+    this.hostname = '',
+    this.createdAt,
+  });
+
+  final String id;
+  final bool current;
+  final String username;
+  final String hostname;
+  final DateTime? createdAt;
+
+  factory RepositoryKeyInfo.fromMap(Map<String, dynamic> json) {
+    final rawCreated = json['created'];
+    return RepositoryKeyInfo(
+      id: (json['id'] ?? '').toString(),
+      current: json['current'] == true,
+      username: (json['username'] ?? '').toString(),
+      hostname: (json['hostname'] ?? '').toString(),
+      createdAt: rawCreated is String ? DateTime.tryParse(rawCreated) : null,
+    );
+  }
+
+  String get shortId => id.length >= 8 ? id.substring(0, 8) : id;
+}
+
 class FFIRepository {
   FFIRepository(
     OAuthService oauthService,
@@ -631,6 +660,29 @@ class FFIRepository {
       confirmDelete: confirmDelete,
       sparse: sparse,
     );
+  }
+
+  Future<List<RepositoryKeyInfo>> listKeys(String password) async {
+    return _requireConnectedTransport('listKeys').listKeys(password);
+  }
+
+  Future<String> addKey({
+    required String password,
+    required String newPassword,
+    String username = '',
+    String hostname = '',
+  }) async {
+    return _requireConnectedTransport('addKey').addKey(
+      password: password,
+      newPassword: newPassword,
+      username: username,
+      hostname: hostname,
+    );
+  }
+
+  Future<void> removeKey({required String password, required String id}) async {
+    return _requireConnectedTransport('removeKey')
+        .removeKey(password: password, id: id);
   }
 
   Future<Map<String, dynamic>> check(String password) async {

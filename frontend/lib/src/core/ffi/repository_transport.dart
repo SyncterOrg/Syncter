@@ -249,6 +249,17 @@ abstract class _RepositoryTransport {
 
   Future<Map<String, dynamic>> check(String password);
 
+  Future<List<RepositoryKeyInfo>> listKeys(String password);
+
+  Future<String> addKey({
+    required String password,
+    required String newPassword,
+    String username,
+    String hostname,
+  });
+
+  Future<void> removeKey({required String password, required String id});
+
   Future<void> prune(
     String password,
     String unusedPercent, {
@@ -509,6 +520,48 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
     final result = await FFIBridge.check(password);
     _require(result, 'check');
     return _resultDataMap(result);
+  }
+
+  @override
+  Future<List<RepositoryKeyInfo>> listKeys(String password) async {
+    final result = await FFIBridge.listRepositoryKeys(password);
+    _require(result, 'listKeys');
+    final data = _resultDataMap(result);
+    final raw = data['keys'];
+    if (raw is! List) return const [];
+    return raw
+        .whereType<Map>()
+        .map(
+          (entry) =>
+              RepositoryKeyInfo.fromMap(Map<String, dynamic>.from(entry)),
+        )
+        .toList(growable: false);
+  }
+
+  @override
+  Future<String> addKey({
+    required String password,
+    required String newPassword,
+    String username = '',
+    String hostname = '',
+  }) async {
+    final result = await FFIBridge.addRepositoryKey(
+      password: password,
+      newPassword: newPassword,
+      username: username,
+      hostname: hostname,
+    );
+    _require(result, 'addKey');
+    return (_resultDataMap(result)['id'] ?? '').toString();
+  }
+
+  @override
+  Future<void> removeKey({required String password, required String id}) async {
+    final result = await FFIBridge.removeRepositoryKey(
+      password: password,
+      id: id,
+    );
+    _require(result, 'removeKey');
   }
 
   @override
@@ -938,6 +991,35 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
     );
     _require(result, 'check');
     return _resultDataMap(result);
+  }
+
+  @override
+  Future<List<RepositoryKeyInfo>> listKeys(String password) async {
+    throw const FfiException(
+      'Repository keys are not available for embedded local repositories.',
+      code: 'UNSUPPORTED_PLATFORM',
+    );
+  }
+
+  @override
+  Future<String> addKey({
+    required String password,
+    required String newPassword,
+    String username = '',
+    String hostname = '',
+  }) async {
+    throw const FfiException(
+      'Repository keys are not available for embedded local repositories.',
+      code: 'UNSUPPORTED_PLATFORM',
+    );
+  }
+
+  @override
+  Future<void> removeKey({required String password, required String id}) async {
+    throw const FfiException(
+      'Repository keys are not available for embedded local repositories.',
+      code: 'UNSUPPORTED_PLATFORM',
+    );
   }
 
   @override

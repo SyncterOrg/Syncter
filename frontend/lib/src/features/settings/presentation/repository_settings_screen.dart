@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/ffi/repository.dart';
 import '../../../core/ffi/selected_repository_session.dart';
 import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/utils/user_facing_errors.dart';
@@ -33,10 +34,15 @@ class _RepositorySettingsScreenState
   bool _isPruning = false;
   String? _pruneResult;
 
+  List<RepositoryKeyInfo> _keys = const [];
+  bool _keysLoading = true;
+  String? _keysError;
+
   @override
   void initState() {
     super.initState();
     _repository = widget.repository;
+    _loadKeys();
   }
 
   @override
@@ -109,6 +115,9 @@ class _RepositorySettingsScreenState
               );
             },
           ),
+          const SizedBox(height: 32),
+          const QuietSectionLabel('Keys'),
+          _buildKeysSection(),
           const SizedBox(height: 32),
           const QuietSectionLabel('Maintenance'),
           QuietRow(
@@ -357,6 +366,154 @@ class _RepositorySettingsScreenState
     }
   }
 
+  Future<void> _loadKeys() async {
+    if (mounted) {
+      setState(() {
+        _keysLoading = true;
+        _keysError = null;
+      });
+    }
+    try {
+      final session = await ref
+          .read(selectedRepositorySessionFacadeProvider)
+          .connectRepository(_repository);
+      final keys = await session.ffiRepository.listKeys(
+        session.repository.password,
+      );
+      if (!mounted) return;
+      setState(() {
+        _keys = keys;
+        _keysLoading = false;
+      });
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _keysLoading = false;
+        _keysError = uiErrorMessage(
+          error,
+          fallback: 'Repository keys could not be loaded.',
+        );
+      });
+    }
+  }
+
+  Future<void> _addKey() async {
+    final value = await showDialog<_NewKey>(
+      context: context,
+      builder: (_) => const _AddKeyDialog(),
+    );
+    if (value == null || !mounted) return;
+    try {
+      final session = await ref
+          .read(selectedRepositorySessionFacadeProvider)
+          .connectRepository(_repository);
+      final id = await session.ffiRepository.addKey(
+        password: session.repository.password,
+        newPassword: value.password,
+        username: value.username,
+        hostname: value.hostname,
+      );
+      await _loadKeys();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Added repository key ${id.substring(0, 8)}.')),
+      );
+    } on Object catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            uiErrorMessage(error, fallback: 'Could not add the key.'),
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _removeKey(RepositoryKeyInfo key) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Remove repository key?'),
+        content: Text(
+          'Remove key ${key.shortId}? Any device using this password will lose '
+          'access.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      final session = await ref
+          .read(selectedRepositorySessionFacadeProvider)
+          .connectRepository(_repository);
+      await session.ffiRepository.removeKey(
+        password: session.repository.password,
+        id: key.id,
+      );
+      await _loadKeys();
+    } on Object catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            uiErrorMessage(error, fallback: 'Could not remove the key.'),
+          ),
+        ),
+      );
+    }
+  }
+
+  Widget _buildKeysSection() {
+    if (_keysLoading) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 12),
+        child: LinearProgressIndicator(),
+      );
+    }
+    if (_keysError != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(_keysError!, style: context.quietBodySm),
+          QuietLink(label: 'Retry', onTap: _loadKeys),
+        ],
+      );
+    }
+    return Column(
+      children: [
+        for (final key in _keys)
+          QuietRow(
+            title: key.current ? '${key.shortId} · current' : key.shortId,
+            subtitle:
+                '${key.username.isEmpty ? 'user' : key.username}'
+                '${key.hostname.isEmpty ? '' : '@${key.hostname}'}',
+            trailingChevron: false,
+            trailing: key.current
+                ? null
+                : TextButton(
+                    onPressed: () => _removeKey(key),
+                    child: const Text('Remove'),
+                  ),
+          ),
+        QuietRow(
+          title: 'Add password key',
+          subtitle: 'Add another password that can unlock this repository.',
+          onTap: _addKey,
+        ),
+      ],
+    );
+  }
+
   Future<void> _showPruneDialog(BuildContext context) async {
     final settings = await showDialog<_PruneSettings>(
       context: context,
@@ -568,6 +725,114 @@ class _RepositorySettingsScreenState
     } catch (_) {
       // Ignore backend sync failures during local edits.
     }
+  }
+}
+
+class _NewKey {
+  const _NewKey({
+    required this.password,
+    required this.username,
+    required this.hostname,
+  });
+
+  final String password;
+  final String username;
+  final String hostname;
+}
+
+class _AddKeyDialog extends StatefulWidget {
+  const _AddKeyDialog();
+
+  @override
+  State<_AddKeyDialog> createState() => _AddKeyDialogState();
+}
+
+class _AddKeyDialogState extends State<_AddKeyDialog> {
+  final _password = TextEditingController();
+  final _confirm = TextEditingController();
+  final _username = TextEditingController();
+  final _hostname = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _password.dispose();
+    _confirm.dispose();
+    _username.dispose();
+    _hostname.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    if (_password.text.length < 8) {
+      setState(() => _error = 'Use at least 8 characters.');
+      return;
+    }
+    if (_password.text != _confirm.text) {
+      setState(() => _error = 'The passwords do not match.');
+      return;
+    }
+    Navigator.pop(
+      context,
+      _NewKey(
+        password: _password.text,
+        username: _username.text.trim(),
+        hostname: _hostname.text.trim(),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Add repository key'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _password,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: 'New password'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _confirm,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: 'Confirm password'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _username,
+              decoration: const InputDecoration(
+                labelText: 'Label / username (optional)',
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _hostname,
+              decoration: const InputDecoration(
+                labelText: 'Hostname (optional)',
+              ),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 12),
+              Text(
+                _error!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text('Add key')),
+      ],
+    );
   }
 }
 

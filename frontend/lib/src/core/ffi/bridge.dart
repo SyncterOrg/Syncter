@@ -546,6 +546,23 @@ Map<String, dynamic> _runExportSnapshotArchiveInBackground(String inputJson) {
   }
 }
 
+Map<String, dynamic> _runJsonFunctionInBackground(Map<String, String> args) {
+  final lib = loadLibrary();
+  final functionName = args['function']!;
+  final inputJson = args['input']!;
+  final fn = lib
+      .lookup<NativeFunction<Pointer<Utf8> Function(Pointer<Utf8>)>>(
+        functionName,
+      )
+      .asFunction<Pointer<Utf8> Function(Pointer<Utf8>)>();
+  final inputPtr = inputJson.toNativeUtf8();
+  try {
+    return _decodeJsonResponse(fn(inputPtr));
+  } finally {
+    malloc.free(inputPtr);
+  }
+}
+
 class FFIBridge {
   static final DynamicLibrary _lib = loadLibrary();
 
@@ -1142,6 +1159,44 @@ class FFIBridge {
       _ffiLogError('ResticPruneAdvanced', e, st, stopwatch);
       rethrow;
     }
+  }
+
+  static Future<Map<String, dynamic>> _callJsonFunctionAsync(
+    String functionName,
+    Map<String, dynamic> request,
+  ) {
+    return compute(_runJsonFunctionInBackground, {
+      'function': functionName,
+      'input': jsonEncode(request),
+    });
+  }
+
+  static Future<Map<String, dynamic>> listRepositoryKeys(String password) {
+    return _callJsonFunctionAsync('ResticListKeys', {'password': password});
+  }
+
+  static Future<Map<String, dynamic>> addRepositoryKey({
+    required String password,
+    required String newPassword,
+    String username = '',
+    String hostname = '',
+  }) {
+    return _callJsonFunctionAsync('ResticAddKey', {
+      'password': password,
+      'new_password': newPassword,
+      'username': username,
+      'hostname': hostname,
+    });
+  }
+
+  static Future<Map<String, dynamic>> removeRepositoryKey({
+    required String password,
+    required String id,
+  }) {
+    return _callJsonFunctionAsync('ResticRemoveKey', {
+      'password': password,
+      'id': id,
+    });
   }
 
   static Future<Map<String, dynamic>> disconnect() async {
