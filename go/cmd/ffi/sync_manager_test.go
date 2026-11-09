@@ -988,4 +988,26 @@ func TestRcloneSyncRunnerTwoWayReportsConflicts(t *testing.T) {
 	if len(reporter.conflicts) < 2 {
 		t.Fatalf("conflicts = %v; want at least one per side", reporter.conflicts)
 	}
+
+	resolveReq := &syncConflictResolveRequest{
+		Source:         syncEndpoint{Path: left},
+		Destination:    syncEndpoint{Path: right},
+		Path:           reporter.conflicts[0].Path,
+		Choice:         "local",
+		ConflictSuffix: ".syncter-conflict",
+	}
+	if _, err := resolveConflict(context.Background(), resolveReq); err != nil {
+		t.Fatalf("resolve local conflict: %v", err)
+	}
+	for _, file := range []string{filepath.Join(left, "file.txt"), filepath.Join(right, "file.txt")} {
+		got, err := os.ReadFile(file)
+		if err != nil || string(got) != "left edit" {
+			t.Fatalf("%s = %q, %v; want left edit", file, got, err)
+		}
+	}
+	matches, _ := filepath.Glob(filepath.Join(left, "file.txt.syncter-conflict*"))
+	rightMatches, _ := filepath.Glob(filepath.Join(right, "file.txt.syncter-conflict*"))
+	if len(matches) != 0 || len(rightMatches) != 0 {
+		t.Fatalf("conflict files remain: %v %v", matches, rightMatches)
+	}
 }

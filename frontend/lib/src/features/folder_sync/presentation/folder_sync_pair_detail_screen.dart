@@ -303,6 +303,30 @@ class _ConflictsListState extends ConsumerState<_ConflictsList> {
     _reload();
   }
 
+  Future<void> _resolve(SyncConflict conflict, String choice) async {
+    try {
+      await ref
+          .read(folderSyncRunnerProvider)
+          .resolveConflict(widget.pairId, conflict, choice);
+      _reload();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Conflict resolved: $choice kept.')),
+        );
+      }
+    } on FolderSyncException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } on Object catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<List<SyncConflict>>(
@@ -324,9 +348,23 @@ class _ConflictsListState extends ConsumerState<_ConflictsList> {
                   subtitle:
                       '${_side(conflict)} · ${conflict.resolution} · '
                       'resolve in the backend, then dismiss',
-                  trailing: TextButton(
-                    onPressed: () => _dismiss(conflict),
-                    child: const Text('Dismiss'),
+                  trailing: PopupMenuButton<String>(
+                    tooltip: 'Resolve conflict',
+                    onSelected: (choice) {
+                      if (choice == 'dismiss') {
+                        _dismiss(conflict);
+                      } else {
+                        _resolve(conflict, choice);
+                      }
+                    },
+                    itemBuilder: (context) => const [
+                      PopupMenuItem(value: 'local', child: Text('Keep local')),
+                      PopupMenuItem(
+                        value: 'remote',
+                        child: Text('Keep remote'),
+                      ),
+                      PopupMenuItem(value: 'dismiss', child: Text('Dismiss')),
+                    ],
                   ),
                 ),
           ],

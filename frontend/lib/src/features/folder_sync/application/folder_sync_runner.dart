@@ -495,6 +495,79 @@ class FolderSyncRunner {
     return SyncRunStatus.fromWire(raw);
   }
 
+  /// Promotes the chosen conflict copy to the original path on both endpoints
+  /// and removes the sibling conflict files.
+  Future<void> resolveConflict(
+    String pairId,
+    SyncConflict conflict,
+    String choice,
+  ) async {
+    if (choice != 'local' && choice != 'remote') {
+      throw const FolderSyncException(
+        'INVALID_CONFLICT_CHOICE',
+        'Conflict choice must be local or remote.',
+      );
+    }
+    final pair = await _pairs.get(pairId);
+    if (pair == null) {
+      throw const FolderSyncException('PAIR_NOT_FOUND', 'Sync pair not found.');
+    }
+    if (pair.sources.isEmpty || pair.destinations.isEmpty) {
+      throw const FolderSyncException(
+        'NO_ENDPOINTS',
+        'The pair has no source or destination.',
+      );
+    }
+
+    final registered = <String>{};
+    final source = await _encodeEndpoint(pair.sources.first, registered);
+    final sourcePath = (source['path'] as String).trim();
+    final destination = pair.destinations.first;
+    final destinationPath = _combineDestinationPath(
+      destination.path,
+      sourcePath,
+      pair.includeSourceFolder,
+    );
+    final mappedDestination = await _encodeDestination(
+      pair,
+      destination.copyWith(path: destinationPath),
+      0,
+      registered,
+    );
+
+    final response = await Future<Map<String, dynamic>>.value(
+      FFIBridge.resolveFolderSyncConflict({
+        'source': source,
+        'destination': mappedDestination,
+        'path': conflict.path,
+        'choice': choice,
+        'conflictSuffix': pair.conflictSuffix,
+      }),
+    );
+    if (response['success'] != true) {
+      throw FolderSyncException(
+        (response['code'] ?? 'CONFLICT_RESOLVE_FAILED').toString(),
+        (response['error'] ?? 'Could not resolve conflict').toString(),
+      );
+    }
+    await _pairs.resolveConflict(conflict.id, choice);
+  }
+
+  String _combineDestinationPath(
+    String destinationPath,
+    String sourcePath,
+    bool includeSourceFolder,
+  ) {
+    final dest = p.posix.normalize(
+      destinationPath.trim().replaceAll('\\', '/'),
+    );
+    final cleanedDest = dest == '.' ? '' : dest;
+    if (!includeSourceFolder) return cleanedDest;
+    final base = p.posix.basename(sourcePath.replaceAll('\\', '/'));
+    if (base == '.' || base == '/') return cleanedDest;
+    return cleanedDest.isEmpty ? base : p.posix.join(cleanedDest, base);
+  }
+
   /// Kept for future scheduling; currently only used to load the repository
   /// so a pair cannot point at a deleted repository.
   Future<bool> repositoryExists(String repositoryId) async {

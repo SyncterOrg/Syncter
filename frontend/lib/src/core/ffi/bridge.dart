@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
+
 import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart' show compute, debugPrint, kDebugMode;
 import 'package:path/path.dart' as p;
@@ -90,23 +91,35 @@ DynamicLibrary loadLibrary() {
 }
 
 // C function signatures
-typedef RcloneConnectFunc =
-    Pointer<Utf8> Function(Pointer<Utf8> remote, Pointer<Utf8> path);
-typedef RcloneConnect =
-    Pointer<Utf8> Function(Pointer<Utf8> remote, Pointer<Utf8> path);
+typedef RcloneConnectFunc = Pointer<Utf8> Function(
+  Pointer<Utf8> remote,
+  Pointer<Utf8> path,
+);
+typedef RcloneConnect = Pointer<Utf8> Function(
+  Pointer<Utf8> remote,
+  Pointer<Utf8> path,
+);
 
 typedef RcloneListSnapshotsFunc = Pointer<Utf8> Function();
 typedef RcloneListSnapshots = Pointer<Utf8> Function();
 
-typedef RcloneGetSnapshotFunc =
-    Pointer<Utf8> Function(Pointer<Utf8> snapshotID, Pointer<Utf8> password);
-typedef RcloneGetSnapshot =
-    Pointer<Utf8> Function(Pointer<Utf8> snapshotID, Pointer<Utf8> password);
+typedef RcloneGetSnapshotFunc = Pointer<Utf8> Function(
+  Pointer<Utf8> snapshotID,
+  Pointer<Utf8> password,
+);
+typedef RcloneGetSnapshot = Pointer<Utf8> Function(
+  Pointer<Utf8> snapshotID,
+  Pointer<Utf8> password,
+);
 
-typedef RcloneBackupFunc =
-    Pointer<Utf8> Function(Pointer<Utf8> source, Pointer<Utf8> password);
-typedef RcloneBackup =
-    Pointer<Utf8> Function(Pointer<Utf8> source, Pointer<Utf8> password);
+typedef RcloneBackupFunc = Pointer<Utf8> Function(
+  Pointer<Utf8> source,
+  Pointer<Utf8> password,
+);
+typedef RcloneBackup = Pointer<Utf8> Function(
+  Pointer<Utf8> source,
+  Pointer<Utf8> password,
+);
 
 typedef RcloneBackupAdvancedFunc = Pointer<Utf8> Function(Pointer<Utf8> input);
 typedef RcloneBackupAdvanced = Pointer<Utf8> Function(Pointer<Utf8> input);
@@ -114,129 +127,146 @@ typedef RcloneBackupAdvanced = Pointer<Utf8> Function(Pointer<Utf8> input);
 typedef RcloneGetBackupProgressFunc = Pointer<Utf8> Function();
 typedef RcloneGetBackupProgress = Pointer<Utf8> Function();
 
-typedef RcloneRestoreFunc =
-    Pointer<Utf8> Function(
-      Pointer<Utf8> snapshotID,
-      Pointer<Utf8> dest,
-      Pointer<Utf8> password,
-    );
-typedef RcloneRestore =
-    Pointer<Utf8> Function(
-      Pointer<Utf8> snapshotID,
-      Pointer<Utf8> dest,
-      Pointer<Utf8> password,
-    );
+typedef RcloneRestoreFunc = Pointer<Utf8> Function(
+  Pointer<Utf8> snapshotID,
+  Pointer<Utf8> dest,
+  Pointer<Utf8> password,
+);
+typedef RcloneRestore = Pointer<Utf8> Function(
+  Pointer<Utf8> snapshotID,
+  Pointer<Utf8> dest,
+  Pointer<Utf8> password,
+);
 
-typedef RcloneInitFunc =
-    Pointer<Utf8> Function(
-      Pointer<Utf8> remote,
-      Pointer<Utf8> path,
-      Pointer<Utf8> password,
-    );
-typedef RcloneInit =
-    Pointer<Utf8> Function(
-      Pointer<Utf8> remote,
-      Pointer<Utf8> path,
-      Pointer<Utf8> password,
-    );
+typedef RcloneInitFunc = Pointer<Utf8> Function(
+  Pointer<Utf8> remote,
+  Pointer<Utf8> path,
+  Pointer<Utf8> password,
+);
+typedef RcloneInit = Pointer<Utf8> Function(
+  Pointer<Utf8> remote,
+  Pointer<Utf8> path,
+  Pointer<Utf8> password,
+);
 
 typedef ResticCheckFunc = Pointer<Utf8> Function(Pointer<Utf8> password);
 typedef ResticCheck = Pointer<Utf8> Function(Pointer<Utf8> password);
 
-typedef ResticPruneFunc =
-    Pointer<Utf8> Function(Pointer<Utf8> password, Pointer<Utf8> unusedPercent);
-typedef ResticPrune =
-    Pointer<Utf8> Function(Pointer<Utf8> password, Pointer<Utf8> unusedPercent);
+typedef ResticPruneFunc = Pointer<Utf8> Function(
+  Pointer<Utf8> password,
+  Pointer<Utf8> unusedPercent,
+);
+typedef ResticPrune = Pointer<Utf8> Function(
+  Pointer<Utf8> password,
+  Pointer<Utf8> unusedPercent,
+);
 
 typedef RcloneDisconnectFunc = Pointer<Utf8> Function();
 typedef RcloneDisconnect = Pointer<Utf8> Function();
 
-typedef RcloneRegisterRemoteFunc =
-    Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
+typedef RcloneRegisterRemoteFunc = Pointer<Utf8> Function(
+  Pointer<Utf8> inputJSON,
+);
 typedef RcloneRegisterRemote = Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
 
-typedef RcloneUpdateOptimizationSettingsFunc =
-    Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
-typedef RcloneUpdateOptimizationSettings =
-    Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
+typedef RcloneUpdateOptimizationSettingsFunc = Pointer<Utf8> Function(
+  Pointer<Utf8> inputJSON,
+);
+typedef RcloneUpdateOptimizationSettings = Pointer<Utf8> Function(
+  Pointer<Utf8> inputJSON,
+);
 
-typedef RcloneListDirFunc =
-    Pointer<Utf8> Function(
-      Pointer<Utf8> snapshotID,
-      Pointer<Utf8> browseDir,
-      Pointer<Utf8> password,
-    );
-typedef RcloneListDir =
-    Pointer<Utf8> Function(
-      Pointer<Utf8> snapshotID,
-      Pointer<Utf8> browseDir,
-      Pointer<Utf8> password,
-    );
+typedef RcloneListDirFunc = Pointer<Utf8> Function(
+  Pointer<Utf8> snapshotID,
+  Pointer<Utf8> browseDir,
+  Pointer<Utf8> password,
+);
+typedef RcloneListDir = Pointer<Utf8> Function(
+  Pointer<Utf8> snapshotID,
+  Pointer<Utf8> browseDir,
+  Pointer<Utf8> password,
+);
 
-typedef RcloneExtractFileFunc =
-    Pointer<Utf8> Function(
-      Pointer<Utf8> snapshotID,
-      Pointer<Utf8> filePath,
-      Pointer<Utf8> password,
-    );
-typedef RcloneExtractFile =
-    Pointer<Utf8> Function(
-      Pointer<Utf8> snapshotID,
-      Pointer<Utf8> filePath,
-      Pointer<Utf8> password,
-    );
+typedef RcloneExtractFileFunc = Pointer<Utf8> Function(
+  Pointer<Utf8> snapshotID,
+  Pointer<Utf8> filePath,
+  Pointer<Utf8> password,
+);
+typedef RcloneExtractFile = Pointer<Utf8> Function(
+  Pointer<Utf8> snapshotID,
+  Pointer<Utf8> filePath,
+  Pointer<Utf8> password,
+);
 
-typedef RclonePrepareRepositoryFunc =
-    Pointer<Utf8> Function(Pointer<Utf8> password);
-typedef RclonePrepareRepository =
-    Pointer<Utf8> Function(Pointer<Utf8> password);
+typedef RclonePrepareRepositoryFunc = Pointer<Utf8> Function(
+  Pointer<Utf8> password,
+);
+typedef RclonePrepareRepository = Pointer<Utf8> Function(
+  Pointer<Utf8> password,
+);
 
-typedef RcloneGetSnapshotSummariesBatchFunc =
-    Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
-typedef RcloneGetSnapshotSummariesBatch =
-    Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
+typedef RcloneGetSnapshotSummariesBatchFunc = Pointer<Utf8> Function(
+  Pointer<Utf8> inputJSON,
+);
+typedef RcloneGetSnapshotSummariesBatch = Pointer<Utf8> Function(
+  Pointer<Utf8> inputJSON,
+);
 
-typedef RcloneGetRepoStatsFunc =
-    Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
+typedef RcloneGetRepoStatsFunc = Pointer<Utf8> Function(
+  Pointer<Utf8> inputJSON,
+);
 typedef RcloneGetRepoStats = Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
 
 // --- New FFI exports: diff, forget, rewrite, extract ---
-typedef RcloneDiffSnapshotsFunc =
-    Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
+typedef RcloneDiffSnapshotsFunc = Pointer<Utf8> Function(
+  Pointer<Utf8> inputJSON,
+);
 typedef RcloneDiffSnapshots = Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
 
-typedef RcloneForgetSnapshotsFunc =
-    Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
-typedef RcloneForgetSnapshotsDart =
-    Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
+typedef RcloneForgetSnapshotsFunc = Pointer<Utf8> Function(
+  Pointer<Utf8> inputJSON,
+);
+typedef RcloneForgetSnapshotsDart = Pointer<Utf8> Function(
+  Pointer<Utf8> inputJSON,
+);
 
-typedef RcloneForgetByPolicyFunc =
-    Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
-typedef RcloneForgetByPolicyDart =
-    Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
+typedef RcloneForgetByPolicyFunc = Pointer<Utf8> Function(
+  Pointer<Utf8> inputJSON,
+);
+typedef RcloneForgetByPolicyDart = Pointer<Utf8> Function(
+  Pointer<Utf8> inputJSON,
+);
 
-typedef RcloneRewriteSnapshotFunc =
-    Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
-typedef RcloneRewriteSnapshotDart =
-    Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
+typedef RcloneRewriteSnapshotFunc = Pointer<Utf8> Function(
+  Pointer<Utf8> inputJSON,
+);
+typedef RcloneRewriteSnapshotDart = Pointer<Utf8> Function(
+  Pointer<Utf8> inputJSON,
+);
 
-typedef RcloneExtractFileWithProgressFunc =
-    Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
-typedef RcloneExtractFileWithProgressDart =
-    Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
+typedef RcloneExtractFileWithProgressFunc = Pointer<Utf8> Function(
+  Pointer<Utf8> inputJSON,
+);
+typedef RcloneExtractFileWithProgressDart = Pointer<Utf8> Function(
+  Pointer<Utf8> inputJSON,
+);
 
 typedef RcloneGetExtractProgressFunc = Pointer<Utf8> Function();
 typedef RcloneGetExtractProgressDart = Pointer<Utf8> Function();
 
-typedef RcloneExtractSelectionFunc =
-    Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
-typedef RcloneExtractSelectionDart =
-    Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
+typedef RcloneExtractSelectionFunc = Pointer<Utf8> Function(
+  Pointer<Utf8> inputJSON,
+);
+typedef RcloneExtractSelectionDart = Pointer<Utf8> Function(
+  Pointer<Utf8> inputJSON,
+);
 
-typedef RcloneExportSnapshotArchiveFunc =
-    Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
-typedef RcloneExportSnapshotArchiveDart =
-    Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
+typedef RcloneExportSnapshotArchiveFunc = Pointer<Utf8> Function(
+  Pointer<Utf8> inputJSON,
+);
+typedef RcloneExportSnapshotArchiveDart = Pointer<Utf8> Function(
+  Pointer<Utf8> inputJSON,
+);
 
 Map<String, dynamic> _decodeJsonResponse(Pointer<Utf8> resultPtr) {
   return jsonDecode(resultPtr.toDartString()) as Map<String, dynamic>;
@@ -723,8 +753,7 @@ class FFIBridge {
   }) async {
     return {
       'success': false,
-      'error':
-          'Browser snapshot archive downloads are only available in the web build.',
+      'error': 'Browser snapshot archive downloads are only available in the web build.',
       'code': 'UNSUPPORTED_PLATFORM',
     };
   }
@@ -734,8 +763,7 @@ class FFIBridge {
   ) async {
     return {
       'success': false,
-      'error':
-          'Browser upload sessions are only available in the standalone web build.',
+      'error': 'Browser upload sessions are only available in the standalone web build.',
       'code': 'UNSUPPORTED_PLATFORM',
     };
   }
@@ -777,8 +805,7 @@ class FFIBridge {
   }) async {
     return {
       'success': false,
-      'error':
-          'Direct browser folder restores are only available in the standalone web build.',
+      'error': 'Direct browser folder restores are only available in the standalone web build.',
       'code': 'UNSUPPORTED_PLATFORM',
     };
   }
@@ -1191,6 +1218,12 @@ class FFIBridge {
 
   static Map<String, dynamic> cancelFolderSync(String runId) {
     return _callSyncFFI('SyncCancel', jsonEncode({'runId': runId}));
+  }
+
+  static Map<String, dynamic> resolveFolderSyncConflict(
+    Map<String, dynamic> request,
+  ) {
+    return _callSyncFFI('SyncResolveConflict', jsonEncode(request));
   }
 
   static Map<String, dynamic> _callSyncFFI(
