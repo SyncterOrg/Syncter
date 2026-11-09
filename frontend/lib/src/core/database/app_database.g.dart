@@ -4436,6 +4436,2923 @@ class ConnectionsCompanion extends UpdateCompanion<Connection> {
   }
 }
 
+class $SyncPairsTable extends SyncPairs
+    with TableInfo<$SyncPairsTable, SyncPairRecord> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SyncPairsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _repositoryIdMeta = const VerificationMeta(
+    'repositoryId',
+  );
+  @override
+  late final GeneratedColumn<String> repositoryId = GeneratedColumn<String>(
+    'repository_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _sourcesJsonMeta = const VerificationMeta(
+    'sourcesJson',
+  );
+  @override
+  late final GeneratedColumn<String> sourcesJson = GeneratedColumn<String>(
+    'sources_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  );
+  static const VerificationMeta _destinationsJsonMeta = const VerificationMeta(
+    'destinationsJson',
+  );
+  @override
+  late final GeneratedColumn<String> destinationsJson = GeneratedColumn<String>(
+    'destinations_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  );
+  static const VerificationMeta _modeMeta = const VerificationMeta('mode');
+  @override
+  late final GeneratedColumn<String> mode = GeneratedColumn<String>(
+    'mode',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('copy'),
+  );
+  static const VerificationMeta _enabledMeta = const VerificationMeta(
+    'enabled',
+  );
+  @override
+  late final GeneratedColumn<bool> enabled = GeneratedColumn<bool>(
+    'enabled',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("enabled" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _includeSourceFolderMeta =
+      const VerificationMeta('includeSourceFolder');
+  @override
+  late final GeneratedColumn<bool> includeSourceFolder = GeneratedColumn<bool>(
+    'include_source_folder',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("include_source_folder" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _destinationPrefixMeta = const VerificationMeta(
+    'destinationPrefix',
+  );
+  @override
+  late final GeneratedColumn<String> destinationPrefix =
+      GeneratedColumn<String>(
+        'destination_prefix',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultValue: const Constant(''),
+      );
+  static const VerificationMeta _filtersJsonMeta = const VerificationMeta(
+    'filtersJson',
+  );
+  @override
+  late final GeneratedColumn<String> filtersJson = GeneratedColumn<String>(
+    'filters_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  );
+  static const VerificationMeta _scheduleTypeMeta = const VerificationMeta(
+    'scheduleType',
+  );
+  @override
+  late final GeneratedColumn<String> scheduleType = GeneratedColumn<String>(
+    'schedule_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('manual'),
+  );
+  static const VerificationMeta _intervalMinutesMeta = const VerificationMeta(
+    'intervalMinutes',
+  );
+  @override
+  late final GeneratedColumn<int> intervalMinutes = GeneratedColumn<int>(
+    'interval_minutes',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(30),
+  );
+  static const VerificationMeta _debounceSecondsMeta = const VerificationMeta(
+    'debounceSeconds',
+  );
+  @override
+  late final GeneratedColumn<int> debounceSeconds = GeneratedColumn<int>(
+    'debounce_seconds',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(5),
+  );
+  static const VerificationMeta _conflictPolicyMeta = const VerificationMeta(
+    'conflictPolicy',
+  );
+  @override
+  late final GeneratedColumn<String> conflictPolicy = GeneratedColumn<String>(
+    'conflict_policy',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('ask'),
+  );
+  static const VerificationMeta _conflictSuffixMeta = const VerificationMeta(
+    'conflictSuffix',
+  );
+  @override
+  late final GeneratedColumn<String> conflictSuffix = GeneratedColumn<String>(
+    'conflict_suffix',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('.syncter-conflict'),
+  );
+  static const VerificationMeta _maxDeleteCountMeta = const VerificationMeta(
+    'maxDeleteCount',
+  );
+  @override
+  late final GeneratedColumn<int> maxDeleteCount = GeneratedColumn<int>(
+    'max_delete_count',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(100),
+  );
+  static const VerificationMeta _maxDeletePercentMeta = const VerificationMeta(
+    'maxDeletePercent',
+  );
+  @override
+  late final GeneratedColumn<double> maxDeletePercent = GeneratedColumn<double>(
+    'max_delete_percent',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(10.0),
+  );
+  static const VerificationMeta _trashEnabledMeta = const VerificationMeta(
+    'trashEnabled',
+  );
+  @override
+  late final GeneratedColumn<bool> trashEnabled = GeneratedColumn<bool>(
+    'trash_enabled',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("trash_enabled" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _trashPathMeta = const VerificationMeta(
+    'trashPath',
+  );
+  @override
+  late final GeneratedColumn<String> trashPath = GeneratedColumn<String>(
+    'trash_path',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('_syncter-trash'),
+  );
+  static const VerificationMeta _trashRetentionDaysMeta =
+      const VerificationMeta('trashRetentionDays');
+  @override
+  late final GeneratedColumn<int> trashRetentionDays = GeneratedColumn<int>(
+    'trash_retention_days',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(30),
+  );
+  static const VerificationMeta _encryptionModeMeta = const VerificationMeta(
+    'encryptionMode',
+  );
+  @override
+  late final GeneratedColumn<String> encryptionMode = GeneratedColumn<String>(
+    'encryption_mode',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('required'),
+  );
+  static const VerificationMeta _cryptKeyIdMeta = const VerificationMeta(
+    'cryptKeyId',
+  );
+  @override
+  late final GeneratedColumn<String> cryptKeyId = GeneratedColumn<String>(
+    'crypt_key_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _networkConstraintMeta = const VerificationMeta(
+    'networkConstraint',
+  );
+  @override
+  late final GeneratedColumn<String> networkConstraint =
+      GeneratedColumn<String>(
+        'network_constraint',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultValue: const Constant('any'),
+      );
+  static const VerificationMeta _batteryAwareMeta = const VerificationMeta(
+    'batteryAware',
+  );
+  @override
+  late final GeneratedColumn<bool> batteryAware = GeneratedColumn<bool>(
+    'battery_aware',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("battery_aware" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _chargingOnlyMeta = const VerificationMeta(
+    'chargingOnly',
+  );
+  @override
+  late final GeneratedColumn<bool> chargingOnly = GeneratedColumn<bool>(
+    'charging_only',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("charging_only" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _statusMeta = const VerificationMeta('status');
+  @override
+  late final GeneratedColumn<String> status = GeneratedColumn<String>(
+    'status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('idle'),
+  );
+  static const VerificationMeta _needsResyncMeta = const VerificationMeta(
+    'needsResync',
+  );
+  @override
+  late final GeneratedColumn<bool> needsResync = GeneratedColumn<bool>(
+    'needs_resync',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("needs_resync" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _lastRunIdMeta = const VerificationMeta(
+    'lastRunId',
+  );
+  @override
+  late final GeneratedColumn<String> lastRunId = GeneratedColumn<String>(
+    'last_run_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<int> createdAt = GeneratedColumn<int>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<int> updatedAt = GeneratedColumn<int>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    repositoryId,
+    name,
+    sourcesJson,
+    destinationsJson,
+    mode,
+    enabled,
+    includeSourceFolder,
+    destinationPrefix,
+    filtersJson,
+    scheduleType,
+    intervalMinutes,
+    debounceSeconds,
+    conflictPolicy,
+    conflictSuffix,
+    maxDeleteCount,
+    maxDeletePercent,
+    trashEnabled,
+    trashPath,
+    trashRetentionDays,
+    encryptionMode,
+    cryptKeyId,
+    networkConstraint,
+    batteryAware,
+    chargingOnly,
+    status,
+    needsResync,
+    lastRunId,
+    createdAt,
+    updatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'sync_pairs';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SyncPairRecord> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('repository_id')) {
+      context.handle(
+        _repositoryIdMeta,
+        repositoryId.isAcceptableOrUnknown(
+          data['repository_id']!,
+          _repositoryIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_repositoryIdMeta);
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('sources_json')) {
+      context.handle(
+        _sourcesJsonMeta,
+        sourcesJson.isAcceptableOrUnknown(
+          data['sources_json']!,
+          _sourcesJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('destinations_json')) {
+      context.handle(
+        _destinationsJsonMeta,
+        destinationsJson.isAcceptableOrUnknown(
+          data['destinations_json']!,
+          _destinationsJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('mode')) {
+      context.handle(
+        _modeMeta,
+        mode.isAcceptableOrUnknown(data['mode']!, _modeMeta),
+      );
+    }
+    if (data.containsKey('enabled')) {
+      context.handle(
+        _enabledMeta,
+        enabled.isAcceptableOrUnknown(data['enabled']!, _enabledMeta),
+      );
+    }
+    if (data.containsKey('include_source_folder')) {
+      context.handle(
+        _includeSourceFolderMeta,
+        includeSourceFolder.isAcceptableOrUnknown(
+          data['include_source_folder']!,
+          _includeSourceFolderMeta,
+        ),
+      );
+    }
+    if (data.containsKey('destination_prefix')) {
+      context.handle(
+        _destinationPrefixMeta,
+        destinationPrefix.isAcceptableOrUnknown(
+          data['destination_prefix']!,
+          _destinationPrefixMeta,
+        ),
+      );
+    }
+    if (data.containsKey('filters_json')) {
+      context.handle(
+        _filtersJsonMeta,
+        filtersJson.isAcceptableOrUnknown(
+          data['filters_json']!,
+          _filtersJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('schedule_type')) {
+      context.handle(
+        _scheduleTypeMeta,
+        scheduleType.isAcceptableOrUnknown(
+          data['schedule_type']!,
+          _scheduleTypeMeta,
+        ),
+      );
+    }
+    if (data.containsKey('interval_minutes')) {
+      context.handle(
+        _intervalMinutesMeta,
+        intervalMinutes.isAcceptableOrUnknown(
+          data['interval_minutes']!,
+          _intervalMinutesMeta,
+        ),
+      );
+    }
+    if (data.containsKey('debounce_seconds')) {
+      context.handle(
+        _debounceSecondsMeta,
+        debounceSeconds.isAcceptableOrUnknown(
+          data['debounce_seconds']!,
+          _debounceSecondsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('conflict_policy')) {
+      context.handle(
+        _conflictPolicyMeta,
+        conflictPolicy.isAcceptableOrUnknown(
+          data['conflict_policy']!,
+          _conflictPolicyMeta,
+        ),
+      );
+    }
+    if (data.containsKey('conflict_suffix')) {
+      context.handle(
+        _conflictSuffixMeta,
+        conflictSuffix.isAcceptableOrUnknown(
+          data['conflict_suffix']!,
+          _conflictSuffixMeta,
+        ),
+      );
+    }
+    if (data.containsKey('max_delete_count')) {
+      context.handle(
+        _maxDeleteCountMeta,
+        maxDeleteCount.isAcceptableOrUnknown(
+          data['max_delete_count']!,
+          _maxDeleteCountMeta,
+        ),
+      );
+    }
+    if (data.containsKey('max_delete_percent')) {
+      context.handle(
+        _maxDeletePercentMeta,
+        maxDeletePercent.isAcceptableOrUnknown(
+          data['max_delete_percent']!,
+          _maxDeletePercentMeta,
+        ),
+      );
+    }
+    if (data.containsKey('trash_enabled')) {
+      context.handle(
+        _trashEnabledMeta,
+        trashEnabled.isAcceptableOrUnknown(
+          data['trash_enabled']!,
+          _trashEnabledMeta,
+        ),
+      );
+    }
+    if (data.containsKey('trash_path')) {
+      context.handle(
+        _trashPathMeta,
+        trashPath.isAcceptableOrUnknown(data['trash_path']!, _trashPathMeta),
+      );
+    }
+    if (data.containsKey('trash_retention_days')) {
+      context.handle(
+        _trashRetentionDaysMeta,
+        trashRetentionDays.isAcceptableOrUnknown(
+          data['trash_retention_days']!,
+          _trashRetentionDaysMeta,
+        ),
+      );
+    }
+    if (data.containsKey('encryption_mode')) {
+      context.handle(
+        _encryptionModeMeta,
+        encryptionMode.isAcceptableOrUnknown(
+          data['encryption_mode']!,
+          _encryptionModeMeta,
+        ),
+      );
+    }
+    if (data.containsKey('crypt_key_id')) {
+      context.handle(
+        _cryptKeyIdMeta,
+        cryptKeyId.isAcceptableOrUnknown(
+          data['crypt_key_id']!,
+          _cryptKeyIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('network_constraint')) {
+      context.handle(
+        _networkConstraintMeta,
+        networkConstraint.isAcceptableOrUnknown(
+          data['network_constraint']!,
+          _networkConstraintMeta,
+        ),
+      );
+    }
+    if (data.containsKey('battery_aware')) {
+      context.handle(
+        _batteryAwareMeta,
+        batteryAware.isAcceptableOrUnknown(
+          data['battery_aware']!,
+          _batteryAwareMeta,
+        ),
+      );
+    }
+    if (data.containsKey('charging_only')) {
+      context.handle(
+        _chargingOnlyMeta,
+        chargingOnly.isAcceptableOrUnknown(
+          data['charging_only']!,
+          _chargingOnlyMeta,
+        ),
+      );
+    }
+    if (data.containsKey('status')) {
+      context.handle(
+        _statusMeta,
+        status.isAcceptableOrUnknown(data['status']!, _statusMeta),
+      );
+    }
+    if (data.containsKey('needs_resync')) {
+      context.handle(
+        _needsResyncMeta,
+        needsResync.isAcceptableOrUnknown(
+          data['needs_resync']!,
+          _needsResyncMeta,
+        ),
+      );
+    }
+    if (data.containsKey('last_run_id')) {
+      context.handle(
+        _lastRunIdMeta,
+        lastRunId.isAcceptableOrUnknown(data['last_run_id']!, _lastRunIdMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  SyncPairRecord map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SyncPairRecord(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      repositoryId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}repository_id'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      sourcesJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sources_json'],
+      )!,
+      destinationsJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}destinations_json'],
+      )!,
+      mode: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}mode'],
+      )!,
+      enabled: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}enabled'],
+      )!,
+      includeSourceFolder: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}include_source_folder'],
+      )!,
+      destinationPrefix: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}destination_prefix'],
+      )!,
+      filtersJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}filters_json'],
+      )!,
+      scheduleType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}schedule_type'],
+      )!,
+      intervalMinutes: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}interval_minutes'],
+      )!,
+      debounceSeconds: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}debounce_seconds'],
+      )!,
+      conflictPolicy: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}conflict_policy'],
+      )!,
+      conflictSuffix: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}conflict_suffix'],
+      )!,
+      maxDeleteCount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}max_delete_count'],
+      )!,
+      maxDeletePercent: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}max_delete_percent'],
+      )!,
+      trashEnabled: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}trash_enabled'],
+      )!,
+      trashPath: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}trash_path'],
+      )!,
+      trashRetentionDays: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}trash_retention_days'],
+      )!,
+      encryptionMode: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}encryption_mode'],
+      )!,
+      cryptKeyId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}crypt_key_id'],
+      ),
+      networkConstraint: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}network_constraint'],
+      )!,
+      batteryAware: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}battery_aware'],
+      )!,
+      chargingOnly: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}charging_only'],
+      )!,
+      status: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}status'],
+      )!,
+      needsResync: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}needs_resync'],
+      )!,
+      lastRunId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}last_run_id'],
+      ),
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}created_at'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $SyncPairsTable createAlias(String alias) {
+    return $SyncPairsTable(attachedDatabase, alias);
+  }
+}
+
+class SyncPairRecord extends DataClass implements Insertable<SyncPairRecord> {
+  final String id;
+  final String repositoryId;
+  final String name;
+  final String sourcesJson;
+  final String destinationsJson;
+  final String mode;
+  final bool enabled;
+  final bool includeSourceFolder;
+  final String destinationPrefix;
+  final String filtersJson;
+  final String scheduleType;
+  final int intervalMinutes;
+  final int debounceSeconds;
+  final String conflictPolicy;
+  final String conflictSuffix;
+  final int maxDeleteCount;
+  final double maxDeletePercent;
+  final bool trashEnabled;
+  final String trashPath;
+  final int trashRetentionDays;
+  final String encryptionMode;
+  final String? cryptKeyId;
+  final String networkConstraint;
+  final bool batteryAware;
+  final bool chargingOnly;
+  final String status;
+  final bool needsResync;
+  final String? lastRunId;
+  final int createdAt;
+  final int updatedAt;
+  const SyncPairRecord({
+    required this.id,
+    required this.repositoryId,
+    required this.name,
+    required this.sourcesJson,
+    required this.destinationsJson,
+    required this.mode,
+    required this.enabled,
+    required this.includeSourceFolder,
+    required this.destinationPrefix,
+    required this.filtersJson,
+    required this.scheduleType,
+    required this.intervalMinutes,
+    required this.debounceSeconds,
+    required this.conflictPolicy,
+    required this.conflictSuffix,
+    required this.maxDeleteCount,
+    required this.maxDeletePercent,
+    required this.trashEnabled,
+    required this.trashPath,
+    required this.trashRetentionDays,
+    required this.encryptionMode,
+    this.cryptKeyId,
+    required this.networkConstraint,
+    required this.batteryAware,
+    required this.chargingOnly,
+    required this.status,
+    required this.needsResync,
+    this.lastRunId,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['repository_id'] = Variable<String>(repositoryId);
+    map['name'] = Variable<String>(name);
+    map['sources_json'] = Variable<String>(sourcesJson);
+    map['destinations_json'] = Variable<String>(destinationsJson);
+    map['mode'] = Variable<String>(mode);
+    map['enabled'] = Variable<bool>(enabled);
+    map['include_source_folder'] = Variable<bool>(includeSourceFolder);
+    map['destination_prefix'] = Variable<String>(destinationPrefix);
+    map['filters_json'] = Variable<String>(filtersJson);
+    map['schedule_type'] = Variable<String>(scheduleType);
+    map['interval_minutes'] = Variable<int>(intervalMinutes);
+    map['debounce_seconds'] = Variable<int>(debounceSeconds);
+    map['conflict_policy'] = Variable<String>(conflictPolicy);
+    map['conflict_suffix'] = Variable<String>(conflictSuffix);
+    map['max_delete_count'] = Variable<int>(maxDeleteCount);
+    map['max_delete_percent'] = Variable<double>(maxDeletePercent);
+    map['trash_enabled'] = Variable<bool>(trashEnabled);
+    map['trash_path'] = Variable<String>(trashPath);
+    map['trash_retention_days'] = Variable<int>(trashRetentionDays);
+    map['encryption_mode'] = Variable<String>(encryptionMode);
+    if (!nullToAbsent || cryptKeyId != null) {
+      map['crypt_key_id'] = Variable<String>(cryptKeyId);
+    }
+    map['network_constraint'] = Variable<String>(networkConstraint);
+    map['battery_aware'] = Variable<bool>(batteryAware);
+    map['charging_only'] = Variable<bool>(chargingOnly);
+    map['status'] = Variable<String>(status);
+    map['needs_resync'] = Variable<bool>(needsResync);
+    if (!nullToAbsent || lastRunId != null) {
+      map['last_run_id'] = Variable<String>(lastRunId);
+    }
+    map['created_at'] = Variable<int>(createdAt);
+    map['updated_at'] = Variable<int>(updatedAt);
+    return map;
+  }
+
+  SyncPairsCompanion toCompanion(bool nullToAbsent) {
+    return SyncPairsCompanion(
+      id: Value(id),
+      repositoryId: Value(repositoryId),
+      name: Value(name),
+      sourcesJson: Value(sourcesJson),
+      destinationsJson: Value(destinationsJson),
+      mode: Value(mode),
+      enabled: Value(enabled),
+      includeSourceFolder: Value(includeSourceFolder),
+      destinationPrefix: Value(destinationPrefix),
+      filtersJson: Value(filtersJson),
+      scheduleType: Value(scheduleType),
+      intervalMinutes: Value(intervalMinutes),
+      debounceSeconds: Value(debounceSeconds),
+      conflictPolicy: Value(conflictPolicy),
+      conflictSuffix: Value(conflictSuffix),
+      maxDeleteCount: Value(maxDeleteCount),
+      maxDeletePercent: Value(maxDeletePercent),
+      trashEnabled: Value(trashEnabled),
+      trashPath: Value(trashPath),
+      trashRetentionDays: Value(trashRetentionDays),
+      encryptionMode: Value(encryptionMode),
+      cryptKeyId: cryptKeyId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(cryptKeyId),
+      networkConstraint: Value(networkConstraint),
+      batteryAware: Value(batteryAware),
+      chargingOnly: Value(chargingOnly),
+      status: Value(status),
+      needsResync: Value(needsResync),
+      lastRunId: lastRunId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastRunId),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory SyncPairRecord.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SyncPairRecord(
+      id: serializer.fromJson<String>(json['id']),
+      repositoryId: serializer.fromJson<String>(json['repositoryId']),
+      name: serializer.fromJson<String>(json['name']),
+      sourcesJson: serializer.fromJson<String>(json['sourcesJson']),
+      destinationsJson: serializer.fromJson<String>(json['destinationsJson']),
+      mode: serializer.fromJson<String>(json['mode']),
+      enabled: serializer.fromJson<bool>(json['enabled']),
+      includeSourceFolder: serializer.fromJson<bool>(
+        json['includeSourceFolder'],
+      ),
+      destinationPrefix: serializer.fromJson<String>(json['destinationPrefix']),
+      filtersJson: serializer.fromJson<String>(json['filtersJson']),
+      scheduleType: serializer.fromJson<String>(json['scheduleType']),
+      intervalMinutes: serializer.fromJson<int>(json['intervalMinutes']),
+      debounceSeconds: serializer.fromJson<int>(json['debounceSeconds']),
+      conflictPolicy: serializer.fromJson<String>(json['conflictPolicy']),
+      conflictSuffix: serializer.fromJson<String>(json['conflictSuffix']),
+      maxDeleteCount: serializer.fromJson<int>(json['maxDeleteCount']),
+      maxDeletePercent: serializer.fromJson<double>(json['maxDeletePercent']),
+      trashEnabled: serializer.fromJson<bool>(json['trashEnabled']),
+      trashPath: serializer.fromJson<String>(json['trashPath']),
+      trashRetentionDays: serializer.fromJson<int>(json['trashRetentionDays']),
+      encryptionMode: serializer.fromJson<String>(json['encryptionMode']),
+      cryptKeyId: serializer.fromJson<String?>(json['cryptKeyId']),
+      networkConstraint: serializer.fromJson<String>(json['networkConstraint']),
+      batteryAware: serializer.fromJson<bool>(json['batteryAware']),
+      chargingOnly: serializer.fromJson<bool>(json['chargingOnly']),
+      status: serializer.fromJson<String>(json['status']),
+      needsResync: serializer.fromJson<bool>(json['needsResync']),
+      lastRunId: serializer.fromJson<String?>(json['lastRunId']),
+      createdAt: serializer.fromJson<int>(json['createdAt']),
+      updatedAt: serializer.fromJson<int>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'repositoryId': serializer.toJson<String>(repositoryId),
+      'name': serializer.toJson<String>(name),
+      'sourcesJson': serializer.toJson<String>(sourcesJson),
+      'destinationsJson': serializer.toJson<String>(destinationsJson),
+      'mode': serializer.toJson<String>(mode),
+      'enabled': serializer.toJson<bool>(enabled),
+      'includeSourceFolder': serializer.toJson<bool>(includeSourceFolder),
+      'destinationPrefix': serializer.toJson<String>(destinationPrefix),
+      'filtersJson': serializer.toJson<String>(filtersJson),
+      'scheduleType': serializer.toJson<String>(scheduleType),
+      'intervalMinutes': serializer.toJson<int>(intervalMinutes),
+      'debounceSeconds': serializer.toJson<int>(debounceSeconds),
+      'conflictPolicy': serializer.toJson<String>(conflictPolicy),
+      'conflictSuffix': serializer.toJson<String>(conflictSuffix),
+      'maxDeleteCount': serializer.toJson<int>(maxDeleteCount),
+      'maxDeletePercent': serializer.toJson<double>(maxDeletePercent),
+      'trashEnabled': serializer.toJson<bool>(trashEnabled),
+      'trashPath': serializer.toJson<String>(trashPath),
+      'trashRetentionDays': serializer.toJson<int>(trashRetentionDays),
+      'encryptionMode': serializer.toJson<String>(encryptionMode),
+      'cryptKeyId': serializer.toJson<String?>(cryptKeyId),
+      'networkConstraint': serializer.toJson<String>(networkConstraint),
+      'batteryAware': serializer.toJson<bool>(batteryAware),
+      'chargingOnly': serializer.toJson<bool>(chargingOnly),
+      'status': serializer.toJson<String>(status),
+      'needsResync': serializer.toJson<bool>(needsResync),
+      'lastRunId': serializer.toJson<String?>(lastRunId),
+      'createdAt': serializer.toJson<int>(createdAt),
+      'updatedAt': serializer.toJson<int>(updatedAt),
+    };
+  }
+
+  SyncPairRecord copyWith({
+    String? id,
+    String? repositoryId,
+    String? name,
+    String? sourcesJson,
+    String? destinationsJson,
+    String? mode,
+    bool? enabled,
+    bool? includeSourceFolder,
+    String? destinationPrefix,
+    String? filtersJson,
+    String? scheduleType,
+    int? intervalMinutes,
+    int? debounceSeconds,
+    String? conflictPolicy,
+    String? conflictSuffix,
+    int? maxDeleteCount,
+    double? maxDeletePercent,
+    bool? trashEnabled,
+    String? trashPath,
+    int? trashRetentionDays,
+    String? encryptionMode,
+    Value<String?> cryptKeyId = const Value.absent(),
+    String? networkConstraint,
+    bool? batteryAware,
+    bool? chargingOnly,
+    String? status,
+    bool? needsResync,
+    Value<String?> lastRunId = const Value.absent(),
+    int? createdAt,
+    int? updatedAt,
+  }) => SyncPairRecord(
+    id: id ?? this.id,
+    repositoryId: repositoryId ?? this.repositoryId,
+    name: name ?? this.name,
+    sourcesJson: sourcesJson ?? this.sourcesJson,
+    destinationsJson: destinationsJson ?? this.destinationsJson,
+    mode: mode ?? this.mode,
+    enabled: enabled ?? this.enabled,
+    includeSourceFolder: includeSourceFolder ?? this.includeSourceFolder,
+    destinationPrefix: destinationPrefix ?? this.destinationPrefix,
+    filtersJson: filtersJson ?? this.filtersJson,
+    scheduleType: scheduleType ?? this.scheduleType,
+    intervalMinutes: intervalMinutes ?? this.intervalMinutes,
+    debounceSeconds: debounceSeconds ?? this.debounceSeconds,
+    conflictPolicy: conflictPolicy ?? this.conflictPolicy,
+    conflictSuffix: conflictSuffix ?? this.conflictSuffix,
+    maxDeleteCount: maxDeleteCount ?? this.maxDeleteCount,
+    maxDeletePercent: maxDeletePercent ?? this.maxDeletePercent,
+    trashEnabled: trashEnabled ?? this.trashEnabled,
+    trashPath: trashPath ?? this.trashPath,
+    trashRetentionDays: trashRetentionDays ?? this.trashRetentionDays,
+    encryptionMode: encryptionMode ?? this.encryptionMode,
+    cryptKeyId: cryptKeyId.present ? cryptKeyId.value : this.cryptKeyId,
+    networkConstraint: networkConstraint ?? this.networkConstraint,
+    batteryAware: batteryAware ?? this.batteryAware,
+    chargingOnly: chargingOnly ?? this.chargingOnly,
+    status: status ?? this.status,
+    needsResync: needsResync ?? this.needsResync,
+    lastRunId: lastRunId.present ? lastRunId.value : this.lastRunId,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  SyncPairRecord copyWithCompanion(SyncPairsCompanion data) {
+    return SyncPairRecord(
+      id: data.id.present ? data.id.value : this.id,
+      repositoryId: data.repositoryId.present
+          ? data.repositoryId.value
+          : this.repositoryId,
+      name: data.name.present ? data.name.value : this.name,
+      sourcesJson: data.sourcesJson.present
+          ? data.sourcesJson.value
+          : this.sourcesJson,
+      destinationsJson: data.destinationsJson.present
+          ? data.destinationsJson.value
+          : this.destinationsJson,
+      mode: data.mode.present ? data.mode.value : this.mode,
+      enabled: data.enabled.present ? data.enabled.value : this.enabled,
+      includeSourceFolder: data.includeSourceFolder.present
+          ? data.includeSourceFolder.value
+          : this.includeSourceFolder,
+      destinationPrefix: data.destinationPrefix.present
+          ? data.destinationPrefix.value
+          : this.destinationPrefix,
+      filtersJson: data.filtersJson.present
+          ? data.filtersJson.value
+          : this.filtersJson,
+      scheduleType: data.scheduleType.present
+          ? data.scheduleType.value
+          : this.scheduleType,
+      intervalMinutes: data.intervalMinutes.present
+          ? data.intervalMinutes.value
+          : this.intervalMinutes,
+      debounceSeconds: data.debounceSeconds.present
+          ? data.debounceSeconds.value
+          : this.debounceSeconds,
+      conflictPolicy: data.conflictPolicy.present
+          ? data.conflictPolicy.value
+          : this.conflictPolicy,
+      conflictSuffix: data.conflictSuffix.present
+          ? data.conflictSuffix.value
+          : this.conflictSuffix,
+      maxDeleteCount: data.maxDeleteCount.present
+          ? data.maxDeleteCount.value
+          : this.maxDeleteCount,
+      maxDeletePercent: data.maxDeletePercent.present
+          ? data.maxDeletePercent.value
+          : this.maxDeletePercent,
+      trashEnabled: data.trashEnabled.present
+          ? data.trashEnabled.value
+          : this.trashEnabled,
+      trashPath: data.trashPath.present ? data.trashPath.value : this.trashPath,
+      trashRetentionDays: data.trashRetentionDays.present
+          ? data.trashRetentionDays.value
+          : this.trashRetentionDays,
+      encryptionMode: data.encryptionMode.present
+          ? data.encryptionMode.value
+          : this.encryptionMode,
+      cryptKeyId: data.cryptKeyId.present
+          ? data.cryptKeyId.value
+          : this.cryptKeyId,
+      networkConstraint: data.networkConstraint.present
+          ? data.networkConstraint.value
+          : this.networkConstraint,
+      batteryAware: data.batteryAware.present
+          ? data.batteryAware.value
+          : this.batteryAware,
+      chargingOnly: data.chargingOnly.present
+          ? data.chargingOnly.value
+          : this.chargingOnly,
+      status: data.status.present ? data.status.value : this.status,
+      needsResync: data.needsResync.present
+          ? data.needsResync.value
+          : this.needsResync,
+      lastRunId: data.lastRunId.present ? data.lastRunId.value : this.lastRunId,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SyncPairRecord(')
+          ..write('id: $id, ')
+          ..write('repositoryId: $repositoryId, ')
+          ..write('name: $name, ')
+          ..write('sourcesJson: $sourcesJson, ')
+          ..write('destinationsJson: $destinationsJson, ')
+          ..write('mode: $mode, ')
+          ..write('enabled: $enabled, ')
+          ..write('includeSourceFolder: $includeSourceFolder, ')
+          ..write('destinationPrefix: $destinationPrefix, ')
+          ..write('filtersJson: $filtersJson, ')
+          ..write('scheduleType: $scheduleType, ')
+          ..write('intervalMinutes: $intervalMinutes, ')
+          ..write('debounceSeconds: $debounceSeconds, ')
+          ..write('conflictPolicy: $conflictPolicy, ')
+          ..write('conflictSuffix: $conflictSuffix, ')
+          ..write('maxDeleteCount: $maxDeleteCount, ')
+          ..write('maxDeletePercent: $maxDeletePercent, ')
+          ..write('trashEnabled: $trashEnabled, ')
+          ..write('trashPath: $trashPath, ')
+          ..write('trashRetentionDays: $trashRetentionDays, ')
+          ..write('encryptionMode: $encryptionMode, ')
+          ..write('cryptKeyId: $cryptKeyId, ')
+          ..write('networkConstraint: $networkConstraint, ')
+          ..write('batteryAware: $batteryAware, ')
+          ..write('chargingOnly: $chargingOnly, ')
+          ..write('status: $status, ')
+          ..write('needsResync: $needsResync, ')
+          ..write('lastRunId: $lastRunId, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hashAll([
+    id,
+    repositoryId,
+    name,
+    sourcesJson,
+    destinationsJson,
+    mode,
+    enabled,
+    includeSourceFolder,
+    destinationPrefix,
+    filtersJson,
+    scheduleType,
+    intervalMinutes,
+    debounceSeconds,
+    conflictPolicy,
+    conflictSuffix,
+    maxDeleteCount,
+    maxDeletePercent,
+    trashEnabled,
+    trashPath,
+    trashRetentionDays,
+    encryptionMode,
+    cryptKeyId,
+    networkConstraint,
+    batteryAware,
+    chargingOnly,
+    status,
+    needsResync,
+    lastRunId,
+    createdAt,
+    updatedAt,
+  ]);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SyncPairRecord &&
+          other.id == this.id &&
+          other.repositoryId == this.repositoryId &&
+          other.name == this.name &&
+          other.sourcesJson == this.sourcesJson &&
+          other.destinationsJson == this.destinationsJson &&
+          other.mode == this.mode &&
+          other.enabled == this.enabled &&
+          other.includeSourceFolder == this.includeSourceFolder &&
+          other.destinationPrefix == this.destinationPrefix &&
+          other.filtersJson == this.filtersJson &&
+          other.scheduleType == this.scheduleType &&
+          other.intervalMinutes == this.intervalMinutes &&
+          other.debounceSeconds == this.debounceSeconds &&
+          other.conflictPolicy == this.conflictPolicy &&
+          other.conflictSuffix == this.conflictSuffix &&
+          other.maxDeleteCount == this.maxDeleteCount &&
+          other.maxDeletePercent == this.maxDeletePercent &&
+          other.trashEnabled == this.trashEnabled &&
+          other.trashPath == this.trashPath &&
+          other.trashRetentionDays == this.trashRetentionDays &&
+          other.encryptionMode == this.encryptionMode &&
+          other.cryptKeyId == this.cryptKeyId &&
+          other.networkConstraint == this.networkConstraint &&
+          other.batteryAware == this.batteryAware &&
+          other.chargingOnly == this.chargingOnly &&
+          other.status == this.status &&
+          other.needsResync == this.needsResync &&
+          other.lastRunId == this.lastRunId &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt);
+}
+
+class SyncPairsCompanion extends UpdateCompanion<SyncPairRecord> {
+  final Value<String> id;
+  final Value<String> repositoryId;
+  final Value<String> name;
+  final Value<String> sourcesJson;
+  final Value<String> destinationsJson;
+  final Value<String> mode;
+  final Value<bool> enabled;
+  final Value<bool> includeSourceFolder;
+  final Value<String> destinationPrefix;
+  final Value<String> filtersJson;
+  final Value<String> scheduleType;
+  final Value<int> intervalMinutes;
+  final Value<int> debounceSeconds;
+  final Value<String> conflictPolicy;
+  final Value<String> conflictSuffix;
+  final Value<int> maxDeleteCount;
+  final Value<double> maxDeletePercent;
+  final Value<bool> trashEnabled;
+  final Value<String> trashPath;
+  final Value<int> trashRetentionDays;
+  final Value<String> encryptionMode;
+  final Value<String?> cryptKeyId;
+  final Value<String> networkConstraint;
+  final Value<bool> batteryAware;
+  final Value<bool> chargingOnly;
+  final Value<String> status;
+  final Value<bool> needsResync;
+  final Value<String?> lastRunId;
+  final Value<int> createdAt;
+  final Value<int> updatedAt;
+  final Value<int> rowid;
+  const SyncPairsCompanion({
+    this.id = const Value.absent(),
+    this.repositoryId = const Value.absent(),
+    this.name = const Value.absent(),
+    this.sourcesJson = const Value.absent(),
+    this.destinationsJson = const Value.absent(),
+    this.mode = const Value.absent(),
+    this.enabled = const Value.absent(),
+    this.includeSourceFolder = const Value.absent(),
+    this.destinationPrefix = const Value.absent(),
+    this.filtersJson = const Value.absent(),
+    this.scheduleType = const Value.absent(),
+    this.intervalMinutes = const Value.absent(),
+    this.debounceSeconds = const Value.absent(),
+    this.conflictPolicy = const Value.absent(),
+    this.conflictSuffix = const Value.absent(),
+    this.maxDeleteCount = const Value.absent(),
+    this.maxDeletePercent = const Value.absent(),
+    this.trashEnabled = const Value.absent(),
+    this.trashPath = const Value.absent(),
+    this.trashRetentionDays = const Value.absent(),
+    this.encryptionMode = const Value.absent(),
+    this.cryptKeyId = const Value.absent(),
+    this.networkConstraint = const Value.absent(),
+    this.batteryAware = const Value.absent(),
+    this.chargingOnly = const Value.absent(),
+    this.status = const Value.absent(),
+    this.needsResync = const Value.absent(),
+    this.lastRunId = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SyncPairsCompanion.insert({
+    required String id,
+    required String repositoryId,
+    required String name,
+    this.sourcesJson = const Value.absent(),
+    this.destinationsJson = const Value.absent(),
+    this.mode = const Value.absent(),
+    this.enabled = const Value.absent(),
+    this.includeSourceFolder = const Value.absent(),
+    this.destinationPrefix = const Value.absent(),
+    this.filtersJson = const Value.absent(),
+    this.scheduleType = const Value.absent(),
+    this.intervalMinutes = const Value.absent(),
+    this.debounceSeconds = const Value.absent(),
+    this.conflictPolicy = const Value.absent(),
+    this.conflictSuffix = const Value.absent(),
+    this.maxDeleteCount = const Value.absent(),
+    this.maxDeletePercent = const Value.absent(),
+    this.trashEnabled = const Value.absent(),
+    this.trashPath = const Value.absent(),
+    this.trashRetentionDays = const Value.absent(),
+    this.encryptionMode = const Value.absent(),
+    this.cryptKeyId = const Value.absent(),
+    this.networkConstraint = const Value.absent(),
+    this.batteryAware = const Value.absent(),
+    this.chargingOnly = const Value.absent(),
+    this.status = const Value.absent(),
+    this.needsResync = const Value.absent(),
+    this.lastRunId = const Value.absent(),
+    required int createdAt,
+    required int updatedAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       repositoryId = Value(repositoryId),
+       name = Value(name),
+       createdAt = Value(createdAt),
+       updatedAt = Value(updatedAt);
+  static Insertable<SyncPairRecord> custom({
+    Expression<String>? id,
+    Expression<String>? repositoryId,
+    Expression<String>? name,
+    Expression<String>? sourcesJson,
+    Expression<String>? destinationsJson,
+    Expression<String>? mode,
+    Expression<bool>? enabled,
+    Expression<bool>? includeSourceFolder,
+    Expression<String>? destinationPrefix,
+    Expression<String>? filtersJson,
+    Expression<String>? scheduleType,
+    Expression<int>? intervalMinutes,
+    Expression<int>? debounceSeconds,
+    Expression<String>? conflictPolicy,
+    Expression<String>? conflictSuffix,
+    Expression<int>? maxDeleteCount,
+    Expression<double>? maxDeletePercent,
+    Expression<bool>? trashEnabled,
+    Expression<String>? trashPath,
+    Expression<int>? trashRetentionDays,
+    Expression<String>? encryptionMode,
+    Expression<String>? cryptKeyId,
+    Expression<String>? networkConstraint,
+    Expression<bool>? batteryAware,
+    Expression<bool>? chargingOnly,
+    Expression<String>? status,
+    Expression<bool>? needsResync,
+    Expression<String>? lastRunId,
+    Expression<int>? createdAt,
+    Expression<int>? updatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (repositoryId != null) 'repository_id': repositoryId,
+      if (name != null) 'name': name,
+      if (sourcesJson != null) 'sources_json': sourcesJson,
+      if (destinationsJson != null) 'destinations_json': destinationsJson,
+      if (mode != null) 'mode': mode,
+      if (enabled != null) 'enabled': enabled,
+      if (includeSourceFolder != null)
+        'include_source_folder': includeSourceFolder,
+      if (destinationPrefix != null) 'destination_prefix': destinationPrefix,
+      if (filtersJson != null) 'filters_json': filtersJson,
+      if (scheduleType != null) 'schedule_type': scheduleType,
+      if (intervalMinutes != null) 'interval_minutes': intervalMinutes,
+      if (debounceSeconds != null) 'debounce_seconds': debounceSeconds,
+      if (conflictPolicy != null) 'conflict_policy': conflictPolicy,
+      if (conflictSuffix != null) 'conflict_suffix': conflictSuffix,
+      if (maxDeleteCount != null) 'max_delete_count': maxDeleteCount,
+      if (maxDeletePercent != null) 'max_delete_percent': maxDeletePercent,
+      if (trashEnabled != null) 'trash_enabled': trashEnabled,
+      if (trashPath != null) 'trash_path': trashPath,
+      if (trashRetentionDays != null)
+        'trash_retention_days': trashRetentionDays,
+      if (encryptionMode != null) 'encryption_mode': encryptionMode,
+      if (cryptKeyId != null) 'crypt_key_id': cryptKeyId,
+      if (networkConstraint != null) 'network_constraint': networkConstraint,
+      if (batteryAware != null) 'battery_aware': batteryAware,
+      if (chargingOnly != null) 'charging_only': chargingOnly,
+      if (status != null) 'status': status,
+      if (needsResync != null) 'needs_resync': needsResync,
+      if (lastRunId != null) 'last_run_id': lastRunId,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SyncPairsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? repositoryId,
+    Value<String>? name,
+    Value<String>? sourcesJson,
+    Value<String>? destinationsJson,
+    Value<String>? mode,
+    Value<bool>? enabled,
+    Value<bool>? includeSourceFolder,
+    Value<String>? destinationPrefix,
+    Value<String>? filtersJson,
+    Value<String>? scheduleType,
+    Value<int>? intervalMinutes,
+    Value<int>? debounceSeconds,
+    Value<String>? conflictPolicy,
+    Value<String>? conflictSuffix,
+    Value<int>? maxDeleteCount,
+    Value<double>? maxDeletePercent,
+    Value<bool>? trashEnabled,
+    Value<String>? trashPath,
+    Value<int>? trashRetentionDays,
+    Value<String>? encryptionMode,
+    Value<String?>? cryptKeyId,
+    Value<String>? networkConstraint,
+    Value<bool>? batteryAware,
+    Value<bool>? chargingOnly,
+    Value<String>? status,
+    Value<bool>? needsResync,
+    Value<String?>? lastRunId,
+    Value<int>? createdAt,
+    Value<int>? updatedAt,
+    Value<int>? rowid,
+  }) {
+    return SyncPairsCompanion(
+      id: id ?? this.id,
+      repositoryId: repositoryId ?? this.repositoryId,
+      name: name ?? this.name,
+      sourcesJson: sourcesJson ?? this.sourcesJson,
+      destinationsJson: destinationsJson ?? this.destinationsJson,
+      mode: mode ?? this.mode,
+      enabled: enabled ?? this.enabled,
+      includeSourceFolder: includeSourceFolder ?? this.includeSourceFolder,
+      destinationPrefix: destinationPrefix ?? this.destinationPrefix,
+      filtersJson: filtersJson ?? this.filtersJson,
+      scheduleType: scheduleType ?? this.scheduleType,
+      intervalMinutes: intervalMinutes ?? this.intervalMinutes,
+      debounceSeconds: debounceSeconds ?? this.debounceSeconds,
+      conflictPolicy: conflictPolicy ?? this.conflictPolicy,
+      conflictSuffix: conflictSuffix ?? this.conflictSuffix,
+      maxDeleteCount: maxDeleteCount ?? this.maxDeleteCount,
+      maxDeletePercent: maxDeletePercent ?? this.maxDeletePercent,
+      trashEnabled: trashEnabled ?? this.trashEnabled,
+      trashPath: trashPath ?? this.trashPath,
+      trashRetentionDays: trashRetentionDays ?? this.trashRetentionDays,
+      encryptionMode: encryptionMode ?? this.encryptionMode,
+      cryptKeyId: cryptKeyId ?? this.cryptKeyId,
+      networkConstraint: networkConstraint ?? this.networkConstraint,
+      batteryAware: batteryAware ?? this.batteryAware,
+      chargingOnly: chargingOnly ?? this.chargingOnly,
+      status: status ?? this.status,
+      needsResync: needsResync ?? this.needsResync,
+      lastRunId: lastRunId ?? this.lastRunId,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (repositoryId.present) {
+      map['repository_id'] = Variable<String>(repositoryId.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (sourcesJson.present) {
+      map['sources_json'] = Variable<String>(sourcesJson.value);
+    }
+    if (destinationsJson.present) {
+      map['destinations_json'] = Variable<String>(destinationsJson.value);
+    }
+    if (mode.present) {
+      map['mode'] = Variable<String>(mode.value);
+    }
+    if (enabled.present) {
+      map['enabled'] = Variable<bool>(enabled.value);
+    }
+    if (includeSourceFolder.present) {
+      map['include_source_folder'] = Variable<bool>(includeSourceFolder.value);
+    }
+    if (destinationPrefix.present) {
+      map['destination_prefix'] = Variable<String>(destinationPrefix.value);
+    }
+    if (filtersJson.present) {
+      map['filters_json'] = Variable<String>(filtersJson.value);
+    }
+    if (scheduleType.present) {
+      map['schedule_type'] = Variable<String>(scheduleType.value);
+    }
+    if (intervalMinutes.present) {
+      map['interval_minutes'] = Variable<int>(intervalMinutes.value);
+    }
+    if (debounceSeconds.present) {
+      map['debounce_seconds'] = Variable<int>(debounceSeconds.value);
+    }
+    if (conflictPolicy.present) {
+      map['conflict_policy'] = Variable<String>(conflictPolicy.value);
+    }
+    if (conflictSuffix.present) {
+      map['conflict_suffix'] = Variable<String>(conflictSuffix.value);
+    }
+    if (maxDeleteCount.present) {
+      map['max_delete_count'] = Variable<int>(maxDeleteCount.value);
+    }
+    if (maxDeletePercent.present) {
+      map['max_delete_percent'] = Variable<double>(maxDeletePercent.value);
+    }
+    if (trashEnabled.present) {
+      map['trash_enabled'] = Variable<bool>(trashEnabled.value);
+    }
+    if (trashPath.present) {
+      map['trash_path'] = Variable<String>(trashPath.value);
+    }
+    if (trashRetentionDays.present) {
+      map['trash_retention_days'] = Variable<int>(trashRetentionDays.value);
+    }
+    if (encryptionMode.present) {
+      map['encryption_mode'] = Variable<String>(encryptionMode.value);
+    }
+    if (cryptKeyId.present) {
+      map['crypt_key_id'] = Variable<String>(cryptKeyId.value);
+    }
+    if (networkConstraint.present) {
+      map['network_constraint'] = Variable<String>(networkConstraint.value);
+    }
+    if (batteryAware.present) {
+      map['battery_aware'] = Variable<bool>(batteryAware.value);
+    }
+    if (chargingOnly.present) {
+      map['charging_only'] = Variable<bool>(chargingOnly.value);
+    }
+    if (status.present) {
+      map['status'] = Variable<String>(status.value);
+    }
+    if (needsResync.present) {
+      map['needs_resync'] = Variable<bool>(needsResync.value);
+    }
+    if (lastRunId.present) {
+      map['last_run_id'] = Variable<String>(lastRunId.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<int>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<int>(updatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SyncPairsCompanion(')
+          ..write('id: $id, ')
+          ..write('repositoryId: $repositoryId, ')
+          ..write('name: $name, ')
+          ..write('sourcesJson: $sourcesJson, ')
+          ..write('destinationsJson: $destinationsJson, ')
+          ..write('mode: $mode, ')
+          ..write('enabled: $enabled, ')
+          ..write('includeSourceFolder: $includeSourceFolder, ')
+          ..write('destinationPrefix: $destinationPrefix, ')
+          ..write('filtersJson: $filtersJson, ')
+          ..write('scheduleType: $scheduleType, ')
+          ..write('intervalMinutes: $intervalMinutes, ')
+          ..write('debounceSeconds: $debounceSeconds, ')
+          ..write('conflictPolicy: $conflictPolicy, ')
+          ..write('conflictSuffix: $conflictSuffix, ')
+          ..write('maxDeleteCount: $maxDeleteCount, ')
+          ..write('maxDeletePercent: $maxDeletePercent, ')
+          ..write('trashEnabled: $trashEnabled, ')
+          ..write('trashPath: $trashPath, ')
+          ..write('trashRetentionDays: $trashRetentionDays, ')
+          ..write('encryptionMode: $encryptionMode, ')
+          ..write('cryptKeyId: $cryptKeyId, ')
+          ..write('networkConstraint: $networkConstraint, ')
+          ..write('batteryAware: $batteryAware, ')
+          ..write('chargingOnly: $chargingOnly, ')
+          ..write('status: $status, ')
+          ..write('needsResync: $needsResync, ')
+          ..write('lastRunId: $lastRunId, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $SyncRunsTable extends SyncRuns
+    with TableInfo<$SyncRunsTable, SyncRunRecord> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SyncRunsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _pairIdMeta = const VerificationMeta('pairId');
+  @override
+  late final GeneratedColumn<String> pairId = GeneratedColumn<String>(
+    'pair_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _triggerTypeMeta = const VerificationMeta(
+    'triggerType',
+  );
+  @override
+  late final GeneratedColumn<String> triggerType = GeneratedColumn<String>(
+    'trigger_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('manual'),
+  );
+  static const VerificationMeta _modeMeta = const VerificationMeta('mode');
+  @override
+  late final GeneratedColumn<String> mode = GeneratedColumn<String>(
+    'mode',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('copy'),
+  );
+  static const VerificationMeta _dryRunMeta = const VerificationMeta('dryRun');
+  @override
+  late final GeneratedColumn<bool> dryRun = GeneratedColumn<bool>(
+    'dry_run',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("dry_run" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _statusMeta = const VerificationMeta('status');
+  @override
+  late final GeneratedColumn<String> status = GeneratedColumn<String>(
+    'status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('queued'),
+  );
+  static const VerificationMeta _startedAtMeta = const VerificationMeta(
+    'startedAt',
+  );
+  @override
+  late final GeneratedColumn<int> startedAt = GeneratedColumn<int>(
+    'started_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _finishedAtMeta = const VerificationMeta(
+    'finishedAt',
+  );
+  @override
+  late final GeneratedColumn<int> finishedAt = GeneratedColumn<int>(
+    'finished_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _heartbeatAtMeta = const VerificationMeta(
+    'heartbeatAt',
+  );
+  @override
+  late final GeneratedColumn<int> heartbeatAt = GeneratedColumn<int>(
+    'heartbeat_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _attemptMeta = const VerificationMeta(
+    'attempt',
+  );
+  @override
+  late final GeneratedColumn<int> attempt = GeneratedColumn<int>(
+    'attempt',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(1),
+  );
+  static const VerificationMeta _statsJsonMeta = const VerificationMeta(
+    'statsJson',
+  );
+  @override
+  late final GeneratedColumn<String> statsJson = GeneratedColumn<String>(
+    'stats_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('{}'),
+  );
+  static const VerificationMeta _errorMessageMeta = const VerificationMeta(
+    'errorMessage',
+  );
+  @override
+  late final GeneratedColumn<String> errorMessage = GeneratedColumn<String>(
+    'error_message',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _logPathMeta = const VerificationMeta(
+    'logPath',
+  );
+  @override
+  late final GeneratedColumn<String> logPath = GeneratedColumn<String>(
+    'log_path',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    pairId,
+    triggerType,
+    mode,
+    dryRun,
+    status,
+    startedAt,
+    finishedAt,
+    heartbeatAt,
+    attempt,
+    statsJson,
+    errorMessage,
+    logPath,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'sync_runs';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SyncRunRecord> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('pair_id')) {
+      context.handle(
+        _pairIdMeta,
+        pairId.isAcceptableOrUnknown(data['pair_id']!, _pairIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_pairIdMeta);
+    }
+    if (data.containsKey('trigger_type')) {
+      context.handle(
+        _triggerTypeMeta,
+        triggerType.isAcceptableOrUnknown(
+          data['trigger_type']!,
+          _triggerTypeMeta,
+        ),
+      );
+    }
+    if (data.containsKey('mode')) {
+      context.handle(
+        _modeMeta,
+        mode.isAcceptableOrUnknown(data['mode']!, _modeMeta),
+      );
+    }
+    if (data.containsKey('dry_run')) {
+      context.handle(
+        _dryRunMeta,
+        dryRun.isAcceptableOrUnknown(data['dry_run']!, _dryRunMeta),
+      );
+    }
+    if (data.containsKey('status')) {
+      context.handle(
+        _statusMeta,
+        status.isAcceptableOrUnknown(data['status']!, _statusMeta),
+      );
+    }
+    if (data.containsKey('started_at')) {
+      context.handle(
+        _startedAtMeta,
+        startedAt.isAcceptableOrUnknown(data['started_at']!, _startedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_startedAtMeta);
+    }
+    if (data.containsKey('finished_at')) {
+      context.handle(
+        _finishedAtMeta,
+        finishedAt.isAcceptableOrUnknown(data['finished_at']!, _finishedAtMeta),
+      );
+    }
+    if (data.containsKey('heartbeat_at')) {
+      context.handle(
+        _heartbeatAtMeta,
+        heartbeatAt.isAcceptableOrUnknown(
+          data['heartbeat_at']!,
+          _heartbeatAtMeta,
+        ),
+      );
+    }
+    if (data.containsKey('attempt')) {
+      context.handle(
+        _attemptMeta,
+        attempt.isAcceptableOrUnknown(data['attempt']!, _attemptMeta),
+      );
+    }
+    if (data.containsKey('stats_json')) {
+      context.handle(
+        _statsJsonMeta,
+        statsJson.isAcceptableOrUnknown(data['stats_json']!, _statsJsonMeta),
+      );
+    }
+    if (data.containsKey('error_message')) {
+      context.handle(
+        _errorMessageMeta,
+        errorMessage.isAcceptableOrUnknown(
+          data['error_message']!,
+          _errorMessageMeta,
+        ),
+      );
+    }
+    if (data.containsKey('log_path')) {
+      context.handle(
+        _logPathMeta,
+        logPath.isAcceptableOrUnknown(data['log_path']!, _logPathMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  SyncRunRecord map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SyncRunRecord(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      pairId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}pair_id'],
+      )!,
+      triggerType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}trigger_type'],
+      )!,
+      mode: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}mode'],
+      )!,
+      dryRun: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}dry_run'],
+      )!,
+      status: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}status'],
+      )!,
+      startedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}started_at'],
+      )!,
+      finishedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}finished_at'],
+      ),
+      heartbeatAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}heartbeat_at'],
+      ),
+      attempt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}attempt'],
+      )!,
+      statsJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}stats_json'],
+      )!,
+      errorMessage: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}error_message'],
+      ),
+      logPath: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}log_path'],
+      ),
+    );
+  }
+
+  @override
+  $SyncRunsTable createAlias(String alias) {
+    return $SyncRunsTable(attachedDatabase, alias);
+  }
+}
+
+class SyncRunRecord extends DataClass implements Insertable<SyncRunRecord> {
+  final String id;
+  final String pairId;
+  final String triggerType;
+  final String mode;
+  final bool dryRun;
+  final String status;
+  final int startedAt;
+  final int? finishedAt;
+  final int? heartbeatAt;
+  final int attempt;
+  final String statsJson;
+  final String? errorMessage;
+  final String? logPath;
+  const SyncRunRecord({
+    required this.id,
+    required this.pairId,
+    required this.triggerType,
+    required this.mode,
+    required this.dryRun,
+    required this.status,
+    required this.startedAt,
+    this.finishedAt,
+    this.heartbeatAt,
+    required this.attempt,
+    required this.statsJson,
+    this.errorMessage,
+    this.logPath,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['pair_id'] = Variable<String>(pairId);
+    map['trigger_type'] = Variable<String>(triggerType);
+    map['mode'] = Variable<String>(mode);
+    map['dry_run'] = Variable<bool>(dryRun);
+    map['status'] = Variable<String>(status);
+    map['started_at'] = Variable<int>(startedAt);
+    if (!nullToAbsent || finishedAt != null) {
+      map['finished_at'] = Variable<int>(finishedAt);
+    }
+    if (!nullToAbsent || heartbeatAt != null) {
+      map['heartbeat_at'] = Variable<int>(heartbeatAt);
+    }
+    map['attempt'] = Variable<int>(attempt);
+    map['stats_json'] = Variable<String>(statsJson);
+    if (!nullToAbsent || errorMessage != null) {
+      map['error_message'] = Variable<String>(errorMessage);
+    }
+    if (!nullToAbsent || logPath != null) {
+      map['log_path'] = Variable<String>(logPath);
+    }
+    return map;
+  }
+
+  SyncRunsCompanion toCompanion(bool nullToAbsent) {
+    return SyncRunsCompanion(
+      id: Value(id),
+      pairId: Value(pairId),
+      triggerType: Value(triggerType),
+      mode: Value(mode),
+      dryRun: Value(dryRun),
+      status: Value(status),
+      startedAt: Value(startedAt),
+      finishedAt: finishedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(finishedAt),
+      heartbeatAt: heartbeatAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(heartbeatAt),
+      attempt: Value(attempt),
+      statsJson: Value(statsJson),
+      errorMessage: errorMessage == null && nullToAbsent
+          ? const Value.absent()
+          : Value(errorMessage),
+      logPath: logPath == null && nullToAbsent
+          ? const Value.absent()
+          : Value(logPath),
+    );
+  }
+
+  factory SyncRunRecord.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SyncRunRecord(
+      id: serializer.fromJson<String>(json['id']),
+      pairId: serializer.fromJson<String>(json['pairId']),
+      triggerType: serializer.fromJson<String>(json['triggerType']),
+      mode: serializer.fromJson<String>(json['mode']),
+      dryRun: serializer.fromJson<bool>(json['dryRun']),
+      status: serializer.fromJson<String>(json['status']),
+      startedAt: serializer.fromJson<int>(json['startedAt']),
+      finishedAt: serializer.fromJson<int?>(json['finishedAt']),
+      heartbeatAt: serializer.fromJson<int?>(json['heartbeatAt']),
+      attempt: serializer.fromJson<int>(json['attempt']),
+      statsJson: serializer.fromJson<String>(json['statsJson']),
+      errorMessage: serializer.fromJson<String?>(json['errorMessage']),
+      logPath: serializer.fromJson<String?>(json['logPath']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'pairId': serializer.toJson<String>(pairId),
+      'triggerType': serializer.toJson<String>(triggerType),
+      'mode': serializer.toJson<String>(mode),
+      'dryRun': serializer.toJson<bool>(dryRun),
+      'status': serializer.toJson<String>(status),
+      'startedAt': serializer.toJson<int>(startedAt),
+      'finishedAt': serializer.toJson<int?>(finishedAt),
+      'heartbeatAt': serializer.toJson<int?>(heartbeatAt),
+      'attempt': serializer.toJson<int>(attempt),
+      'statsJson': serializer.toJson<String>(statsJson),
+      'errorMessage': serializer.toJson<String?>(errorMessage),
+      'logPath': serializer.toJson<String?>(logPath),
+    };
+  }
+
+  SyncRunRecord copyWith({
+    String? id,
+    String? pairId,
+    String? triggerType,
+    String? mode,
+    bool? dryRun,
+    String? status,
+    int? startedAt,
+    Value<int?> finishedAt = const Value.absent(),
+    Value<int?> heartbeatAt = const Value.absent(),
+    int? attempt,
+    String? statsJson,
+    Value<String?> errorMessage = const Value.absent(),
+    Value<String?> logPath = const Value.absent(),
+  }) => SyncRunRecord(
+    id: id ?? this.id,
+    pairId: pairId ?? this.pairId,
+    triggerType: triggerType ?? this.triggerType,
+    mode: mode ?? this.mode,
+    dryRun: dryRun ?? this.dryRun,
+    status: status ?? this.status,
+    startedAt: startedAt ?? this.startedAt,
+    finishedAt: finishedAt.present ? finishedAt.value : this.finishedAt,
+    heartbeatAt: heartbeatAt.present ? heartbeatAt.value : this.heartbeatAt,
+    attempt: attempt ?? this.attempt,
+    statsJson: statsJson ?? this.statsJson,
+    errorMessage: errorMessage.present ? errorMessage.value : this.errorMessage,
+    logPath: logPath.present ? logPath.value : this.logPath,
+  );
+  SyncRunRecord copyWithCompanion(SyncRunsCompanion data) {
+    return SyncRunRecord(
+      id: data.id.present ? data.id.value : this.id,
+      pairId: data.pairId.present ? data.pairId.value : this.pairId,
+      triggerType: data.triggerType.present
+          ? data.triggerType.value
+          : this.triggerType,
+      mode: data.mode.present ? data.mode.value : this.mode,
+      dryRun: data.dryRun.present ? data.dryRun.value : this.dryRun,
+      status: data.status.present ? data.status.value : this.status,
+      startedAt: data.startedAt.present ? data.startedAt.value : this.startedAt,
+      finishedAt: data.finishedAt.present
+          ? data.finishedAt.value
+          : this.finishedAt,
+      heartbeatAt: data.heartbeatAt.present
+          ? data.heartbeatAt.value
+          : this.heartbeatAt,
+      attempt: data.attempt.present ? data.attempt.value : this.attempt,
+      statsJson: data.statsJson.present ? data.statsJson.value : this.statsJson,
+      errorMessage: data.errorMessage.present
+          ? data.errorMessage.value
+          : this.errorMessage,
+      logPath: data.logPath.present ? data.logPath.value : this.logPath,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SyncRunRecord(')
+          ..write('id: $id, ')
+          ..write('pairId: $pairId, ')
+          ..write('triggerType: $triggerType, ')
+          ..write('mode: $mode, ')
+          ..write('dryRun: $dryRun, ')
+          ..write('status: $status, ')
+          ..write('startedAt: $startedAt, ')
+          ..write('finishedAt: $finishedAt, ')
+          ..write('heartbeatAt: $heartbeatAt, ')
+          ..write('attempt: $attempt, ')
+          ..write('statsJson: $statsJson, ')
+          ..write('errorMessage: $errorMessage, ')
+          ..write('logPath: $logPath')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    pairId,
+    triggerType,
+    mode,
+    dryRun,
+    status,
+    startedAt,
+    finishedAt,
+    heartbeatAt,
+    attempt,
+    statsJson,
+    errorMessage,
+    logPath,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SyncRunRecord &&
+          other.id == this.id &&
+          other.pairId == this.pairId &&
+          other.triggerType == this.triggerType &&
+          other.mode == this.mode &&
+          other.dryRun == this.dryRun &&
+          other.status == this.status &&
+          other.startedAt == this.startedAt &&
+          other.finishedAt == this.finishedAt &&
+          other.heartbeatAt == this.heartbeatAt &&
+          other.attempt == this.attempt &&
+          other.statsJson == this.statsJson &&
+          other.errorMessage == this.errorMessage &&
+          other.logPath == this.logPath);
+}
+
+class SyncRunsCompanion extends UpdateCompanion<SyncRunRecord> {
+  final Value<String> id;
+  final Value<String> pairId;
+  final Value<String> triggerType;
+  final Value<String> mode;
+  final Value<bool> dryRun;
+  final Value<String> status;
+  final Value<int> startedAt;
+  final Value<int?> finishedAt;
+  final Value<int?> heartbeatAt;
+  final Value<int> attempt;
+  final Value<String> statsJson;
+  final Value<String?> errorMessage;
+  final Value<String?> logPath;
+  final Value<int> rowid;
+  const SyncRunsCompanion({
+    this.id = const Value.absent(),
+    this.pairId = const Value.absent(),
+    this.triggerType = const Value.absent(),
+    this.mode = const Value.absent(),
+    this.dryRun = const Value.absent(),
+    this.status = const Value.absent(),
+    this.startedAt = const Value.absent(),
+    this.finishedAt = const Value.absent(),
+    this.heartbeatAt = const Value.absent(),
+    this.attempt = const Value.absent(),
+    this.statsJson = const Value.absent(),
+    this.errorMessage = const Value.absent(),
+    this.logPath = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SyncRunsCompanion.insert({
+    required String id,
+    required String pairId,
+    this.triggerType = const Value.absent(),
+    this.mode = const Value.absent(),
+    this.dryRun = const Value.absent(),
+    this.status = const Value.absent(),
+    required int startedAt,
+    this.finishedAt = const Value.absent(),
+    this.heartbeatAt = const Value.absent(),
+    this.attempt = const Value.absent(),
+    this.statsJson = const Value.absent(),
+    this.errorMessage = const Value.absent(),
+    this.logPath = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       pairId = Value(pairId),
+       startedAt = Value(startedAt);
+  static Insertable<SyncRunRecord> custom({
+    Expression<String>? id,
+    Expression<String>? pairId,
+    Expression<String>? triggerType,
+    Expression<String>? mode,
+    Expression<bool>? dryRun,
+    Expression<String>? status,
+    Expression<int>? startedAt,
+    Expression<int>? finishedAt,
+    Expression<int>? heartbeatAt,
+    Expression<int>? attempt,
+    Expression<String>? statsJson,
+    Expression<String>? errorMessage,
+    Expression<String>? logPath,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (pairId != null) 'pair_id': pairId,
+      if (triggerType != null) 'trigger_type': triggerType,
+      if (mode != null) 'mode': mode,
+      if (dryRun != null) 'dry_run': dryRun,
+      if (status != null) 'status': status,
+      if (startedAt != null) 'started_at': startedAt,
+      if (finishedAt != null) 'finished_at': finishedAt,
+      if (heartbeatAt != null) 'heartbeat_at': heartbeatAt,
+      if (attempt != null) 'attempt': attempt,
+      if (statsJson != null) 'stats_json': statsJson,
+      if (errorMessage != null) 'error_message': errorMessage,
+      if (logPath != null) 'log_path': logPath,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SyncRunsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? pairId,
+    Value<String>? triggerType,
+    Value<String>? mode,
+    Value<bool>? dryRun,
+    Value<String>? status,
+    Value<int>? startedAt,
+    Value<int?>? finishedAt,
+    Value<int?>? heartbeatAt,
+    Value<int>? attempt,
+    Value<String>? statsJson,
+    Value<String?>? errorMessage,
+    Value<String?>? logPath,
+    Value<int>? rowid,
+  }) {
+    return SyncRunsCompanion(
+      id: id ?? this.id,
+      pairId: pairId ?? this.pairId,
+      triggerType: triggerType ?? this.triggerType,
+      mode: mode ?? this.mode,
+      dryRun: dryRun ?? this.dryRun,
+      status: status ?? this.status,
+      startedAt: startedAt ?? this.startedAt,
+      finishedAt: finishedAt ?? this.finishedAt,
+      heartbeatAt: heartbeatAt ?? this.heartbeatAt,
+      attempt: attempt ?? this.attempt,
+      statsJson: statsJson ?? this.statsJson,
+      errorMessage: errorMessage ?? this.errorMessage,
+      logPath: logPath ?? this.logPath,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (pairId.present) {
+      map['pair_id'] = Variable<String>(pairId.value);
+    }
+    if (triggerType.present) {
+      map['trigger_type'] = Variable<String>(triggerType.value);
+    }
+    if (mode.present) {
+      map['mode'] = Variable<String>(mode.value);
+    }
+    if (dryRun.present) {
+      map['dry_run'] = Variable<bool>(dryRun.value);
+    }
+    if (status.present) {
+      map['status'] = Variable<String>(status.value);
+    }
+    if (startedAt.present) {
+      map['started_at'] = Variable<int>(startedAt.value);
+    }
+    if (finishedAt.present) {
+      map['finished_at'] = Variable<int>(finishedAt.value);
+    }
+    if (heartbeatAt.present) {
+      map['heartbeat_at'] = Variable<int>(heartbeatAt.value);
+    }
+    if (attempt.present) {
+      map['attempt'] = Variable<int>(attempt.value);
+    }
+    if (statsJson.present) {
+      map['stats_json'] = Variable<String>(statsJson.value);
+    }
+    if (errorMessage.present) {
+      map['error_message'] = Variable<String>(errorMessage.value);
+    }
+    if (logPath.present) {
+      map['log_path'] = Variable<String>(logPath.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SyncRunsCompanion(')
+          ..write('id: $id, ')
+          ..write('pairId: $pairId, ')
+          ..write('triggerType: $triggerType, ')
+          ..write('mode: $mode, ')
+          ..write('dryRun: $dryRun, ')
+          ..write('status: $status, ')
+          ..write('startedAt: $startedAt, ')
+          ..write('finishedAt: $finishedAt, ')
+          ..write('heartbeatAt: $heartbeatAt, ')
+          ..write('attempt: $attempt, ')
+          ..write('statsJson: $statsJson, ')
+          ..write('errorMessage: $errorMessage, ')
+          ..write('logPath: $logPath, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $SyncConflictsTable extends SyncConflicts
+    with TableInfo<$SyncConflictsTable, SyncConflictRecord> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SyncConflictsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _pairIdMeta = const VerificationMeta('pairId');
+  @override
+  late final GeneratedColumn<String> pairId = GeneratedColumn<String>(
+    'pair_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _runIdMeta = const VerificationMeta('runId');
+  @override
+  late final GeneratedColumn<String> runId = GeneratedColumn<String>(
+    'run_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _pathMeta = const VerificationMeta('path');
+  @override
+  late final GeneratedColumn<String> path = GeneratedColumn<String>(
+    'path',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _localMetaJsonMeta = const VerificationMeta(
+    'localMetaJson',
+  );
+  @override
+  late final GeneratedColumn<String> localMetaJson = GeneratedColumn<String>(
+    'local_meta_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('{}'),
+  );
+  static const VerificationMeta _remoteMetaJsonMeta = const VerificationMeta(
+    'remoteMetaJson',
+  );
+  @override
+  late final GeneratedColumn<String> remoteMetaJson = GeneratedColumn<String>(
+    'remote_meta_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('{}'),
+  );
+  static const VerificationMeta _resolutionMeta = const VerificationMeta(
+    'resolution',
+  );
+  @override
+  late final GeneratedColumn<String> resolution = GeneratedColumn<String>(
+    'resolution',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('unresolved'),
+  );
+  static const VerificationMeta _resolvedAtMeta = const VerificationMeta(
+    'resolvedAt',
+  );
+  @override
+  late final GeneratedColumn<int> resolvedAt = GeneratedColumn<int>(
+    'resolved_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    pairId,
+    runId,
+    path,
+    localMetaJson,
+    remoteMetaJson,
+    resolution,
+    resolvedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'sync_conflicts';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SyncConflictRecord> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('pair_id')) {
+      context.handle(
+        _pairIdMeta,
+        pairId.isAcceptableOrUnknown(data['pair_id']!, _pairIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_pairIdMeta);
+    }
+    if (data.containsKey('run_id')) {
+      context.handle(
+        _runIdMeta,
+        runId.isAcceptableOrUnknown(data['run_id']!, _runIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_runIdMeta);
+    }
+    if (data.containsKey('path')) {
+      context.handle(
+        _pathMeta,
+        path.isAcceptableOrUnknown(data['path']!, _pathMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_pathMeta);
+    }
+    if (data.containsKey('local_meta_json')) {
+      context.handle(
+        _localMetaJsonMeta,
+        localMetaJson.isAcceptableOrUnknown(
+          data['local_meta_json']!,
+          _localMetaJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('remote_meta_json')) {
+      context.handle(
+        _remoteMetaJsonMeta,
+        remoteMetaJson.isAcceptableOrUnknown(
+          data['remote_meta_json']!,
+          _remoteMetaJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('resolution')) {
+      context.handle(
+        _resolutionMeta,
+        resolution.isAcceptableOrUnknown(data['resolution']!, _resolutionMeta),
+      );
+    }
+    if (data.containsKey('resolved_at')) {
+      context.handle(
+        _resolvedAtMeta,
+        resolvedAt.isAcceptableOrUnknown(data['resolved_at']!, _resolvedAtMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  SyncConflictRecord map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SyncConflictRecord(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      pairId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}pair_id'],
+      )!,
+      runId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}run_id'],
+      )!,
+      path: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}path'],
+      )!,
+      localMetaJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}local_meta_json'],
+      )!,
+      remoteMetaJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}remote_meta_json'],
+      )!,
+      resolution: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}resolution'],
+      )!,
+      resolvedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}resolved_at'],
+      ),
+    );
+  }
+
+  @override
+  $SyncConflictsTable createAlias(String alias) {
+    return $SyncConflictsTable(attachedDatabase, alias);
+  }
+}
+
+class SyncConflictRecord extends DataClass
+    implements Insertable<SyncConflictRecord> {
+  final String id;
+  final String pairId;
+  final String runId;
+  final String path;
+  final String localMetaJson;
+  final String remoteMetaJson;
+  final String resolution;
+  final int? resolvedAt;
+  const SyncConflictRecord({
+    required this.id,
+    required this.pairId,
+    required this.runId,
+    required this.path,
+    required this.localMetaJson,
+    required this.remoteMetaJson,
+    required this.resolution,
+    this.resolvedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['pair_id'] = Variable<String>(pairId);
+    map['run_id'] = Variable<String>(runId);
+    map['path'] = Variable<String>(path);
+    map['local_meta_json'] = Variable<String>(localMetaJson);
+    map['remote_meta_json'] = Variable<String>(remoteMetaJson);
+    map['resolution'] = Variable<String>(resolution);
+    if (!nullToAbsent || resolvedAt != null) {
+      map['resolved_at'] = Variable<int>(resolvedAt);
+    }
+    return map;
+  }
+
+  SyncConflictsCompanion toCompanion(bool nullToAbsent) {
+    return SyncConflictsCompanion(
+      id: Value(id),
+      pairId: Value(pairId),
+      runId: Value(runId),
+      path: Value(path),
+      localMetaJson: Value(localMetaJson),
+      remoteMetaJson: Value(remoteMetaJson),
+      resolution: Value(resolution),
+      resolvedAt: resolvedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(resolvedAt),
+    );
+  }
+
+  factory SyncConflictRecord.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SyncConflictRecord(
+      id: serializer.fromJson<String>(json['id']),
+      pairId: serializer.fromJson<String>(json['pairId']),
+      runId: serializer.fromJson<String>(json['runId']),
+      path: serializer.fromJson<String>(json['path']),
+      localMetaJson: serializer.fromJson<String>(json['localMetaJson']),
+      remoteMetaJson: serializer.fromJson<String>(json['remoteMetaJson']),
+      resolution: serializer.fromJson<String>(json['resolution']),
+      resolvedAt: serializer.fromJson<int?>(json['resolvedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'pairId': serializer.toJson<String>(pairId),
+      'runId': serializer.toJson<String>(runId),
+      'path': serializer.toJson<String>(path),
+      'localMetaJson': serializer.toJson<String>(localMetaJson),
+      'remoteMetaJson': serializer.toJson<String>(remoteMetaJson),
+      'resolution': serializer.toJson<String>(resolution),
+      'resolvedAt': serializer.toJson<int?>(resolvedAt),
+    };
+  }
+
+  SyncConflictRecord copyWith({
+    String? id,
+    String? pairId,
+    String? runId,
+    String? path,
+    String? localMetaJson,
+    String? remoteMetaJson,
+    String? resolution,
+    Value<int?> resolvedAt = const Value.absent(),
+  }) => SyncConflictRecord(
+    id: id ?? this.id,
+    pairId: pairId ?? this.pairId,
+    runId: runId ?? this.runId,
+    path: path ?? this.path,
+    localMetaJson: localMetaJson ?? this.localMetaJson,
+    remoteMetaJson: remoteMetaJson ?? this.remoteMetaJson,
+    resolution: resolution ?? this.resolution,
+    resolvedAt: resolvedAt.present ? resolvedAt.value : this.resolvedAt,
+  );
+  SyncConflictRecord copyWithCompanion(SyncConflictsCompanion data) {
+    return SyncConflictRecord(
+      id: data.id.present ? data.id.value : this.id,
+      pairId: data.pairId.present ? data.pairId.value : this.pairId,
+      runId: data.runId.present ? data.runId.value : this.runId,
+      path: data.path.present ? data.path.value : this.path,
+      localMetaJson: data.localMetaJson.present
+          ? data.localMetaJson.value
+          : this.localMetaJson,
+      remoteMetaJson: data.remoteMetaJson.present
+          ? data.remoteMetaJson.value
+          : this.remoteMetaJson,
+      resolution: data.resolution.present
+          ? data.resolution.value
+          : this.resolution,
+      resolvedAt: data.resolvedAt.present
+          ? data.resolvedAt.value
+          : this.resolvedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SyncConflictRecord(')
+          ..write('id: $id, ')
+          ..write('pairId: $pairId, ')
+          ..write('runId: $runId, ')
+          ..write('path: $path, ')
+          ..write('localMetaJson: $localMetaJson, ')
+          ..write('remoteMetaJson: $remoteMetaJson, ')
+          ..write('resolution: $resolution, ')
+          ..write('resolvedAt: $resolvedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    pairId,
+    runId,
+    path,
+    localMetaJson,
+    remoteMetaJson,
+    resolution,
+    resolvedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SyncConflictRecord &&
+          other.id == this.id &&
+          other.pairId == this.pairId &&
+          other.runId == this.runId &&
+          other.path == this.path &&
+          other.localMetaJson == this.localMetaJson &&
+          other.remoteMetaJson == this.remoteMetaJson &&
+          other.resolution == this.resolution &&
+          other.resolvedAt == this.resolvedAt);
+}
+
+class SyncConflictsCompanion extends UpdateCompanion<SyncConflictRecord> {
+  final Value<String> id;
+  final Value<String> pairId;
+  final Value<String> runId;
+  final Value<String> path;
+  final Value<String> localMetaJson;
+  final Value<String> remoteMetaJson;
+  final Value<String> resolution;
+  final Value<int?> resolvedAt;
+  final Value<int> rowid;
+  const SyncConflictsCompanion({
+    this.id = const Value.absent(),
+    this.pairId = const Value.absent(),
+    this.runId = const Value.absent(),
+    this.path = const Value.absent(),
+    this.localMetaJson = const Value.absent(),
+    this.remoteMetaJson = const Value.absent(),
+    this.resolution = const Value.absent(),
+    this.resolvedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SyncConflictsCompanion.insert({
+    required String id,
+    required String pairId,
+    required String runId,
+    required String path,
+    this.localMetaJson = const Value.absent(),
+    this.remoteMetaJson = const Value.absent(),
+    this.resolution = const Value.absent(),
+    this.resolvedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       pairId = Value(pairId),
+       runId = Value(runId),
+       path = Value(path);
+  static Insertable<SyncConflictRecord> custom({
+    Expression<String>? id,
+    Expression<String>? pairId,
+    Expression<String>? runId,
+    Expression<String>? path,
+    Expression<String>? localMetaJson,
+    Expression<String>? remoteMetaJson,
+    Expression<String>? resolution,
+    Expression<int>? resolvedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (pairId != null) 'pair_id': pairId,
+      if (runId != null) 'run_id': runId,
+      if (path != null) 'path': path,
+      if (localMetaJson != null) 'local_meta_json': localMetaJson,
+      if (remoteMetaJson != null) 'remote_meta_json': remoteMetaJson,
+      if (resolution != null) 'resolution': resolution,
+      if (resolvedAt != null) 'resolved_at': resolvedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SyncConflictsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? pairId,
+    Value<String>? runId,
+    Value<String>? path,
+    Value<String>? localMetaJson,
+    Value<String>? remoteMetaJson,
+    Value<String>? resolution,
+    Value<int?>? resolvedAt,
+    Value<int>? rowid,
+  }) {
+    return SyncConflictsCompanion(
+      id: id ?? this.id,
+      pairId: pairId ?? this.pairId,
+      runId: runId ?? this.runId,
+      path: path ?? this.path,
+      localMetaJson: localMetaJson ?? this.localMetaJson,
+      remoteMetaJson: remoteMetaJson ?? this.remoteMetaJson,
+      resolution: resolution ?? this.resolution,
+      resolvedAt: resolvedAt ?? this.resolvedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (pairId.present) {
+      map['pair_id'] = Variable<String>(pairId.value);
+    }
+    if (runId.present) {
+      map['run_id'] = Variable<String>(runId.value);
+    }
+    if (path.present) {
+      map['path'] = Variable<String>(path.value);
+    }
+    if (localMetaJson.present) {
+      map['local_meta_json'] = Variable<String>(localMetaJson.value);
+    }
+    if (remoteMetaJson.present) {
+      map['remote_meta_json'] = Variable<String>(remoteMetaJson.value);
+    }
+    if (resolution.present) {
+      map['resolution'] = Variable<String>(resolution.value);
+    }
+    if (resolvedAt.present) {
+      map['resolved_at'] = Variable<int>(resolvedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SyncConflictsCompanion(')
+          ..write('id: $id, ')
+          ..write('pairId: $pairId, ')
+          ..write('runId: $runId, ')
+          ..write('path: $path, ')
+          ..write('localMetaJson: $localMetaJson, ')
+          ..write('remoteMetaJson: $remoteMetaJson, ')
+          ..write('resolution: $resolution, ')
+          ..write('resolvedAt: $resolvedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -4452,6 +7369,21 @@ abstract class _$AppDatabase extends GeneratedDatabase {
       $RepositoryStatsRecordsTable(this);
   late final $SyncJobsTable syncJobs = $SyncJobsTable(this);
   late final $ConnectionsTable connections = $ConnectionsTable(this);
+  late final $SyncPairsTable syncPairs = $SyncPairsTable(this);
+  late final $SyncRunsTable syncRuns = $SyncRunsTable(this);
+  late final $SyncConflictsTable syncConflicts = $SyncConflictsTable(this);
+  late final Index syncPairsRepositoryId = Index(
+    'sync_pairs_repository_id',
+    'CREATE INDEX sync_pairs_repository_id ON sync_pairs (repository_id)',
+  );
+  late final Index syncRunsPairId = Index(
+    'sync_runs_pair_id',
+    'CREATE INDEX sync_runs_pair_id ON sync_runs (pair_id)',
+  );
+  late final Index syncConflictsPairId = Index(
+    'sync_conflicts_pair_id',
+    'CREATE INDEX sync_conflicts_pair_id ON sync_conflicts (pair_id)',
+  );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -4466,6 +7398,12 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     repositoryStatsRecords,
     syncJobs,
     connections,
+    syncPairs,
+    syncRuns,
+    syncConflicts,
+    syncPairsRepositoryId,
+    syncRunsPairId,
+    syncConflictsPairId,
   ];
 }
 
@@ -6875,6 +9813,1375 @@ typedef $$ConnectionsTableProcessedTableManager =
       Connection,
       PrefetchHooks Function()
     >;
+typedef $$SyncPairsTableCreateCompanionBuilder = SyncPairsCompanion Function({
+  required String id,
+  required String repositoryId,
+  required String name,
+  Value<String> sourcesJson,
+  Value<String> destinationsJson,
+  Value<String> mode,
+  Value<bool> enabled,
+  Value<bool> includeSourceFolder,
+  Value<String> destinationPrefix,
+  Value<String> filtersJson,
+  Value<String> scheduleType,
+  Value<int> intervalMinutes,
+  Value<int> debounceSeconds,
+  Value<String> conflictPolicy,
+  Value<String> conflictSuffix,
+  Value<int> maxDeleteCount,
+  Value<double> maxDeletePercent,
+  Value<bool> trashEnabled,
+  Value<String> trashPath,
+  Value<int> trashRetentionDays,
+  Value<String> encryptionMode,
+  Value<String?> cryptKeyId,
+  Value<String> networkConstraint,
+  Value<bool> batteryAware,
+  Value<bool> chargingOnly,
+  Value<String> status,
+  Value<bool> needsResync,
+  Value<String?> lastRunId,
+  required int createdAt,
+  required int updatedAt,
+  Value<int> rowid,
+});
+typedef $$SyncPairsTableUpdateCompanionBuilder = SyncPairsCompanion Function({
+  Value<String> id,
+  Value<String> repositoryId,
+  Value<String> name,
+  Value<String> sourcesJson,
+  Value<String> destinationsJson,
+  Value<String> mode,
+  Value<bool> enabled,
+  Value<bool> includeSourceFolder,
+  Value<String> destinationPrefix,
+  Value<String> filtersJson,
+  Value<String> scheduleType,
+  Value<int> intervalMinutes,
+  Value<int> debounceSeconds,
+  Value<String> conflictPolicy,
+  Value<String> conflictSuffix,
+  Value<int> maxDeleteCount,
+  Value<double> maxDeletePercent,
+  Value<bool> trashEnabled,
+  Value<String> trashPath,
+  Value<int> trashRetentionDays,
+  Value<String> encryptionMode,
+  Value<String?> cryptKeyId,
+  Value<String> networkConstraint,
+  Value<bool> batteryAware,
+  Value<bool> chargingOnly,
+  Value<String> status,
+  Value<bool> needsResync,
+  Value<String?> lastRunId,
+  Value<int> createdAt,
+  Value<int> updatedAt,
+  Value<int> rowid,
+});
+
+class $$SyncPairsTableFilterComposer
+    extends Composer<_$AppDatabase, $SyncPairsTable> {
+  $$SyncPairsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get repositoryId => $composableBuilder(
+    column: $table.repositoryId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sourcesJson => $composableBuilder(
+    column: $table.sourcesJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get destinationsJson => $composableBuilder(
+    column: $table.destinationsJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get mode => $composableBuilder(
+    column: $table.mode,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get enabled => $composableBuilder(
+    column: $table.enabled,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get includeSourceFolder => $composableBuilder(
+    column: $table.includeSourceFolder,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get destinationPrefix => $composableBuilder(
+    column: $table.destinationPrefix,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get filtersJson => $composableBuilder(
+    column: $table.filtersJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get scheduleType => $composableBuilder(
+    column: $table.scheduleType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get intervalMinutes => $composableBuilder(
+    column: $table.intervalMinutes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get debounceSeconds => $composableBuilder(
+    column: $table.debounceSeconds,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get conflictPolicy => $composableBuilder(
+    column: $table.conflictPolicy,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get conflictSuffix => $composableBuilder(
+    column: $table.conflictSuffix,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get maxDeleteCount => $composableBuilder(
+    column: $table.maxDeleteCount,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get maxDeletePercent => $composableBuilder(
+    column: $table.maxDeletePercent,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get trashEnabled => $composableBuilder(
+    column: $table.trashEnabled,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get trashPath => $composableBuilder(
+    column: $table.trashPath,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get trashRetentionDays => $composableBuilder(
+    column: $table.trashRetentionDays,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get encryptionMode => $composableBuilder(
+    column: $table.encryptionMode,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get cryptKeyId => $composableBuilder(
+    column: $table.cryptKeyId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get networkConstraint => $composableBuilder(
+    column: $table.networkConstraint,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get batteryAware => $composableBuilder(
+    column: $table.batteryAware,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get chargingOnly => $composableBuilder(
+    column: $table.chargingOnly,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get needsResync => $composableBuilder(
+    column: $table.needsResync,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get lastRunId => $composableBuilder(
+    column: $table.lastRunId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$SyncPairsTableOrderingComposer
+    extends Composer<_$AppDatabase, $SyncPairsTable> {
+  $$SyncPairsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get repositoryId => $composableBuilder(
+    column: $table.repositoryId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get sourcesJson => $composableBuilder(
+    column: $table.sourcesJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get destinationsJson => $composableBuilder(
+    column: $table.destinationsJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get mode => $composableBuilder(
+    column: $table.mode,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get enabled => $composableBuilder(
+    column: $table.enabled,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get includeSourceFolder => $composableBuilder(
+    column: $table.includeSourceFolder,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get destinationPrefix => $composableBuilder(
+    column: $table.destinationPrefix,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get filtersJson => $composableBuilder(
+    column: $table.filtersJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get scheduleType => $composableBuilder(
+    column: $table.scheduleType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get intervalMinutes => $composableBuilder(
+    column: $table.intervalMinutes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get debounceSeconds => $composableBuilder(
+    column: $table.debounceSeconds,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get conflictPolicy => $composableBuilder(
+    column: $table.conflictPolicy,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get conflictSuffix => $composableBuilder(
+    column: $table.conflictSuffix,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get maxDeleteCount => $composableBuilder(
+    column: $table.maxDeleteCount,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get maxDeletePercent => $composableBuilder(
+    column: $table.maxDeletePercent,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get trashEnabled => $composableBuilder(
+    column: $table.trashEnabled,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get trashPath => $composableBuilder(
+    column: $table.trashPath,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get trashRetentionDays => $composableBuilder(
+    column: $table.trashRetentionDays,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get encryptionMode => $composableBuilder(
+    column: $table.encryptionMode,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get cryptKeyId => $composableBuilder(
+    column: $table.cryptKeyId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get networkConstraint => $composableBuilder(
+    column: $table.networkConstraint,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get batteryAware => $composableBuilder(
+    column: $table.batteryAware,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get chargingOnly => $composableBuilder(
+    column: $table.chargingOnly,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get needsResync => $composableBuilder(
+    column: $table.needsResync,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get lastRunId => $composableBuilder(
+    column: $table.lastRunId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$SyncPairsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SyncPairsTable> {
+  $$SyncPairsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get repositoryId => $composableBuilder(
+    column: $table.repositoryId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get sourcesJson => $composableBuilder(
+    column: $table.sourcesJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get destinationsJson => $composableBuilder(
+    column: $table.destinationsJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get mode =>
+      $composableBuilder(column: $table.mode, builder: (column) => column);
+
+  GeneratedColumn<bool> get enabled =>
+      $composableBuilder(column: $table.enabled, builder: (column) => column);
+
+  GeneratedColumn<bool> get includeSourceFolder => $composableBuilder(
+    column: $table.includeSourceFolder,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get destinationPrefix => $composableBuilder(
+    column: $table.destinationPrefix,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get filtersJson => $composableBuilder(
+    column: $table.filtersJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get scheduleType => $composableBuilder(
+    column: $table.scheduleType,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get intervalMinutes => $composableBuilder(
+    column: $table.intervalMinutes,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get debounceSeconds => $composableBuilder(
+    column: $table.debounceSeconds,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get conflictPolicy => $composableBuilder(
+    column: $table.conflictPolicy,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get conflictSuffix => $composableBuilder(
+    column: $table.conflictSuffix,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get maxDeleteCount => $composableBuilder(
+    column: $table.maxDeleteCount,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<double> get maxDeletePercent => $composableBuilder(
+    column: $table.maxDeletePercent,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get trashEnabled => $composableBuilder(
+    column: $table.trashEnabled,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get trashPath =>
+      $composableBuilder(column: $table.trashPath, builder: (column) => column);
+
+  GeneratedColumn<int> get trashRetentionDays => $composableBuilder(
+    column: $table.trashRetentionDays,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get encryptionMode => $composableBuilder(
+    column: $table.encryptionMode,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get cryptKeyId => $composableBuilder(
+    column: $table.cryptKeyId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get networkConstraint => $composableBuilder(
+    column: $table.networkConstraint,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get batteryAware => $composableBuilder(
+    column: $table.batteryAware,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get chargingOnly => $composableBuilder(
+    column: $table.chargingOnly,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => column);
+
+  GeneratedColumn<bool> get needsResync => $composableBuilder(
+    column: $table.needsResync,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get lastRunId =>
+      $composableBuilder(column: $table.lastRunId, builder: (column) => column);
+
+  GeneratedColumn<int> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<int> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+}
+
+class $$SyncPairsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SyncPairsTable,
+          SyncPairRecord,
+          $$SyncPairsTableFilterComposer,
+          $$SyncPairsTableOrderingComposer,
+          $$SyncPairsTableAnnotationComposer,
+          $$SyncPairsTableCreateCompanionBuilder,
+          $$SyncPairsTableUpdateCompanionBuilder,
+          (
+            SyncPairRecord,
+            BaseReferences<_$AppDatabase, $SyncPairsTable, SyncPairRecord>,
+          ),
+          SyncPairRecord,
+          PrefetchHooks Function()
+        > {
+  $$SyncPairsTableTableManager(_$AppDatabase db, $SyncPairsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SyncPairsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$SyncPairsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$SyncPairsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> repositoryId = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<String> sourcesJson = const Value.absent(),
+                Value<String> destinationsJson = const Value.absent(),
+                Value<String> mode = const Value.absent(),
+                Value<bool> enabled = const Value.absent(),
+                Value<bool> includeSourceFolder = const Value.absent(),
+                Value<String> destinationPrefix = const Value.absent(),
+                Value<String> filtersJson = const Value.absent(),
+                Value<String> scheduleType = const Value.absent(),
+                Value<int> intervalMinutes = const Value.absent(),
+                Value<int> debounceSeconds = const Value.absent(),
+                Value<String> conflictPolicy = const Value.absent(),
+                Value<String> conflictSuffix = const Value.absent(),
+                Value<int> maxDeleteCount = const Value.absent(),
+                Value<double> maxDeletePercent = const Value.absent(),
+                Value<bool> trashEnabled = const Value.absent(),
+                Value<String> trashPath = const Value.absent(),
+                Value<int> trashRetentionDays = const Value.absent(),
+                Value<String> encryptionMode = const Value.absent(),
+                Value<String?> cryptKeyId = const Value.absent(),
+                Value<String> networkConstraint = const Value.absent(),
+                Value<bool> batteryAware = const Value.absent(),
+                Value<bool> chargingOnly = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                Value<bool> needsResync = const Value.absent(),
+                Value<String?> lastRunId = const Value.absent(),
+                Value<int> createdAt = const Value.absent(),
+                Value<int> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SyncPairsCompanion(
+                id: id,
+                repositoryId: repositoryId,
+                name: name,
+                sourcesJson: sourcesJson,
+                destinationsJson: destinationsJson,
+                mode: mode,
+                enabled: enabled,
+                includeSourceFolder: includeSourceFolder,
+                destinationPrefix: destinationPrefix,
+                filtersJson: filtersJson,
+                scheduleType: scheduleType,
+                intervalMinutes: intervalMinutes,
+                debounceSeconds: debounceSeconds,
+                conflictPolicy: conflictPolicy,
+                conflictSuffix: conflictSuffix,
+                maxDeleteCount: maxDeleteCount,
+                maxDeletePercent: maxDeletePercent,
+                trashEnabled: trashEnabled,
+                trashPath: trashPath,
+                trashRetentionDays: trashRetentionDays,
+                encryptionMode: encryptionMode,
+                cryptKeyId: cryptKeyId,
+                networkConstraint: networkConstraint,
+                batteryAware: batteryAware,
+                chargingOnly: chargingOnly,
+                status: status,
+                needsResync: needsResync,
+                lastRunId: lastRunId,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String repositoryId,
+                required String name,
+                Value<String> sourcesJson = const Value.absent(),
+                Value<String> destinationsJson = const Value.absent(),
+                Value<String> mode = const Value.absent(),
+                Value<bool> enabled = const Value.absent(),
+                Value<bool> includeSourceFolder = const Value.absent(),
+                Value<String> destinationPrefix = const Value.absent(),
+                Value<String> filtersJson = const Value.absent(),
+                Value<String> scheduleType = const Value.absent(),
+                Value<int> intervalMinutes = const Value.absent(),
+                Value<int> debounceSeconds = const Value.absent(),
+                Value<String> conflictPolicy = const Value.absent(),
+                Value<String> conflictSuffix = const Value.absent(),
+                Value<int> maxDeleteCount = const Value.absent(),
+                Value<double> maxDeletePercent = const Value.absent(),
+                Value<bool> trashEnabled = const Value.absent(),
+                Value<String> trashPath = const Value.absent(),
+                Value<int> trashRetentionDays = const Value.absent(),
+                Value<String> encryptionMode = const Value.absent(),
+                Value<String?> cryptKeyId = const Value.absent(),
+                Value<String> networkConstraint = const Value.absent(),
+                Value<bool> batteryAware = const Value.absent(),
+                Value<bool> chargingOnly = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                Value<bool> needsResync = const Value.absent(),
+                Value<String?> lastRunId = const Value.absent(),
+                required int createdAt,
+                required int updatedAt,
+                Value<int> rowid = const Value.absent(),
+              }) => SyncPairsCompanion.insert(
+                id: id,
+                repositoryId: repositoryId,
+                name: name,
+                sourcesJson: sourcesJson,
+                destinationsJson: destinationsJson,
+                mode: mode,
+                enabled: enabled,
+                includeSourceFolder: includeSourceFolder,
+                destinationPrefix: destinationPrefix,
+                filtersJson: filtersJson,
+                scheduleType: scheduleType,
+                intervalMinutes: intervalMinutes,
+                debounceSeconds: debounceSeconds,
+                conflictPolicy: conflictPolicy,
+                conflictSuffix: conflictSuffix,
+                maxDeleteCount: maxDeleteCount,
+                maxDeletePercent: maxDeletePercent,
+                trashEnabled: trashEnabled,
+                trashPath: trashPath,
+                trashRetentionDays: trashRetentionDays,
+                encryptionMode: encryptionMode,
+                cryptKeyId: cryptKeyId,
+                networkConstraint: networkConstraint,
+                batteryAware: batteryAware,
+                chargingOnly: chargingOnly,
+                status: status,
+                needsResync: needsResync,
+                lastRunId: lastRunId,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$SyncPairsTable, SyncPairRecord>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $SyncPairsTable,
+                    SyncPairRecord
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$SyncPairsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SyncPairsTable,
+      SyncPairRecord,
+      $$SyncPairsTableFilterComposer,
+      $$SyncPairsTableOrderingComposer,
+      $$SyncPairsTableAnnotationComposer,
+      $$SyncPairsTableCreateCompanionBuilder,
+      $$SyncPairsTableUpdateCompanionBuilder,
+      (
+        SyncPairRecord,
+        BaseReferences<_$AppDatabase, $SyncPairsTable, SyncPairRecord>,
+      ),
+      SyncPairRecord,
+      PrefetchHooks Function()
+    >;
+typedef $$SyncRunsTableCreateCompanionBuilder = SyncRunsCompanion Function({
+  required String id,
+  required String pairId,
+  Value<String> triggerType,
+  Value<String> mode,
+  Value<bool> dryRun,
+  Value<String> status,
+  required int startedAt,
+  Value<int?> finishedAt,
+  Value<int?> heartbeatAt,
+  Value<int> attempt,
+  Value<String> statsJson,
+  Value<String?> errorMessage,
+  Value<String?> logPath,
+  Value<int> rowid,
+});
+typedef $$SyncRunsTableUpdateCompanionBuilder = SyncRunsCompanion Function({
+  Value<String> id,
+  Value<String> pairId,
+  Value<String> triggerType,
+  Value<String> mode,
+  Value<bool> dryRun,
+  Value<String> status,
+  Value<int> startedAt,
+  Value<int?> finishedAt,
+  Value<int?> heartbeatAt,
+  Value<int> attempt,
+  Value<String> statsJson,
+  Value<String?> errorMessage,
+  Value<String?> logPath,
+  Value<int> rowid,
+});
+
+class $$SyncRunsTableFilterComposer
+    extends Composer<_$AppDatabase, $SyncRunsTable> {
+  $$SyncRunsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get pairId => $composableBuilder(
+    column: $table.pairId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get triggerType => $composableBuilder(
+    column: $table.triggerType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get mode => $composableBuilder(
+    column: $table.mode,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get dryRun => $composableBuilder(
+    column: $table.dryRun,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get startedAt => $composableBuilder(
+    column: $table.startedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get finishedAt => $composableBuilder(
+    column: $table.finishedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get heartbeatAt => $composableBuilder(
+    column: $table.heartbeatAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get attempt => $composableBuilder(
+    column: $table.attempt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get statsJson => $composableBuilder(
+    column: $table.statsJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get errorMessage => $composableBuilder(
+    column: $table.errorMessage,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get logPath => $composableBuilder(
+    column: $table.logPath,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$SyncRunsTableOrderingComposer
+    extends Composer<_$AppDatabase, $SyncRunsTable> {
+  $$SyncRunsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get pairId => $composableBuilder(
+    column: $table.pairId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get triggerType => $composableBuilder(
+    column: $table.triggerType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get mode => $composableBuilder(
+    column: $table.mode,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get dryRun => $composableBuilder(
+    column: $table.dryRun,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get startedAt => $composableBuilder(
+    column: $table.startedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get finishedAt => $composableBuilder(
+    column: $table.finishedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get heartbeatAt => $composableBuilder(
+    column: $table.heartbeatAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get attempt => $composableBuilder(
+    column: $table.attempt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get statsJson => $composableBuilder(
+    column: $table.statsJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get errorMessage => $composableBuilder(
+    column: $table.errorMessage,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get logPath => $composableBuilder(
+    column: $table.logPath,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$SyncRunsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SyncRunsTable> {
+  $$SyncRunsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get pairId =>
+      $composableBuilder(column: $table.pairId, builder: (column) => column);
+
+  GeneratedColumn<String> get triggerType => $composableBuilder(
+    column: $table.triggerType,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get mode =>
+      $composableBuilder(column: $table.mode, builder: (column) => column);
+
+  GeneratedColumn<bool> get dryRun =>
+      $composableBuilder(column: $table.dryRun, builder: (column) => column);
+
+  GeneratedColumn<String> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => column);
+
+  GeneratedColumn<int> get startedAt =>
+      $composableBuilder(column: $table.startedAt, builder: (column) => column);
+
+  GeneratedColumn<int> get finishedAt => $composableBuilder(
+    column: $table.finishedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get heartbeatAt => $composableBuilder(
+    column: $table.heartbeatAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get attempt =>
+      $composableBuilder(column: $table.attempt, builder: (column) => column);
+
+  GeneratedColumn<String> get statsJson =>
+      $composableBuilder(column: $table.statsJson, builder: (column) => column);
+
+  GeneratedColumn<String> get errorMessage => $composableBuilder(
+    column: $table.errorMessage,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get logPath =>
+      $composableBuilder(column: $table.logPath, builder: (column) => column);
+}
+
+class $$SyncRunsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SyncRunsTable,
+          SyncRunRecord,
+          $$SyncRunsTableFilterComposer,
+          $$SyncRunsTableOrderingComposer,
+          $$SyncRunsTableAnnotationComposer,
+          $$SyncRunsTableCreateCompanionBuilder,
+          $$SyncRunsTableUpdateCompanionBuilder,
+          (
+            SyncRunRecord,
+            BaseReferences<_$AppDatabase, $SyncRunsTable, SyncRunRecord>,
+          ),
+          SyncRunRecord,
+          PrefetchHooks Function()
+        > {
+  $$SyncRunsTableTableManager(_$AppDatabase db, $SyncRunsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SyncRunsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$SyncRunsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$SyncRunsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> pairId = const Value.absent(),
+                Value<String> triggerType = const Value.absent(),
+                Value<String> mode = const Value.absent(),
+                Value<bool> dryRun = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                Value<int> startedAt = const Value.absent(),
+                Value<int?> finishedAt = const Value.absent(),
+                Value<int?> heartbeatAt = const Value.absent(),
+                Value<int> attempt = const Value.absent(),
+                Value<String> statsJson = const Value.absent(),
+                Value<String?> errorMessage = const Value.absent(),
+                Value<String?> logPath = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SyncRunsCompanion(
+                id: id,
+                pairId: pairId,
+                triggerType: triggerType,
+                mode: mode,
+                dryRun: dryRun,
+                status: status,
+                startedAt: startedAt,
+                finishedAt: finishedAt,
+                heartbeatAt: heartbeatAt,
+                attempt: attempt,
+                statsJson: statsJson,
+                errorMessage: errorMessage,
+                logPath: logPath,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String pairId,
+                Value<String> triggerType = const Value.absent(),
+                Value<String> mode = const Value.absent(),
+                Value<bool> dryRun = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                required int startedAt,
+                Value<int?> finishedAt = const Value.absent(),
+                Value<int?> heartbeatAt = const Value.absent(),
+                Value<int> attempt = const Value.absent(),
+                Value<String> statsJson = const Value.absent(),
+                Value<String?> errorMessage = const Value.absent(),
+                Value<String?> logPath = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SyncRunsCompanion.insert(
+                id: id,
+                pairId: pairId,
+                triggerType: triggerType,
+                mode: mode,
+                dryRun: dryRun,
+                status: status,
+                startedAt: startedAt,
+                finishedAt: finishedAt,
+                heartbeatAt: heartbeatAt,
+                attempt: attempt,
+                statsJson: statsJson,
+                errorMessage: errorMessage,
+                logPath: logPath,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$SyncRunsTable, SyncRunRecord>(table),
+                  BaseReferences<_$AppDatabase, $SyncRunsTable, SyncRunRecord>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$SyncRunsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SyncRunsTable,
+      SyncRunRecord,
+      $$SyncRunsTableFilterComposer,
+      $$SyncRunsTableOrderingComposer,
+      $$SyncRunsTableAnnotationComposer,
+      $$SyncRunsTableCreateCompanionBuilder,
+      $$SyncRunsTableUpdateCompanionBuilder,
+      (
+        SyncRunRecord,
+        BaseReferences<_$AppDatabase, $SyncRunsTable, SyncRunRecord>,
+      ),
+      SyncRunRecord,
+      PrefetchHooks Function()
+    >;
+typedef $$SyncConflictsTableCreateCompanionBuilder =
+    SyncConflictsCompanion Function({
+      required String id,
+      required String pairId,
+      required String runId,
+      required String path,
+      Value<String> localMetaJson,
+      Value<String> remoteMetaJson,
+      Value<String> resolution,
+      Value<int?> resolvedAt,
+      Value<int> rowid,
+    });
+typedef $$SyncConflictsTableUpdateCompanionBuilder =
+    SyncConflictsCompanion Function({
+      Value<String> id,
+      Value<String> pairId,
+      Value<String> runId,
+      Value<String> path,
+      Value<String> localMetaJson,
+      Value<String> remoteMetaJson,
+      Value<String> resolution,
+      Value<int?> resolvedAt,
+      Value<int> rowid,
+    });
+
+class $$SyncConflictsTableFilterComposer
+    extends Composer<_$AppDatabase, $SyncConflictsTable> {
+  $$SyncConflictsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get pairId => $composableBuilder(
+    column: $table.pairId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get runId => $composableBuilder(
+    column: $table.runId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get path => $composableBuilder(
+    column: $table.path,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get localMetaJson => $composableBuilder(
+    column: $table.localMetaJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get remoteMetaJson => $composableBuilder(
+    column: $table.remoteMetaJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get resolution => $composableBuilder(
+    column: $table.resolution,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get resolvedAt => $composableBuilder(
+    column: $table.resolvedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$SyncConflictsTableOrderingComposer
+    extends Composer<_$AppDatabase, $SyncConflictsTable> {
+  $$SyncConflictsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get pairId => $composableBuilder(
+    column: $table.pairId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get runId => $composableBuilder(
+    column: $table.runId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get path => $composableBuilder(
+    column: $table.path,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get localMetaJson => $composableBuilder(
+    column: $table.localMetaJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get remoteMetaJson => $composableBuilder(
+    column: $table.remoteMetaJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get resolution => $composableBuilder(
+    column: $table.resolution,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get resolvedAt => $composableBuilder(
+    column: $table.resolvedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$SyncConflictsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SyncConflictsTable> {
+  $$SyncConflictsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get pairId =>
+      $composableBuilder(column: $table.pairId, builder: (column) => column);
+
+  GeneratedColumn<String> get runId =>
+      $composableBuilder(column: $table.runId, builder: (column) => column);
+
+  GeneratedColumn<String> get path =>
+      $composableBuilder(column: $table.path, builder: (column) => column);
+
+  GeneratedColumn<String> get localMetaJson => $composableBuilder(
+    column: $table.localMetaJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get remoteMetaJson => $composableBuilder(
+    column: $table.remoteMetaJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get resolution => $composableBuilder(
+    column: $table.resolution,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get resolvedAt => $composableBuilder(
+    column: $table.resolvedAt,
+    builder: (column) => column,
+  );
+}
+
+class $$SyncConflictsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SyncConflictsTable,
+          SyncConflictRecord,
+          $$SyncConflictsTableFilterComposer,
+          $$SyncConflictsTableOrderingComposer,
+          $$SyncConflictsTableAnnotationComposer,
+          $$SyncConflictsTableCreateCompanionBuilder,
+          $$SyncConflictsTableUpdateCompanionBuilder,
+          (
+            SyncConflictRecord,
+            BaseReferences<
+              _$AppDatabase,
+              $SyncConflictsTable,
+              SyncConflictRecord
+            >,
+          ),
+          SyncConflictRecord,
+          PrefetchHooks Function()
+        > {
+  $$SyncConflictsTableTableManager(_$AppDatabase db, $SyncConflictsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SyncConflictsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$SyncConflictsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$SyncConflictsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> pairId = const Value.absent(),
+                Value<String> runId = const Value.absent(),
+                Value<String> path = const Value.absent(),
+                Value<String> localMetaJson = const Value.absent(),
+                Value<String> remoteMetaJson = const Value.absent(),
+                Value<String> resolution = const Value.absent(),
+                Value<int?> resolvedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SyncConflictsCompanion(
+                id: id,
+                pairId: pairId,
+                runId: runId,
+                path: path,
+                localMetaJson: localMetaJson,
+                remoteMetaJson: remoteMetaJson,
+                resolution: resolution,
+                resolvedAt: resolvedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String pairId,
+                required String runId,
+                required String path,
+                Value<String> localMetaJson = const Value.absent(),
+                Value<String> remoteMetaJson = const Value.absent(),
+                Value<String> resolution = const Value.absent(),
+                Value<int?> resolvedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SyncConflictsCompanion.insert(
+                id: id,
+                pairId: pairId,
+                runId: runId,
+                path: path,
+                localMetaJson: localMetaJson,
+                remoteMetaJson: remoteMetaJson,
+                resolution: resolution,
+                resolvedAt: resolvedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$SyncConflictsTable, SyncConflictRecord>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $SyncConflictsTable,
+                    SyncConflictRecord
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$SyncConflictsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SyncConflictsTable,
+      SyncConflictRecord,
+      $$SyncConflictsTableFilterComposer,
+      $$SyncConflictsTableOrderingComposer,
+      $$SyncConflictsTableAnnotationComposer,
+      $$SyncConflictsTableCreateCompanionBuilder,
+      $$SyncConflictsTableUpdateCompanionBuilder,
+      (
+        SyncConflictRecord,
+        BaseReferences<_$AppDatabase, $SyncConflictsTable, SyncConflictRecord>,
+      ),
+      SyncConflictRecord,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -6909,4 +11216,10 @@ class $AppDatabaseManager {
       $$SyncJobsTableTableManager(_db, _db.syncJobs);
   $$ConnectionsTableTableManager get connections =>
       $$ConnectionsTableTableManager(_db, _db.connections);
+  $$SyncPairsTableTableManager get syncPairs =>
+      $$SyncPairsTableTableManager(_db, _db.syncPairs);
+  $$SyncRunsTableTableManager get syncRuns =>
+      $$SyncRunsTableTableManager(_db, _db.syncRuns);
+  $$SyncConflictsTableTableManager get syncConflicts =>
+      $$SyncConflictsTableTableManager(_db, _db.syncConflicts);
 }

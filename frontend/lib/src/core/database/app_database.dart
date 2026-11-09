@@ -147,6 +147,88 @@ class SyncJobs extends Table {
   Set<Column<Object>> get primaryKey => {id};
 }
 
+@DataClassName('SyncPairRecord')
+@TableIndex(name: 'sync_pairs_repository_id', columns: {#repositoryId})
+class SyncPairs extends Table {
+  TextColumn get id => text()();
+  TextColumn get repositoryId => text()();
+  TextColumn get name => text()();
+  TextColumn get sourcesJson => text().withDefault(const Constant('[]'))();
+  TextColumn get destinationsJson => text().withDefault(const Constant('[]'))();
+  TextColumn get mode => text().withDefault(const Constant('copy'))();
+  BoolColumn get enabled => boolean().withDefault(const Constant(true))();
+  BoolColumn get includeSourceFolder =>
+      boolean().withDefault(const Constant(true))();
+  TextColumn get destinationPrefix => text().withDefault(const Constant(''))();
+  TextColumn get filtersJson => text().withDefault(const Constant('[]'))();
+  TextColumn get scheduleType => text().withDefault(const Constant('manual'))();
+  IntColumn get intervalMinutes => integer().withDefault(const Constant(30))();
+  IntColumn get debounceSeconds => integer().withDefault(const Constant(5))();
+  TextColumn get conflictPolicy => text().withDefault(const Constant('ask'))();
+  TextColumn get conflictSuffix =>
+      text().withDefault(const Constant('.syncter-conflict'))();
+  IntColumn get maxDeleteCount => integer().withDefault(const Constant(100))();
+  RealColumn get maxDeletePercent => real().withDefault(const Constant(10.0))();
+  BoolColumn get trashEnabled => boolean().withDefault(const Constant(true))();
+  TextColumn get trashPath =>
+      text().withDefault(const Constant('_syncter-trash'))();
+  IntColumn get trashRetentionDays =>
+      integer().withDefault(const Constant(30))();
+  TextColumn get encryptionMode =>
+      text().withDefault(const Constant('required'))();
+  TextColumn get cryptKeyId => text().nullable()();
+  TextColumn get networkConstraint =>
+      text().withDefault(const Constant('any'))();
+  BoolColumn get batteryAware => boolean().withDefault(const Constant(true))();
+  BoolColumn get chargingOnly => boolean().withDefault(const Constant(false))();
+  TextColumn get status => text().withDefault(const Constant('idle'))();
+  BoolColumn get needsResync => boolean().withDefault(const Constant(false))();
+  TextColumn get lastRunId => text().nullable()();
+  IntColumn get createdAt => integer()();
+  IntColumn get updatedAt => integer()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+@DataClassName('SyncRunRecord')
+@TableIndex(name: 'sync_runs_pair_id', columns: {#pairId})
+class SyncRuns extends Table {
+  TextColumn get id => text()();
+  TextColumn get pairId => text()();
+  TextColumn get triggerType => text().withDefault(const Constant('manual'))();
+  TextColumn get mode => text().withDefault(const Constant('copy'))();
+  BoolColumn get dryRun => boolean().withDefault(const Constant(false))();
+  TextColumn get status => text().withDefault(const Constant('queued'))();
+  IntColumn get startedAt => integer()();
+  IntColumn get finishedAt => integer().nullable()();
+  IntColumn get heartbeatAt => integer().nullable()();
+  IntColumn get attempt => integer().withDefault(const Constant(1))();
+  TextColumn get statsJson => text().withDefault(const Constant('{}'))();
+  TextColumn get errorMessage => text().nullable()();
+  TextColumn get logPath => text().nullable()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+@DataClassName('SyncConflictRecord')
+@TableIndex(name: 'sync_conflicts_pair_id', columns: {#pairId})
+class SyncConflicts extends Table {
+  TextColumn get id => text()();
+  TextColumn get pairId => text()();
+  TextColumn get runId => text()();
+  TextColumn get path => text()();
+  TextColumn get localMetaJson => text().withDefault(const Constant('{}'))();
+  TextColumn get remoteMetaJson => text().withDefault(const Constant('{}'))();
+  TextColumn get resolution =>
+      text().withDefault(const Constant('unresolved'))();
+  IntColumn get resolvedAt => integer().nullable()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
 @DriftDatabase(
   tables: [
     Repositories,
@@ -158,13 +240,16 @@ class SyncJobs extends Table {
     RepositoryStatsRecords,
     SyncJobs,
     Connections,
+    SyncPairs,
+    SyncRuns,
+    SyncConflicts,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(_openConnection());
 
   @override
-  int get schemaVersion => 9;
+  int get schemaVersion => 10;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -265,6 +350,14 @@ class AppDatabase extends _$AppDatabase {
       if (from < 9) {
         await migrator.createTable(connections);
         await migrator.addColumn(repositories, repositories.connectionId);
+      }
+      if (from < 10) {
+        await migrator.createTable(syncPairs);
+        await migrator.createTable(syncRuns);
+        await migrator.createTable(syncConflicts);
+        await migrator.createIndex(syncPairsRepositoryId);
+        await migrator.createIndex(syncRunsPairId);
+        await migrator.createIndex(syncConflictsPairId);
       }
     },
   );

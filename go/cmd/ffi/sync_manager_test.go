@@ -1,0 +1,580 @@
+//go:build !js
+
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+)
+
+func validSyncRequestJSON(t *testing.T, mutate func(map[string]interface{})) string {
+	t.Helper()
+	request := map[string]interface{}{
+		"runId":               "run-1",
+		"mode":                "copy",
+		"sources":             []map[string]string{{"remote": "", "path": "/tmp/syncter-source"}},
+		"destinations":        []map[string]string{{"remote": "syncter_conn_1", "path": "bucket/prefix"}},
+		"dryRun":              false,
+		"filters":             []string{"- .git/**"},
+		"includeSourceFolder": true,
+		"maxDelete":           100,
+		"conflictSuffix":      ".syncter-conflict",
+	}
+	if mutate != nil {
+		mutate(request)
+	}
+	encoded, err := json.Marshal(request)
+	if err != nil {
+		t.Fatalf("marshal request: %v", err)
+	}
+	return string(encoded)
+}
+
+func mustParseSyncRequest(t *testing.T, raw string) *syncStartRequest {
+	t.Helper()
+	request, err := parseSyncStartRequest(raw)
+	if err != nil {
+		t.Fatalf("parseSyncStartRequest() error = %v", err)
+	}
+	return request
+}
+
+func TestValidateSyncRequest(t *testing.T) {
+	request := mustParseSyncRequest(t, validSyncRequestJSON(t, nil))
+
+	if request.RunID != "run-1" {
+		t.Fatalf("RunID = %q, want run-1", request.RunID)
+	}
+	if request.Mode != syncModeCopy {
+		t.Fatalf("Mode = %q, want copy", request.Mode)
+	}
+	if len(request.Sources) != 1 || len(request.Destinations) != 1 {
+		t.Fatalf("unexpected endpoints: %#v", request)
+	}
+	if request.DryRun {
+		t.Fatal("DryRun should default false in this fixture")
+	}
+	if request.MaxDelete != 100 {
+		t.Fatalf("MaxDelete = %d, want 100", request.MaxDelete)
+	}
+	if len(request.Filters) != 1 || request.Filters[0] != "- .git/**" {
+		t.Fatalf("Filters = %#v", request.Filters)
+	}
+	if !request.IncludeSourceFolder {
+		t.Fatal("IncludeSourceFolder should be true in this fixture")
+	}
+	if request.ConflictSuffix != ".syncter-conflict" {
+		t.Fatalf("ConflictSuffix = %q", request.ConflictSuffix)
+	}
+	if got := combineSyncDestinationPath("bucket/prefix", "/tmp/syncter-source", true); got != "bucket/prefix/syncter-source" {
+		t.Fatalf("combined path = %q", got)
+	}
+}
+
+func TestValidateSyncRequestNormalizesMode(t *testing.T) {
+	request := mustParseSyncRequest(t, validSyncRequestJSON(t, func(request map[string]interface{}) {
+		request["mode"] = "  MIRROR "
+		request["runId"] = "  run-mirror "
+	}))
+	if request.Mode != syncModeMirror {
+		t.Fatalf("Mode = %q, want mirror", request.Mode)
+	}
+	if request.RunID != "run-mirror" {
+		t.Fatalf("RunID = %q, want run-mirror", request.RunID)
+	}
+}
+
+func TestValidateSyncRequestErrors(t *testing.T) {
+	tests := []struct {
+		name   string
+		raw    string
+		mutate func(map[string]interface{})
+		code   string
+	}{
+		{
+			name: "invalid json",
+			raw:  "{not-json",
+			code: syncCodeInvalidInput,
+		},
+		{
+			name: "missing run id",
+			mutate: func(request map[string]interface{}) {
+				request["runId"] = "  "
+			},
+			code: syncCodeInvalidRunID,
+		},
+		{
+			name: "invalid mode",
+			mutate: func(request map[string]interface{}) {
+				request["mode"] = "move"
+			},
+			code: syncCodeInvalidMode,
+		},
+		{
+			name: "missing sources",
+			mutate: func(request map[string]interface{}) {
+				request["sources"] = []map[string]string{}
+			},
+			code: syncCodeMissingSources,
+		},
+		{
+			name: "missing destinations",
+			mutate: func(request map[string]interface{}) {
+				request["destinations"] = []map[string]string{}
+			},
+			code: syncCodeMissingDestinations,
+		},
+		{
+			name: "empty source path",
+			mutate: func(request map[string]interface{}) {
+				request["sources"] = []map[string]string{{"remote": "", "path": " "}}
+			},
+			code: syncCodeEmptySourcePath,
+		},
+		{
+			name: "relative source path",
+			mutate: func(request map[string]interface{}) {
+				request["sources"] = []map[string]string{{"remote": "", "path": "relative/source"}}
+			},
+			code: syncCodeSourceNotAbsolute,
+		},
+		{
+			name: "empty destination path",
+			mutate: func(request map[string]interface{}) {
+				request["destinations"] = []map[string]string{{"remote": "remote", "path": ""}}
+			},
+			code: syncCodeEmptyDestinationPath,
+		},
+		{
+			name: "negative max delete",
+			mutate: func(request map[string]interface{}) {
+				request["maxDelete"] = -1
+			},
+			code: syncCodeInvalidMaxDelete,
+		},
+		{
+			name: "malformed filter",
+			mutate: func(request map[string]interface{}) {
+				request["filters"] = []string{"not-a-rule"}
+			},
+			code: syncCodeInvalidFilter,
+		},
+		{
+			name: "same local root",
+			mutate: func(request map[string]interface{}) {
+				request["includeSourceFolder"] = false
+				request["destinations"] = []map[string]string{{"remote": "local", "path": "/tmp/syncter-source"}}
+			},
+			code: syncCodeSourceDestSame,
+		},
+		{
+			name: "same root via include source folder",
+			mutate: func(request map[string]interface{}) {
+				request["includeSourceFolder"] = true
+				request["destinations"] = []map[string]string{{"remote": "local", "path": "/tmp"}}
+			},
+			code: syncCodeSourceDestSame,
+		},
+		{
+			name: "nested local root",
+			mutate: func(request map[string]interface{}) {
+				request["includeSourceFolder"] = false
+				request["destinations"] = []map[string]string{{"remote": "local", "path": "/tmp/syncter-source/child"}}
+			},
+			code: syncCodeSourceDestNested,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			raw := test.raw
+			if raw == "" {
+				raw = validSyncRequestJSON(t, test.mutate)
+			}
+			_, err := parseSyncStartRequest(raw)
+			if err == nil {
+				t.Fatal("parseSyncStartRequest() error = nil, want validation error")
+			}
+			if got := syncErrorCode(err); got != test.code {
+				t.Fatalf("error code = %q, want %q (error: %v)", got, test.code, err)
+			}
+		})
+	}
+}
+
+func TestValidateSyncPaths(t *testing.T) {
+	tests := []struct {
+		name     string
+		dest     string
+		source   string
+		include  bool
+		expected string
+	}{
+		{"include folder", "bucket/prefix", "/tmp/source", true, "bucket/prefix/source"},
+		{"include folder trailing slash", "bucket/prefix/", "/tmp/source", true, "bucket/prefix/source"},
+		{"exclude folder", "bucket/prefix", "/tmp/source", false, "bucket/prefix"},
+		{"root source has no basename", "bucket/prefix", "/", true, "bucket/prefix"},
+		{"empty destination", "", "/tmp/source", true, "source"},
+		{"local absolute destination", "/backup", "/tmp/source", true, "/backup/source"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := combineSyncDestinationPath(test.dest, test.source, test.include); got != test.expected {
+				t.Fatalf("combineSyncDestinationPath() = %q, want %q", got, test.expected)
+			}
+		})
+	}
+
+	if !syncPathNested("/a", "/a/b") {
+		t.Fatal("expected /a/b to be nested under /a")
+	}
+	if !syncPathNested("/a", "/a/b") {
+		t.Fatal("expected /a/b to be nested under /a")
+	}
+	if syncPathNested("/a", "/ab") {
+		t.Fatal("/ab must not be treated as nested under /a")
+	}
+	if !syncEndpointsNested(
+		syncEndpoint{Remote: "local", Path: "/a"},
+		syncEndpoint{Remote: "", Path: "/a/b"},
+	) {
+		t.Fatal("expected local and empty remotes to share a namespace")
+	}
+	if syncEndpointsNested(
+		syncEndpoint{Remote: "remote-a", Path: "/a"},
+		syncEndpoint{Remote: "remote-b", Path: "/a/b"},
+	) {
+		t.Fatal("different rclone remotes must not be treated as nested")
+	}
+	if !syncEndpointsSame(
+		syncEndpoint{Remote: "LOCAL", Path: "/a/"},
+		syncEndpoint{Remote: "", Path: "/a"},
+	) {
+		t.Fatal("expected normalized local endpoints to be equal")
+	}
+}
+
+func TestSyncManagerMaxDeleteGuard(t *testing.T) {
+	source := map[string]int64{"a.txt": 1, "b.txt": 2}
+	destination := map[string]int64{"a.txt": 1, "b.txt": 2, "old.txt": 3, "older.txt": 4}
+	if got := countDestinationOnly(source, destination); got != 2 {
+		t.Fatalf("countDestinationOnly() = %d, want 2", got)
+	}
+	if got := countDestinationOnly(source, source); got != 0 {
+		t.Fatalf("countDestinationOnly(equal) = %d, want 0", got)
+	}
+
+	if err := checkMaxDeleteGuard(100, 100); err != nil {
+		t.Fatalf("guard at exact limit returned %v", err)
+	}
+	if err := checkMaxDeleteGuard(101, 100); err == nil {
+		t.Fatal("guard above limit returned nil")
+	} else if code := syncErrorCode(err); code != syncCodeMaxDeleteExceeded {
+		t.Fatalf("guard error code = %q, want %q", code, syncCodeMaxDeleteExceeded)
+	}
+	if err := checkMaxDeleteGuard(101, 0); err != nil {
+		t.Fatalf("guard with zero maxDelete (unlimited) returned %v", err)
+	}
+}
+
+func TestSyncManagerRunStateTransitions(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	run := newSyncRun(&syncStartRequest{RunID: "state", Mode: syncModeCopy}, ctx, cancel)
+
+	snapshot := run.snapshot()
+	if snapshot.Status != syncStatusRunning || snapshot.Phase != "queued" {
+		t.Fatalf("initial snapshot = %#v", snapshot)
+	}
+	if snapshot.StartedAt == "" || snapshot.FinishedAt != "" {
+		t.Fatalf("initial timestamps = %#v", snapshot)
+	}
+
+	run.reportPhase("copying")
+	run.reportTotals(10, 1000)
+	run.reportProgress(5, 500)
+	run.reportCurrentPath("dir/file.txt")
+	snapshot = run.snapshot()
+	if snapshot.Phase != "copying" || snapshot.TotalFiles != 10 || snapshot.TotalBytes != 1000 ||
+		snapshot.FilesDone != 5 || snapshot.BytesDone != 500 || snapshot.CurrentPath != "dir/file.txt" {
+		t.Fatalf("running snapshot = %#v", snapshot)
+	}
+
+	run.finish(nil, false)
+	snapshot = run.snapshot()
+	if snapshot.Status != syncStatusSuccess || snapshot.Phase != "done" {
+		t.Fatalf("success snapshot = %#v", snapshot)
+	}
+	if snapshot.FilesDone != 10 || snapshot.BytesDone != 1000 {
+		t.Fatalf("success counters = %#v", snapshot)
+	}
+	if snapshot.FinishedAt == "" || snapshot.CurrentPath != "" {
+		t.Fatalf("success timestamps = %#v", snapshot)
+	}
+
+	run.reportPhase("failed")
+	run.reportProgress(1, 1)
+	if snapshot = run.snapshot(); snapshot.Status != syncStatusSuccess || snapshot.Phase != "done" {
+		t.Fatalf("finished run accepted progress = %#v", snapshot)
+	}
+}
+
+func TestSyncManagerFailureAndCancellation(t *testing.T) {
+	t.Run("failure", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		run := newSyncRun(&syncStartRequest{RunID: "failed", Mode: syncModeMirror}, ctx, cancel)
+		run.reportTotals(1, 1)
+		run.finish(newSyncError(syncCodeSyncError, "boom"), false)
+
+		snapshot := run.snapshot()
+		if snapshot.Status != syncStatusFailed || snapshot.Phase != "failed" {
+			t.Fatalf("failure snapshot = %#v", snapshot)
+		}
+		if !strings.Contains(snapshot.Error, syncCodeSyncError) || !strings.Contains(snapshot.Error, "boom") {
+			t.Fatalf("failure error = %q", snapshot.Error)
+		}
+	})
+
+	t.Run("cancel and double cancel", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		run := newSyncRun(&syncStartRequest{RunID: "cancelled", Mode: syncModeCopy}, ctx, cancel)
+		run.reportTotals(10, 10)
+
+		run.cancelRun()
+		if ctx.Err() != context.Canceled {
+			t.Fatalf("run context error = %v, want context.Canceled", ctx.Err())
+		}
+		snapshot := run.snapshot()
+		if snapshot.Status != syncStatusCancelled || snapshot.Phase != "cancelled" {
+			t.Fatalf("cancel snapshot = %#v", snapshot)
+		}
+		finishedAt := snapshot.FinishedAt
+
+		run.cancelRun()
+		if snapshot = run.snapshot(); snapshot.Status != syncStatusCancelled {
+			t.Fatalf("double cancel changed state = %#v", snapshot)
+		}
+		if snapshot.FinishedAt != finishedAt {
+			t.Fatalf("double cancel changed finishedAt: %q -> %q", finishedAt, snapshot.FinishedAt)
+		}
+
+		// A runner returning after cancellation must not overwrite cancelled.
+		run.finish(nil, true)
+		if snapshot = run.snapshot(); snapshot.Status != syncStatusCancelled {
+			t.Fatalf("finish after cancel changed state = %#v", snapshot)
+		}
+	})
+
+	t.Run("cancel after success", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		run := newSyncRun(&syncStartRequest{RunID: "done", Mode: syncModeCopy}, ctx, cancel)
+		run.finish(nil, false)
+		run.cancelRun()
+		if snapshot := run.snapshot(); snapshot.Status != syncStatusSuccess {
+			t.Fatalf("cancel after success changed state = %#v", snapshot)
+		}
+		if ctx.Err() != nil {
+			t.Fatalf("cancel after success cancelled context: %v", ctx.Err())
+		}
+	})
+}
+
+type fakeSyncRunner struct {
+	run func(context.Context, *syncStartRequest, syncReporter) error
+}
+
+func (f *fakeSyncRunner) Run(ctx context.Context, req *syncStartRequest, reporter syncReporter) error {
+	if f.run == nil {
+		return nil
+	}
+	return f.run(ctx, req, reporter)
+}
+
+func waitForSyncStatus(t *testing.T, manager *syncRunManager, runID, status string) *syncPollData {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		snapshot, err := manager.Poll(runID)
+		if err != nil {
+			t.Fatalf("Poll(%q) error = %v", runID, err)
+		}
+		if snapshot.Status == status {
+			return snapshot
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for run %q status %q", runID, status)
+	return nil
+}
+
+func TestSyncManagerStartPollCancel(t *testing.T) {
+	started := make(chan struct{})
+	returned := make(chan struct{})
+	manager := newSyncRunManager(&fakeSyncRunner{run: func(ctx context.Context, req *syncStartRequest, reporter syncReporter) error {
+		close(started)
+		reporter.reportPhase("copying")
+		reporter.reportTotals(2, 100)
+		reporter.reportProgress(1, 50)
+		reporter.reportCurrentPath("file-one.txt")
+		<-ctx.Done()
+		close(returned)
+		return ctx.Err()
+	}})
+
+	runID, err := manager.Start(validSyncRequestJSON(t, nil))
+	if err != nil {
+		t.Fatalf("Start() error = %v", err)
+	}
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("runner did not start")
+	}
+
+	snapshot, err := manager.Poll(runID)
+	if err != nil {
+		t.Fatalf("Poll() error = %v", err)
+	}
+	if snapshot.Status != syncStatusRunning || snapshot.Phase != "copying" ||
+		snapshot.FilesDone != 1 || snapshot.TotalFiles != 2 ||
+		snapshot.BytesDone != 50 || snapshot.TotalBytes != 100 ||
+		snapshot.CurrentPath != "file-one.txt" {
+		t.Fatalf("poll snapshot = %#v", snapshot)
+	}
+
+	cancelled, err := manager.Cancel(runID)
+	if err != nil {
+		t.Fatalf("Cancel() error = %v", err)
+	}
+	if cancelled.Status != syncStatusCancelled {
+		t.Fatalf("cancel status = %q", cancelled.Status)
+	}
+	select {
+	case <-returned:
+	case <-time.After(2 * time.Second):
+		t.Fatal("runner did not observe cancellation")
+	}
+
+	snapshot, err = manager.Poll(runID)
+	if err != nil {
+		t.Fatalf("Poll() after cancel error = %v", err)
+	}
+	if snapshot.Status != syncStatusCancelled {
+		t.Fatalf("status after cancel = %q, want cancelled", snapshot.Status)
+	}
+
+	again, err := manager.Cancel(runID)
+	if err != nil {
+		t.Fatalf("second Cancel() error = %v", err)
+	}
+	if again.Status != syncStatusCancelled {
+		t.Fatalf("second cancel status = %q", again.Status)
+	}
+}
+
+func TestSyncManagerFailureAndPanic(t *testing.T) {
+	t.Run("runner error", func(t *testing.T) {
+		manager := newSyncRunManager(&fakeSyncRunner{run: func(ctx context.Context, req *syncStartRequest, reporter syncReporter) error {
+			reporter.reportPhase("mirroring")
+			return newSyncError(syncCodeSyncError, "disk on fire")
+		}})
+		runID, err := manager.Start(validSyncRequestJSON(t, nil))
+		if err != nil {
+			t.Fatalf("Start() error = %v", err)
+		}
+		snapshot := waitForSyncStatus(t, manager, runID, syncStatusFailed)
+		if !strings.Contains(snapshot.Error, "disk on fire") {
+			t.Fatalf("failure error = %q", snapshot.Error)
+		}
+	})
+
+	t.Run("runner panic", func(t *testing.T) {
+		manager := newSyncRunManager(&fakeSyncRunner{run: func(ctx context.Context, req *syncStartRequest, reporter syncReporter) error {
+			panic("test panic")
+		}})
+		runID, err := manager.Start(validSyncRequestJSON(t, nil))
+		if err != nil {
+			t.Fatalf("Start() error = %v", err)
+		}
+		snapshot := waitForSyncStatus(t, manager, runID, syncStatusFailed)
+		if !strings.Contains(snapshot.Error, "panic") {
+			t.Fatalf("panic error = %q", snapshot.Error)
+		}
+	})
+}
+
+func TestSyncManagerDuplicateAndUnknownRuns(t *testing.T) {
+	manager := newSyncRunManager(&fakeSyncRunner{})
+	raw := validSyncRequestJSON(t, nil)
+	runID, err := manager.Start(raw)
+	if err != nil {
+		t.Fatalf("Start() error = %v", err)
+	}
+	waitForSyncStatus(t, manager, runID, syncStatusSuccess)
+
+	if _, err := manager.Start(raw); err == nil {
+		t.Fatal("duplicate Start() returned nil error")
+	} else if code := syncErrorCode(err); code != syncCodeRunExists {
+		t.Fatalf("duplicate error code = %q, want %q", code, syncCodeRunExists)
+	}
+
+	if _, err := manager.Poll("missing"); err == nil {
+		t.Fatal("Poll(missing) returned nil error")
+	} else if code := syncErrorCode(err); code != syncCodeRunNotFound {
+		t.Fatalf("poll missing code = %q, want %q", code, syncCodeRunNotFound)
+	}
+	if _, err := manager.Cancel("missing"); err == nil {
+		t.Fatal("Cancel(missing) returned nil error")
+	} else if code := syncErrorCode(err); code != syncCodeRunNotFound {
+		t.Fatalf("cancel missing code = %q, want %q", code, syncCodeRunNotFound)
+	}
+	if _, err := manager.Poll(" "); err == nil {
+		t.Fatal("Poll(empty) returned nil error")
+	} else if code := syncErrorCode(err); code != syncCodeInvalidRunID {
+		t.Fatalf("poll empty code = %q, want %q", code, syncCodeInvalidRunID)
+	}
+}
+
+func TestSyncManagerRetention(t *testing.T) {
+	manager := newSyncRunManager(&fakeSyncRunner{})
+	runID, err := manager.Start(validSyncRequestJSON(t, nil))
+	if err != nil {
+		t.Fatalf("Start() error = %v", err)
+	}
+	waitForSyncStatus(t, manager, runID, syncStatusSuccess)
+
+	manager.mu.Lock()
+	if _, exists := manager.runs[runID]; !exists {
+		manager.mu.Unlock()
+		t.Fatal("finished run was removed before retention")
+	}
+	manager.pruneLocked(time.Now().Add(2 * defaultSyncRetention))
+	_, exists := manager.runs[runID]
+	manager.mu.Unlock()
+	if exists {
+		t.Fatal("finished run was not pruned after retention")
+	}
+	if _, err := manager.Poll(runID); err == nil {
+		t.Fatal("Poll() after retention returned nil error")
+	} else if code := syncErrorCode(err); code != syncCodeRunNotFound {
+		t.Fatalf("poll after retention code = %q", code)
+	}
+}
+
+func TestSyncManagerStartValidatesBeforeRunning(t *testing.T) {
+	called := false
+	manager := newSyncRunManager(&fakeSyncRunner{run: func(ctx context.Context, req *syncStartRequest, reporter syncReporter) error {
+		called = true
+		return nil
+	}})
+	if _, err := manager.Start("{}"); err == nil {
+		t.Fatal("Start({}) returned nil error")
+	}
+	if called {
+		t.Fatal("runner was called for an invalid request")
+	}
+}

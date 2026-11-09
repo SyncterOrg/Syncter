@@ -1179,6 +1179,20 @@ class FFIBridge {
     }
   }
 
+  /// Starts a working-folder Copy/Mirror run. Returns immediately with
+  /// `{runId}`; poll with [pollFolderSync] and stop with [cancelFolderSync].
+  static Map<String, dynamic> startFolderSync(Map<String, dynamic> request) {
+    return _callSyncFFI('SyncStart', jsonEncode(request));
+  }
+
+  static Map<String, dynamic> pollFolderSync(String runId) {
+    return _callSyncFFI('SyncPoll', jsonEncode({'runId': runId}));
+  }
+
+  static Map<String, dynamic> cancelFolderSync(String runId) {
+    return _callSyncFFI('SyncCancel', jsonEncode({'runId': runId}));
+  }
+
   static Map<String, dynamic> _callSyncFFI(
     String functionName,
     String inputJson,

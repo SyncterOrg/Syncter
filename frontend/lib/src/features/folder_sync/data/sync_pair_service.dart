@@ -1,0 +1,376 @@
+import 'dart:convert';
+
+import 'package:drift/drift.dart' as drift;
+
+import '../../../core/database/app_database.dart';
+import '../domain/sync_conflict.dart';
+import '../domain/sync_endpoint.dart';
+import '../domain/sync_enums.dart';
+import '../domain/sync_pair.dart';
+import '../domain/sync_run.dart';
+
+/// Persists working-folder sync pairs, runs and conflicts.
+///
+/// JSON columns are decoded defensively: malformed payloads and enum values
+/// degrade to empty lists or defaults so one bad row cannot break a listing.
+class SyncPairService {
+  final AppDatabase _database;
+
+  SyncPairService(this._database);
+
+  Future<List<SyncPair>> forRepository(String repositoryId) async {
+    final rows =
+        await (_database.select(_database.syncPairs)
+              ..where((table) => table.repositoryId.equals(repositoryId))
+              ..orderBy([
+                (table) => drift.OrderingTerm(expression: table.createdAt),
+              ]))
+            .get();
+    return _mapPairs(rows);
+  }
+
+  Future<SyncPair?> get(String id) async {
+    final row =
+        await (_database.select(_database.syncPairs)
+              ..where((table) => table.id.equals(id))
+              ..limit(1))
+            .getSingleOrNull();
+    return row == null ? null : _mapPair(row);
+  }
+
+  /// Inserts or updates [pair], preserving the original `createdAt` value.
+  Future<void> save(SyncPair pair) async {
+    final existing = await get(pair.id);
+    final effective = existing == null
+        ? pair
+        : pair.copyWith(createdAt: existing.createdAt);
+    await _database
+        .into(_database.syncPairs)
+        .insertOnConflictUpdate(_toPairCompanion(effective));
+  }
+
+  /// Deletes the pair and all runs and conflicts that belong to it.
+  Future<void> delete(String id) async {
+    await _database.transaction(() async {
+      await (_database.delete(
+        _database.syncConflicts,
+      )..where((table) => table.pairId.equals(id))).go();
+      await (_database.delete(
+        _database.syncRuns,
+      )..where((table) => table.pairId.equals(id))).go();
+      await (_database.delete(
+        _database.syncPairs,
+      )..where((table) => table.id.equals(id))).go();
+    });
+  }
+
+  Stream<List<SyncPair>> watchForRepository(String repositoryId) {
+    return (_database.select(_database.syncPairs)
+          ..where((table) => table.repositoryId.equals(repositoryId))
+          ..orderBy([
+            (table) => drift.OrderingTerm(expression: table.createdAt),
+          ]))
+        .watch()
+        .map(_mapPairs);
+  }
+
+  Future<SyncRun?> latestRun(String pairId) async {
+    final row =
+        await (_database.select(_database.syncRuns)
+              ..where((table) => table.pairId.equals(pairId))
+              ..orderBy([
+                (table) => drift.OrderingTerm(
+                  expression: table.startedAt,
+                  mode: drift.OrderingMode.desc,
+                ),
+              ])
+              ..limit(1))
+            .getSingleOrNull();
+    return row == null ? null : _mapRun(row);
+  }
+
+  Future<List<SyncRun>> runs(String pairId, {int limit = 50}) async {
+    final rows =
+        await (_database.select(_database.syncRuns)
+              ..where((table) => table.pairId.equals(pairId))
+              ..orderBy([
+                (table) => drift.OrderingTerm(
+                  expression: table.startedAt,
+                  mode: drift.OrderingMode.desc,
+                ),
+              ])
+              ..limit(limit))
+            .get();
+    return rows.map(_mapRun).toList(growable: false);
+  }
+
+  Future<void> saveRun(SyncRun run) async {
+    await _database
+        .into(_database.syncRuns)
+        .insertOnConflictUpdate(_toRunCompanion(run));
+  }
+
+  /// Minimal status update; omitted optional values are left untouched.
+  Future<void> updateRunStatus(
+    String runId,
+    SyncRunStatus status, {
+    DateTime? finishedAt,
+    DateTime? heartbeatAt,
+    String? errorMessage,
+  }) async {
+    final companion = SyncRunsCompanion(
+      status: drift.Value(status.wireValue),
+      finishedAt: finishedAt == null
+          ? const drift.Value.absent()
+          : drift.Value(finishedAt.millisecondsSinceEpoch),
+      heartbeatAt: heartbeatAt == null
+          ? const drift.Value.absent()
+          : drift.Value(heartbeatAt.millisecondsSinceEpoch),
+      errorMessage: errorMessage == null
+          ? const drift.Value.absent()
+          : drift.Value(errorMessage),
+    );
+    await (_database.update(
+      _database.syncRuns,
+    )..where((table) => table.id.equals(runId))).write(companion);
+  }
+
+  Future<List<SyncConflict>> conflicts(String pairId) async {
+    final rows =
+        await (_database.select(_database.syncConflicts)
+              ..where((table) => table.pairId.equals(pairId))
+              ..orderBy([
+                (table) => drift.OrderingTerm(expression: table.path),
+              ]))
+            .get();
+    return rows.map(_mapConflict).toList(growable: false);
+  }
+
+  Future<void> saveConflict(SyncConflict conflict) async {
+    await _database
+        .into(_database.syncConflicts)
+        .insertOnConflictUpdate(_toConflictCompanion(conflict));
+  }
+
+  Future<void> resolveConflict(String conflictId, String resolution) async {
+    await (_database.update(
+      _database.syncConflicts,
+    )..where((table) => table.id.equals(conflictId))).write(
+      SyncConflictsCompanion(
+        resolution: drift.Value(resolution),
+        resolvedAt: drift.Value(DateTime.now().millisecondsSinceEpoch),
+      ),
+    );
+  }
+
+  List<SyncPair> _mapPairs(Iterable<SyncPairRecord> rows) {
+    final pairs = <SyncPair>[];
+    for (final row in rows) {
+      try {
+        pairs.add(_mapPair(row));
+      } on Object {
+        // A corrupt row should not take down the whole listing.
+      }
+    }
+    return pairs;
+  }
+
+  SyncPair _mapPair(SyncPairRecord row) {
+    return SyncPair(
+      id: row.id,
+      repositoryId: row.repositoryId,
+      name: row.name,
+      sources: _decodeEndpoints(row.sourcesJson),
+      destinations: _decodeEndpoints(row.destinationsJson),
+      mode: SyncMode.fromWire(row.mode),
+      enabled: row.enabled,
+      includeSourceFolder: row.includeSourceFolder,
+      destinationPrefix: row.destinationPrefix,
+      filters: _decodeFilters(row.filtersJson),
+      scheduleType: row.scheduleType,
+      intervalMinutes: row.intervalMinutes,
+      debounceSeconds: row.debounceSeconds,
+      conflictPolicy: row.conflictPolicy,
+      conflictSuffix: row.conflictSuffix,
+      maxDeleteCount: row.maxDeleteCount,
+      maxDeletePercent: row.maxDeletePercent,
+      trashEnabled: row.trashEnabled,
+      trashPath: row.trashPath,
+      trashRetentionDays: row.trashRetentionDays,
+      encryptionMode: row.encryptionMode,
+      cryptKeyId: row.cryptKeyId,
+      networkConstraint: row.networkConstraint,
+      batteryAware: row.batteryAware,
+      chargingOnly: row.chargingOnly,
+      status: SyncPairStatus.fromWire(row.status),
+      needsResync: row.needsResync,
+      lastRunId: row.lastRunId,
+      createdAt: _dateTimeFromMs(row.createdAt),
+      updatedAt: _dateTimeFromMs(row.updatedAt),
+    );
+  }
+
+  SyncRun _mapRun(SyncRunRecord row) {
+    return SyncRun(
+      id: row.id,
+      pairId: row.pairId,
+      triggerType: row.triggerType,
+      mode: SyncMode.fromWire(row.mode),
+      dryRun: row.dryRun,
+      status: SyncRunStatus.fromWire(row.status),
+      startedAt: _dateTimeFromMs(row.startedAt),
+      finishedAt: _nullableDateTimeFromMs(row.finishedAt),
+      heartbeatAt: _nullableDateTimeFromMs(row.heartbeatAt),
+      attempt: row.attempt,
+      statsJson: _normalizedJsonObject(row.statsJson),
+      errorMessage: row.errorMessage,
+      logPath: row.logPath,
+    );
+  }
+
+  SyncConflict _mapConflict(SyncConflictRecord row) {
+    return SyncConflict(
+      id: row.id,
+      pairId: row.pairId,
+      runId: row.runId,
+      path: row.path,
+      localMetaJson: _normalizedJsonObject(row.localMetaJson),
+      remoteMetaJson: _normalizedJsonObject(row.remoteMetaJson),
+      resolution: row.resolution,
+      resolvedAt: _nullableDateTimeFromMs(row.resolvedAt),
+    );
+  }
+
+  SyncPairsCompanion _toPairCompanion(SyncPair pair) {
+    return SyncPairsCompanion.insert(
+      id: pair.id,
+      repositoryId: pair.repositoryId,
+      name: pair.name,
+      sourcesJson: drift.Value(
+        _encodeJson(
+          pair.sources.map((endpoint) => endpoint.toJson()).toList(),
+          '[]',
+        ),
+      ),
+      destinationsJson: drift.Value(
+        _encodeJson(
+          pair.destinations.map((endpoint) => endpoint.toJson()).toList(),
+          '[]',
+        ),
+      ),
+      mode: drift.Value(pair.mode.wireValue),
+      enabled: drift.Value(pair.enabled),
+      includeSourceFolder: drift.Value(pair.includeSourceFolder),
+      destinationPrefix: drift.Value(pair.destinationPrefix),
+      filtersJson: drift.Value(_encodeJson(pair.filters, '[]')),
+      scheduleType: drift.Value(pair.scheduleType),
+      intervalMinutes: drift.Value(pair.intervalMinutes),
+      debounceSeconds: drift.Value(pair.debounceSeconds),
+      conflictPolicy: drift.Value(pair.conflictPolicy),
+      conflictSuffix: drift.Value(pair.conflictSuffix),
+      maxDeleteCount: drift.Value(pair.maxDeleteCount),
+      maxDeletePercent: drift.Value(pair.maxDeletePercent),
+      trashEnabled: drift.Value(pair.trashEnabled),
+      trashPath: drift.Value(pair.trashPath),
+      trashRetentionDays: drift.Value(pair.trashRetentionDays),
+      encryptionMode: drift.Value(pair.encryptionMode),
+      cryptKeyId: drift.Value(pair.cryptKeyId),
+      networkConstraint: drift.Value(pair.networkConstraint),
+      batteryAware: drift.Value(pair.batteryAware),
+      chargingOnly: drift.Value(pair.chargingOnly),
+      status: drift.Value(pair.status.wireValue),
+      needsResync: drift.Value(pair.needsResync),
+      lastRunId: drift.Value(pair.lastRunId),
+      createdAt: pair.createdAt.millisecondsSinceEpoch,
+      updatedAt: pair.updatedAt.millisecondsSinceEpoch,
+    );
+  }
+
+  SyncRunsCompanion _toRunCompanion(SyncRun run) {
+    return SyncRunsCompanion.insert(
+      id: run.id,
+      pairId: run.pairId,
+      triggerType: drift.Value(run.triggerType),
+      mode: drift.Value(run.mode.wireValue),
+      dryRun: drift.Value(run.dryRun),
+      status: drift.Value(run.status.wireValue),
+      startedAt: run.startedAt.millisecondsSinceEpoch,
+      finishedAt: drift.Value(run.finishedAt?.millisecondsSinceEpoch),
+      heartbeatAt: drift.Value(run.heartbeatAt?.millisecondsSinceEpoch),
+      attempt: drift.Value(run.attempt),
+      statsJson: drift.Value(_normalizedJsonObject(run.statsJson)),
+      errorMessage: drift.Value(run.errorMessage),
+      logPath: drift.Value(run.logPath),
+    );
+  }
+
+  SyncConflictsCompanion _toConflictCompanion(SyncConflict conflict) {
+    return SyncConflictsCompanion.insert(
+      id: conflict.id,
+      pairId: conflict.pairId,
+      runId: conflict.runId,
+      path: conflict.path,
+      localMetaJson: drift.Value(_normalizedJsonObject(conflict.localMetaJson)),
+      remoteMetaJson: drift.Value(
+        _normalizedJsonObject(conflict.remoteMetaJson),
+      ),
+      resolution: drift.Value(conflict.resolution),
+      resolvedAt: drift.Value(conflict.resolvedAt?.millisecondsSinceEpoch),
+    );
+  }
+
+  List<SyncEndpoint> _decodeEndpoints(String raw) {
+    final decoded = _decodeJson(raw);
+    if (decoded is! List) return const [];
+    final endpoints = <SyncEndpoint>[];
+    for (final entry in decoded) {
+      if (entry is! Map) continue;
+      try {
+        endpoints.add(SyncEndpoint.fromJson(Map<String, dynamic>.from(entry)));
+      } on Object {
+        // Skip malformed endpoints, keep the rest.
+      }
+    }
+    return endpoints;
+  }
+
+  List<String> _decodeFilters(String raw) {
+    final decoded = _decodeJson(raw);
+    if (decoded is! List) return const [];
+    return decoded.map((entry) => entry.toString()).toList(growable: false);
+  }
+
+  Object? _decodeJson(String raw) {
+    if (raw.trim().isEmpty) return null;
+    try {
+      return jsonDecode(raw);
+    } on FormatException {
+      return null;
+    }
+  }
+
+  String _encodeJson(Object? value, String fallback) {
+    try {
+      return jsonEncode(value);
+    } on Object {
+      return fallback;
+    }
+  }
+
+  String _normalizedJsonObject(String raw) {
+    final decoded = _decodeJson(raw);
+    return decoded is Map ? raw : '{}';
+  }
+
+  DateTime _dateTimeFromMs(int milliseconds) {
+    try {
+      return DateTime.fromMillisecondsSinceEpoch(milliseconds);
+    } on Object {
+      return DateTime.fromMillisecondsSinceEpoch(0);
+    }
+  }
+
+  DateTime? _nullableDateTimeFromMs(int? milliseconds) {
+    return milliseconds == null ? null : _dateTimeFromMs(milliseconds);
+  }
+}
