@@ -1199,6 +1199,32 @@ class FFIBridge {
     });
   }
 
+  static Future<Map<String, dynamic>> copySnapshots({
+    required String sourceRemote,
+    required String sourcePath,
+    required String sourcePassword,
+    required String destinationRemote,
+    required String destinationPath,
+    required String destinationPassword,
+    List<String> snapshotIds = const [],
+    String host = '',
+    String path = '',
+    List<String> tags = const [],
+  }) {
+    return _callJsonFunctionAsync('ResticCopy', {
+      'source_remote': sourceRemote,
+      'source_path': sourcePath,
+      'source_password': sourcePassword,
+      'destination_remote': destinationRemote,
+      'destination_path': destinationPath,
+      'destination_password': destinationPassword,
+      'snapshot_ids': snapshotIds,
+      'host': host,
+      'path': path,
+      'tags': tags,
+    });
+  }
+
   static Future<Map<String, dynamic>> disconnect() async {
     _ffiLogCall('RcloneDisconnect');
     try {

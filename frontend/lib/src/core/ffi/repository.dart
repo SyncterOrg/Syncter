@@ -410,6 +410,32 @@ RepositoryTransportKind repositoryTransportKindFor({
   return RepositoryTransportKind.bridge;
 }
 
+class SnapshotCopyRequest {
+  const SnapshotCopyRequest({
+    required this.sourceRemote,
+    required this.sourcePath,
+    required this.sourcePassword,
+    required this.destinationRemote,
+    required this.destinationPath,
+    required this.destinationPassword,
+    this.snapshotIds = const [],
+    this.host = '',
+    this.path = '',
+    this.tags = const [],
+  });
+
+  final String sourceRemote;
+  final String sourcePath;
+  final String sourcePassword;
+  final String destinationRemote;
+  final String destinationPath;
+  final String destinationPassword;
+  final List<String> snapshotIds;
+  final String host;
+  final String path;
+  final List<String> tags;
+}
+
 class RepositoryKeyInfo {
   const RepositoryKeyInfo({
     required this.id,
@@ -660,6 +686,12 @@ class FFIRepository {
       confirmDelete: confirmDelete,
       sparse: sparse,
     );
+  }
+
+  Future<Map<String, dynamic>> copySnapshots(
+    SnapshotCopyRequest request,
+  ) async {
+    return _requireConnectedTransport('copySnapshots').copySnapshots(request);
   }
 
   Future<List<RepositoryKeyInfo>> listKeys(String password) async {

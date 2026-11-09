@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -9,6 +11,8 @@ import '../../../core/widgets/quiet_ui.dart';
 import '../../dashboard/application/repository_browser_controller.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/data/repository_metadata_cache_service.dart';
+import '../../connections/data/connection_service.dart';
+import '../../connections/domain/connection.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../../setup/presentation/setup_screen.dart';
 import '../../sync/data/mirrored_repository_sync_service.dart';
@@ -118,6 +122,13 @@ class _RepositorySettingsScreenState
           const SizedBox(height: 32),
           const QuietSectionLabel('Keys'),
           _buildKeysSection(),
+          const SizedBox(height: 32),
+          const QuietSectionLabel('Copy'),
+          QuietRow(
+            title: 'Copy snapshots to another backend',
+            subtitle: 'Replicate all versions into a second repository.',
+            onTap: _copySnapshots,
+          ),
           const SizedBox(height: 32),
           const QuietSectionLabel('Maintenance'),
           QuietRow(
@@ -363,6 +374,87 @@ class _RepositorySettingsScreenState
           fallback: 'The health check could not finish. Please try again.',
         );
       });
+    }
+  }
+
+  Future<void> _copySnapshots() async {
+    List<Connection> connections;
+    try {
+      connections = await ref
+          .read(connectionServiceProvider)
+          .getAllConnections();
+    } on Object catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            uiErrorMessage(error, fallback: 'Could not load connections.'),
+          ),
+        ),
+      );
+      return;
+    }
+    if (!mounted) return;
+    final settings = await showDialog<_CopySnapshotsSettings>(
+      context: context,
+      builder: (_) => _CopySnapshotsDialog(
+        connections: connections,
+        sourceName: _repository.name,
+      ),
+    );
+    if (settings == null || !mounted) return;
+    final connection = connections
+        .where((entry) => entry.id == settings.connectionId)
+        .firstOrNull;
+    if (connection == null) return;
+    if (connection.rcloneConfig.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('This connection has no rclone config.')),
+      );
+      return;
+    }
+    try {
+      final session = await ref
+          .read(selectedRepositorySessionFacadeProvider)
+          .connectRepository(_repository);
+      final decoded = jsonDecode(connection.rcloneConfig);
+      if (decoded is! Map) {
+        throw const FormatException('Invalid rclone config.');
+      }
+      final config = <String, String>{};
+      decoded.forEach((key, value) {
+        config[key.toString()] = value.toString();
+      });
+      await session.ffiRepository.registerRemote(connection.id, config);
+      final result = await session.ffiRepository.copySnapshots(
+        SnapshotCopyRequest(
+          sourceRemote: _repository.type == 'local'
+              ? ''
+              : _repository.remoteName,
+          sourcePath: _repository.path,
+          sourcePassword: _repository.password,
+          destinationRemote: connection.id,
+          destinationPath: settings.path,
+          destinationPassword: settings.password,
+          host: settings.host,
+          tags: settings.tags,
+        ),
+      );
+      final copied = (result['copied'] as List?)?.length ?? 0;
+      final skipped = (result['skipped'] as List?)?.length ?? 0;
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Copied $copied version(s); skipped $skipped.')),
+      );
+    } on Object catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            uiErrorMessage(error, fallback: 'Snapshot copy failed.'),
+          ),
+        ),
+      );
     }
   }
 
@@ -725,6 +817,156 @@ class _RepositorySettingsScreenState
     } catch (_) {
       // Ignore backend sync failures during local edits.
     }
+  }
+}
+
+class _CopySnapshotsSettings {
+  const _CopySnapshotsSettings({
+    required this.connectionId,
+    required this.path,
+    required this.password,
+    required this.host,
+    required this.tags,
+  });
+
+  final String connectionId;
+  final String path;
+  final String password;
+  final String host;
+  final List<String> tags;
+}
+
+class _CopySnapshotsDialog extends StatefulWidget {
+  const _CopySnapshotsDialog({
+    required this.connections,
+    required this.sourceName,
+  });
+
+  final List<Connection> connections;
+  final String sourceName;
+
+  @override
+  State<_CopySnapshotsDialog> createState() => _CopySnapshotsDialogState();
+}
+
+class _CopySnapshotsDialogState extends State<_CopySnapshotsDialog> {
+  final _path = TextEditingController();
+  final _password = TextEditingController();
+  final _host = TextEditingController();
+  final _tags = TextEditingController();
+  String? _connectionId;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.connections.isNotEmpty) {
+      _connectionId = widget.connections.first.id;
+    }
+  }
+
+  @override
+  void dispose() {
+    _path.dispose();
+    _password.dispose();
+    _host.dispose();
+    _tags.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    if (_connectionId == null ||
+        _path.text.trim().isEmpty ||
+        _password.text.isEmpty) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(
+          content: Text('Choose a connection, path and destination password.'),
+        ),
+      );
+      return;
+    }
+    Navigator.pop(
+      context,
+      _CopySnapshotsSettings(
+        connectionId: _connectionId!,
+        path: _path.text.trim(),
+        password: _password.text,
+        host: _host.text.trim(),
+        tags: _tags.text
+            .split(',')
+            .map((tag) => tag.trim())
+            .where((tag) => tag.isNotEmpty)
+            .toList(growable: false),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Copy snapshots'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'Copy versions from ${widget.sourceName} into another repository. '
+              'Existing copies are skipped.',
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              initialValue: _connectionId,
+              decoration: const InputDecoration(
+                labelText: 'Destination connection',
+              ),
+              items: [
+                for (final connection in widget.connections)
+                  DropdownMenuItem(
+                    value: connection.id,
+                    child: Text(connection.displayName),
+                  ),
+              ],
+              onChanged: (value) => setState(() => _connectionId = value),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _path,
+              decoration: const InputDecoration(
+                labelText: 'Destination repository path',
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _password,
+              obscureText: true,
+              decoration: const InputDecoration(
+                labelText: 'Destination repository password',
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _host,
+              decoration: const InputDecoration(
+                labelText: 'Only this host (optional)',
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _tags,
+              decoration: const InputDecoration(
+                labelText: 'Only these tags (comma separated, optional)',
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text('Copy')),
+      ],
+    );
   }
 }
 

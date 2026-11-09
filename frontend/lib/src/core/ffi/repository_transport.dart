@@ -249,6 +249,8 @@ abstract class _RepositoryTransport {
 
   Future<Map<String, dynamic>> check(String password);
 
+  Future<Map<String, dynamic>> copySnapshots(SnapshotCopyRequest request);
+
   Future<List<RepositoryKeyInfo>> listKeys(String password);
 
   Future<String> addKey({
@@ -519,6 +521,26 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
   Future<Map<String, dynamic>> check(String password) async {
     final result = await FFIBridge.check(password);
     _require(result, 'check');
+    return _resultDataMap(result);
+  }
+
+  @override
+  Future<Map<String, dynamic>> copySnapshots(
+    SnapshotCopyRequest request,
+  ) async {
+    final result = await FFIBridge.copySnapshots(
+      sourceRemote: request.sourceRemote,
+      sourcePath: request.sourcePath,
+      sourcePassword: request.sourcePassword,
+      destinationRemote: request.destinationRemote,
+      destinationPath: request.destinationPath,
+      destinationPassword: request.destinationPassword,
+      snapshotIds: request.snapshotIds,
+      host: request.host,
+      path: request.path,
+      tags: request.tags,
+    );
+    _require(result, 'copySnapshots');
     return _resultDataMap(result);
   }
 
@@ -991,6 +1013,16 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
     );
     _require(result, 'check');
     return _resultDataMap(result);
+  }
+
+  @override
+  Future<Map<String, dynamic>> copySnapshots(
+    SnapshotCopyRequest request,
+  ) async {
+    throw const FfiException(
+      'Snapshot copy is not available for embedded local repositories.',
+      code: 'UNSUPPORTED_PLATFORM',
+    );
   }
 
   @override

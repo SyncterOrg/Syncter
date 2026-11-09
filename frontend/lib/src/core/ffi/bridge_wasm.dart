@@ -209,6 +209,21 @@ class FFIBridge {
     return _unsupported('repository keys');
   }
 
+  static Future<Map<String, dynamic>> copySnapshots({
+    required String sourceRemote,
+    required String sourcePath,
+    required String sourcePassword,
+    required String destinationRemote,
+    required String destinationPath,
+    required String destinationPassword,
+    List<String> snapshotIds = const [],
+    String host = '',
+    String path = '',
+    List<String> tags = const [],
+  }) async {
+    return _unsupported('snapshot copy');
+  }
+
   static Future<Map<String, dynamic>> disconnect() {
     return _invoke('disconnect');
   }
