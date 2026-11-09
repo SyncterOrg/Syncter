@@ -7,6 +7,8 @@ These docs describe the implementation that is currently in this repository.
 - [Architecture](./architecture.md): runtime variants, capability policy, repository session facade, and transport split
 - [Build And Run](./build-and-run.md)
 - [Sync Server](./sync-server.md)
+- [Working-Folder Sync Report](./folder-sync-feature-report.md) — S3Drive feature benchmark, rclone-based SyncPair architecture, restic user-facing gaps, phased plan, and open decisions
+- [Local/Backend Sync Analysis](./local-backend-sync-analysis.md) — why restic has no sync, cloud-independence map, and the corrected local-sync plan
 - [Web Feature Report](./web-feature-report.md)
 - [Integration Test Plan](./integration-test-plan.md) — Docker-based backend integration tests (Phases 1–5 implemented, 6–7 planned)
 - [Target-backed Testing](./target-backed-testing.md) — real storage targets, actual-app platform runners, and deterministic/opt-in OAuth modes
