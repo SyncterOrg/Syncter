@@ -247,7 +247,7 @@ abstract class _RepositoryTransport {
     bool sparse = false,
   });
 
-  Future<Map<String, dynamic>> check(String password);
+  Future<Map<String, dynamic>> check(String password, {bool readData = false});
 
   Future<void> repairIndex(
     String password, {
@@ -530,8 +530,13 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
   }
 
   @override
-  Future<Map<String, dynamic>> check(String password) async {
-    final result = await FFIBridge.check(password);
+  Future<Map<String, dynamic>> check(
+    String password, {
+    bool readData = false,
+  }) async {
+    final result = readData
+        ? await FFIBridge.checkAdvanced(password: password, readData: true)
+        : await FFIBridge.check(password);
     _require(result, 'check');
     return _resultDataMap(result);
   }
@@ -1049,7 +1054,16 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
   }
 
   @override
-  Future<Map<String, dynamic>> check(String password) async {
+  Future<Map<String, dynamic>> check(
+    String password, {
+    bool readData = false,
+  }) async {
+    if (readData) {
+      throw const FfiException(
+        'Deep repository checks are not available for embedded local repositories.',
+        code: 'UNSUPPORTED_PLATFORM',
+      );
+    }
     final result = await _invoke(
       'check',
       payload: _payloadWithPath({'password': password}),

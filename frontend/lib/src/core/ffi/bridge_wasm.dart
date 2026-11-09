@@ -209,6 +209,13 @@ class FFIBridge {
     return _unsupported('repository keys');
   }
 
+  static Future<Map<String, dynamic>> checkAdvanced({
+    required String password,
+    bool readData = false,
+  }) async {
+    return _unsupported('deep repository checks');
+  }
+
   static Future<Map<String, dynamic>> repairRepositoryIndex({
     required String password,
     bool readAllPacks = false,

@@ -735,8 +735,12 @@ class FFIRepository {
         .removeKey(password: password, id: id);
   }
 
-  Future<Map<String, dynamic>> check(String password) async {
-    return _requireConnectedTransport('check').check(password);
+  Future<Map<String, dynamic>> check(
+    String password, {
+    bool readData = false,
+  }) async {
+    return _requireConnectedTransport('check')
+        .check(password, readData: readData);
   }
 
   Future<void> prune(

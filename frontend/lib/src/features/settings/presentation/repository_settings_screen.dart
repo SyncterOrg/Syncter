@@ -165,6 +165,18 @@ class _RepositorySettingsScreenState
                   ),
           ),
           QuietRow(
+            title: 'Deep health check',
+            subtitle: 'Read every data blob. This can take a long time.',
+            trailingChevron: false,
+            trailing: _isCheckingHealth
+                ? null
+                : _QuietRowAction(
+                    label: 'Deep check',
+                    semanticsLabel: 'Read all repository data',
+                    onTap: availability.isAvailable ? _confirmDeepCheck : null,
+                  ),
+          ),
+          QuietRow(
             title: 'Prune unused data',
             subtitle: _isPruning
                 ? 'Pruning…'
@@ -347,7 +359,31 @@ class _RepositorySettingsScreenState
     );
   }
 
-  Future<void> _runHealthCheck() async {
+  Future<void> _confirmDeepCheck() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Deep health check?'),
+        content: const Text(
+          'Syncter will read every data blob in the repository. This verifies '
+          'the actual backup data but can take a long time and download a lot.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Read all data'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) await _runHealthCheck(readData: true);
+  }
+
+  Future<void> _runHealthCheck({bool readData = false}) async {
     final availability = RepositoryCapabilities.operationsFor(_repository)
         .availability;
     if (!availability.isAvailable) {
@@ -369,6 +405,7 @@ class _RepositorySettingsScreenState
 
       final result = await session.ffiRepository.check(
         session.repository.password,
+        readData: readData,
       );
       final healthy = result['healthy'] ?? result['data']?['healthy'] ?? false;
       setState(() {

@@ -1199,6 +1199,16 @@ class FFIBridge {
     });
   }
 
+  static Future<Map<String, dynamic>> checkAdvanced({
+    required String password,
+    bool readData = false,
+  }) {
+    return _callJsonFunctionAsync('ResticCheckAdvanced', {
+      'password': password,
+      'read_data': readData,
+    });
+  }
+
   static Future<Map<String, dynamic>> repairRepositoryIndex({
     required String password,
     bool readAllPacks = false,

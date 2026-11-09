@@ -5,66 +5,86 @@ package main
 import (
 	"C"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
+
+	"github.com/restic/restic/pkg/client_adapter"
 )
 
-import "github.com/restic/restic/pkg/client_adapter"
+type resticCheckRequest struct {
+	Password string `json:"password"`
+	ReadData bool   `json:"read_data"`
+}
 
 //export ResticCheck
 func ResticCheck(password *C.char) *C.char {
-	fmt.Fprintf(os.Stderr, "[DEBUG ResticCheck] called: has_backend=%v\n", currentRcloneBackend != nil)
+	return runCheck(resticCheckRequest{Password: C.GoString(password)})
+}
+
+//export ResticCheckAdvanced
+func ResticCheckAdvanced(inputJSON *C.char) *C.char {
+	if inputJSON == nil {
+		return encodeResponse(false, nil, "request JSON is required", "INVALID_INPUT")
+	}
+	var req resticCheckRequest
+	if err := json.Unmarshal([]byte(C.GoString(inputJSON)), &req); err != nil {
+		return encodeResponse(false, nil, fmt.Sprintf("invalid check request: %v", err), "INVALID_INPUT")
+	}
+	return runCheck(req)
+}
+
+func runCheck(req resticCheckRequest) *C.char {
+	fmt.Fprintf(os.Stderr, "[DEBUG ResticCheck] called: has_backend=%v read_data=%v\n", currentRcloneBackend != nil, req.ReadData)
 	if currentRcloneBackend == nil {
 		fmt.Fprintf(os.Stderr, "[DEBUG ResticCheck] ERROR: no backend connected\n")
 		return encodeResponse(false, nil, "no backend connected", "NOT_CONNECTED")
 	}
 
-	pwd := C.GoString(password)
-	fmt.Fprintf(os.Stderr, "[DEBUG ResticCheck] pwd_len=%d backend_remote=%q\n", len(pwd), currentRcloneBackend.Remote())
 	ctx := context.Background()
-
-	// 1. Open Repository
-	repo, err := initRepo(ctx, pwd)
+	repo, err := initRepo(ctx, req.Password)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "[DEBUG ResticCheck] initRepo ERROR: %v\n", err)
 		return encodeResticError(err, fmt.Sprintf("failed to open repo: %v", err), "REPO_ERROR")
 	}
-	fmt.Fprintf(os.Stderr, "[DEBUG ResticCheck] initRepo: OK\n")
 
-	// 2. Run Check
 	chkr := client_adapter.NewChecker(repo, true)
-
-	// Load snapshots
 	if err := client_adapter.CheckerLoadSnapshots(ctx, chkr, nil); err != nil {
-		fmt.Fprintf(os.Stderr, "[DEBUG ResticCheck] CheckerLoadSnapshots ERROR: %v\n", err)
 		return encodeResponse(false, nil, fmt.Sprintf("failed to load snapshots: %v", err), "CHECK_ERROR")
 	}
-	fmt.Fprintf(os.Stderr, "[DEBUG ResticCheck] CheckerLoadSnapshots: OK\n")
 
-	// Check packs
 	errChan := make(chan error)
 	go chkr.Packs(ctx, errChan)
-
 	var errors []string
 	for err := range errChan {
 		errors = append(errors, err.Error())
 	}
-	fmt.Fprintf(os.Stderr, "[DEBUG ResticCheck] Packs check done: %d errors\n", len(errors))
 
-	// Check structure (tree)
 	errChan = make(chan error)
 	go client_adapter.CheckerStructure(ctx, chkr, nil, errChan)
-
 	for err := range errChan {
 		errors = append(errors, err.Error())
 	}
-	fmt.Fprintf(os.Stderr, "[DEBUG ResticCheck] Structure check done: total %d errors\n", len(errors))
+
+	if req.ReadData {
+		readChan := make(chan error)
+		go chkr.ReadPacks(
+			ctx,
+			func(packs map[client_adapter.ID]int64) map[client_adapter.ID]int64 {
+				return packs
+			},
+			client_adapter.NewNoopPrinter(),
+			readChan,
+		)
+		for err := range readChan {
+			errors = append(errors, err.Error())
+		}
+	}
 
 	success := len(errors) == 0
-	fmt.Fprintf(os.Stderr, "[DEBUG ResticCheck] result: healthy=%v errors=%v\n", success, errors)
-
 	return encodeResponse(true, map[string]interface{}{
-		"healthy": success,
-		"errors":  errors,
+		"healthy":   success,
+		"errors":    errors,
+		"read_data": req.ReadData,
 	}, "", "")
 }
