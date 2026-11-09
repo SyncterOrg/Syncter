@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/backend"
 	"github.com/restic/restic/pkg/client_adapter"
@@ -68,6 +69,18 @@ func runResticCopy(req *resticCopyRequest) (*resticCopyResponse, error) {
 	if err != nil {
 		return nil, fmt.Errorf("destination: %w", err)
 	}
+
+	unlockSrc, _, err := client_adapter.NewSharedLock(ctx, src, time.Second, nil)
+	if err != nil {
+		return nil, fmt.Errorf("lock source repository: %w", err)
+	}
+	defer unlockSrc()
+	unlockDst, dstCtx, err := client_adapter.NewExclusiveLock(ctx, dst, time.Second, nil)
+	if err != nil {
+		return nil, fmt.Errorf("lock destination repository: %w", err)
+	}
+	defer unlockDst()
+	ctx = dstCtx
 
 	existing := make(map[string]bool)
 	if err := client_adapter.ForAllSnapshots(ctx, dst, nil, func(id client_adapter.ID, sn *client_adapter.Snapshot, err error) error {

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,6 +10,7 @@ import '../../connections/data/connection_service.dart';
 import '../../connections/domain/connection.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../../folder_sync/application/folder_sync_scheduler.dart';
+import '../data/folder_sync_metadata_sync_service.dart';
 import '../data/sync_pair_service.dart';
 import '../domain/sync_endpoint.dart';
 import '../domain/sync_enums.dart';
@@ -218,6 +221,14 @@ class _FolderSyncPairEditScreenState
 
       await ref.read(syncPairServiceProvider).save(pair);
       await ref.read(folderSyncSchedulerProvider).refresh();
+      unawaited(
+        ref.read(folderSyncMetadataSyncServiceProvider).sync().catchError((
+          Object error,
+        ) {
+          debugPrint('[FolderSyncPairEdit] metadata sync failed: $error');
+          return const FolderSyncMetadataSyncResult(cloudUnavailable: true);
+        }),
+      );
       if (!mounted) return;
       Navigator.of(context).pop();
     } on Object catch (error) {
