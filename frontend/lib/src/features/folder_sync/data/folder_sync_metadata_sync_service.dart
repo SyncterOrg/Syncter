@@ -58,6 +58,23 @@ class FolderSyncMetadataSyncService {
     var imported = 0;
     var skipped = 0;
 
+    for (final raw in _list(payload?['deleted_pairs'])) {
+      if (raw is! Map) continue;
+      final id = (raw['id'] ?? '').toString();
+      final deletedAt = _millis(raw['deletedAt']);
+      if (id.isEmpty || deletedAt == null) continue;
+      final local = await _pairs.get(id);
+      if (local == null) {
+        await _pairs.delete(id);
+      } else if (!local.updatedAt.isAfter(deletedAt)) {
+        await _pairs.delete(id);
+      }
+    }
+    final localTombstones = {
+      for (final tombstone in await _pairs.tombstones())
+        tombstone.id: tombstone.deletedAt,
+    };
+
     for (final rawPair in _list(payload?['pairs'])) {
       if (rawPair is! Map) continue;
       final pair = SyncPair.fromJson(Map<String, dynamic>.from(rawPair));
@@ -102,6 +119,11 @@ class FolderSyncMetadataSyncService {
         continue;
       }
 
+      final deletedAt = localTombstones[pair.id];
+      if (deletedAt != null && !pair.updatedAt.isAfter(deletedAt)) {
+        skipped++;
+        continue;
+      }
       final local = await _pairs.get(pair.id);
       if (local != null && !pair.updatedAt.isAfter(local.updatedAt)) {
         skipped++;
@@ -139,6 +161,13 @@ class FolderSyncMetadataSyncService {
           },
       ],
       'pairs': [for (final pair in allPairs) pair.toJson()],
+      'deleted_pairs': [
+        for (final tombstone in await _pairs.tombstones())
+          {
+            'id': tombstone.id,
+            'deletedAt': tombstone.deletedAt.millisecondsSinceEpoch,
+          },
+      ],
     };
 
     try {
@@ -166,6 +195,14 @@ class FolderSyncMetadataSyncService {
       skipped: skipped,
       pushed: true,
     );
+  }
+
+  DateTime? _millis(Object? value) {
+    if (value is num) {
+      return DateTime.fromMillisecondsSinceEpoch(value.toInt());
+    }
+    final parsed = int.tryParse('$value');
+    return parsed == null ? null : DateTime.fromMillisecondsSinceEpoch(parsed);
   }
 
   List<Object?> _list(Object? value) => value is List ? value : const [];

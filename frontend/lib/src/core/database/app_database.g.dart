@@ -6081,6 +6081,224 @@ class SyncPairsCompanion extends UpdateCompanion<SyncPairRecord> {
   }
 }
 
+class $SyncPairTombstonesTable extends SyncPairTombstones
+    with TableInfo<$SyncPairTombstonesTable, SyncPairTombstoneRecord> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SyncPairTombstonesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deletedAtMeta = const VerificationMeta(
+    'deletedAt',
+  );
+  @override
+  late final GeneratedColumn<int> deletedAt = GeneratedColumn<int>(
+    'deleted_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, deletedAt];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'sync_pair_tombstones';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SyncPairTombstoneRecord> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('deleted_at')) {
+      context.handle(
+        _deletedAtMeta,
+        deletedAt.isAcceptableOrUnknown(data['deleted_at']!, _deletedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_deletedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  SyncPairTombstoneRecord map(
+    Map<String, dynamic> data, {
+    String? tablePrefix,
+  }) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SyncPairTombstoneRecord(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      deletedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}deleted_at'],
+      )!,
+    );
+  }
+
+  @override
+  $SyncPairTombstonesTable createAlias(String alias) {
+    return $SyncPairTombstonesTable(attachedDatabase, alias);
+  }
+}
+
+class SyncPairTombstoneRecord extends DataClass
+    implements Insertable<SyncPairTombstoneRecord> {
+  final String id;
+  final int deletedAt;
+  const SyncPairTombstoneRecord({required this.id, required this.deletedAt});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['deleted_at'] = Variable<int>(deletedAt);
+    return map;
+  }
+
+  SyncPairTombstonesCompanion toCompanion(bool nullToAbsent) {
+    return SyncPairTombstonesCompanion(
+      id: Value(id),
+      deletedAt: Value(deletedAt),
+    );
+  }
+
+  factory SyncPairTombstoneRecord.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SyncPairTombstoneRecord(
+      id: serializer.fromJson<String>(json['id']),
+      deletedAt: serializer.fromJson<int>(json['deletedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'deletedAt': serializer.toJson<int>(deletedAt),
+    };
+  }
+
+  SyncPairTombstoneRecord copyWith({String? id, int? deletedAt}) =>
+      SyncPairTombstoneRecord(
+        id: id ?? this.id,
+        deletedAt: deletedAt ?? this.deletedAt,
+      );
+  SyncPairTombstoneRecord copyWithCompanion(SyncPairTombstonesCompanion data) {
+    return SyncPairTombstoneRecord(
+      id: data.id.present ? data.id.value : this.id,
+      deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SyncPairTombstoneRecord(')
+          ..write('id: $id, ')
+          ..write('deletedAt: $deletedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, deletedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SyncPairTombstoneRecord &&
+          other.id == this.id &&
+          other.deletedAt == this.deletedAt);
+}
+
+class SyncPairTombstonesCompanion
+    extends UpdateCompanion<SyncPairTombstoneRecord> {
+  final Value<String> id;
+  final Value<int> deletedAt;
+  final Value<int> rowid;
+  const SyncPairTombstonesCompanion({
+    this.id = const Value.absent(),
+    this.deletedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SyncPairTombstonesCompanion.insert({
+    required String id,
+    required int deletedAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       deletedAt = Value(deletedAt);
+  static Insertable<SyncPairTombstoneRecord> custom({
+    Expression<String>? id,
+    Expression<int>? deletedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (deletedAt != null) 'deleted_at': deletedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SyncPairTombstonesCompanion copyWith({
+    Value<String>? id,
+    Value<int>? deletedAt,
+    Value<int>? rowid,
+  }) {
+    return SyncPairTombstonesCompanion(
+      id: id ?? this.id,
+      deletedAt: deletedAt ?? this.deletedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (deletedAt.present) {
+      map['deleted_at'] = Variable<int>(deletedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SyncPairTombstonesCompanion(')
+          ..write('id: $id, ')
+          ..write('deletedAt: $deletedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $SyncRunsTable extends SyncRuns
     with TableInfo<$SyncRunsTable, SyncRunRecord> {
   @override
@@ -7370,6 +7588,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $SyncJobsTable syncJobs = $SyncJobsTable(this);
   late final $ConnectionsTable connections = $ConnectionsTable(this);
   late final $SyncPairsTable syncPairs = $SyncPairsTable(this);
+  late final $SyncPairTombstonesTable syncPairTombstones =
+      $SyncPairTombstonesTable(this);
   late final $SyncRunsTable syncRuns = $SyncRunsTable(this);
   late final $SyncConflictsTable syncConflicts = $SyncConflictsTable(this);
   late final Index syncPairsRepositoryId = Index(
@@ -7399,6 +7619,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     syncJobs,
     connections,
     syncPairs,
+    syncPairTombstones,
     syncRuns,
     syncConflicts,
     syncPairsRepositoryId,
@@ -10537,6 +10758,174 @@ typedef $$SyncPairsTableProcessedTableManager =
       SyncPairRecord,
       PrefetchHooks Function()
     >;
+typedef $$SyncPairTombstonesTableCreateCompanionBuilder =
+    SyncPairTombstonesCompanion Function({
+      required String id,
+      required int deletedAt,
+      Value<int> rowid,
+    });
+typedef $$SyncPairTombstonesTableUpdateCompanionBuilder =
+    SyncPairTombstonesCompanion Function({
+      Value<String> id,
+      Value<int> deletedAt,
+      Value<int> rowid,
+    });
+
+class $$SyncPairTombstonesTableFilterComposer
+    extends Composer<_$AppDatabase, $SyncPairTombstonesTable> {
+  $$SyncPairTombstonesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get deletedAt => $composableBuilder(
+    column: $table.deletedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$SyncPairTombstonesTableOrderingComposer
+    extends Composer<_$AppDatabase, $SyncPairTombstonesTable> {
+  $$SyncPairTombstonesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get deletedAt => $composableBuilder(
+    column: $table.deletedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$SyncPairTombstonesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SyncPairTombstonesTable> {
+  $$SyncPairTombstonesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<int> get deletedAt =>
+      $composableBuilder(column: $table.deletedAt, builder: (column) => column);
+}
+
+class $$SyncPairTombstonesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SyncPairTombstonesTable,
+          SyncPairTombstoneRecord,
+          $$SyncPairTombstonesTableFilterComposer,
+          $$SyncPairTombstonesTableOrderingComposer,
+          $$SyncPairTombstonesTableAnnotationComposer,
+          $$SyncPairTombstonesTableCreateCompanionBuilder,
+          $$SyncPairTombstonesTableUpdateCompanionBuilder,
+          (
+            SyncPairTombstoneRecord,
+            BaseReferences<
+              _$AppDatabase,
+              $SyncPairTombstonesTable,
+              SyncPairTombstoneRecord
+            >,
+          ),
+          SyncPairTombstoneRecord,
+          PrefetchHooks Function()
+        > {
+  $$SyncPairTombstonesTableTableManager(
+    _$AppDatabase db,
+    $SyncPairTombstonesTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SyncPairTombstonesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$SyncPairTombstonesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$SyncPairTombstonesTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<int> deletedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SyncPairTombstonesCompanion(
+                id: id,
+                deletedAt: deletedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required int deletedAt,
+                Value<int> rowid = const Value.absent(),
+              }) => SyncPairTombstonesCompanion.insert(
+                id: id,
+                deletedAt: deletedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<
+                    $SyncPairTombstonesTable,
+                    SyncPairTombstoneRecord
+                  >(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $SyncPairTombstonesTable,
+                    SyncPairTombstoneRecord
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$SyncPairTombstonesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SyncPairTombstonesTable,
+      SyncPairTombstoneRecord,
+      $$SyncPairTombstonesTableFilterComposer,
+      $$SyncPairTombstonesTableOrderingComposer,
+      $$SyncPairTombstonesTableAnnotationComposer,
+      $$SyncPairTombstonesTableCreateCompanionBuilder,
+      $$SyncPairTombstonesTableUpdateCompanionBuilder,
+      (
+        SyncPairTombstoneRecord,
+        BaseReferences<
+          _$AppDatabase,
+          $SyncPairTombstonesTable,
+          SyncPairTombstoneRecord
+        >,
+      ),
+      SyncPairTombstoneRecord,
+      PrefetchHooks Function()
+    >;
 typedef $$SyncRunsTableCreateCompanionBuilder = SyncRunsCompanion Function({
   required String id,
   required String pairId,
@@ -11218,6 +11607,8 @@ class $AppDatabaseManager {
       $$ConnectionsTableTableManager(_db, _db.connections);
   $$SyncPairsTableTableManager get syncPairs =>
       $$SyncPairsTableTableManager(_db, _db.syncPairs);
+  $$SyncPairTombstonesTableTableManager get syncPairTombstones =>
+      $$SyncPairTombstonesTableTableManager(_db, _db.syncPairTombstones);
   $$SyncRunsTableTableManager get syncRuns =>
       $$SyncRunsTableTableManager(_db, _db.syncRuns);
   $$SyncConflictsTableTableManager get syncConflicts =>

@@ -39,6 +39,7 @@ void main() {
     await database.delete(database.syncConflicts).go();
     await database.delete(database.syncRuns).go();
     await database.delete(database.syncPairs).go();
+    await database.delete(database.syncPairTombstones).go();
     service = SyncPairService(database);
   });
 
@@ -231,6 +232,21 @@ void main() {
     final conflict = (await service.conflicts('bad-pair')).single;
     expect(conflict.localMetaJson, '{}');
     expect(conflict.remoteMetaJson, '{}');
+  });
+
+  test('delete records a tombstone and a newer save clears it', () async {
+    final pair = _pair(id: 'pair-tombstone');
+    await service.save(pair);
+    await service.delete(pair.id);
+
+    final tombstones = await service.tombstones();
+    expect(tombstones.map((tombstone) => tombstone.id), contains(pair.id));
+
+    await service.save(
+      pair.copyWith(updatedAt: DateTime.now().add(const Duration(minutes: 1))),
+    );
+    final after = await service.tombstones();
+    expect(after.map((tombstone) => tombstone.id), isNot(contains(pair.id)));
   });
 }
 

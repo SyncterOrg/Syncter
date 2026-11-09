@@ -16,6 +16,13 @@ part 'sync_pair_service.g.dart';
 ///
 /// JSON columns are decoded defensively: malformed payloads and enum values
 /// degrade to empty lists or defaults so one bad row cannot break a listing.
+class SyncPairTombstone {
+  const SyncPairTombstone({required this.id, required this.deletedAt});
+
+  final String id;
+  final DateTime deletedAt;
+}
+
 class SyncPairService {
   final AppDatabase _database;
 
@@ -63,6 +70,15 @@ class SyncPairService {
 
   /// Inserts or updates [pair], preserving the original `createdAt` value.
   Future<void> save(SyncPair pair) async {
+    final tombstone = await (_database.select(
+      _database.syncPairTombstones,
+    )..where((table) => table.id.equals(pair.id))).getSingleOrNull();
+    if (tombstone != null &&
+        pair.updatedAt.millisecondsSinceEpoch > tombstone.deletedAt) {
+      await (_database.delete(
+        _database.syncPairTombstones,
+      )..where((table) => table.id.equals(pair.id))).go();
+    }
     final existing = await get(pair.id);
     final effective = existing == null
         ? pair
@@ -84,7 +100,26 @@ class SyncPairService {
       await (_database.delete(
         _database.syncPairs,
       )..where((table) => table.id.equals(id))).go();
+      await _database
+          .into(_database.syncPairTombstones)
+          .insertOnConflictUpdate(
+            SyncPairTombstonesCompanion.insert(
+              id: id,
+              deletedAt: DateTime.now().millisecondsSinceEpoch,
+            ),
+          );
     });
+  }
+
+  Future<List<SyncPairTombstone>> tombstones() async {
+    final rows = await _database.select(_database.syncPairTombstones).get();
+    return [
+      for (final row in rows)
+        SyncPairTombstone(
+          id: row.id,
+          deletedAt: DateTime.fromMillisecondsSinceEpoch(row.deletedAt),
+        ),
+    ];
   }
 
   Stream<List<SyncPair>> watchForRepository(String repositoryId) {

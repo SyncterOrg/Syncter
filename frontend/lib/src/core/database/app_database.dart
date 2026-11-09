@@ -130,7 +130,8 @@ class SyncJobs extends Table {
   TextColumn get id => text()();
   TextColumn get repositoryId => text()();
   TextColumn get syncMode => text().withDefault(const Constant('backup'))();
-  TextColumn get triggerType => text().withDefault(const Constant('onChange'))();
+  TextColumn get triggerType =>
+      text().withDefault(const Constant('onChange'))();
   TextColumn get status => text().withDefault(const Constant('queued'))();
   RealColumn get progress => real().withDefault(const Constant(0))();
   IntColumn get filesChecked => integer().withDefault(const Constant(0))();
@@ -191,6 +192,15 @@ class SyncPairs extends Table {
   Set<Column<Object>> get primaryKey => {id};
 }
 
+@DataClassName('SyncPairTombstoneRecord')
+class SyncPairTombstones extends Table {
+  TextColumn get id => text()();
+  IntColumn get deletedAt => integer()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
 @DataClassName('SyncRunRecord')
 @TableIndex(name: 'sync_runs_pair_id', columns: {#pairId})
 class SyncRuns extends Table {
@@ -241,6 +251,7 @@ class SyncConflicts extends Table {
     SyncJobs,
     Connections,
     SyncPairs,
+    SyncPairTombstones,
     SyncRuns,
     SyncConflicts,
   ],
@@ -249,7 +260,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(_openConnection());
 
   @override
-  int get schemaVersion => 10;
+  int get schemaVersion => 11;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -358,6 +369,9 @@ class AppDatabase extends _$AppDatabase {
         await migrator.createIndex(syncPairsRepositoryId);
         await migrator.createIndex(syncRunsPairId);
         await migrator.createIndex(syncConflictsPairId);
+      }
+      if (from < 11) {
+        await migrator.createTable(syncPairTombstones);
       }
     },
   );
