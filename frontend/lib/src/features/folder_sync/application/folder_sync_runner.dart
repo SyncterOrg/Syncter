@@ -1,15 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/database/app_database.dart';
-import '../../../core/ffi/bridge.dart';
+import '../../../core/ffi/bridge_platform.dart';
 import '../../../core/vault/vault_service.dart';
 import '../../../core/vault/vault_providers.dart';
 import '../../connections/data/connection_service.dart';
@@ -20,6 +18,7 @@ import '../domain/sync_endpoint.dart';
 import '../domain/sync_enums.dart';
 import '../domain/sync_pair.dart';
 import '../domain/sync_run.dart';
+import 'folder_sync_workdir.dart';
 
 part 'folder_sync_runner.g.dart';
 
@@ -156,22 +155,19 @@ class FolderSyncRunner {
     await _pairs.saveRun(run);
     await _pairs.save(pair.copyWith(status: SyncPairStatus.syncing));
 
-    final response = _backend.start(request);
+    Map<String, dynamic> response;
+    try {
+      response = _backend.start(request);
+    } on Object catch (error) {
+      await _failStart(pair, run, runId, error.toString());
+      throw FolderSyncException('SYNC_START_FAILED', error.toString());
+    }
     if (response['success'] != true) {
-      _activeRunIds.remove(pairId);
-      final failed = run.copyWith(
-        status: SyncRunStatus.failed,
-        finishedAt: DateTime.now(),
-        errorMessage: (response['error'] ?? 'Could not start sync').toString(),
-      );
-      _lastRuns[pairId] = failed;
-      await _pairs.saveRun(failed);
-      await _pairs.save(
-        pair.copyWith(status: SyncPairStatus.error, lastRunId: runId),
-      );
+      final message = (response['error'] ?? 'Could not start sync').toString();
+      await _failStart(pair, run, runId, message);
       throw FolderSyncException(
         (response['code'] ?? 'SYNC_START_FAILED').toString(),
-        (response['error'] ?? 'Could not start sync').toString(),
+        message,
       );
     }
 
@@ -267,13 +263,8 @@ class FolderSyncRunner {
     };
   }
 
-  Future<String> _bisyncWorkdir(SyncPair pair) async {
-    final support = await getApplicationSupportDirectory();
-    final dir = Directory(
-      p.join(support.path, 'folder_sync', 'bisync', pair.id),
-    );
-    await dir.create(recursive: true);
-    return dir.path;
+  Future<String> _bisyncWorkdir(SyncPair pair) {
+    return createBisyncWorkdir(pair.id);
   }
 
   Future<Map<String, dynamic>> _encodeDestination(
@@ -394,6 +385,25 @@ class FolderSyncRunner {
       );
     }
     return {'remote': remote, 'path': endpoint.path.trim()};
+  }
+
+  Future<void> _failStart(
+    SyncPair pair,
+    SyncRun run,
+    String runId,
+    String message,
+  ) async {
+    _activeRunIds.remove(pair.id);
+    final failed = run.copyWith(
+      status: SyncRunStatus.failed,
+      finishedAt: DateTime.now(),
+      errorMessage: message,
+    );
+    _lastRuns[pair.id] = failed;
+    await _pairs.saveRun(failed);
+    await _pairs.save(
+      pair.copyWith(status: SyncPairStatus.error, lastRunId: runId),
+    );
   }
 
   Future<void> _poll(SyncPair pair, String runId) async {

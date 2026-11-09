@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -18,6 +19,20 @@ class FolderSyncSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (kIsWeb) {
+      return const Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          QuietSectionLabel('Folder sync'),
+          QuietEmptyState(
+            title: 'Available in the native app',
+            body:
+                'Folder sync needs a direct FFI backend connection. The browser '
+                'build can browse and restore, but cannot run a sync pair yet.',
+          ),
+        ],
+      );
+    }
     final service = ref.watch(syncPairServiceProvider);
 
     return StreamBuilder<List<SyncPair>>(

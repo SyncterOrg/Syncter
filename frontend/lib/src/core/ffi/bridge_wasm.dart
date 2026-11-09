@@ -191,6 +191,24 @@ class FFIBridge {
     return _invoke('disconnect');
   }
 
+  static Map<String, dynamic> startFolderSync(Map<String, dynamic> request) {
+    throw UnsupportedError('Folder sync is not available in this runtime.');
+  }
+
+  static Map<String, dynamic> pollFolderSync(String runId) {
+    throw UnsupportedError('Folder sync is not available in this runtime.');
+  }
+
+  static Map<String, dynamic> cancelFolderSync(String runId) {
+    throw UnsupportedError('Folder sync is not available in this runtime.');
+  }
+
+  static Map<String, dynamic> resolveFolderSyncConflict(
+    Map<String, dynamic> request,
+  ) {
+    throw UnsupportedError('Folder sync is not available in this runtime.');
+  }
+
   static Future<Map<String, dynamic>> registerRemote(
     String remoteName,
     Map<String, String> config,

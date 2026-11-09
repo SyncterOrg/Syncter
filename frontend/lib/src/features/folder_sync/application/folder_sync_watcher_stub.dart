@@ -1,4 +1,4 @@
-import 'folder_sync_watcher.dart';
+import 'folder_sync_watcher_base.dart';
 
 FolderSyncWatcher createFolderSyncWatcher() => _NoopFolderSyncWatcher();
 
