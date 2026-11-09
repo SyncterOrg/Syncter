@@ -278,8 +278,8 @@ class _FolderSyncPairEditScreenState
           Text(
             _mode == SyncMode.copy
                 ? 'Copy is additive and never overwrites existing files.'
-                : 'Mirror deletes destination extras. The trash engine is still '
-                      'being wired; runs are blocked until it lands.',
+                : 'Mirror deletes destination extras. Trash is applied through a sibling '
+                      'backup directory; keep it enabled for safe runs.',
             style: context.quietHint,
           ),
           SwitchListTile.adaptive(
@@ -321,9 +321,9 @@ class _FolderSyncPairEditScreenState
           ),
           const SizedBox(height: 16),
           Text(
-            'Encryption: required by default. The encrypted destination engine '
-            'is not wired yet, so runs will be blocked until it is; this pair '
-            'will never upload plaintext silently.',
+            'Encryption: required. Files and names are written through a '
+            'vault-managed rclone crypt destination; the key stays in the '
+            'encrypted vault. Recovery-kit UI is still pending.',
             style: context.quietHint,
           ),
           const SizedBox(height: 28),

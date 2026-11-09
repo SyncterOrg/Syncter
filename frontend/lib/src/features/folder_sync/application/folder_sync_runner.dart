@@ -7,6 +7,8 @@ import 'package:uuid/uuid.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/ffi/bridge.dart';
+import '../../../core/vault/vault_service.dart';
+import '../../../core/vault/vault_providers.dart';
 import '../../connections/data/connection_service.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../data/sync_pair_service.dart';
@@ -59,17 +61,20 @@ class FolderSyncRunner {
     required SyncPairService pairs,
     required ConnectionService connections,
     required RepositoryConfigService repositories,
+    required VaultService vault,
     FolderSyncBackend backend = const FfiFolderSyncBackend(),
     Duration pollInterval = const Duration(milliseconds: 500),
   }) : _pairs = pairs,
        _connections = connections,
        _repositories = repositories,
+       _vault = vault,
        _backend = backend,
        _pollInterval = pollInterval;
 
   final SyncPairService _pairs;
   final ConnectionService _connections;
   final RepositoryConfigService _repositories;
+  final VaultService _vault;
   final FolderSyncBackend _backend;
   final Duration _pollInterval;
 
@@ -102,19 +107,16 @@ class FolderSyncRunner {
         'This sync pair is disabled.',
       );
     }
-    if (pair.mode != SyncMode.copy) {
+    if (pair.mode == SyncMode.move || pair.mode == SyncMode.twoWay) {
       throw FolderSyncException(
         'MODE_NOT_READY',
-        'Only Copy is available in this build. '
-            '${pair.mode.name} is blocked until its safety features land.',
+        '${pair.mode.name} is blocked until its safety features land.',
       );
     }
-    if (pair.encryptionMode != 'none') {
+    if (pair.mode == SyncMode.mirror && !pair.trashEnabled) {
       throw const FolderSyncException(
-        'ENCRYPTION_NOT_CONFIGURED',
-        'Encrypted folder sync is not wired yet. '
-            'Enable a local test pair with encryption set to none, or wait for '
-            'the crypt-engine phase. Refusing to upload plaintext.',
+        'TRASH_REQUIRED',
+        'Mirror deletes destination extras. Enable trash before running it.',
       );
     }
     if (pair.sources.isEmpty || pair.destinations.isEmpty) {
@@ -204,8 +206,16 @@ class FolderSyncRunner {
     for (final endpoint in pair.sources) {
       sources.add(await _encodeEndpoint(endpoint, registered));
     }
+    var destinationIndex = 0;
     for (final endpoint in pair.destinations) {
-      destinations.add(await _encodeEndpoint(endpoint, registered));
+      destinations.add(
+        await _encodeDestination(
+          pair,
+          endpoint,
+          destinationIndex++,
+          registered,
+        ),
+      );
     }
 
     return {
@@ -218,7 +228,71 @@ class FolderSyncRunner {
       'includeSourceFolder': pair.includeSourceFolder,
       'maxDelete': pair.maxDeleteCount,
       'conflictSuffix': pair.conflictSuffix,
+      'trashPath': pair.trashEnabled ? pair.trashPath : '',
     };
+  }
+
+  Future<Map<String, dynamic>> _encodeDestination(
+    SyncPair pair,
+    SyncEndpoint endpoint,
+    int index,
+    Set<String> registered,
+  ) async {
+    final base = await _encodeEndpoint(endpoint, registered);
+    final encryption = pair.encryptionMode.trim().toLowerCase();
+    if (encryption == 'none') return base;
+    if (encryption != 'required' && encryption != 'crypt') {
+      throw FolderSyncException(
+        'UNKNOWN_ENCRYPTION_MODE',
+        'Unknown encryption mode "${pair.encryptionMode}".',
+      );
+    }
+
+    final baseRemote = (base['remote'] as String).trim();
+    final basePath = (base['path'] as String).trim();
+    if (baseRemote.isEmpty) {
+      throw const FolderSyncException(
+        'ENCRYPTION_REQUIRES_REMOTE',
+        'Encrypted sync requires a remote backend connection.',
+      );
+    }
+
+    final keyName = 'folder_sync_crypt_key::${pair.id}';
+    var key = _vault.setting(keyName)?.toString().trim();
+    if (key == null || key.isEmpty) {
+      if (!_vault.isUnlocked) {
+        throw const FolderSyncException(
+          'VAULT_LOCKED',
+          'Unlock the vault to create the folder-sync encryption key.',
+        );
+      }
+      key = _vault.generateBackupKey();
+      await _vault.setSetting(keyName, key);
+    }
+
+    final cryptRemote =
+        'syncter_${pair.id.replaceAll(RegExp('[^A-Za-z0-9_]'), '_')}_'
+        '${index}_crypt';
+    final remoteSpec = basePath.isEmpty
+        ? '$baseRemote:'
+        : '$baseRemote:$basePath';
+    final result = await FFIBridge.registerRemote(cryptRemote, {
+      'type': 'crypt',
+      'remote': remoteSpec,
+      'password': key,
+      'filename_encryption': 'standard',
+      'directory_name_encryption': 'true',
+      'filename_encoding': 'base64',
+      'suffix': 'none',
+    });
+    if (result['success'] != true) {
+      throw FolderSyncException(
+        (result['code'] ?? 'ENCRYPTION_SETUP_FAILED').toString(),
+        (result['error'] ?? 'Could not set up encrypted destination')
+            .toString(),
+      );
+    }
+    return {'remote': cryptRemote, 'path': ''};
   }
 
   Future<Map<String, dynamic>> _encodeEndpoint(
@@ -373,5 +447,6 @@ FolderSyncRunner folderSyncRunner(Ref ref) {
     pairs: ref.watch(syncPairServiceProvider),
     connections: ref.watch(connectionServiceProvider),
     repositories: ref.watch(repositoryConfigServiceProvider),
+    vault: ref.watch(vaultServiceProvider),
   );
 }

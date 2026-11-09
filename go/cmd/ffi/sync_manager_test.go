@@ -5,6 +5,8 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -576,5 +578,146 @@ func TestSyncManagerStartValidatesBeforeRunning(t *testing.T) {
 	}
 	if called {
 		t.Fatal("runner was called for an invalid request")
+	}
+}
+
+func TestSyncTrashDir(t *testing.T) {
+	tests := []struct {
+		name       string
+		destPath   string
+		trashPath  string
+		destRemote string
+		want       string
+	}{
+		{
+			name:       "remote sibling",
+			destPath:   "bucket/prefix",
+			trashPath:  "_syncter-trash",
+			destRemote: "syncter_conn_1",
+			want:       "syncter_conn_1:bucket/_syncter-trash/prefix",
+		},
+		{
+			name:      "local sibling",
+			destPath:  "/tmp/docs",
+			trashPath: "_syncter-trash",
+			want:      ":local:" + filepath.Join("/tmp", "_syncter-trash", "docs"),
+		},
+		{
+			name:      "local root",
+			destPath:  "/tmp",
+			trashPath: "_syncter-trash",
+			want:      ":local:" + filepath.Join("/", "_syncter-trash", "tmp"),
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got, err := syncTrashDir(test.destPath, test.trashPath, test.destRemote)
+			if err != nil {
+				t.Fatalf("syncTrashDir() error = %v", err)
+			}
+			if got != test.want {
+				t.Fatalf("syncTrashDir() = %q, want %q", got, test.want)
+			}
+		})
+	}
+
+	if _, err := syncTrashDir("/tmp/docs", "../escape", ""); err == nil {
+		t.Fatal("syncTrashDir() accepted parent traversal")
+	}
+}
+
+type syncTestReporter struct{}
+
+func (syncTestReporter) reportPhase(string)            {}
+func (syncTestReporter) reportTotals(uint64, uint64)   {}
+func (syncTestReporter) reportProgress(uint64, uint64) {}
+func (syncTestReporter) reportCurrentPath(string)      {}
+
+func TestRcloneSyncRunnerMirrorWritesTrash(t *testing.T) {
+	root := t.TempDir()
+	src := filepath.Join(root, "src")
+	dst := filepath.Join(root, "dst")
+	for _, dir := range []string{src, dst} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", dir, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(src, "changed.txt"), []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dst, "changed.txt"), []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dst, "extra.txt"), []byte("extra"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	req := &syncStartRequest{
+		RunID:        "mirror-trash",
+		Mode:         syncModeMirror,
+		Sources:      []syncEndpoint{{Path: src}},
+		Destinations: []syncEndpoint{{Path: dst}},
+		TrashPath:    "_syncter-trash",
+	}
+	runner := &rcloneSyncRunner{}
+	if err := runner.Run(context.Background(), req, syncTestReporter{}); err != nil {
+		t.Fatalf("run mirror: %v", err)
+	}
+
+	got, err := os.ReadFile(filepath.Join(dst, "changed.txt"))
+	if err != nil || string(got) != "new" {
+		t.Fatalf("changed.txt = %q, %v; want new", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(dst, "extra.txt")); !os.IsNotExist(err) {
+		t.Fatalf("extra.txt still exists or stat error: %v", err)
+	}
+
+	var trashFiles []string
+	_ = filepath.WalkDir(filepath.Join(root, "_syncter-trash"), func(path string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			trashFiles = append(trashFiles, path)
+		}
+		return nil
+	})
+	if len(trashFiles) < 2 {
+		t.Fatalf("trash files = %v; want at least changed.txt and extra.txt", trashFiles)
+	}
+}
+
+func TestRcloneSyncRunnerCopyNeverOverwrites(t *testing.T) {
+	root := t.TempDir()
+	src := filepath.Join(root, "src")
+	dst := filepath.Join(root, "dst")
+	for _, dir := range []string{src, dst} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", dir, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(src, "changed.txt"), []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, "new.txt"), []byte("new file"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dst, "changed.txt"), []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	req := &syncStartRequest{
+		RunID:        "copy-no-overwrite",
+		Mode:         syncModeCopy,
+		Sources:      []syncEndpoint{{Path: src}},
+		Destinations: []syncEndpoint{{Path: dst}},
+	}
+	if err := (&rcloneSyncRunner{}).Run(context.Background(), req, syncTestReporter{}); err != nil {
+		t.Fatalf("run copy: %v", err)
+	}
+
+	got, err := os.ReadFile(filepath.Join(dst, "changed.txt"))
+	if err != nil || string(got) != "old" {
+		t.Fatalf("changed.txt = %q, %v; want old (never overwrite)", got, err)
+	}
+	if got, err := os.ReadFile(filepath.Join(dst, "new.txt")); err != nil || string(got) != "new file" {
+		t.Fatalf("new.txt = %q, %v; want new file", got, err)
 	}
 }

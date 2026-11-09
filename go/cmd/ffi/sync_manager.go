@@ -134,6 +134,9 @@ type syncStartRequest struct {
 	// ConflictSuffix is accepted for forward compatibility. Copy and mirror
 	// do not have conflict resolution yet, so it is currently unused.
 	ConflictSuffix string `json:"conflictSuffix"`
+	// TrashPath enables rclone's --backup-dir for overwritten/deleted files.
+	// It is a path on the destination remote (or a local directory path).
+	TrashPath string `json:"trashPath"`
 }
 
 type syncPollData struct {
@@ -678,10 +681,11 @@ func checkMaxDeleteGuard(plannedDeletes, maxDelete int64) error {
 type rcloneSyncRunner struct{}
 
 type syncPairPlan struct {
-	source   syncEndpoint
-	destPath string
-	srcFs    fs.Fs
-	dstFs    fs.Fs
+	source     syncEndpoint
+	destPath   string
+	destRemote string
+	srcFs      fs.Fs
+	dstFs      fs.Fs
 }
 
 func (r *rcloneSyncRunner) Run(parent context.Context, req *syncStartRequest, reporter syncReporter) error {
@@ -713,6 +717,9 @@ func buildSyncRunContext(parent context.Context, req *syncStartRequest) (context
 	ctx, ci := fs.AddConfig(parent)
 	ci.UseListR = true
 	ci.DryRun = req.DryRun
+	// Copy is additive and must never overwrite an existing destination file
+	// (user decision Q19). Mirror is the only mode allowed to replace/delete.
+	ci.IgnoreExisting = req.Mode == syncModeCopy
 	ci.DeleteMode = fs.DeleteModeAfter
 	ci.MaxDelete = -1
 	ci.MaxDeleteSize = fs.SizeSuffix(-1)
@@ -731,6 +738,17 @@ func buildSyncRunContext(parent context.Context, req *syncStartRequest) (context
 		}
 		if err := parsedFilter.AddRule(rule); err != nil {
 			return nil, newSyncError(syncCodeInvalidFilter, "filter[%d] %q is invalid: %v", i, rule, err)
+		}
+	}
+	if trash := strings.TrimSpace(req.TrashPath); trash != "" {
+		if strings.ContainsAny(trash, "\n\r") {
+			return nil, newSyncError(syncCodeInvalidInput, "trash path must be a single line")
+		}
+		// Keep the backup hierarchy out of the synced tree. This is required
+		// when the trash directory lives under the destination root (for
+		// example, an encrypted crypt remote whose root is the pair root).
+		if err := parsedFilter.AddRule("- /" + strings.Trim(trash, "/") + "/**"); err != nil {
+			return nil, newSyncError(syncCodeInvalidFilter, "trash filter is invalid: %v", err)
 		}
 	}
 	return filter.ReplaceConfig(ctx, parsedFilter), nil
@@ -779,10 +797,11 @@ func (r *rcloneSyncRunner) preflight(ctx context.Context, req *syncStartRequest,
 			}
 
 			plans = append(plans, syncPairPlan{
-				source:   source,
-				destPath: destPath,
-				srcFs:    srcFs,
-				dstFs:    dstFs,
+				source:     source,
+				destPath:   destPath,
+				destRemote: destination.Remote,
+				srcFs:      srcFs,
+				dstFs:      dstFs,
 			})
 			reporter.reportTotals(totalFiles, totalBytes)
 		}
@@ -802,11 +821,23 @@ func (r *rcloneSyncRunner) executePlans(ctx context.Context, req *syncStartReque
 		}
 		reporter.reportPhase(phase)
 
+		planCtx := ctx
+		if strings.TrimSpace(req.TrashPath) != "" {
+			trashDir, trashErr := syncTrashDir(plan.destPath, req.TrashPath, plan.destRemote)
+			if trashErr != nil {
+				return newSyncError(syncCodeInvalidInput, "invalid trash path: %v", trashErr)
+			}
+			var ci *fs.ConfigInfo
+			planCtx, ci = fs.AddConfig(ctx)
+			ci.BackupDir = trashDir
+			ci.Suffix = time.Now().Format(".20060102-150405")
+		}
+
 		var err error
 		if req.Mode == syncModeMirror {
-			err = rclonesync.Sync(ctx, plan.dstFs, plan.srcFs, false)
+			err = rclonesync.Sync(planCtx, plan.dstFs, plan.srcFs, false)
 		} else {
-			err = rclonesync.CopyDir(ctx, plan.dstFs, plan.srcFs, false)
+			err = rclonesync.CopyDir(planCtx, plan.dstFs, plan.srcFs, false)
 		}
 		if err != nil {
 			if ctx.Err() != nil {
@@ -818,6 +849,39 @@ func (r *rcloneSyncRunner) executePlans(ctx context.Context, req *syncStartReque
 	}
 	reporter.reportPhase("finalizing")
 	return nil
+}
+
+// syncTrashDir returns a non-overlapping backup directory for one destination.
+// The trash root is a sibling of the sync root so rclone never treats the
+// backup hierarchy as part of the synced tree.
+func syncTrashDir(destPath, trashPath, destRemote string) (string, error) {
+	trashPath = strings.TrimSpace(trashPath)
+	if trashPath == "" {
+		return "", nil
+	}
+	if strings.Contains(trashPath, "..") {
+		return "", fmt.Errorf("trash path must not contain '..'")
+	}
+	local := strings.TrimSpace(destRemote) == "" || strings.EqualFold(destRemote, "local")
+	cleanDest := strings.TrimSpace(destPath)
+	if local {
+		cleanDest = filepath.Clean(cleanDest)
+		trashRoot := filepath.Clean(filepath.Join(filepath.Dir(cleanDest), trashPath))
+		base := filepath.Base(cleanDest)
+		if base == "." || base == string(filepath.Separator) || base == "" {
+			base = "root"
+		}
+		// rclone resolves --backup-dir as a remote path. Use the explicit
+		// local remote so SameConfig sees the same backend as the destination.
+		return ":local:" + filepath.Join(trashRoot, base), nil
+	}
+	cleanDest = path.Clean(cleanDest)
+	trashRoot := path.Clean(path.Join(path.Dir(cleanDest), trashPath))
+	base := path.Base(cleanDest)
+	if base == "." || base == "/" || base == "" {
+		base = "root"
+	}
+	return strings.TrimSpace(destRemote) + ":" + path.Join(trashRoot, base), nil
 }
 
 // listSyncFiles respects the run's filter and stats contexts. A missing
