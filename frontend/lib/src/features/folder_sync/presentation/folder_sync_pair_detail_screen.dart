@@ -7,6 +7,7 @@ import '../../../core/widgets/quiet_ui.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../application/folder_sync_runner.dart';
 import '../application/folder_sync_scheduler.dart';
+import '../domain/sync_conflict.dart';
 import '../domain/sync_enums.dart';
 import '../domain/sync_pair.dart';
 import '../domain/sync_run.dart';
@@ -200,6 +201,8 @@ class _FolderSyncPairDetailScreenState
           const SizedBox(height: 20),
           if (_lastRun != null) _RunSummary(run: _lastRun!),
           const SizedBox(height: 20),
+          _ConflictsList(pairId: _pair.id),
+          const SizedBox(height: 20),
           Row(
             children: [
               if (running)
@@ -267,6 +270,82 @@ class _FolderSyncPairDetailScreenState
     SyncPairStatus.error => 'Error',
     SyncPairStatus.disabled => 'Disabled',
   };
+}
+
+class _ConflictsList extends ConsumerStatefulWidget {
+  const _ConflictsList({required this.pairId});
+
+  final String pairId;
+
+  @override
+  ConsumerState<_ConflictsList> createState() => _ConflictsListState();
+}
+
+class _ConflictsListState extends ConsumerState<_ConflictsList> {
+  late Future<List<SyncConflict>> _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = ref.read(syncPairServiceProvider).conflicts(widget.pairId);
+  }
+
+  void _reload() {
+    setState(() {
+      _future = ref.read(syncPairServiceProvider).conflicts(widget.pairId);
+    });
+  }
+
+  Future<void> _dismiss(SyncConflict conflict) async {
+    await ref
+        .read(syncPairServiceProvider)
+        .resolveConflict(conflict.id, 'dismissed');
+    _reload();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<List<SyncConflict>>(
+      future: _future,
+      builder: (context, snapshot) {
+        final conflicts = (snapshot.data ?? const <SyncConflict>[])
+            .where((conflict) => conflict.resolution == 'unresolved')
+            .toList(growable: false);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const QuietSectionLabel('Conflicts'),
+            if (conflicts.isEmpty)
+              Text('No unresolved conflicts.', style: context.quietBodySm)
+            else
+              for (final conflict in conflicts)
+                QuietRow(
+                  title: conflict.path,
+                  subtitle:
+                      '${_side(conflict)} · ${conflict.resolution} · '
+                      'resolve in the backend, then dismiss',
+                  trailing: TextButton(
+                    onPressed: () => _dismiss(conflict),
+                    child: const Text('Dismiss'),
+                  ),
+                ),
+          ],
+        );
+      },
+    );
+  }
+
+  String _side(SyncConflict conflict) {
+    try {
+      final decoded = jsonDecode(conflict.localMetaJson);
+      if (decoded is Map && decoded['side'] != null) {
+        return decoded['side'].toString();
+      }
+    } catch (_) {
+      // fall through
+    }
+    return 'unknown side';
+  }
 }
 
 class _Fact extends StatelessWidget {

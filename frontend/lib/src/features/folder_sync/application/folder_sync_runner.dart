@@ -15,6 +15,7 @@ import '../../../core/vault/vault_providers.dart';
 import '../../connections/data/connection_service.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../data/sync_pair_service.dart';
+import '../domain/sync_conflict.dart';
 import '../domain/sync_endpoint.dart';
 import '../domain/sync_enums.dart';
 import '../domain/sync_pair.dart';
@@ -432,6 +433,7 @@ class FolderSyncRunner {
         await _pairs.saveRun(run);
 
         if (status.isTerminal) {
+          await _recordConflicts(pair, runId, data);
           _activeRunIds.remove(pair.id);
           final failedText = (run.errorMessage ?? '').toUpperCase();
           final needsResync = failedText.contains('NEEDS_RESYNC');
@@ -466,6 +468,26 @@ class FolderSyncRunner {
       await _pairs.save(
         pair.copyWith(status: SyncPairStatus.error, lastRunId: runId),
       );
+    }
+  }
+
+  Future<void> _recordConflicts(SyncPair pair, String runId, Map data) async {
+    final raw = data['conflicts'];
+    if (raw is! List) return;
+    for (final entry in raw) {
+      if (entry is! Map) continue;
+      final path = (entry['path'] ?? '').toString().trim();
+      final side = (entry['side'] ?? '').toString().trim();
+      if (path.isEmpty || side.isEmpty) continue;
+      final conflict = SyncConflict(
+        id: '${pair.id}:$side:$path',
+        pairId: pair.id,
+        runId: runId,
+        path: path,
+        localMetaJson: jsonEncode({'side': side}),
+        remoteMetaJson: '{}',
+      );
+      await _pairs.saveConflict(conflict);
     }
   }
 

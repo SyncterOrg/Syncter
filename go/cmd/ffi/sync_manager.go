@@ -153,17 +153,23 @@ type syncStartRequest struct {
 }
 
 type syncPollData struct {
-	RunID       string `json:"runId"`
-	Status      string `json:"status"`
-	Phase       string `json:"phase"`
-	FilesDone   uint64 `json:"filesDone"`
-	TotalFiles  uint64 `json:"totalFiles"`
-	BytesDone   uint64 `json:"bytesDone"`
-	TotalBytes  uint64 `json:"totalBytes"`
-	CurrentPath string `json:"currentPath"`
-	Error       string `json:"error"`
-	StartedAt   string `json:"startedAt"`
-	FinishedAt  string `json:"finishedAt"`
+	RunID       string             `json:"runId"`
+	Status      string             `json:"status"`
+	Phase       string             `json:"phase"`
+	FilesDone   uint64             `json:"filesDone"`
+	TotalFiles  uint64             `json:"totalFiles"`
+	BytesDone   uint64             `json:"bytesDone"`
+	TotalBytes  uint64             `json:"totalBytes"`
+	CurrentPath string             `json:"currentPath"`
+	Error       string             `json:"error"`
+	StartedAt   string             `json:"startedAt"`
+	FinishedAt  string             `json:"finishedAt"`
+	Conflicts   []syncConflictInfo `json:"conflicts,omitempty"`
+}
+
+type syncConflictInfo struct {
+	Path string `json:"path"`
+	Side string `json:"side"`
 }
 
 type syncReporter interface {
@@ -171,6 +177,10 @@ type syncReporter interface {
 	reportTotals(files, bytes uint64)
 	reportProgress(files, bytes uint64)
 	reportCurrentPath(path string)
+}
+
+type syncConflictReporter interface {
+	reportConflicts(conflicts []syncConflictInfo)
 }
 
 type syncRunner interface {
@@ -191,6 +201,7 @@ type syncRun struct {
 
 	currentPath string
 	errMsg      string
+	conflicts   []syncConflictInfo
 
 	startedAt  time.Time
 	finishedAt time.Time
@@ -253,6 +264,12 @@ func (r *syncRun) reportCurrentPath(currentPath string) {
 	if r.status == syncStatusRunning {
 		r.currentPath = currentPath
 	}
+}
+
+func (r *syncRun) reportConflicts(conflicts []syncConflictInfo) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.conflicts = append([]syncConflictInfo(nil), conflicts...)
 }
 
 // finish records the terminal state. It is a no-op once a run is finished, so
@@ -322,6 +339,7 @@ func (r *syncRun) snapshot() syncPollData {
 		Error:       r.errMsg,
 		StartedAt:   formatSyncTime(r.startedAt),
 		FinishedAt:  formatSyncTime(r.finishedAt),
+		Conflicts:   append([]syncConflictInfo(nil), r.conflicts...),
 	}
 }
 
@@ -958,7 +976,28 @@ func (r *rcloneSyncRunner) runBisyncPlan(ctx context.Context, req *syncStartRequ
 		}
 		return newSyncError(syncCodeSyncError, "bisync failed: %v", err)
 	}
+
+	suffix := req.ConflictSuffix
+	if strings.TrimSpace(suffix) == "" {
+		suffix = ".syncter-conflict"
+	}
+	conflicts := scanSyncConflicts(ctx, plan.srcFs, "path1", suffix)
+	conflicts = append(conflicts, scanSyncConflicts(ctx, plan.dstFs, "path2", suffix)...)
+	if reporter, ok := reporter.(syncConflictReporter); ok {
+		reporter.reportConflicts(conflicts)
+	}
 	return nil
+}
+
+func scanSyncConflicts(ctx context.Context, f fs.Fs, side, suffix string) []syncConflictInfo {
+	var conflicts []syncConflictInfo
+	_ = operations.ListFn(ctx, f, func(object fs.Object) {
+		name := object.Remote()
+		if strings.Contains(filepath.Base(name), suffix) {
+			conflicts = append(conflicts, syncConflictInfo{Path: name, Side: side})
+		}
+	})
+	return conflicts
 }
 
 func parseBisyncPrefer(raw string, fallback bisync.Prefer) bisync.Prefer {
