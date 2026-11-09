@@ -249,6 +249,12 @@ abstract class _RepositoryTransport {
 
   Future<Map<String, dynamic>> check(String password);
 
+  Future<int> unlockRepository(
+    String password, {
+    bool removeAll = false,
+    bool confirm = false,
+  });
+
   Future<Map<String, dynamic>> copySnapshots(SnapshotCopyRequest request);
 
   Future<List<RepositoryKeyInfo>> listKeys(String password);
@@ -522,6 +528,23 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
     final result = await FFIBridge.check(password);
     _require(result, 'check');
     return _resultDataMap(result);
+  }
+
+  @override
+  Future<int> unlockRepository(
+    String password, {
+    bool removeAll = false,
+    bool confirm = false,
+  }) async {
+    final result = await FFIBridge.unlockRepository(
+      password: password,
+      removeAll: removeAll,
+      confirm: confirm,
+    );
+    _require(result, 'unlockRepository');
+    final data = _resultDataMap(result);
+    final removed = data['removed'];
+    return removed is num ? removed.toInt() : int.tryParse('$removed') ?? 0;
   }
 
   @override
@@ -1013,6 +1036,18 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
     );
     _require(result, 'check');
     return _resultDataMap(result);
+  }
+
+  @override
+  Future<int> unlockRepository(
+    String password, {
+    bool removeAll = false,
+    bool confirm = false,
+  }) async {
+    throw const FfiException(
+      'Repository unlock is not available for embedded local repositories.',
+      code: 'UNSUPPORTED_PLATFORM',
+    );
   }
 
   @override

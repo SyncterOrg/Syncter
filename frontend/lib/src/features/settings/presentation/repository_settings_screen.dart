@@ -132,6 +132,11 @@ class _RepositorySettingsScreenState
           const SizedBox(height: 32),
           const QuietSectionLabel('Maintenance'),
           QuietRow(
+            title: 'Unlock repository',
+            subtitle: 'Remove stale locks, or forcefully remove all locks.',
+            onTap: _unlockRepository,
+          ),
+          QuietRow(
             title: 'Health check',
             subtitle: _isCheckingHealth
                 ? 'Checking…'
@@ -374,6 +379,41 @@ class _RepositorySettingsScreenState
           fallback: 'The health check could not finish. Please try again.',
         );
       });
+    }
+  }
+
+  Future<void> _unlockRepository() async {
+    final settings = await showDialog<_UnlockSettings>(
+      context: context,
+      builder: (_) => const _UnlockDialog(),
+    );
+    if (settings == null || !mounted) return;
+    try {
+      final session = await ref
+          .read(selectedRepositorySessionFacadeProvider)
+          .connectRepository(_repository);
+      final removed = await session.ffiRepository.unlockRepository(
+        session.repository.password,
+        removeAll: settings.removeAll,
+        confirm: settings.removeAll && settings.confirm,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            removed == 0
+                ? 'No locks removed.'
+                : 'Removed $removed lock${removed == 1 ? '' : 's'}.',
+          ),
+        ),
+      );
+    } on Object catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(uiErrorMessage(error, fallback: 'Unlock failed.')),
+        ),
+      );
     }
   }
 
@@ -817,6 +857,77 @@ class _RepositorySettingsScreenState
     } catch (_) {
       // Ignore backend sync failures during local edits.
     }
+  }
+}
+
+class _UnlockSettings {
+  const _UnlockSettings({required this.removeAll, required this.confirm});
+
+  final bool removeAll;
+  final bool confirm;
+}
+
+class _UnlockDialog extends StatefulWidget {
+  const _UnlockDialog();
+
+  @override
+  State<_UnlockDialog> createState() => _UnlockDialogState();
+}
+
+class _UnlockDialogState extends State<_UnlockDialog> {
+  bool _removeAll = false;
+  bool _confirm = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Unlock repository'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text(
+            'Stale locks are left behind by interrupted operations. Removing '
+            'all locks can interrupt another device that is still working.',
+          ),
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Remove all locks'),
+            subtitle: const Text(
+              'Only use when you are sure no backup or prune is running.',
+            ),
+            value: _removeAll,
+            onChanged: (value) => setState(() {
+              _removeAll = value;
+              if (!value) _confirm = false;
+            }),
+          ),
+          if (_removeAll)
+            CheckboxListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              title: const Text(
+                'I understand this can interrupt other devices',
+              ),
+              value: _confirm,
+              onChanged: (value) => setState(() => _confirm = value ?? false),
+            ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _removeAll && !_confirm
+              ? null
+              : () => Navigator.pop(
+                  context,
+                  _UnlockSettings(removeAll: _removeAll, confirm: _confirm),
+                ),
+          child: const Text('Unlock'),
+        ),
+      ],
+    );
   }
 }
 

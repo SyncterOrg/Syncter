@@ -209,6 +209,14 @@ class FFIBridge {
     return _unsupported('repository keys');
   }
 
+  static Future<Map<String, dynamic>> unlockRepository({
+    required String password,
+    bool removeAll = false,
+    bool confirm = false,
+  }) async {
+    return _unsupported('repository unlock');
+  }
+
   static Future<Map<String, dynamic>> copySnapshots({
     required String sourceRemote,
     required String sourcePath,

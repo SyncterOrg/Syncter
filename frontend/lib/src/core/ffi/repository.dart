@@ -688,6 +688,15 @@ class FFIRepository {
     );
   }
 
+  Future<int> unlockRepository(
+    String password, {
+    bool removeAll = false,
+    bool confirm = false,
+  }) async {
+    return _requireConnectedTransport('unlockRepository')
+        .unlockRepository(password, removeAll: removeAll, confirm: confirm);
+  }
+
   Future<Map<String, dynamic>> copySnapshots(
     SnapshotCopyRequest request,
   ) async {

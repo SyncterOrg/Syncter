@@ -1199,6 +1199,18 @@ class FFIBridge {
     });
   }
 
+  static Future<Map<String, dynamic>> unlockRepository({
+    required String password,
+    bool removeAll = false,
+    bool confirm = false,
+  }) {
+    return _callJsonFunctionAsync('ResticUnlock', {
+      'password': password,
+      'remove_all': removeAll,
+      'confirm': confirm,
+    });
+  }
+
   static Future<Map<String, dynamic>> copySnapshots({
     required String sourceRemote,
     required String sourcePath,
