@@ -115,10 +115,11 @@ class RepositoryDetailScreen extends ConsumerWidget {
                     ];
                   }
 
-                  final groups = SnapshotGroup.groupSnapshots(snapshots);
                   return [
-                    for (final group in groups)
-                      _SnapshotGroupRow(repository: repository, group: group),
+                    _SnapshotExplorer(
+                      repository: repository,
+                      snapshots: snapshots,
+                    ),
                     const _ListEndHairline(),
                   ];
                 },
@@ -279,6 +280,156 @@ class _SnapshotToolbar extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+class _SnapshotExplorer extends StatefulWidget {
+  const _SnapshotExplorer({required this.repository, required this.snapshots});
+
+  final RepositoryConfig repository;
+  final List<SnapshotSummary> snapshots;
+
+  @override
+  State<_SnapshotExplorer> createState() => _SnapshotExplorerState();
+}
+
+class _SnapshotExplorerState extends State<_SnapshotExplorer> {
+  final _query = TextEditingController();
+  String _host = '';
+  String _tag = '';
+  SnapshotGroupBy _groupBy = SnapshotGroupBy.hostPath;
+
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hosts =
+        widget.snapshots
+            .map((snapshot) => snapshot.hostname)
+            .where((host) => host.trim().isNotEmpty)
+            .toSet()
+            .toList()
+          ..sort();
+    final tags =
+        widget.snapshots
+            .expand((snapshot) => snapshot.tags)
+            .where((tag) => tag.trim().isNotEmpty)
+            .toSet()
+            .toList()
+          ..sort();
+
+    final filtered = SnapshotGroup.filterSnapshots(
+      widget.snapshots,
+      query: _query.text,
+      host: _host,
+      tag: _tag,
+    );
+    final groups = SnapshotGroup.groupSnapshots(filtered, groupBy: _groupBy);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TextField(
+          controller: _query,
+          onChanged: (_) => setState(() {}),
+          decoration: const InputDecoration(
+            isDense: true,
+            prefixIcon: Icon(Icons.search_rounded, size: 18),
+            hintText: 'Filter path, host or tag',
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 14,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            _FilterDropdown<String>(
+              value: _host,
+              values: ['', ...hosts],
+              label: 'Host',
+              display: (value) => value.isEmpty ? 'All hosts' : value,
+              onChanged: (value) => setState(() => _host = value),
+            ),
+            _FilterDropdown<String>(
+              value: _tag,
+              values: ['', ...tags],
+              label: 'Tag',
+              display: (value) => value.isEmpty ? 'All tags' : value,
+              onChanged: (value) => setState(() => _tag = value),
+            ),
+            _FilterDropdown<SnapshotGroupBy>(
+              value: _groupBy,
+              values: SnapshotGroupBy.values,
+              label: 'Group',
+              display: (value) => switch (value) {
+                SnapshotGroupBy.hostPath => 'Host + path',
+                SnapshotGroupBy.host => 'Host',
+                SnapshotGroupBy.tag => 'Tag',
+                SnapshotGroupBy.none => 'Individual',
+              },
+              onChanged: (value) => setState(() => _groupBy = value),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        if (groups.isEmpty)
+          const QuietEmptyState(
+            title: 'No matching versions',
+            body: 'Clear the filters to see all backup versions.',
+          )
+        else
+          for (final group in groups)
+            _SnapshotGroupRow(repository: widget.repository, group: group),
+      ],
+    );
+  }
+}
+
+class _FilterDropdown<T> extends StatelessWidget {
+  const _FilterDropdown({
+    required this.value,
+    required this.values,
+    required this.label,
+    required this.display,
+    required this.onChanged,
+  });
+
+  final T value;
+  final List<T> values;
+  final String label;
+  final String Function(T) display;
+  final ValueChanged<T> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('$label:', style: context.quietHint),
+        const SizedBox(width: 4),
+        DropdownButtonHideUnderline(
+          child: DropdownButton<T>(
+            value: value,
+            isDense: true,
+            items: [
+              for (final item in values)
+                DropdownMenuItem<T>(
+                  value: item,
+                  child: Text(display(item), style: context.quietBodySm),
+                ),
+            ],
+            onChanged: (next) {
+              if (next != null) onChanged(next);
+            },
+          ),
+        ),
+      ],
     );
   }
 }
