@@ -43,6 +43,7 @@ class FolderSyncMetadataSyncService {
   final RepositoryConfigService _repositories;
 
   Future<FolderSyncMetadataSyncResult> sync() async {
+    await _pairs.pruneTombstones();
     SyncDocumentSnapshot remote;
     try {
       remote = await _syncClient.getSyncDocument(folderSyncMetadataKind);

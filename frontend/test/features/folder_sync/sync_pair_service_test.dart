@@ -248,6 +248,23 @@ void main() {
     final after = await service.tombstones();
     expect(after.map((tombstone) => tombstone.id), isNot(contains(pair.id)));
   });
+
+  test('pruneTombstones removes only old deletions', () async {
+    final pair = _pair(id: 'pair-old-tombstone');
+    await service.save(pair);
+    await service.delete(pair.id);
+
+    final old = DateTime.now()
+        .subtract(const Duration(days: 120))
+        .millisecondsSinceEpoch;
+    await (database.update(database.syncPairTombstones)
+          ..where((table) => table.id.equals(pair.id)))
+        .write(SyncPairTombstonesCompanion(deletedAt: drift.Value(old)));
+
+    final removed = await service.pruneTombstones();
+    expect(removed, 1);
+    expect(await service.tombstones(), isEmpty);
+  });
 }
 
 SyncPair _pair({

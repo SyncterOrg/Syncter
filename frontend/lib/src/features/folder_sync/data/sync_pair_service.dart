@@ -111,6 +111,16 @@ class SyncPairService {
     });
   }
 
+  /// Removes tombstones older than [olderThan]. Returns the number deleted.
+  Future<int> pruneTombstones({
+    Duration olderThan = const Duration(days: 90),
+  }) async {
+    final cutoff = DateTime.now().subtract(olderThan).millisecondsSinceEpoch;
+    return (_database.delete(
+      _database.syncPairTombstones,
+    )..where((table) => table.deletedAt.isSmallerThanValue(cutoff))).go();
+  }
+
   Future<List<SyncPairTombstone>> tombstones() async {
     final rows = await _database.select(_database.syncPairTombstones).get();
     return [
