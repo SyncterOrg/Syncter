@@ -1,0 +1,250 @@
+import 'package:riverpod_annotation/riverpod_annotation.dart';
+
+import '../../auth/data/sync_client_service.dart';
+import '../../connections/data/connection_service.dart';
+import '../../connections/domain/connection.dart';
+import '../../dashboard/data/repository_config_service.dart';
+import '../../dashboard/domain/repository_config.dart';
+import '../domain/sync_endpoint.dart';
+import '../domain/sync_pair.dart';
+import 'sync_pair_service.dart';
+
+part 'folder_sync_metadata_sync_service.g.dart';
+
+const folderSyncMetadataKind = 'folder_sync_pairs';
+
+class FolderSyncMetadataSyncResult {
+  const FolderSyncMetadataSyncResult({
+    this.imported = 0,
+    this.skipped = 0,
+    this.pushed = false,
+    this.cloudUnavailable = false,
+  });
+
+  final int imported;
+  final int skipped;
+  final bool pushed;
+  final bool cloudUnavailable;
+}
+
+/// Syncs pair definitions and endpoint mappings, never file bytes or
+/// credentials. Endpoints are remapped to local repository/connection IDs.
+class FolderSyncMetadataSyncService {
+  FolderSyncMetadataSyncService(
+    this._syncClient,
+    this._pairs,
+    this._connections,
+    this._repositories,
+  );
+
+  final SyncClientService _syncClient;
+  final SyncPairService _pairs;
+  final ConnectionService _connections;
+  final RepositoryConfigService _repositories;
+
+  Future<FolderSyncMetadataSyncResult> sync() async {
+    SyncDocumentSnapshot remote;
+    try {
+      remote = await _syncClient.getSyncDocument(folderSyncMetadataKind);
+    } on Object {
+      return const FolderSyncMetadataSyncResult(cloudUnavailable: true);
+    }
+
+    final localRepositories = await _repositories.getRepositories();
+    final localConnections = await _connections.getAllConnections();
+    final payload = remote.payload;
+    final remoteRepositories = _mapList(payload?['repositories']);
+    final remoteConnections = _mapList(payload?['connections']);
+    var imported = 0;
+    var skipped = 0;
+
+    for (final rawPair in _list(payload?['pairs'])) {
+      if (rawPair is! Map) continue;
+      final pair = SyncPair.fromJson(Map<String, dynamic>.from(rawPair));
+      final descriptor = _repositoryDescriptor(
+        remoteRepositories,
+        pair.repositoryId,
+      );
+      final repository = _matchRepository(
+        localRepositories,
+        descriptor,
+        pair.repositoryId,
+      );
+      if (repository == null) {
+        skipped++;
+        continue;
+      }
+
+      List<SyncEndpoint>? remap(List<SyncEndpoint> endpoints) {
+        final result = <SyncEndpoint>[];
+        for (final endpoint in endpoints) {
+          if (endpoint.kind != 'remote') {
+            result.add(endpoint);
+            continue;
+          }
+          final mapped = _matchConnection(
+            localConnections,
+            remoteConnections,
+            endpoint,
+          );
+          if (mapped == null) return null;
+          result.add(
+            endpoint.copyWith(connectionId: mapped.id, remoteName: mapped.id),
+          );
+        }
+        return result;
+      }
+
+      final sources = remap(pair.sources);
+      final destinations = remap(pair.destinations);
+      if (sources == null || destinations == null) {
+        skipped++;
+        continue;
+      }
+
+      final local = await _pairs.get(pair.id);
+      if (local != null && !pair.updatedAt.isAfter(local.updatedAt)) {
+        skipped++;
+        continue;
+      }
+      await _pairs.save(
+        pair.copyWith(
+          repositoryId: repository.id,
+          sources: sources,
+          destinations: destinations,
+        ),
+      );
+      imported++;
+    }
+
+    final allPairs = await _pairs.all();
+    final envelope = <String, dynamic>{
+      'schema': 1,
+      'repositories': [
+        for (final repository in localRepositories)
+          {
+            'id': repository.id,
+            'name': repository.name,
+            'remoteName': repository.remoteName,
+            'path': repository.path,
+            'type': repository.type,
+          },
+      ],
+      'connections': [
+        for (final connection in localConnections)
+          {
+            'id': connection.id,
+            'provider': connection.provider,
+            'displayName': connection.displayName,
+          },
+      ],
+      'pairs': [for (final pair in allPairs) pair.toJson()],
+    };
+
+    try {
+      await _syncClient.putSyncDocument(
+        kind: folderSyncMetadataKind,
+        payload: envelope,
+        baseVersion: remote.exists ? remote.version : null,
+      );
+    } on SyncDocumentConflictException {
+      return FolderSyncMetadataSyncResult(
+        imported: imported,
+        skipped: skipped,
+        cloudUnavailable: true,
+      );
+    } on Object {
+      return FolderSyncMetadataSyncResult(
+        imported: imported,
+        skipped: skipped,
+        cloudUnavailable: true,
+      );
+    }
+
+    return FolderSyncMetadataSyncResult(
+      imported: imported,
+      skipped: skipped,
+      pushed: true,
+    );
+  }
+
+  List<Object?> _list(Object? value) => value is List ? value : const [];
+
+  List<Map<String, dynamic>> _mapList(Object? value) => [
+    for (final entry in _list(value))
+      if (entry is Map) Map<String, dynamic>.from(entry),
+  ];
+
+  Map<String, dynamic>? _repositoryDescriptor(
+    List<Map<String, dynamic>> repositories,
+    String id,
+  ) {
+    for (final repository in repositories) {
+      if ((repository['id'] ?? '').toString() == id) return repository;
+    }
+    return null;
+  }
+
+  RepositoryConfig? _matchRepository(
+    List<RepositoryConfig> local,
+    Map<String, dynamic>? descriptor,
+    String remoteId,
+  ) {
+    for (final repository in local) {
+      if (repository.id == remoteId) return repository;
+    }
+    if (descriptor == null) return null;
+    final remoteName = (descriptor['remoteName'] ?? '').toString();
+    final path = (descriptor['path'] ?? '').toString();
+    for (final repository in local) {
+      if (repository.remoteName == remoteName && repository.path == path) {
+        return repository;
+      }
+    }
+    final name = (descriptor['name'] ?? '').toString();
+    for (final repository in local) {
+      if (repository.name == name) return repository;
+    }
+    return null;
+  }
+
+  Connection? _matchConnection(
+    List<Connection> local,
+    List<Map<String, dynamic>> remoteConnections,
+    SyncEndpoint endpoint,
+  ) {
+    final remoteId = endpoint.connectionId ?? endpoint.remoteName;
+    if (remoteId != null && remoteId.isNotEmpty) {
+      for (final connection in local) {
+        if (connection.id == remoteId) return connection;
+      }
+    }
+    Map<String, dynamic>? descriptor;
+    for (final entry in remoteConnections) {
+      if ((entry['id'] ?? '').toString() == remoteId) {
+        descriptor = entry;
+        break;
+      }
+    }
+    if (descriptor == null) return null;
+    final provider = (descriptor['provider'] ?? '').toString();
+    final displayName = (descriptor['displayName'] ?? '').toString();
+    for (final connection in local) {
+      if (connection.provider == provider &&
+          connection.displayName == displayName) {
+        return connection;
+      }
+    }
+    return null;
+  }
+}
+
+@riverpod
+FolderSyncMetadataSyncService folderSyncMetadataSyncService(Ref ref) {
+  return FolderSyncMetadataSyncService(
+    ref.watch(syncClientServiceProvider),
+    ref.watch(syncPairServiceProvider),
+    ref.watch(connectionServiceProvider),
+    ref.watch(repositoryConfigServiceProvider),
+  );
+}

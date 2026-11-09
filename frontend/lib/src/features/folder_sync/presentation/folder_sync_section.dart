@@ -6,6 +6,7 @@ import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/quiet_ui.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../../folder_sync/application/folder_sync_runner.dart';
+import '../data/sync_pair_service.dart';
 import '../domain/sync_endpoint.dart';
 import '../domain/sync_enums.dart';
 import '../domain/sync_pair.dart';

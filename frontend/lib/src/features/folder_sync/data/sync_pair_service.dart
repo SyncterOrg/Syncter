@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:drift/drift.dart' as drift;
+import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../core/database/app_database.dart';
 import '../domain/sync_conflict.dart';
@@ -8,6 +9,8 @@ import '../domain/sync_endpoint.dart';
 import '../domain/sync_enums.dart';
 import '../domain/sync_pair.dart';
 import '../domain/sync_run.dart';
+
+part 'sync_pair_service.g.dart';
 
 /// Persists working-folder sync pairs, runs and conflicts.
 ///
@@ -25,6 +28,15 @@ class SyncPairService {
               ..orderBy([
                 (table) => drift.OrderingTerm(expression: table.createdAt),
               ]))
+            .get();
+    return _mapPairs(rows);
+  }
+
+  Future<List<SyncPair>> all() async {
+    final rows =
+        await (_database.select(_database.syncPairs)..orderBy([
+              (table) => drift.OrderingTerm(expression: table.createdAt),
+            ]))
             .get();
     return _mapPairs(rows);
   }
@@ -384,4 +396,9 @@ class SyncPairService {
   DateTime? _nullableDateTimeFromMs(int? milliseconds) {
     return milliseconds == null ? null : _dateTimeFromMs(milliseconds);
   }
+}
+
+@Riverpod(keepAlive: true)
+SyncPairService syncPairService(Ref ref) {
+  return SyncPairService(ref.watch(appDatabaseProvider));
 }

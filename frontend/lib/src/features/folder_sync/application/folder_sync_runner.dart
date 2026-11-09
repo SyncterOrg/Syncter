@@ -6,7 +6,6 @@ import 'package:path/path.dart' as p;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:uuid/uuid.dart';
 
-import '../../../core/database/app_database.dart';
 import '../../../core/ffi/bridge_platform.dart';
 import '../../../core/vault/vault_service.dart';
 import '../../../core/vault/vault_providers.dart';
@@ -591,11 +590,6 @@ extension on SyncRunStatus {
       this == SyncRunStatus.failed ||
       this == SyncRunStatus.cancelled ||
       this == SyncRunStatus.interrupted;
-}
-
-@Riverpod(keepAlive: true)
-SyncPairService syncPairService(Ref ref) {
-  return SyncPairService(ref.watch(appDatabaseProvider));
 }
 
 @Riverpod(keepAlive: true)
