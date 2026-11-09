@@ -1,0 +1,44 @@
+//go:build !js
+
+package main
+
+import (
+	"C"
+	"context"
+	"encoding/json"
+	"fmt"
+
+	"github.com/restic/restic/pkg/client_adapter"
+)
+
+type repairIndexRequest struct {
+	Password     string `json:"password"`
+	ReadAllPacks bool   `json:"read_all_packs"`
+	Confirm      bool   `json:"confirm"`
+}
+
+//export ResticRepairIndex
+func ResticRepairIndex(inputJSON *C.char) *C.char {
+	if inputJSON == nil {
+		return encodeResponse(false, nil, "request JSON is required", "INVALID_INPUT")
+	}
+	var req repairIndexRequest
+	if err := json.Unmarshal([]byte(C.GoString(inputJSON)), &req); err != nil {
+		return encodeResponse(false, nil, fmt.Sprintf("invalid repair request: %v", err), "INVALID_INPUT")
+	}
+	if !req.Confirm {
+		return encodeResponse(false, nil, "repair requires confirm", "CONFIRM_REQUIRED")
+	}
+
+	ctx := context.Background()
+	repo, err := initRepo(ctx, req.Password)
+	if err != nil {
+		return encodeResticError(err, fmt.Sprintf("Failed to open repository: %v", err), "REPO_OPEN_ERROR")
+	}
+	if err := client_adapter.RepairRepositoryIndex(ctx, repo, req.ReadAllPacks); err != nil {
+		return encodeResticError(err, fmt.Sprintf("Index repair failed: %v", err), "REPAIR_ERROR")
+	}
+	return encodeResponse(true, map[string]interface{}{
+		"read_all_packs": req.ReadAllPacks,
+	}, "", "")
+}

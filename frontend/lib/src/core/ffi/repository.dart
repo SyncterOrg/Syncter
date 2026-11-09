@@ -688,6 +688,15 @@ class FFIRepository {
     );
   }
 
+  Future<void> repairIndex(
+    String password, {
+    bool readAllPacks = false,
+    bool confirm = false,
+  }) async {
+    return _requireConnectedTransport('repairIndex')
+        .repairIndex(password, readAllPacks: readAllPacks, confirm: confirm);
+  }
+
   Future<int> unlockRepository(
     String password, {
     bool removeAll = false,

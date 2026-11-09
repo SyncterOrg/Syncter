@@ -249,6 +249,12 @@ abstract class _RepositoryTransport {
 
   Future<Map<String, dynamic>> check(String password);
 
+  Future<void> repairIndex(
+    String password, {
+    bool readAllPacks = false,
+    bool confirm = false,
+  });
+
   Future<int> unlockRepository(
     String password, {
     bool removeAll = false,
@@ -528,6 +534,20 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
     final result = await FFIBridge.check(password);
     _require(result, 'check');
     return _resultDataMap(result);
+  }
+
+  @override
+  Future<void> repairIndex(
+    String password, {
+    bool readAllPacks = false,
+    bool confirm = false,
+  }) async {
+    final result = await FFIBridge.repairRepositoryIndex(
+      password: password,
+      readAllPacks: readAllPacks,
+      confirm: confirm,
+    );
+    _require(result, 'repairIndex');
   }
 
   @override
@@ -1036,6 +1056,18 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
     );
     _require(result, 'check');
     return _resultDataMap(result);
+  }
+
+  @override
+  Future<void> repairIndex(
+    String password, {
+    bool readAllPacks = false,
+    bool confirm = false,
+  }) async {
+    throw const FfiException(
+      'Index repair is not available for embedded local repositories.',
+      code: 'UNSUPPORTED_PLATFORM',
+    );
   }
 
   @override

@@ -1199,6 +1199,18 @@ class FFIBridge {
     });
   }
 
+  static Future<Map<String, dynamic>> repairRepositoryIndex({
+    required String password,
+    bool readAllPacks = false,
+    bool confirm = false,
+  }) {
+    return _callJsonFunctionAsync('ResticRepairIndex', {
+      'password': password,
+      'read_all_packs': readAllPacks,
+      'confirm': confirm,
+    });
+  }
+
   static Future<Map<String, dynamic>> unlockRepository({
     required String password,
     bool removeAll = false,

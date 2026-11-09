@@ -132,6 +132,11 @@ class _RepositorySettingsScreenState
           const SizedBox(height: 32),
           const QuietSectionLabel('Maintenance'),
           QuietRow(
+            title: 'Repair index',
+            subtitle: 'Rebuild the pack index when it is missing or damaged.',
+            onTap: _repairIndex,
+          ),
+          QuietRow(
             title: 'Unlock repository',
             subtitle: 'Remove stale locks, or forcefully remove all locks.',
             onTap: _unlockRepository,
@@ -379,6 +384,37 @@ class _RepositorySettingsScreenState
           fallback: 'The health check could not finish. Please try again.',
         );
       });
+    }
+  }
+
+  Future<void> _repairIndex() async {
+    final settings = await showDialog<_RepairSettings>(
+      context: context,
+      builder: (_) => const _RepairDialog(),
+    );
+    if (settings == null || !mounted) return;
+    try {
+      final session = await ref
+          .read(selectedRepositorySessionFacadeProvider)
+          .connectRepository(_repository);
+      await session.ffiRepository.repairIndex(
+        session.repository.password,
+        readAllPacks: settings.readAllPacks,
+        confirm: true,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Repository index repaired.')),
+      );
+    } on Object catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            uiErrorMessage(error, fallback: 'Index repair failed.'),
+          ),
+        ),
+      );
     }
   }
 
@@ -857,6 +893,70 @@ class _RepositorySettingsScreenState
     } catch (_) {
       // Ignore backend sync failures during local edits.
     }
+  }
+}
+
+class _RepairSettings {
+  const _RepairSettings({required this.readAllPacks});
+
+  final bool readAllPacks;
+}
+
+class _RepairDialog extends StatefulWidget {
+  const _RepairDialog();
+
+  @override
+  State<_RepairDialog> createState() => _RepairDialogState();
+}
+
+class _RepairDialogState extends State<_RepairDialog> {
+  bool _readAllPacks = false;
+  bool _confirm = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Repair repository index'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text(
+            'Rebuilds the index from pack files. This can take a long time on '
+            'large repositories and should not run during a backup.',
+          ),
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Read all pack files'),
+            subtitle: const Text(
+              'Slower, but recovers packs that are missing from the current index.',
+            ),
+            value: _readAllPacks,
+            onChanged: (value) => setState(() => _readAllPacks = value),
+          ),
+          CheckboxListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('I understand this modifies repository metadata'),
+            value: _confirm,
+            onChanged: (value) => setState(() => _confirm = value ?? false),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _confirm
+              ? () => Navigator.pop(
+                  context,
+                  _RepairSettings(readAllPacks: _readAllPacks),
+                )
+              : null,
+          child: const Text('Repair'),
+        ),
+      ],
+    );
   }
 }
 
