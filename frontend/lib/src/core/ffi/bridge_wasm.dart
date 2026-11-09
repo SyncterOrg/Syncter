@@ -209,6 +209,10 @@ class FFIBridge {
     return _unsupported('repository keys');
   }
 
+  static Future<Map<String, dynamic>> cancelCopy() async {
+    return _unsupported('copy cancellation');
+  }
+
   static Future<Map<String, dynamic>> copyProgress() async {
     return _unsupported('copy progress');
   }

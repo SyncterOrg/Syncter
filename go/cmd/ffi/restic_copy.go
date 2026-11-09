@@ -39,6 +39,8 @@ var copyProgress = struct {
 	Active bool
 	Stats  client_adapter.CopyStats
 }{}
+var copyCancelMu sync.Mutex
+var copyCancel context.CancelFunc
 
 func setCopyProgress(stats client_adapter.CopyStats) {
 	copyProgressMu.Lock()
@@ -80,7 +82,16 @@ func runResticCopy(req *resticCopyRequest) (*resticCopyResponse, error) {
 		copyProgress.Active = false
 		copyProgressMu.Unlock()
 	}()
-	ctx := context.Background()
+	ctx, cancel := context.WithCancel(context.Background())
+	copyCancelMu.Lock()
+	copyCancel = cancel
+	copyCancelMu.Unlock()
+	defer func() {
+		cancel()
+		copyCancelMu.Lock()
+		copyCancel = nil
+		copyCancelMu.Unlock()
+	}()
 	if strings.TrimSpace(req.SourcePath) == "" || strings.TrimSpace(req.DestinationPath) == "" {
 		return nil, fmt.Errorf("source_path and destination_path are required")
 	}
@@ -186,6 +197,18 @@ func runResticCopy(req *resticCopyRequest) (*resticCopyResponse, error) {
 		return nil, err
 	}
 	return &resticCopyResponse{Copied: copied, Skipped: skipped, Stats: stats}, nil
+}
+
+//export ResticCopyCancel
+func ResticCopyCancel() *C.char {
+	copyCancelMu.Lock()
+	cancel := copyCancel
+	copyCancelMu.Unlock()
+	if cancel == nil {
+		return encodeResponse(false, nil, "no copy is running", "NOT_RUNNING")
+	}
+	cancel()
+	return encodeResponse(true, map[string]bool{"cancelled": true}, "", "")
 }
 
 //export ResticCopyProgress

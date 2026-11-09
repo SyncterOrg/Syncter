@@ -561,6 +561,7 @@ class _RepositorySettingsScreenState
         builder: (_) => _CopyProgressDialog(
           copyFuture: copyFuture,
           poll: session.ffiRepository.copyProgress,
+          onCancel: session.ffiRepository.cancelCopy,
         ),
       );
       if (result == null) return;
@@ -1080,10 +1081,15 @@ class _UnlockDialogState extends State<_UnlockDialog> {
 }
 
 class _CopyProgressDialog extends StatefulWidget {
-  const _CopyProgressDialog({required this.copyFuture, required this.poll});
+  const _CopyProgressDialog({
+    required this.copyFuture,
+    required this.poll,
+    required this.onCancel,
+  });
 
   final Future<Map<String, dynamic>> copyFuture;
   final Future<Map<String, dynamic>> Function() poll;
+  final Future<void> Function() onCancel;
 
   @override
   State<_CopyProgressDialog> createState() => _CopyProgressDialogState();
@@ -1093,6 +1099,7 @@ class _CopyProgressDialogState extends State<_CopyProgressDialog> {
   Timer? _timer;
   Map<String, dynamic> _stats = const {};
   String? _error;
+  bool _cancelling = false;
 
   @override
   void initState() {
@@ -1122,6 +1129,15 @@ class _CopyProgressDialogState extends State<_CopyProgressDialog> {
     }
   }
 
+  Future<void> _cancel() async {
+    setState(() => _cancelling = true);
+    try {
+      await widget.onCancel();
+    } on Object catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    }
+  }
+
   @override
   void dispose() {
     _timer?.cancel();
@@ -1147,7 +1163,7 @@ class _CopyProgressDialogState extends State<_CopyProgressDialog> {
             Text('$treeBlobs tree blobs'),
             const SizedBox(height: 12),
             const Text(
-              'This operation cannot be cancelled yet. Keep the app open.',
+              'You can cancel, but the current pack may still finish.',
             ),
           ] else ...[
             Text('Copy failed: $_error'),
@@ -1155,7 +1171,12 @@ class _CopyProgressDialogState extends State<_CopyProgressDialog> {
         ],
       ),
       actions: _error == null
-          ? const []
+          ? [
+              TextButton(
+                onPressed: _cancelling ? null : _cancel,
+                child: Text(_cancelling ? 'Cancelling…' : 'Cancel'),
+              ),
+            ]
           : [
               TextButton(
                 onPressed: () => Navigator.pop(context),
