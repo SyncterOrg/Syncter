@@ -239,8 +239,13 @@ abstract class _RepositoryTransport {
   Future<Map<String, dynamic>> restore(
     String snapshotID,
     String dest,
-    String password,
-  );
+    String password, {
+    String overwrite = 'if-changed',
+    bool dryRun = false,
+    bool delete = false,
+    bool confirmDelete = false,
+    bool sparse = false,
+  });
 
   Future<Map<String, dynamic>> check(String password);
 
@@ -470,9 +475,23 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
   Future<Map<String, dynamic>> restore(
     String snapshotID,
     String dest,
-    String password,
-  ) async {
-    final result = await FFIBridge.restore(snapshotID, dest, password);
+    String password, {
+    String overwrite = 'if-changed',
+    bool dryRun = false,
+    bool delete = false,
+    bool confirmDelete = false,
+    bool sparse = false,
+  }) async {
+    final result = await FFIBridge.restoreAdvanced(
+      snapshotID: snapshotID,
+      dest: dest,
+      password: password,
+      overwrite: overwrite,
+      dryRun: dryRun,
+      delete: delete,
+      confirmDelete: confirmDelete,
+      sparse: sparse,
+    );
     _require(result, 'restore');
     return _resultDataMap(result);
   }
@@ -858,8 +877,23 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
   Future<Map<String, dynamic>> restore(
     String snapshotID,
     String dest,
-    String password,
-  ) async {
+    String password, {
+    String overwrite = 'if-changed',
+    bool dryRun = false,
+    bool delete = false,
+    bool confirmDelete = false,
+    bool sparse = false,
+  }) async {
+    if (overwrite != 'if-changed' ||
+        dryRun ||
+        delete ||
+        confirmDelete ||
+        sparse) {
+      throw const FfiException(
+        'Advanced restore options are not available for embedded local repositories.',
+        code: 'UNSUPPORTED_PLATFORM',
+      );
+    }
     final result = await _invoke(
       'restore',
       payload: _payloadWithPath({

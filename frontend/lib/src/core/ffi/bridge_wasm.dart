@@ -140,6 +140,19 @@ class FFIBridge {
     return _unsupported('restores');
   }
 
+  static Future<Map<String, dynamic>> restoreAdvanced({
+    required String snapshotID,
+    required String dest,
+    required String password,
+    String overwrite = 'if-changed',
+    bool dryRun = false,
+    bool delete = false,
+    bool confirmDelete = false,
+    bool sparse = false,
+  }) async {
+    return _unsupported('advanced restores');
+  }
+
   static Future<Map<String, dynamic>> check(String password) {
     return _invoke('check', {'password': password});
   }

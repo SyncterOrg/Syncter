@@ -138,6 +138,9 @@ typedef RcloneRestore = Pointer<Utf8> Function(
   Pointer<Utf8> password,
 );
 
+typedef RcloneRestoreAdvancedFunc = Pointer<Utf8> Function(Pointer<Utf8> input);
+typedef RcloneRestoreAdvanced = Pointer<Utf8> Function(Pointer<Utf8> input);
+
 typedef RcloneInitFunc = Pointer<Utf8> Function(
   Pointer<Utf8> remote,
   Pointer<Utf8> path,
@@ -299,6 +302,21 @@ Map<String, dynamic> _runRestoreInBackground(Map<String, String> args) {
     malloc.free(idPtr);
     malloc.free(destPtr);
     malloc.free(pwdPtr);
+  }
+}
+
+Map<String, dynamic> _runRestoreAdvancedInBackground(String inputJson) {
+  final lib = loadLibrary();
+  final restore = lib
+      .lookup<NativeFunction<RcloneRestoreAdvancedFunc>>(
+        'RcloneRestoreAdvanced',
+      )
+      .asFunction<RcloneRestoreAdvanced>();
+  final inputPtr = inputJson.toNativeUtf8();
+  try {
+    return _decodeJsonResponse(restore(inputPtr));
+  } finally {
+    malloc.free(inputPtr);
   }
 }
 
@@ -964,6 +982,49 @@ class FFIBridge {
       return result;
     } catch (e, st) {
       _ffiLogError('RcloneRestore', e, st, stopwatch);
+      rethrow;
+    }
+  }
+
+  static Future<Map<String, dynamic>> restoreAdvanced({
+    required String snapshotID,
+    required String dest,
+    required String password,
+    String overwrite = 'if-changed',
+    bool dryRun = false,
+    bool delete = false,
+    bool confirmDelete = false,
+    bool sparse = false,
+  }) async {
+    final stopwatch = Stopwatch()..start();
+    _ffiLogCall('RcloneRestoreAdvanced', {
+      'snapshotID': snapshotID,
+      'dest': dest,
+      'overwrite': overwrite,
+      'dry_run': dryRun,
+      'delete': delete,
+      'sparse': sparse,
+      'password': '***',
+    });
+    final requestJson = jsonEncode({
+      'snapshot_id': snapshotID,
+      'destination': dest,
+      'password': password,
+      'overwrite': overwrite,
+      'dry_run': dryRun,
+      'delete': delete,
+      'confirm_delete': confirmDelete,
+      'sparse': sparse,
+    });
+    try {
+      final result = await compute(
+        _runRestoreAdvancedInBackground,
+        requestJson,
+      );
+      _ffiLogResult('RcloneRestoreAdvanced', result, stopwatch);
+      return result;
+    } catch (e, st) {
+      _ffiLogError('RcloneRestoreAdvanced', e, st, stopwatch);
       rethrow;
     }
   }

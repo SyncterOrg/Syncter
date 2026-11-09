@@ -41,8 +41,13 @@ class RestoreController extends _$RestoreController {
   Future<void> performRestore(
     String snapshotID,
     String destPath,
-    String password,
-  ) async {
+    String password, {
+    String overwrite = 'if-changed',
+    bool dryRun = false,
+    bool delete = false,
+    bool confirmDelete = false,
+    bool sparse = false,
+  }) async {
     state = const AsyncLoading();
     state = await AsyncValue.guard(() async {
       final session = await ref
@@ -51,7 +56,16 @@ class RestoreController extends _$RestoreController {
             missingRepositoryMessage:
                 'No repository configured. Please select a repository first.',
           );
-      await session.ffiRepository.restore(snapshotID, destPath, password);
+      await session.ffiRepository.restore(
+        snapshotID,
+        destPath,
+        password,
+        overwrite: overwrite,
+        dryRun: dryRun,
+        delete: delete,
+        confirmDelete: confirmDelete,
+        sparse: sparse,
+      );
     });
   }
 

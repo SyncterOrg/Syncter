@@ -40,6 +40,10 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
   String? _selectedSnapshotId;
   SnapshotSummary? _selectedSnapshot;
   bool _obscurePassword = true;
+  String _overwrite = 'if-changed';
+  bool _dryRun = false;
+  bool _deleteNotInVersion = false;
+  bool _sparse = false;
   bool _repositoryResolved = false;
   RepositoryConfig? _resolvedRepository;
   String? _browserRestoreDirectoryToken;
@@ -60,6 +64,9 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
   bool get _usesDirectRestoreMode => _restoreUi.supportsDirectBrowserRestore;
 
   bool get _usesNativeZipExportMode => _restoreUi.supportsNativeZipExport;
+
+  bool get _usesNativeRestore =>
+      !_usesBrowserDownloadMode && !_usesDirectRestoreMode;
 
   bool get _hasOperationFailure =>
       _operationError != null || _operationErrorMessage != null;
@@ -630,6 +637,11 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
             snapshot.id,
             confirmation.destinationPath,
             _passwordController.text,
+            overwrite: _overwrite,
+            dryRun: _dryRun,
+            delete: _deleteNotInVersion,
+            confirmDelete: _deleteNotInVersion,
+            sparse: _sparse,
           );
       final restoreState = ref.read(restoreControllerProvider);
       if (restoreState.hasError) {
@@ -644,7 +656,9 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Restore completed to ${confirmation.destinationPath}.',
+            _dryRun
+                ? 'Dry run completed. No files were written.'
+                : 'Restore completed to ${confirmation.destinationPath}.',
           ),
         ),
       );
@@ -989,6 +1003,68 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
     );
   }
 
+  Widget _buildRestoreOptions(bool isLoading) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const QuietSectionLabel('Restore options'),
+        DropdownButtonFormField<String>(
+          initialValue: _overwrite,
+          decoration: const InputDecoration(
+            labelText: 'If a file already exists',
+          ),
+          items: const [
+            DropdownMenuItem(
+              value: 'if-changed',
+              child: Text('Overwrite if changed'),
+            ),
+            DropdownMenuItem(
+              value: 'if-newer',
+              child: Text('Overwrite if newer'),
+            ),
+            DropdownMenuItem(value: 'always', child: Text('Always overwrite')),
+            DropdownMenuItem(value: 'never', child: Text('Never overwrite')),
+          ],
+          onChanged: isLoading
+              ? null
+              : (value) {
+                  if (value != null) setState(() => _overwrite = value);
+                },
+        ),
+        SwitchListTile.adaptive(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Dry run'),
+          subtitle: const Text(
+            'Report what would change without writing files.',
+          ),
+          value: _dryRun,
+          onChanged: isLoading
+              ? null
+              : (value) => setState(() => _dryRun = value),
+        ),
+        SwitchListTile.adaptive(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Preserve sparse files'),
+          value: _sparse,
+          onChanged: isLoading
+              ? null
+              : (value) => setState(() => _sparse = value),
+        ),
+        SwitchListTile.adaptive(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Delete files not in this version'),
+          subtitle: const Text(
+            'Only use inside a dedicated restore folder. This cannot be undone.',
+          ),
+          value: _deleteNotInVersion,
+          onChanged: isLoading
+              ? null
+              : (value) => setState(() => _deleteNotInVersion = value),
+        ),
+      ],
+    );
+  }
+
   Widget _buildPasswordField(bool isLoading) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1082,6 +1158,10 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
             if (!downloadOnly) ...[
               const SizedBox(height: 24),
               _buildDestinationSection(isLoading, archiveName),
+            ],
+            if (_usesNativeRestore) ...[
+              const SizedBox(height: 24),
+              _buildRestoreOptions(isLoading),
             ],
             const SizedBox(height: 24),
             _buildPasswordField(isLoading),

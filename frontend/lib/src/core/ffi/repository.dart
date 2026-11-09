@@ -540,9 +540,8 @@ class FFIRepository {
     late final Future<void> future;
     future =
         (() async {
-          await _requireConnectedTransport(
-            'prepareRepository',
-          ).prepareRepository(password);
+          await _requireConnectedTransport('prepareRepository')
+              .prepareRepository(password);
         })().whenComplete(() {
           if (identical(_prepareFuture, future)) {
             _prepareFuture = null;
@@ -564,18 +563,16 @@ class FFIRepository {
       _repoLog('getSnapshotSummariesBatch empty elapsed=0ms');
       return const [];
     }
-    return _requireConnectedTransport(
-      'getSnapshotSummariesBatch',
-    ).getSnapshotSummariesBatch(normalizedIds, password);
+    return _requireConnectedTransport('getSnapshotSummariesBatch')
+        .getSnapshotSummariesBatch(normalizedIds, password);
   }
 
   Future<Map<String, dynamic>> getSnapshot(
     String snapshotID,
     String password,
   ) async {
-    return _requireConnectedTransport(
-      'getSnapshot',
-    ).getSnapshot(snapshotID, password);
+    return _requireConnectedTransport('getSnapshot')
+        .getSnapshot(snapshotID, password);
   }
 
   Future<BrowserUploadSession> stageBrowserUploadSession(
@@ -617,11 +614,23 @@ class FFIRepository {
   Future<Map<String, dynamic>> restore(
     String snapshotID,
     String dest,
-    String password,
-  ) async {
-    return _requireConnectedTransport(
-      'restore',
-    ).restore(snapshotID, dest, password);
+    String password, {
+    String overwrite = 'if-changed',
+    bool dryRun = false,
+    bool delete = false,
+    bool confirmDelete = false,
+    bool sparse = false,
+  }) async {
+    return _requireConnectedTransport('restore').restore(
+      snapshotID,
+      dest,
+      password,
+      overwrite: overwrite,
+      dryRun: dryRun,
+      delete: delete,
+      confirmDelete: confirmDelete,
+      sparse: sparse,
+    );
   }
 
   Future<Map<String, dynamic>> check(String password) async {
@@ -665,9 +674,8 @@ class FFIRepository {
     String browseDir,
     String password,
   ) async {
-    return _requireConnectedTransport(
-      'listDir',
-    ).listDir(snapshotID, browseDir, password);
+    return _requireConnectedTransport('listDir')
+        .listDir(snapshotID, browseDir, password);
   }
 
   /// Extracts [filePath] from [snapshotID] to a temp location and returns the
@@ -677,9 +685,8 @@ class FFIRepository {
     String filePath,
     String password,
   ) async {
-    return _requireConnectedTransport(
-      'extractFile',
-    ).extractFile(snapshotID, filePath, password);
+    return _requireConnectedTransport('extractFile')
+        .extractFile(snapshotID, filePath, password);
   }
 
   // ========================================================================
@@ -705,9 +712,8 @@ class FFIRepository {
     required List<String> snapshotIds,
     required String password,
   }) async {
-    return _requireConnectedTransport(
-      'forgetSnapshots',
-    ).forgetSnapshots(snapshotIds: snapshotIds, password: password);
+    return _requireConnectedTransport('forgetSnapshots')
+        .forgetSnapshots(snapshotIds: snapshotIds, password: password);
   }
 
   /// Forget snapshots according to a retention policy.
@@ -747,21 +753,19 @@ class FFIRepository {
     required String password,
     String? parentTreeId,
   }) async {
-    return _requireConnectedTransport(
-      'extractFileWithProgress',
-    ).extractFileWithProgress(
-      snapshotId: snapshotId,
-      filePath: filePath,
-      password: password,
-      parentTreeId: parentTreeId,
-    );
+    return _requireConnectedTransport('extractFileWithProgress')
+        .extractFileWithProgress(
+          snapshotId: snapshotId,
+          filePath: filePath,
+          password: password,
+          parentTreeId: parentTreeId,
+        );
   }
 
   /// Poll the current extract/restore progress.
   Future<Map<String, dynamic>> getExtractProgress() async {
-    return _requireConnectedTransport(
-      'getExtractProgress',
-    ).getExtractProgress();
+    return _requireConnectedTransport('getExtractProgress')
+        .getExtractProgress();
   }
 
   /// Extract multiple files/folders to a destination path.
@@ -783,9 +787,8 @@ class FFIRepository {
     required String snapshotId,
     required String password,
   }) async {
-    return _requireConnectedTransport(
-      'extractSnapshotArchive',
-    ).extractSnapshotArchive(snapshotId: snapshotId, password: password);
+    return _requireConnectedTransport('extractSnapshotArchive')
+        .extractSnapshotArchive(snapshotId: snapshotId, password: password);
   }
 
   Future<Map<String, dynamic>> restoreSnapshotToDirectory({
@@ -794,14 +797,13 @@ class FFIRepository {
     required String directoryHandleToken,
     String? destPath,
   }) async {
-    return _requireConnectedTransport(
-      'restoreSnapshotToDirectory',
-    ).restoreSnapshotToDirectory(
-      snapshotId: snapshotId,
-      password: password,
-      directoryHandleToken: directoryHandleToken,
-      destPath: destPath,
-    );
+    return _requireConnectedTransport('restoreSnapshotToDirectory')
+        .restoreSnapshotToDirectory(
+          snapshotId: snapshotId,
+          password: password,
+          directoryHandleToken: directoryHandleToken,
+          destPath: destPath,
+        );
   }
 
   Future<Map<String, dynamic>> exportSnapshotArchive({
@@ -809,13 +811,12 @@ class FFIRepository {
     required String password,
     required String outputPath,
   }) async {
-    return _requireConnectedTransport(
-      'exportSnapshotArchive',
-    ).exportSnapshotArchive(
-      snapshotId: snapshotId,
-      password: password,
-      outputPath: outputPath,
-    );
+    return _requireConnectedTransport('exportSnapshotArchive')
+        .exportSnapshotArchive(
+          snapshotId: snapshotId,
+          password: password,
+          outputPath: outputPath,
+        );
   }
 
   Future<Map<String, dynamic>> getRepoStats(String password) async {
