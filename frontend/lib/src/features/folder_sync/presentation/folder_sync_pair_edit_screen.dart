@@ -271,6 +271,7 @@ class _FolderSyncPairEditScreenState
             items: const [
               DropdownMenuItem(value: SyncMode.copy, child: Text('Copy')),
               DropdownMenuItem(value: SyncMode.mirror, child: Text('Mirror')),
+              DropdownMenuItem(value: SyncMode.move, child: Text('Move')),
             ],
             onChanged: (value) {
               if (value != null) setState(() => _mode = value);

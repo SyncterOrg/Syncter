@@ -107,16 +107,16 @@ class FolderSyncRunner {
         'This sync pair is disabled.',
       );
     }
-    if (pair.mode == SyncMode.move || pair.mode == SyncMode.twoWay) {
-      throw FolderSyncException(
+    if (pair.mode == SyncMode.twoWay) {
+      throw const FolderSyncException(
         'MODE_NOT_READY',
-        '${pair.mode.name} is blocked until its safety features land.',
+        'Two-way is blocked until bisync state and conflict review land.',
       );
     }
-    if (pair.mode == SyncMode.mirror && !pair.trashEnabled) {
+    if (pair.mode != SyncMode.copy && !pair.trashEnabled) {
       throw const FolderSyncException(
         'TRASH_REQUIRED',
-        'Mirror deletes destination extras. Enable trash before running it.',
+        'Mirror/Move can replace destination files. Enable trash before running.',
       );
     }
     if (pair.sources.isEmpty || pair.destinations.isEmpty) {

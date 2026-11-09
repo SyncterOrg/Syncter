@@ -721,3 +721,33 @@ func TestRcloneSyncRunnerCopyNeverOverwrites(t *testing.T) {
 		t.Fatalf("new.txt = %q, %v; want new file", got, err)
 	}
 }
+
+func TestRcloneSyncRunnerMoveDeletesSourceAfterCopy(t *testing.T) {
+	root := t.TempDir()
+	src := filepath.Join(root, "src")
+	dst := filepath.Join(root, "dst")
+	for _, dir := range []string{src, dst} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", dir, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(src, "move.txt"), []byte("payload"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	req := &syncStartRequest{
+		RunID:        "move-1",
+		Mode:         syncModeMove,
+		Sources:      []syncEndpoint{{Path: src}},
+		Destinations: []syncEndpoint{{Path: dst}},
+	}
+	if err := (&rcloneSyncRunner{}).Run(context.Background(), req, syncTestReporter{}); err != nil {
+		t.Fatalf("run move: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(src, "move.txt")); !os.IsNotExist(err) {
+		t.Fatalf("source file still exists or stat error: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(dst, "move.txt")); err != nil || string(got) != "payload" {
+		t.Fatalf("dest move.txt = %q, %v; want payload", got, err)
+	}
+}

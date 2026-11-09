@@ -42,6 +42,7 @@ import (
 const (
 	syncModeCopy   = "copy"
 	syncModeMirror = "mirror"
+	syncModeMove   = "move"
 
 	syncStatusRunning   = "running"
 	syncStatusSuccess   = "success"
@@ -834,9 +835,12 @@ func (r *rcloneSyncRunner) executePlans(ctx context.Context, req *syncStartReque
 		}
 
 		var err error
-		if req.Mode == syncModeMirror {
+		switch req.Mode {
+		case syncModeMirror:
 			err = rclonesync.Sync(planCtx, plan.dstFs, plan.srcFs, false)
-		} else {
+		case syncModeMove:
+			err = rclonesync.MoveDir(planCtx, plan.dstFs, plan.srcFs, false, false)
+		default:
 			err = rclonesync.CopyDir(planCtx, plan.dstFs, plan.srcFs, false)
 		}
 		if err != nil {
