@@ -710,6 +710,30 @@ class FFIRepository {
     return _requireConnectedTransport('cancelCopy').cancelCopy();
   }
 
+  Future<Map<String, dynamic>> startWebDav(String password) async {
+    return _requireConnectedTransport('startWebDav').startWebDav(password);
+  }
+
+  Future<void> stopWebDav() async {
+    return _requireConnectedTransport('stopWebDav').stopWebDav();
+  }
+
+  Future<Map<String, dynamic>> repairSnapshots({
+    required String password,
+    List<String> snapshotIds = const [],
+    bool dryRun = true,
+    bool forget = false,
+    bool confirm = false,
+  }) async {
+    return _requireConnectedTransport('repairSnapshots').repairSnapshots(
+      password: password,
+      snapshotIds: snapshotIds,
+      dryRun: dryRun,
+      forget: forget,
+      confirm: confirm,
+    );
+  }
+
   Future<Map<String, dynamic>> copyProgress() async {
     return _requireConnectedTransport('copyProgress').copyProgress();
   }

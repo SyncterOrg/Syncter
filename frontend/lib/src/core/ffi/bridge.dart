@@ -1233,6 +1233,30 @@ class FFIBridge {
     });
   }
 
+  static Future<Map<String, dynamic>> startWebDav(String password) {
+    return _callJsonFunctionAsync('WebDAVStart', {'password': password});
+  }
+
+  static Future<Map<String, dynamic>> stopWebDav() {
+    return _callJsonFunctionAsync('WebDAVStop', const {});
+  }
+
+  static Future<Map<String, dynamic>> repairSnapshots({
+    required String password,
+    List<String> snapshotIds = const [],
+    bool dryRun = true,
+    bool forget = false,
+    bool confirm = false,
+  }) {
+    return _callJsonFunctionAsync('ResticRepairSnapshots', {
+      'password': password,
+      'snapshot_ids': snapshotIds,
+      'dry_run': dryRun,
+      'forget': forget,
+      'confirm': confirm,
+    });
+  }
+
   static Future<Map<String, dynamic>> repairRepositoryIndex({
     required String password,
     bool readAllPacks = false,

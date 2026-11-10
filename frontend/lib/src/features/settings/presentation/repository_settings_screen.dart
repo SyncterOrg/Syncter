@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/ffi/repository.dart';
 import '../../../core/ffi/selected_repository_session.dart';
@@ -132,6 +133,18 @@ class _RepositorySettingsScreenState
           ),
           const SizedBox(height: 32),
           const QuietSectionLabel('Maintenance'),
+          QuietRow(
+            title: 'Browse snapshots over WebDAV',
+            subtitle:
+                'Serve snapshots read-only on localhost for Finder, '
+                'Explorer, or a video player.',
+            onTap: _startWebDav,
+          ),
+          QuietRow(
+            title: 'Repair damaged snapshots',
+            subtitle: 'Remove missing blobs and unreadable directories.',
+            onTap: _repairSnapshots,
+          ),
           QuietRow(
             title: 'Repair index',
             subtitle: 'Rebuild the pack index when it is missing or damaged.',
@@ -422,6 +435,80 @@ class _RepositorySettingsScreenState
           fallback: 'The health check could not finish. Please try again.',
         );
       });
+    }
+  }
+
+  Future<void> _startWebDav() async {
+    try {
+      final session = await ref
+          .read(selectedRepositorySessionFacadeProvider)
+          .connectRepository(_repository);
+      final result = await session.ffiRepository.startWebDav(
+        session.repository.password,
+      );
+      final baseUrl = (result['url'] ?? '').toString();
+      final token = (result['token'] ?? '').toString();
+      if (baseUrl.isEmpty || token.isEmpty) {
+        throw const FormatException('WebDAV server returned no URL.');
+      }
+      final authenticated = '$baseUrl?token=${Uri.encodeQueryComponent(token)}';
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (_) => _WebDavDialog(
+          url: authenticated,
+          onStop: session.ffiRepository.stopWebDav,
+        ),
+      );
+    } on Object catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            uiErrorMessage(error, fallback: 'Could not start WebDAV.'),
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _repairSnapshots() async {
+    final settings = await showDialog<_RepairSnapshotsSettings>(
+      context: context,
+      builder: (_) => const _RepairSnapshotsDialog(),
+    );
+    if (settings == null || !mounted) return;
+    try {
+      final session = await ref
+          .read(selectedRepositorySessionFacadeProvider)
+          .connectRepository(_repository);
+      final result = await session.ffiRepository.repairSnapshots(
+        password: session.repository.password,
+        dryRun: settings.dryRun,
+        forget: settings.forget,
+        confirm: settings.forget,
+      );
+      final results = result['results'];
+      final count = results is List ? results.length : 0;
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            settings.dryRun
+                ? 'Would inspect $count snapshot(s).'
+                : 'Repaired $count snapshot(s).',
+          ),
+        ),
+      );
+    } on Object catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            uiErrorMessage(error, fallback: 'Snapshot repair failed.'),
+          ),
+        ),
+      );
     }
   }
 
@@ -942,6 +1029,144 @@ class _RepositorySettingsScreenState
     } catch (_) {
       // Ignore backend sync failures during local edits.
     }
+  }
+}
+
+class _WebDavDialog extends StatefulWidget {
+  const _WebDavDialog({required this.url, required this.onStop});
+
+  final String url;
+  final Future<void> Function() onStop;
+
+  @override
+  State<_WebDavDialog> createState() => _WebDavDialogState();
+}
+
+class _WebDavDialogState extends State<_WebDavDialog> {
+  bool _stopped = false;
+
+  Future<void> _open() async {
+    await launchUrl(
+      Uri.parse(widget.url),
+      mode: LaunchMode.externalApplication,
+    );
+  }
+
+  Future<void> _stop() async {
+    await widget.onStop();
+    if (mounted) {
+      setState(() => _stopped = true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('WebDAV snapshots'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'The server is bound to localhost with a random token. Anyone with '
+            'this URL can read the snapshots until you stop it.',
+          ),
+          const SizedBox(height: 12),
+          SelectableText(widget.url),
+          if (_stopped) ...[
+            const SizedBox(height: 12),
+            const Text('Server stopped.'),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: _stopped ? null : _stop,
+          child: const Text('Stop server'),
+        ),
+        FilledButton(
+          onPressed: _stopped ? null : _open,
+          child: const Text('Open'),
+        ),
+      ],
+    );
+  }
+}
+
+class _RepairSnapshotsSettings {
+  const _RepairSnapshotsSettings({required this.dryRun, required this.forget});
+
+  final bool dryRun;
+  final bool forget;
+}
+
+class _RepairSnapshotsDialog extends StatefulWidget {
+  const _RepairSnapshotsDialog();
+
+  @override
+  State<_RepairSnapshotsDialog> createState() => _RepairSnapshotsDialogState();
+}
+
+class _RepairSnapshotsDialogState extends State<_RepairSnapshotsDialog> {
+  bool _dryRun = true;
+  bool _forget = false;
+  bool _confirm = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Repair damaged snapshots'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text(
+            'Creates replacement snapshots with missing blobs and unreadable '
+            'directories removed. This can cause data loss. Copy the repository '
+            'first and run a dry run.',
+          ),
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Dry run'),
+            value: _dryRun,
+            onChanged: (value) => setState(() => _dryRun = value),
+          ),
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Remove original damaged snapshots'),
+            subtitle: const Text('Forget originals after saving replacements.'),
+            value: _forget,
+            onChanged: (value) {
+              setState(() {
+                _forget = value;
+                if (!value) _confirm = false;
+              });
+            },
+          ),
+          if (_forget && !_dryRun)
+            CheckboxListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('I understand originals will be removed'),
+              value: _confirm,
+              onChanged: (value) => setState(() => _confirm = value ?? false),
+            ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _forget && !_dryRun && !_confirm
+              ? null
+              : () => Navigator.pop(
+                  context,
+                  _RepairSnapshotsSettings(dryRun: _dryRun, forget: _forget),
+                ),
+          child: Text(_dryRun ? 'Run dry run' : 'Repair'),
+        ),
+      ],
+    );
   }
 }
 

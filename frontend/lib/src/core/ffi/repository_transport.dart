@@ -261,6 +261,18 @@ abstract class _RepositoryTransport {
     bool confirm = false,
   });
 
+  Future<Map<String, dynamic>> startWebDav(String password);
+
+  Future<void> stopWebDav();
+
+  Future<Map<String, dynamic>> repairSnapshots({
+    required String password,
+    List<String> snapshotIds,
+    bool dryRun,
+    bool forget,
+    bool confirm,
+  });
+
   Future<Map<String, dynamic>> copyProgress();
 
   Future<void> cancelCopy();
@@ -580,6 +592,38 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
   Future<void> cancelCopy() async {
     final result = await FFIBridge.cancelCopy();
     _require(result, 'cancelCopy');
+  }
+
+  @override
+  Future<Map<String, dynamic>> startWebDav(String password) async {
+    final result = await FFIBridge.startWebDav(password);
+    _require(result, 'startWebDav');
+    return _resultDataMap(result);
+  }
+
+  @override
+  Future<void> stopWebDav() async {
+    final result = await FFIBridge.stopWebDav();
+    _require(result, 'stopWebDav');
+  }
+
+  @override
+  Future<Map<String, dynamic>> repairSnapshots({
+    required String password,
+    List<String> snapshotIds = const [],
+    bool dryRun = true,
+    bool forget = false,
+    bool confirm = false,
+  }) async {
+    final result = await FFIBridge.repairSnapshots(
+      password: password,
+      snapshotIds: snapshotIds,
+      dryRun: dryRun,
+      forget: forget,
+      confirm: confirm,
+    );
+    _require(result, 'repairSnapshots');
+    return _resultDataMap(result);
   }
 
   @override
@@ -1117,6 +1161,36 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
   Future<void> cancelCopy() async {
     throw const FfiException(
       'Snapshot copy is not available for embedded local repositories.',
+      code: 'UNSUPPORTED_PLATFORM',
+    );
+  }
+
+  @override
+  Future<Map<String, dynamic>> startWebDav(String password) async {
+    throw const FfiException(
+      'WebDAV browsing is not available for embedded local repositories.',
+      code: 'UNSUPPORTED_PLATFORM',
+    );
+  }
+
+  @override
+  Future<void> stopWebDav() async {
+    throw const FfiException(
+      'WebDAV browsing is not available for embedded local repositories.',
+      code: 'UNSUPPORTED_PLATFORM',
+    );
+  }
+
+  @override
+  Future<Map<String, dynamic>> repairSnapshots({
+    required String password,
+    List<String> snapshotIds = const [],
+    bool dryRun = true,
+    bool forget = false,
+    bool confirm = false,
+  }) async {
+    throw const FfiException(
+      'Snapshot repair is not available for embedded local repositories.',
       code: 'UNSUPPORTED_PLATFORM',
     );
   }

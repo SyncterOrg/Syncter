@@ -224,6 +224,24 @@ class FFIBridge {
     return _unsupported('deep repository checks');
   }
 
+  static Future<Map<String, dynamic>> startWebDav(String password) async {
+    return _unsupported('WebDAV browsing');
+  }
+
+  static Future<Map<String, dynamic>> stopWebDav() async {
+    return _unsupported('WebDAV browsing');
+  }
+
+  static Future<Map<String, dynamic>> repairSnapshots({
+    required String password,
+    List<String> snapshotIds = const [],
+    bool dryRun = true,
+    bool forget = false,
+    bool confirm = false,
+  }) async {
+    return _unsupported('snapshot repair');
+  }
+
   static Future<Map<String, dynamic>> repairRepositoryIndex({
     required String password,
     bool readAllPacks = false,
