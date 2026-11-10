@@ -14,6 +14,7 @@ import '../../dashboard/application/repository_browser_controller.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/data/repository_metadata_cache_service.dart';
 import '../../connections/data/connection_service.dart';
+import '../../sharing/presentation/share_file_screen.dart';
 import '../../connections/domain/connection.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../../setup/presentation/setup_screen.dart';
@@ -124,6 +125,15 @@ class _RepositorySettingsScreenState
           const SizedBox(height: 32),
           const QuietSectionLabel('Keys'),
           _buildKeysSection(),
+          const SizedBox(height: 32),
+          const QuietSectionLabel('Sharing'),
+          QuietRow(
+            title: 'Share a file',
+            subtitle: 'Encrypt a file and upload it to the share relay.',
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const ShareFileScreen()),
+            ),
+          ),
           const SizedBox(height: 32),
           const QuietSectionLabel('Copy'),
           QuietRow(
