@@ -6,8 +6,10 @@ import 'package:window_manager/window_manager.dart';
 import 'src/app.dart';
 import 'src/core/observers/riverpod_observer.dart';
 import 'src/core/vault/vault_providers.dart';
+import 'src/core/vault/background_vault_store.dart';
 import 'src/core/vault/vault_service.dart';
 import 'src/core/vault/vault_store_platform.dart';
+import 'src/features/folder_sync/application/folder_sync_background.dart';
 
 /// Whether the app is running on a native desktop platform.
 ///
@@ -49,8 +51,13 @@ Future<void> main() async {
     });
   }
 
+  await initializeFolderSyncBackground();
+
   final store = await openVaultStore();
-  final vault = VaultService(store: store);
+  final vault = VaultService(
+    store: store,
+    backgroundStore: BackgroundVaultStore(),
+  );
   await vault.init();
 
   runApp(

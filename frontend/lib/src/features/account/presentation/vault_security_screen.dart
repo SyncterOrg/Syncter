@@ -33,12 +33,41 @@ class _VaultSecurityScreenState extends ConsumerState<VaultSecurityScreen> {
   bool _changingPassword = false;
   bool _recoveryBusy = false;
   bool _passkeyBusy = false;
+  bool _backgroundUnlock = false;
   String? _passwordMessage;
   String? _passwordError;
   String? _recoveryError;
   String? _passkeyError;
 
   bool get _busy => _changingPassword || _recoveryBusy || _passkeyBusy;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadBackgroundUnlock();
+  }
+
+  Future<void> _loadBackgroundUnlock() async {
+    final enabled = await ref
+        .read(vaultServiceProvider)
+        .backgroundUnlockEnabled();
+    if (mounted) setState(() => _backgroundUnlock = enabled);
+  }
+
+  Future<void> _toggleBackgroundUnlock(bool value) async {
+    try {
+      final vault = ref.read(vaultServiceProvider);
+      if (value) {
+        await vault.enableBackgroundUnlock();
+      } else {
+        await vault.disableBackgroundUnlock();
+      }
+      await _loadBackgroundUnlock();
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() => _passkeyError = error.toString());
+    }
+  }
 
   @override
   void dispose() {
@@ -316,6 +345,18 @@ class _VaultSecurityScreenState extends ConsumerState<VaultSecurityScreen> {
               onTap: unlocked && !busy && !passkeyOnly
                   ? (hasPasskey ? _removePasskey : _addPasskey)
                   : null,
+            ),
+            trailingChevron: false,
+          ),
+          QuietRow(
+            title: 'Background sync key',
+            subtitle: _backgroundUnlock
+                ? 'Stored in Keychain/Keystore. Best-effort background sync.'
+                : 'Off. Background sync cannot decrypt backups.',
+            leading: QuietGlyph('key', size: 18, color: context.quietMuted),
+            trailing: Switch(
+              value: _backgroundUnlock,
+              onChanged: unlocked && !busy ? _toggleBackgroundUnlock : null,
             ),
             trailingChevron: false,
           ),

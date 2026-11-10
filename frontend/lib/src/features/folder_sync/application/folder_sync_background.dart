@@ -1,0 +1,60 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:workmanager/workmanager.dart';
+
+import '../../../core/database/app_database.dart';
+import '../../../core/vault/background_vault_store.dart';
+import '../../../core/vault/vault_service.dart';
+import '../../../core/vault/vault_store_platform.dart';
+import '../../auth/data/sync_client_service.dart';
+import '../../connections/data/connection_service.dart';
+import '../../dashboard/data/repository_config_service.dart';
+import '../data/folder_sync_metadata_sync_service.dart';
+import '../data/sync_pair_service.dart';
+
+const folderSyncMetadataTask = 'syncter.folderSyncMetadata';
+
+@pragma('vm:entry-point')
+void folderSyncBackgroundDispatcher() {
+  Workmanager().executeTask((task, inputData) async {
+    if (task != folderSyncMetadataTask) return true;
+    WidgetsFlutterBinding.ensureInitialized();
+    final db = AppDatabase();
+    try {
+      final vault = VaultService(
+        store: await openVaultStore(),
+        backgroundStore: BackgroundVaultStore(),
+      );
+      await vault.init();
+      if (!await vault.unlockFromBackground()) return false;
+      final syncClient = SyncClientService(database: db);
+      final service = FolderSyncMetadataSyncService(
+        syncClient,
+        SyncPairService(db),
+        ConnectionService(db),
+        RepositoryConfigService(db, const FlutterSecureStorage(), vault),
+      );
+      await service.sync();
+      return true;
+    } finally {
+      await db.close();
+    }
+  });
+}
+
+Future<void> initializeFolderSyncBackground() async {
+  if (kIsWeb) return;
+  if (defaultTargetPlatform != TargetPlatform.android &&
+      defaultTargetPlatform != TargetPlatform.iOS) {
+    return;
+  }
+  await Workmanager().initialize(folderSyncBackgroundDispatcher);
+  await Workmanager().registerPeriodicTask(
+    'syncter-folder-sync-metadata',
+    folderSyncMetadataTask,
+    frequency: const Duration(minutes: 15),
+    constraints: Constraints(networkType: NetworkType.connected),
+    existingWorkPolicy: ExistingPeriodicWorkPolicy.keep,
+  );
+}

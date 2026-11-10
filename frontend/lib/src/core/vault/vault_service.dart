@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'vault_crypto.dart';
+import 'background_vault_store.dart';
 import 'vault_models.dart';
 import 'vault_store.dart';
 
@@ -12,12 +13,15 @@ class VaultService {
   VaultService({
     required VaultStore store,
     VaultCrypto? crypto,
+    BackgroundVaultStore? backgroundStore,
     VaultKdfParams params = const VaultKdfParams(),
   }) : _store = store,
+       _backgroundStore = backgroundStore,
        _crypto = crypto ?? VaultCrypto(),
        _params = params;
 
   final VaultStore _store;
+  final BackgroundVaultStore? _backgroundStore;
   final VaultCrypto _crypto;
   final VaultKdfParams _params;
 
@@ -40,6 +44,38 @@ class VaultService {
   /// Only for the trusted recovery/sync service; never expose to UI.
   List<int>? get vaultKeyBytes =>
       _vaultKey == null ? null : List<int>.of(_vaultKey!);
+
+  Future<void> enableBackgroundUnlock() async {
+    if (!isUnlocked || _data == null) {
+      throw const VaultException(
+        'Unlock the vault first.',
+        code: 'vault_locked',
+      );
+    }
+    await _backgroundStore?.enable(_data!);
+  }
+
+  Future<void> disableBackgroundUnlock() async {
+    await _backgroundStore?.disable();
+  }
+
+  Future<bool> backgroundUnlockEnabled() async =>
+      await _backgroundStore?.isEnabled() ?? false;
+
+  Future<bool> unlockFromBackground() async {
+    final data = await _backgroundStore?.load();
+    if (data == null) return false;
+    _data = data;
+    _status = VaultStatus.unlocked;
+    return true;
+  }
+
+  Future<void> _persistBackground() async {
+    if (_backgroundStore == null || _data == null) return;
+    if (await _backgroundStore.isEnabled()) {
+      await _backgroundStore.save(_data!);
+    }
+  }
 
   Future<VaultStatus> init() async {
     _record = await _store.read();
@@ -114,6 +150,7 @@ class VaultService {
     _vaultKey = vaultKey;
     _data = data;
     _status = VaultStatus.unlocked;
+    await _persistBackground();
     return recoveryCode;
   }
 
@@ -207,6 +244,7 @@ class VaultService {
     _vaultKey = vaultKey;
     _data = data;
     _status = VaultStatus.unlocked;
+    await _persistBackground();
   }
 
   Future<void> removePasskey() async {
