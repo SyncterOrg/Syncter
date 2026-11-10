@@ -1,0 +1,25 @@
+services:
+  s3:
+    image: motoserver/moto:latest
+    ports:
+      - "9000:5000"
+
+  sftp:
+    image: atmoz/sftp:latest
+    command: syncter:syncter-test-password:1001
+    ports:
+      - "2222:22"
+    volumes:
+      - sftp-data:/home/syncter/upload
+
+  webdav:
+    image: rclone/rclone:latest
+    command: serve webdav /data --addr :8080 --user syncter --pass syncter-test-password
+    ports:
+      - "8080:8080"
+    volumes:
+      - webdav-data:/data
+
+volumes:
+  sftp-data:
+  webdav-data:
