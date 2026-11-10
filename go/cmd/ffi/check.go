@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/restic/restic/pkg/client_adapter"
 )
@@ -47,6 +48,12 @@ func runCheck(req resticCheckRequest) *C.char {
 		fmt.Fprintf(os.Stderr, "[DEBUG ResticCheck] initRepo ERROR: %v\n", err)
 		return encodeResticError(err, fmt.Sprintf("failed to open repo: %v", err), "REPO_ERROR")
 	}
+
+	unlock, _, err := client_adapter.NewExclusiveLock(ctx, repo, time.Second, nil)
+	if err != nil {
+		return encodeResticError(err, fmt.Sprintf("failed to lock repository: %v", err), "REPO_LOCK_ERROR")
+	}
+	defer unlock()
 
 	chkr := client_adapter.NewChecker(repo, true)
 	if err := client_adapter.CheckerLoadSnapshots(ctx, chkr, nil); err != nil {
