@@ -120,7 +120,7 @@ func (s *SyncServer) handleCreateShare(w http.ResponseWriter, r *http.Request) {
 		accountWriteError(w, http.StatusBadRequest, "invalid_kind", "kind must be account or public")
 		return
 	}
-	if strings.TrimSpace(req.WrappedKey) == "" {
+	if kind == "account" && strings.TrimSpace(req.WrappedKey) == "" {
 		accountWriteError(w, http.StatusBadRequest, "missing_key", "wrapped_key is required")
 		return
 	}

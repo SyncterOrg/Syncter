@@ -24,6 +24,7 @@ import 'features/auth/domain/user.dart';
 import 'features/backup/application/backup_queue_controller.dart';
 import 'features/folder_sync/application/folder_sync_scheduler.dart';
 import 'features/folder_sync/data/folder_sync_metadata_sync_service.dart';
+import 'features/sharing/data/sharing_service.dart';
 import 'features/connections/application/connect_controller.dart';
 import 'features/connections/presentation/connect_screen.dart';
 import 'features/dashboard/application/repository_browser_controller.dart';
@@ -395,6 +396,11 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
           .read(mirroredRepositorySyncServiceProvider)
           .syncFromServer();
       await ref.read(folderSyncMetadataSyncServiceProvider).sync();
+      try {
+        await ref.read(sharingServiceProvider).publishIdentity();
+      } catch (_) {
+        // Sharing is optional until the server is upgraded.
+      }
 
       ref.invalidate(mirroredRepositoryConflictsProvider);
       ref.invalidate(mirroredRepositoryConflictCountProvider);
