@@ -140,6 +140,9 @@ type syncStartRequest struct {
 	// TrashPath enables rclone's --backup-dir for overwritten/deleted files.
 	// It is a path on the destination remote (or a local directory path).
 	TrashPath string `json:"trashPath"`
+	// TrashRetentionDays purges trash entries older than this after a run.
+	// Zero disables automatic cleanup.
+	TrashRetentionDays int `json:"trashRetentionDays"`
 	// Two-way (bisync) options.
 	Resync          bool   `json:"resync"`
 	ResyncMode      string `json:"resyncMode"`
@@ -896,6 +899,12 @@ func (r *rcloneSyncRunner) executePlans(ctx context.Context, req *syncStartReque
 			return newSyncError(syncCodeSyncError, "%s failed for %q -> %q: %v",
 				req.Mode, plan.source.Path, plan.destPath, err)
 		}
+		if req.Mode != syncModeTwoWay && strings.TrimSpace(req.TrashPath) != "" {
+			trashDir, trashErr := syncTrashDir(plan.destPath, req.TrashPath, plan.destRemote)
+			if trashErr == nil {
+				cleanTrashOlderThan(ctx, trashDir, req.TrashRetentionDays)
+			}
+		}
 	}
 	reporter.reportPhase("finalizing")
 	return nil
@@ -1036,6 +1045,40 @@ func parseBisyncConflictLoser(raw string) bisync.ConflictLoserAction {
 // syncTrashDir returns a non-overlapping backup directory for one destination.
 // The trash root is a sibling of the sync root so rclone never treats the
 // backup hierarchy as part of the synced tree.
+// cleanTrashOlderThan removes stale backup entries after a run. Cleanup is
+// best-effort: a trash failure must not turn a successful sync into a failure.
+func cleanTrashOlderThan(ctx context.Context, trashDir string, days int) {
+	if days <= 0 || strings.TrimSpace(trashDir) == "" {
+		return
+	}
+	remote, remotePath := splitRemotePath(trashDir)
+	f, err := syncterrclone.NewRcloneFS(ctx, remote, remotePath)
+	if err != nil {
+		return
+	}
+	cutoff := time.Now().Add(-time.Duration(days) * 24 * time.Hour)
+	_ = operations.ListFn(ctx, f, func(object fs.Object) {
+		if !object.ModTime(ctx).Before(cutoff) {
+			return
+		}
+		_ = object.Remove(ctx)
+	})
+}
+
+func splitRemotePath(full string) (string, string) {
+	full = strings.TrimSpace(full)
+	if strings.HasPrefix(full, ":") {
+		parts := strings.SplitN(strings.TrimPrefix(full, ":"), ":", 2)
+		if len(parts) == 2 {
+			return parts[0], parts[1]
+		}
+	}
+	if index := strings.Index(full, ":"); index > 0 {
+		return full[:index], full[index+1:]
+	}
+	return "local", full
+}
+
 func syncTrashDir(destPath, trashPath, destRemote string) (string, error) {
 	trashPath = strings.TrimSpace(trashPath)
 	if trashPath == "" {

@@ -240,6 +240,7 @@ class FolderSyncRunner {
       'maxDelete': twoWay ? pair.maxDeletePercent.round() : pair.maxDeleteCount,
       'conflictSuffix': pair.conflictSuffix,
       'trashPath': pair.trashEnabled ? pair.trashPath : '',
+      'trashRetentionDays': pair.trashEnabled ? pair.trashRetentionDays : 0,
       if (twoWay) ...{
         'resync': resync,
         'resyncMode': resync ? resyncMode : 'none',
