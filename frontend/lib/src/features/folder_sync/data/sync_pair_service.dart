@@ -73,8 +73,11 @@ class SyncPairService {
     final tombstone = await (_database.select(
       _database.syncPairTombstones,
     )..where((table) => table.id.equals(pair.id))).getSingleOrNull();
-    if (tombstone != null &&
-        pair.updatedAt.millisecondsSinceEpoch > tombstone.deletedAt) {
+    if (tombstone != null) {
+      if (pair.updatedAt.millisecondsSinceEpoch <= tombstone.deletedAt) {
+        // A stale run or cloud payload must not resurrect a deleted pair.
+        return;
+      }
       await (_database.delete(
         _database.syncPairTombstones,
       )..where((table) => table.id.equals(pair.id))).go();

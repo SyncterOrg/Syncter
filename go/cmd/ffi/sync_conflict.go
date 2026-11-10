@@ -41,9 +41,18 @@ func resolveConflictEndpoints(req *syncConflictResolveRequest) error {
 	if strings.TrimSpace(req.Path) == "" {
 		return fmt.Errorf("conflict path is required")
 	}
-	cleaned := path.Clean("/" + req.Path)
-	if strings.HasPrefix(cleaned, "/../") || cleaned == "/.." {
-		return fmt.Errorf("conflict path must not traverse outside the sync root")
+	rawPath := strings.TrimSpace(req.Path)
+	if strings.HasPrefix(rawPath, "/") || strings.Contains(rawPath, "\\") {
+		return fmt.Errorf("conflict path must be relative and use forward slashes")
+	}
+	cleaned := path.Clean(rawPath)
+	if cleaned != rawPath {
+		return fmt.Errorf("conflict path must be clean")
+	}
+	for _, segment := range strings.Split(rawPath, "/") {
+		if segment == "" || segment == "." || segment == ".." {
+			return fmt.Errorf("conflict path must not contain empty, '.' or '..' segments")
+		}
 	}
 	if strings.TrimSpace(req.Source.Path) == "" || strings.TrimSpace(req.Destination.Path) == "" {
 		return fmt.Errorf("source and destination paths are required")
@@ -87,6 +96,21 @@ func resolveConflict(ctx context.Context, req *syncConflictResolveRequest) (*syn
 	}
 
 	choice := strings.ToLower(strings.TrimSpace(req.Choice))
+	if choice == "local" {
+		if err := requireConflictCopy(ctx, srcFs, localConflict); err != nil {
+			return nil, err
+		}
+		if err := requireConflictCopy(ctx, dstFs, localConflict); err != nil {
+			return nil, err
+		}
+	} else if choice == "remote" {
+		if err := requireConflictCopy(ctx, srcFs, remoteConflict); err != nil {
+			return nil, err
+		}
+		if err := requireConflictCopy(ctx, dstFs, remoteConflict); err != nil {
+			return nil, err
+		}
+	}
 	if choice == "both" {
 		stamp := time.Now().Format("20060102-150405")
 		renamed := make([]string, 0, 4)
@@ -160,6 +184,13 @@ func resolveConflict(ctx context.Context, req *syncConflictResolveRequest) (*syn
 		Kept:     kept,
 		Deleted:  deleted,
 	}, nil
+}
+
+func requireConflictCopy(ctx context.Context, f fs.Fs, name string) error {
+	if _, err := f.NewObject(ctx, name); err != nil {
+		return fmt.Errorf("conflict copy %q is missing; refusing to guess which side won", name)
+	}
+	return nil
 }
 
 func renameConflictIfPresent(ctx context.Context, f fs.Fs, source, target string) (bool, error) {

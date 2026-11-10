@@ -899,9 +899,20 @@ func (r *rcloneSyncRunner) executePlans(ctx context.Context, req *syncStartReque
 			return newSyncError(syncCodeSyncError, "%s failed for %q -> %q: %v",
 				req.Mode, plan.source.Path, plan.destPath, err)
 		}
-		if req.Mode != syncModeTwoWay && strings.TrimSpace(req.TrashPath) != "" {
-			trashDir, trashErr := syncTrashDir(plan.destPath, req.TrashPath, plan.destRemote)
-			if trashErr == nil {
+		if strings.TrimSpace(req.TrashPath) != "" && req.TrashRetentionDays > 0 {
+			if req.Mode == syncModeTwoWay {
+				for _, endpoint := range []struct {
+					path   string
+					remote string
+				}{
+					{plan.source.Path, plan.source.Remote},
+					{plan.destPath, plan.destRemote},
+				} {
+					if trashDir, trashErr := syncTrashDir(endpoint.path, req.TrashPath, endpoint.remote); trashErr == nil {
+						cleanTrashOlderThan(ctx, trashDir, req.TrashRetentionDays)
+					}
+				}
+			} else if trashDir, trashErr := syncTrashDir(plan.destPath, req.TrashPath, plan.destRemote); trashErr == nil {
 				cleanTrashOlderThan(ctx, trashDir, req.TrashRetentionDays)
 			}
 		}
@@ -1058,11 +1069,30 @@ func cleanTrashOlderThan(ctx context.Context, trashDir string, days int) {
 	}
 	cutoff := time.Now().Add(-time.Duration(days) * 24 * time.Hour)
 	_ = operations.ListFn(ctx, f, func(object fs.Object) {
-		if !object.ModTime(ctx).Before(cutoff) {
+		entryTime := object.ModTime(ctx)
+		if parsed, ok := trashEntryTime(object.Remote()); ok {
+			entryTime = parsed
+		}
+		if !entryTime.Before(cutoff) {
 			return
 		}
 		_ = object.Remove(ctx)
 	})
+}
+
+// trashEntryTime reads rclone's ".20060102-150405" backup suffix. Using the
+// file's source mtime would delete an old file that was trashed today, or keep
+// a recently modified file far past retention.
+func trashEntryTime(remote string) (time.Time, bool) {
+	extension := path.Ext(remote)
+	if len(extension) != 16 || extension[0] != '.' {
+		return time.Time{}, false
+	}
+	parsed, err := time.ParseInLocation("20060102-150405", extension[1:], time.Local)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return parsed, true
 }
 
 func splitRemotePath(full string) (string, string) {

@@ -7,6 +7,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -67,6 +69,24 @@ func endCopy() {
 	copyProgress.Active = false
 }
 
+func copyProgressActive() bool {
+	copyProgressMu.Lock()
+	defer copyProgressMu.Unlock()
+	return copyProgress.Active
+}
+
+func copyLockName(remote, repoPath string) string {
+	name := normalizeSyncRemote(remote) + ":" + normalizeSyncPath(repoPath)
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+		name = strings.ToLower(name)
+	}
+	return name
+}
+
+func sameCopyRepository(srcRemote, srcPath, dstRemote, dstPath string) bool {
+	return copyLockName(srcRemote, srcPath) == copyLockName(dstRemote, dstPath)
+}
+
 func openCopyRepository(ctx context.Context, remote, path, password string) (*client_adapter.Repository, error) {
 	be, err := backend.NewRcloneBackend(ctx, strings.TrimSpace(remote), strings.TrimSpace(path))
 	if err != nil {
@@ -103,8 +123,10 @@ func runResticCopy(req *resticCopyRequest) (*resticCopyResponse, error) {
 	if strings.TrimSpace(req.SourcePath) == "" || strings.TrimSpace(req.DestinationPath) == "" {
 		return nil, fmt.Errorf("source_path and destination_path are required")
 	}
-	if req.SourcePath == req.DestinationPath &&
-		strings.TrimSpace(req.SourceRemote) == strings.TrimSpace(req.DestinationRemote) {
+	if sameCopyRepository(
+		req.SourceRemote, req.SourcePath,
+		req.DestinationRemote, req.DestinationPath,
+	) {
 		return nil, fmt.Errorf("source and destination repositories must differ")
 	}
 
@@ -117,19 +139,33 @@ func runResticCopy(req *resticCopyRequest) (*resticCopyResponse, error) {
 		return nil, fmt.Errorf("destination: %w", err)
 	}
 
-	// Always lock the destination first. Two copies in opposite directions can
-	// otherwise deadlock while each holds its source and waits for its dest.
-	unlockDst, dstCtx, err := client_adapter.NewExclusiveLock(ctx, dst, time.Second, nil)
-	if err != nil {
-		return nil, fmt.Errorf("lock destination repository: %w", err)
+	type copyLock struct {
+		name      string
+		repo      *client_adapter.Repository
+		exclusive bool
 	}
-	defer unlockDst()
-	unlockSrc, _, err := client_adapter.NewSharedLock(ctx, src, time.Second, nil)
-	if err != nil {
-		return nil, fmt.Errorf("lock source repository: %w", err)
+	locks := []copyLock{
+		{name: copyLockName(req.SourceRemote, req.SourcePath), repo: src},
+		{name: copyLockName(req.DestinationRemote, req.DestinationPath), repo: dst, exclusive: true},
 	}
-	defer unlockSrc()
-	ctx = dstCtx
+	sort.Slice(locks, func(i, j int) bool { return locks[i].name < locks[j].name })
+	for _, lock := range locks {
+		var unlock func()
+		var lockCtx context.Context
+		var err error
+		if lock.exclusive {
+			unlock, lockCtx, err = client_adapter.NewExclusiveLock(ctx, lock.repo, time.Second, nil)
+		} else {
+			unlock, lockCtx, err = client_adapter.NewSharedLock(ctx, lock.repo, time.Second, nil)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("lock repository %s: %w", lock.name, err)
+		}
+		defer unlock()
+		if lock.exclusive {
+			ctx = lockCtx
+		}
+	}
 
 	existing := make(map[string]bool)
 	if err := client_adapter.ForAllSnapshots(ctx, dst, nil, func(id client_adapter.ID, sn *client_adapter.Snapshot, err error) error {

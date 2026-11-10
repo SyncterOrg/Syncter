@@ -36,4 +36,20 @@ func TestCleanTrashOlderThan(t *testing.T) {
 	if _, err := os.Stat(newPath); err != nil {
 		t.Fatalf("new trash file removed: %v", err)
 	}
+
+	suffixedOld := filepath.Join(trash, "old-mtime.txt.20200101-000000")
+	suffixedNew := filepath.Join(trash, "new-mtime.txt.20990101-000000")
+	if err := os.WriteFile(suffixedOld, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(suffixedNew, []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cleanTrashOlderThan(context.Background(), ":local:"+trash, 1)
+	if _, err := os.Stat(suffixedOld); !os.IsNotExist(err) {
+		t.Fatalf("old suffix trash file still exists: %v", err)
+	}
+	if _, err := os.Stat(suffixedNew); err != nil {
+		t.Fatalf("new suffix trash file removed: %v", err)
+	}
 }

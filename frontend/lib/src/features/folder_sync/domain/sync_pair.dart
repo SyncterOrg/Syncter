@@ -175,7 +175,6 @@ class SyncPair {
   };
 
   factory SyncPair.fromJson(Map<String, dynamic> json) {
-    final now = DateTime.now();
     return SyncPair(
       id: _string(json['id']),
       repositoryId: _string(json['repositoryId']),
@@ -205,8 +204,12 @@ class SyncPair {
       status: SyncPairStatus.fromWire(json['status']),
       needsResync: _bool(json['needsResync'], false),
       lastRunId: _nullableString(json['lastRunId']),
-      createdAt: _dateTime(json['createdAt']) ?? now,
-      updatedAt: _dateTime(json['updatedAt']) ?? now,
+      createdAt:
+          _dateTime(json['createdAt']) ??
+          DateTime.fromMillisecondsSinceEpoch(0),
+      updatedAt:
+          _dateTime(json['updatedAt']) ??
+          DateTime.fromMillisecondsSinceEpoch(0),
     );
   }
 

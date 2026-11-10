@@ -45,7 +45,6 @@ class FolderSyncMetadataSyncService {
   final RepositoryConfigService _repositories;
 
   Future<FolderSyncMetadataSyncResult> sync() async {
-    await _pairs.pruneTombstones();
     for (var attempt = 0; attempt < 2; attempt++) {
       final result = await _syncOnce();
       if (!result.retry) return result;
@@ -86,9 +85,16 @@ class FolderSyncMetadataSyncService {
         tombstone.id: tombstone.deletedAt,
     };
 
+    final carriedPairs = <String, Map<String, dynamic>>{};
     for (final rawPair in _list(payload?['pairs'])) {
       if (rawPair is! Map) continue;
-      final pair = SyncPair.fromJson(Map<String, dynamic>.from(rawPair));
+      final rawPairMap = Map<String, dynamic>.from(rawPair);
+      final pair = SyncPair.fromJson(rawPairMap);
+      final deletedAt = localTombstones[pair.id];
+      if (deletedAt != null && !pair.updatedAt.isAfter(deletedAt)) {
+        skipped++;
+        continue;
+      }
       final descriptor = _repositoryDescriptor(
         remoteRepositories,
         pair.repositoryId,
@@ -99,6 +105,7 @@ class FolderSyncMetadataSyncService {
         pair.repositoryId,
       );
       if (repository == null) {
+        carriedPairs[pair.id] = rawPairMap;
         skipped++;
         continue;
       }
@@ -126,12 +133,7 @@ class FolderSyncMetadataSyncService {
       final sources = remap(pair.sources);
       final destinations = remap(pair.destinations);
       if (sources == null || destinations == null) {
-        skipped++;
-        continue;
-      }
-
-      final deletedAt = localTombstones[pair.id];
-      if (deletedAt != null && !pair.updatedAt.isAfter(deletedAt)) {
+        carriedPairs[pair.id] = rawPairMap;
         skipped++;
         continue;
       }
@@ -151,6 +153,12 @@ class FolderSyncMetadataSyncService {
     }
 
     final allPairs = await _pairs.all();
+    final outgoingPairs = <String, Map<String, dynamic>>{
+      for (final entry in carriedPairs.entries) entry.key: entry.value,
+      for (final pair in allPairs)
+        if (!(localTombstones[pair.id]?.isAfter(pair.updatedAt) ?? false))
+          pair.id: pair.toJson(),
+    };
     final envelope = <String, dynamic>{
       'schema': 1,
       'repositories': [
@@ -171,7 +179,7 @@ class FolderSyncMetadataSyncService {
             'displayName': connection.displayName,
           },
       ],
-      'pairs': [for (final pair in allPairs) pair.toJson()],
+      'pairs': outgoingPairs.values.toList(growable: false),
       'deleted_pairs': [
         for (final tombstone in await _pairs.tombstones())
           {
@@ -202,6 +210,7 @@ class FolderSyncMetadataSyncService {
       );
     }
 
+    await _pairs.pruneTombstones();
     return FolderSyncMetadataSyncResult(
       imported: imported,
       skipped: skipped,

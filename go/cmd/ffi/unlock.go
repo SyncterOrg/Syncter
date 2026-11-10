@@ -29,6 +29,9 @@ func ResticUnlock(inputJSON *C.char) *C.char {
 	if req.RemoveAll && !req.Confirm {
 		return encodeResponse(false, nil, "remove_all requires confirm", "CONFIRM_REQUIRED")
 	}
+	if req.RemoveAll && (copyProgressActive() || resticOperationActive()) {
+		return encodeResponse(false, nil, "refusing to remove all locks while a local check, repair or copy is running", "BUSY")
+	}
 
 	ctx := context.Background()
 	repo, err := initRepo(ctx, req.Password)

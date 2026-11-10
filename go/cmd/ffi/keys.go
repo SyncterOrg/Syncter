@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/restic/restic/pkg/client_adapter"
 )
@@ -43,6 +44,11 @@ func ResticListKeys(inputJSON *C.char) *C.char {
 		if err != nil {
 			return nil, err
 		}
+		unlock, _, err := client_adapter.NewSharedLock(ctx, repo, time.Second, nil)
+		if err != nil {
+			return nil, fmt.Errorf("lock repository: %w", err)
+		}
+		defer unlock()
 		keys, err := client_adapter.ListRepositoryKeys(ctx, repo)
 		if err != nil {
 			return nil, err
@@ -61,6 +67,12 @@ func ResticAddKey(inputJSON *C.char) *C.char {
 		if err != nil {
 			return nil, err
 		}
+		unlock, _, err := client_adapter.NewExclusiveLock(ctx, repo, time.Second, nil)
+		if err != nil {
+			return nil, fmt.Errorf("lock repository: %w", err)
+		}
+		defer unlock()
+		originalKeyID := repo.KeyID().String()
 		id, err := client_adapter.AddRepositoryKey(
 			ctx,
 			repo,
@@ -74,7 +86,7 @@ func ResticAddKey(inputJSON *C.char) *C.char {
 		// AddKey switches the repository's active key to the new one. Restore
 		// the caller's existing key so the locally stored password remains the
 		// one the app continues to use.
-		if err := repo.SearchKey(ctx, req.Password, 1, ""); err != nil {
+		if err := repo.SearchKey(ctx, req.Password, 0, originalKeyID); err != nil {
 			return nil, fmt.Errorf("key added but the original password no longer unlocks: %w", err)
 		}
 		return map[string]interface{}{"id": id}, nil
@@ -91,6 +103,11 @@ func ResticRemoveKey(inputJSON *C.char) *C.char {
 		if err != nil {
 			return nil, err
 		}
+		unlock, _, err := client_adapter.NewExclusiveLock(ctx, repo, time.Second, nil)
+		if err != nil {
+			return nil, fmt.Errorf("lock repository: %w", err)
+		}
+		defer unlock()
 		if err := client_adapter.RemoveRepositoryKey(ctx, repo, req.ID); err != nil {
 			return nil, err
 		}

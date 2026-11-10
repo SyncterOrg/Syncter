@@ -36,6 +36,8 @@ func ResticRepairIndex(inputJSON *C.char) *C.char {
 	if err != nil {
 		return encodeResticError(err, fmt.Sprintf("Failed to open repository: %v", err), "REPO_OPEN_ERROR")
 	}
+	beginResticOperation()
+	defer endResticOperation()
 	unlock, _, err := client_adapter.NewExclusiveLock(ctx, repo, time.Second, nil)
 	if err != nil {
 		return encodeResticError(err, fmt.Sprintf("Failed to lock repository: %v", err), "REPO_LOCK_ERROR")
@@ -44,6 +46,11 @@ func ResticRepairIndex(inputJSON *C.char) *C.char {
 
 	if err := client_adapter.RepairRepositoryIndex(ctx, repo, req.ReadAllPacks); err != nil {
 		return encodeResticError(err, fmt.Sprintf("Index repair failed: %v", err), "REPAIR_ERROR")
+	}
+	// RepairIndex clears the in-memory index. Reload it before returning so the
+	// cached repository remains usable by later FFI calls.
+	if err := repo.LoadIndex(ctx, nil); err != nil {
+		return encodeResticError(err, fmt.Sprintf("Index repaired but reload failed: %v", err), "REPAIR_RELOAD_ERROR")
 	}
 	return encodeResponse(true, map[string]interface{}{
 		"read_all_packs": req.ReadAllPacks,

@@ -49,6 +49,8 @@ func runCheck(req resticCheckRequest) *C.char {
 		return encodeResticError(err, fmt.Sprintf("failed to open repo: %v", err), "REPO_ERROR")
 	}
 
+	beginResticOperation()
+	defer endResticOperation()
 	unlock, _, err := client_adapter.NewExclusiveLock(ctx, repo, time.Second, nil)
 	if err != nil {
 		return encodeResticError(err, fmt.Sprintf("failed to lock repository: %v", err), "REPO_LOCK_ERROR")
