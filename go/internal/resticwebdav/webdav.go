@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -69,11 +70,15 @@ func Start(ctx context.Context, repo *client_adapter.Repository) (*Server, error
 		return nil, err
 	}
 	server := &Server{
-		httpServer: &http.Server{Handler: mux},
-		listener:   listener,
-		url:        fmt.Sprintf("http://%s/", listener.Addr().String()),
-		token:      token,
-		unlock:     unlock,
+		httpServer: &http.Server{
+			Handler:           mux,
+			ReadHeaderTimeout: 10 * time.Second,
+			IdleTimeout:       2 * time.Minute,
+		},
+		listener: listener,
+		url:      fmt.Sprintf("http://%s/", listener.Addr().String()),
+		token:    token,
+		unlock:   unlock,
 	}
 	go func() { _ = server.httpServer.Serve(listener) }()
 	return server, nil
@@ -85,10 +90,10 @@ func (s *Server) Token() string { return s.token }
 func (s *Server) Close() error {
 	var err error
 	s.once.Do(func() {
+		err = s.httpServer.Close()
 		if s.unlock != nil {
 			s.unlock()
 		}
-		err = s.httpServer.Close()
 	})
 	return err
 }
@@ -372,15 +377,10 @@ func (f *fileReader) Read(p []byte) (int, error) {
 	}
 	written := 0
 	for len(p) > 0 && f.offset < int64(f.node.Size) {
-		index := -1
-		for i := range f.chunks {
-			c := f.chunks[i]
-			if f.offset >= c.start && f.offset < c.start+c.size {
-				index = i
-				break
-			}
-		}
-		if index < 0 {
+		index := sort.Search(len(f.chunks), func(i int) bool {
+			return f.chunks[i].start+f.chunks[i].size > f.offset
+		})
+		if index >= len(f.chunks) {
 			return written, io.EOF
 		}
 		if f.cacheChunk != index {
