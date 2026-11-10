@@ -48,13 +48,23 @@ func setCopyProgress(stats client_adapter.CopyStats) {
 	copyProgress.Stats = stats
 }
 
-func resetCopyProgress() {
+func beginCopy() bool {
 	copyProgressMu.Lock()
 	defer copyProgressMu.Unlock()
+	if copyProgress.Active {
+		return false
+	}
 	copyProgress = struct {
 		Active bool
 		Stats  client_adapter.CopyStats
 	}{Active: true}
+	return true
+}
+
+func endCopy() {
+	copyProgressMu.Lock()
+	defer copyProgressMu.Unlock()
+	copyProgress.Active = false
 }
 
 func openCopyRepository(ctx context.Context, remote, path, password string) (*client_adapter.Repository, error) {
@@ -76,12 +86,10 @@ func openCopyRepository(ctx context.Context, remote, path, password string) (*cl
 }
 
 func runResticCopy(req *resticCopyRequest) (*resticCopyResponse, error) {
-	resetCopyProgress()
-	defer func() {
-		copyProgressMu.Lock()
-		copyProgress.Active = false
-		copyProgressMu.Unlock()
-	}()
+	if !beginCopy() {
+		return nil, fmt.Errorf("another snapshot copy is already running")
+	}
+	defer endCopy()
 	ctx, cancel := context.WithCancel(context.Background())
 	copyCancelMu.Lock()
 	copyCancel = cancel
@@ -109,16 +117,18 @@ func runResticCopy(req *resticCopyRequest) (*resticCopyResponse, error) {
 		return nil, fmt.Errorf("destination: %w", err)
 	}
 
-	unlockSrc, _, err := client_adapter.NewSharedLock(ctx, src, time.Second, nil)
-	if err != nil {
-		return nil, fmt.Errorf("lock source repository: %w", err)
-	}
-	defer unlockSrc()
+	// Always lock the destination first. Two copies in opposite directions can
+	// otherwise deadlock while each holds its source and waits for its dest.
 	unlockDst, dstCtx, err := client_adapter.NewExclusiveLock(ctx, dst, time.Second, nil)
 	if err != nil {
 		return nil, fmt.Errorf("lock destination repository: %w", err)
 	}
 	defer unlockDst()
+	unlockSrc, _, err := client_adapter.NewSharedLock(ctx, src, time.Second, nil)
+	if err != nil {
+		return nil, fmt.Errorf("lock source repository: %w", err)
+	}
+	defer unlockSrc()
 	ctx = dstCtx
 
 	existing := make(map[string]bool)

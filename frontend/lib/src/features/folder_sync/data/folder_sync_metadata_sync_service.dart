@@ -76,9 +76,9 @@ class FolderSyncMetadataSyncService {
       if (id.isEmpty || deletedAt == null) continue;
       final local = await _pairs.get(id);
       if (local == null) {
-        await _pairs.delete(id);
+        await _pairs.delete(id, deletedAt: deletedAt);
       } else if (!local.updatedAt.isAfter(deletedAt)) {
-        await _pairs.delete(id);
+        await _pairs.delete(id, deletedAt: deletedAt);
       }
     }
     final localTombstones = {

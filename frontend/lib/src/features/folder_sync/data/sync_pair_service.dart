@@ -89,7 +89,7 @@ class SyncPairService {
   }
 
   /// Deletes the pair and all runs and conflicts that belong to it.
-  Future<void> delete(String id) async {
+  Future<void> delete(String id, {DateTime? deletedAt}) async {
     await _database.transaction(() async {
       await (_database.delete(
         _database.syncConflicts,
@@ -105,7 +105,7 @@ class SyncPairService {
           .insertOnConflictUpdate(
             SyncPairTombstonesCompanion.insert(
               id: id,
-              deletedAt: DateTime.now().millisecondsSinceEpoch,
+              deletedAt: (deletedAt ?? DateTime.now()).millisecondsSinceEpoch,
             ),
           );
     });
