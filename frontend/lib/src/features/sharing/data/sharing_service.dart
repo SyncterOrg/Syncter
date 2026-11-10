@@ -193,6 +193,34 @@ class SharingService {
         .cast<Map<String, dynamic>>();
   }
 
+  Future<List<int>> downloadShare(String id) async {
+    final response = await _request('GET', '/api/v1/shares/$id/download');
+    if (response.statusCode != 200) _fail(response, 'Could not download share');
+    return response.bodyBytes;
+  }
+
+  Future<({String name, List<int> bytes})> importPublicLink(String link) async {
+    final uri = Uri.parse(link);
+    final segments = uri.pathSegments;
+    final shareIndex = segments.indexOf('shares');
+    if (shareIndex < 0 || shareIndex + 1 >= segments.length) {
+      throw const SharingException('Invalid share link');
+    }
+    final id = segments[shareIndex + 1];
+    final key = uri.fragment.startsWith('key=')
+        ? uri.fragment.substring(4)
+        : '';
+    if (key.isEmpty) throw const SharingException('Share link has no key');
+    final response = await http.get(
+      Uri.parse('${sync.serverUrl}/api/v1/shares/$id/download'),
+    );
+    if (response.statusCode != 200) _fail(response, 'Could not download share');
+    final payload = utf8.decode(response.bodyBytes);
+    final clear = await decryptBytes(payload, base64Url.decode(key));
+    final name = uri.queryParameters['name'] ?? 'shared-file';
+    return (name: name, bytes: clear);
+  }
+
   Future<void> revokeShare(String id) async {
     final response = await _request('DELETE', '/api/v1/shares/$id');
     if (response.statusCode != 200) _fail(response, 'Could not revoke share');
