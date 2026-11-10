@@ -152,7 +152,7 @@ func main() {
 	}
 
 	// Auto-migrate tables
-	db.AutoMigrate(&User{}, &RepositoryData{}, &UserSettings{}, &AccessLog{}, &OAuthProviderCredential{}, &SyncDocument{})
+	db.AutoMigrate(&User{}, &RepositoryData{}, &UserSettings{}, &AccessLog{}, &OAuthProviderCredential{}, &SyncDocument{}, &Share{}, &UserShareKey{})
 	if err := migrateAccountModels(db); err != nil {
 		log.Fatalf("Failed to migrate account tables: %v", err)
 	}
@@ -195,6 +195,7 @@ func main() {
 	mux.HandleFunc("POST /api/v1/sync", server.corsMiddleware(server.requireAuth(server.handleSync)))
 	mux.HandleFunc("GET /api/v1/sync", server.corsMiddleware(server.requireAuth(server.handleGetSync)))
 	server.registerSyncDocumentRoutes(mux)
+	server.registerShareRoutes(mux)
 	server.registerEmbeddedLocalRepositoryRoutes(mux)
 
 	// Repository endpoints
