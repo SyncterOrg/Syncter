@@ -265,7 +265,18 @@ func runBackup(req backupRequest) *C.char {
 		progress.TotalBytes = totalBytes
 	})
 
-	arch := client_adapter.NewArchiver(repo, client_adapter.NewLocalFS(), client_adapter.ArchiverOptions{})
+	backupFS := client_adapter.NewLocalFS()
+	cleanupFS := func() {}
+	if req.UseFsSnapshot {
+		vssFS, cleanup, err := client_adapter.NewLocalVSSFS()
+		if err != nil {
+			return encodeResponse(false, nil, err.Error(), "VSS_ERROR")
+		}
+		backupFS = vssFS
+		cleanupFS = cleanup
+	}
+	defer cleanupFS()
+	arch := client_adapter.NewArchiver(repo, backupFS, client_adapter.ArchiverOptions{})
 	arch.SelectByName = selectByName
 	arch.Select = selectByInfo
 

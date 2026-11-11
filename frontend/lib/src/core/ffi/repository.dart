@@ -57,6 +57,7 @@ class BackupRequest {
   final bool dryRun;
   final bool oneFileSystem;
   final bool caseInsensitiveMatch;
+  final bool useFsSnapshot;
   final String excludeLargerThan;
   final String compression;
   final String browserUploadSessionId;
@@ -73,6 +74,7 @@ class BackupRequest {
     this.dryRun = false,
     this.oneFileSystem = false,
     this.caseInsensitiveMatch = false,
+    this.useFsSnapshot = false,
     this.excludeLargerThan = '',
     this.compression = 'auto',
     this.browserUploadSessionId = '',
@@ -90,6 +92,7 @@ class BackupRequest {
     bool? dryRun,
     bool? oneFileSystem,
     bool? caseInsensitiveMatch,
+    bool? useFsSnapshot,
     String? excludeLargerThan,
     String? compression,
     String? browserUploadSessionId,
@@ -105,6 +108,7 @@ class BackupRequest {
     dryRun: dryRun ?? this.dryRun,
     oneFileSystem: oneFileSystem ?? this.oneFileSystem,
     caseInsensitiveMatch: caseInsensitiveMatch ?? this.caseInsensitiveMatch,
+    useFsSnapshot: useFsSnapshot ?? this.useFsSnapshot,
     excludeLargerThan: excludeLargerThan ?? this.excludeLargerThan,
     compression: compression ?? this.compression,
     browserUploadSessionId:
@@ -123,6 +127,7 @@ class BackupRequest {
     'dry_run': dryRun,
     'one_file_system': oneFileSystem,
     'case_insensitive_match': caseInsensitiveMatch,
+    'use_fs_snapshot': useFsSnapshot,
     'exclude_larger_than': excludeLargerThan.trim(),
     'compression': compression.trim().isEmpty ? 'auto' : compression.trim(),
     if (browserUploadSessionId.trim().isNotEmpty)

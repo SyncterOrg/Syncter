@@ -56,6 +56,7 @@ type backupRequest struct {
 	CaseInsensitiveMatch bool     `json:"case_insensitive_match"`
 	ExcludeLargerThan    string   `json:"exclude_larger_than"`
 	Compression          string   `json:"compression"`
+	UseFsSnapshot        bool     `json:"use_fs_snapshot"`
 }
 
 func newIdleBackupProgress() backupProgressState {

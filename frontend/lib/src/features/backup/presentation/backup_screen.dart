@@ -1,4 +1,6 @@
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -50,6 +52,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   bool _dryRun = false;
   bool _oneFileSystem = false;
   bool _caseInsensitiveMatch = false;
+  bool _useFsSnapshot = false;
   String _compression = kBackupCompressionAuto;
   bool _loadingTags = false;
   bool _submitting = false;
@@ -552,6 +555,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       dryRun: _dryRun,
       oneFileSystem: _oneFileSystem,
       caseInsensitiveMatch: _caseInsensitiveMatch,
+      useFsSnapshot: _useFsSnapshot,
       excludeLargerThan: _excludeLargerThanController.text,
       compression: _compression,
     );
@@ -1029,6 +1033,15 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                 enabled: !isLoading,
                 onChanged: (value) => setState(() => _oneFileSystem = value),
               ),
+              if (defaultTargetPlatform == TargetPlatform.windows)
+                _QuietSwitchRow(
+                  title: 'Windows VSS snapshot',
+                  subtitle:
+                      'Back up open/locked files. Requires administrator.',
+                  value: _useFsSnapshot,
+                  enabled: !isLoading,
+                  onChanged: (value) => setState(() => _useFsSnapshot = value),
+                ),
               _QuietSwitchRow(
                 title: 'Case-insensitive patterns',
                 subtitle: 'Ignore filename casing in patterns.',
