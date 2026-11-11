@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:open_file/open_file.dart';
@@ -30,4 +31,8 @@ Widget buildExtractedImagePreview(String localPath) {
       ),
     ),
   );
+}
+
+Future<Uint8List> readExtractedFileBytes(String localPath) {
+  return File(localPath).readAsBytes();
 }

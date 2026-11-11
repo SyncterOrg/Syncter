@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -8,7 +9,18 @@ import '../../../core/widgets/quiet_ui.dart';
 import '../data/sharing_service.dart';
 
 class ShareFileScreen extends ConsumerStatefulWidget {
-  const ShareFileScreen({super.key});
+  const ShareFileScreen({
+    super.key,
+    this.initialName,
+    this.initialBytes,
+    this.snapshotId = '',
+    this.filePath = '',
+  });
+
+  final String? initialName;
+  final Uint8List? initialBytes;
+  final String snapshotId;
+  final String filePath;
 
   @override
   ConsumerState<ShareFileScreen> createState() => _ShareFileScreenState();
@@ -18,7 +30,8 @@ class _ShareFileScreenState extends ConsumerState<ShareFileScreen> {
   final _email = TextEditingController();
   final _days = TextEditingController(text: '7');
   String _kind = 'public';
-  PlatformFile? _file;
+  String? _fileName;
+  Uint8List? _fileBytes;
   bool _busy = false;
   String? _result;
   String? _error;
@@ -30,16 +43,29 @@ class _ShareFileScreenState extends ConsumerState<ShareFileScreen> {
     super.dispose();
   }
 
+  @override
+  void initState() {
+    super.initState();
+    _fileName = widget.initialName;
+    _fileBytes = widget.initialBytes;
+  }
+
   Future<void> _pick() async {
     final result = await FilePicker.pickFiles();
     if (result.isNotEmpty) {
-      setState(() => _file = result.first);
+      final file = result.first;
+      setState(() {
+        _fileName = file.name;
+        _fileBytes = null;
+      });
+      final bytes = await file.readAsBytes();
+      if (mounted) setState(() => _fileBytes = bytes);
     }
   }
 
   Future<void> _share() async {
-    final file = _file;
-    if (file == null) {
+    final bytes = _fileBytes;
+    if (_fileName == null || bytes == null) {
       setState(() => _error = 'Choose a file.');
       return;
     }
@@ -50,7 +76,6 @@ class _ShareFileScreenState extends ConsumerState<ShareFileScreen> {
     });
     try {
       final service = ref.read(sharingServiceProvider);
-      final bytes = await file.readAsBytes();
       if (bytes.isEmpty) throw const SharingException('File is empty.');
       final contentKey = await service.newContentKey();
       final encrypted = await service.encryptBytes(bytes, contentKey);
@@ -62,7 +87,7 @@ class _ShareFileScreenState extends ConsumerState<ShareFileScreen> {
       final id = await service.createShare(
         kind: _kind,
         snapshotId: '',
-        filePath: file.name,
+        filePath: _fileName!,
         recipientEmail: _kind == 'account' ? _email.text.trim() : '',
         wrappedKey: wrapped,
         expiresAt: DateTime.now().add(
@@ -101,8 +126,8 @@ class _ShareFileScreenState extends ConsumerState<ShareFileScreen> {
           ),
           const SizedBox(height: 24),
           QuietRow(
-            title: _file?.name ?? 'Choose a file',
-            subtitle: _file == null ? 'No file selected' : 'Ready',
+            title: _fileName ?? 'Choose a file',
+            subtitle: _fileName == null ? 'No file selected' : 'Ready',
             onTap: _busy ? null : _pick,
           ),
           const SizedBox(height: 16),

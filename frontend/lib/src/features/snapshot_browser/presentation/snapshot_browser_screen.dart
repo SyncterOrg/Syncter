@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
+import 'package:flutter/foundation.dart' show debugPrint, kDebugMode, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -21,6 +21,7 @@ import '../../dashboard/data/repository_metadata_cache_service.dart';
 import '../../dashboard/domain/extract_progress.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../../setup/presentation/setup_screen.dart';
+import '../../sharing/presentation/share_file_screen.dart';
 
 enum SnapshotBrowserViewType { list, compact, grid }
 
@@ -656,6 +657,75 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       if (mounted) {
         setState(() => _extracting.remove(fullPath));
       }
+    }
+  }
+
+  Future<void> _shareFile(
+    String name,
+    String fullPath,
+    Map<String, dynamic> entry,
+  ) async {
+    if (kIsWeb) return;
+    setState(() => _extracting.add(fullPath));
+    ref.read(extractProgressControllerProvider.notifier).startPolling();
+    final dialogCompleter = Completer<void>();
+    if (mounted) {
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => _ExtractingDialog(fileName: name),
+      ).then((_) {
+        if (!dialogCompleter.isCompleted) dialogCompleter.complete();
+      });
+    }
+    void dismiss() {
+      if (mounted && Navigator.of(context).canPop()) {
+        Navigator.of(context).pop();
+      }
+      if (!dialogCompleter.isCompleted) dialogCompleter.complete();
+    }
+
+    try {
+      await _ensureConnected();
+      final parentTreeId = await _resolveParentTreeIdForEntry(
+        _currentPath,
+        entry,
+      );
+      final localPath = await _ffiRepository.extractFileWithProgress(
+        snapshotId: widget.snapshotID,
+        filePath: fullPath,
+        password: widget.password,
+        parentTreeId: parentTreeId,
+      );
+      final bytes = await readExtractedFileBytes(localPath);
+      dismiss();
+      if (!mounted) return;
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => ShareFileScreen(
+            initialName: name,
+            initialBytes: bytes,
+            snapshotId: widget.snapshotID,
+            filePath: fullPath,
+          ),
+        ),
+      );
+    } on Object catch (error) {
+      dismiss();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            uiErrorMessage(
+              error,
+              fallback: 'Could not prepare file for sharing.',
+            ),
+          ),
+        ),
+      );
+    } finally {
+      ref.read(extractProgressControllerProvider.notifier).stopPolling();
+      if (mounted) setState(() => _extracting.remove(fullPath));
     }
   }
 
@@ -1392,10 +1462,20 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                         color: context.quietFaint,
                       )
               else if (!_selectMode)
-                QuietGlyph(
-                  'chevron-right',
-                  size: 15,
-                  color: context.quietFaint,
+                PopupMenuButton<String>(
+                  tooltip: 'File actions',
+                  onSelected: (action) {
+                    if (action == 'share') {
+                      _shareFile(name, fullPath, entry);
+                    } else {
+                      _openFile(name, fullPath, entry);
+                    }
+                  },
+                  itemBuilder: (context) => [
+                    const PopupMenuItem(value: 'open', child: Text('Open')),
+                    if (!kIsWeb)
+                      const PopupMenuItem(value: 'share', child: Text('Share')),
+                  ],
                 ),
             ],
           ),
