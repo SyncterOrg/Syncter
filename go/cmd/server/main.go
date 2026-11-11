@@ -196,6 +196,7 @@ func main() {
 	mux.HandleFunc("GET /api/v1/sync", server.corsMiddleware(server.requireAuth(server.handleGetSync)))
 	server.registerSyncDocumentRoutes(mux)
 	server.registerShareRoutes(mux)
+	server.startShareCleanup()
 	server.registerEmbeddedLocalRepositoryRoutes(mux)
 
 	// Repository endpoints

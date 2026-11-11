@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -47,6 +48,18 @@ type createShareRequest struct {
 	FilePath       string `json:"file_path"`
 	WrappedKey     string `json:"wrapped_key"`
 	ExpiresAt      *int64 `json:"expires_at"`
+}
+
+func shareMaxBytes() int64 {
+	raw := strings.TrimSpace(os.Getenv("SHARE_MAX_BYTES"))
+	if raw == "" {
+		return 10 << 30
+	}
+	value, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || value <= 0 {
+		return 10 << 30
+	}
+	return value
 }
 
 func shareStorageDir() string {
@@ -220,6 +233,16 @@ func (s *SyncServer) handleUploadShare(w http.ResponseWriter, r *http.Request) {
 		accountWriteError(w, http.StatusGone, "revoked", "Share was revoked")
 		return
 	}
+	var used int64
+	if err := s.db.Model(&Share{}).Where("owner_id = ?", share.OwnerID).
+		Select("COALESCE(SUM(size), 0)").Scan(&used).Error; err != nil {
+		accountWriteError(w, http.StatusInternalServerError, "db_error", "Could not check quota")
+		return
+	}
+	if used >= shareMaxBytes() {
+		accountWriteError(w, http.StatusRequestEntityTooLarge, "quota_exceeded", "Share storage quota exceeded")
+		return
+	}
 	dir := shareStorageDir()
 	tmp, err := os.CreateTemp(dir, "share-*.upload")
 	if err != nil {
@@ -230,7 +253,7 @@ func (s *SyncServer) handleUploadShare(w http.ResponseWriter, r *http.Request) {
 	const maxShareSize = int64(32 << 30)
 	written, err := io.Copy(tmp, io.LimitReader(r.Body, maxShareSize+1))
 	closeErr := tmp.Close()
-	if err != nil || closeErr != nil || written > maxShareSize {
+	if err != nil || closeErr != nil || written > maxShareSize || used+written > shareMaxBytes() {
 		accountWriteError(w, http.StatusRequestEntityTooLarge, "too_large", "Share exceeds the size limit")
 		return
 	}
@@ -285,3 +308,25 @@ func newShareSecret() string {
 
 var _ = fmt.Sprintf
 var _ = gorm.ErrRecordNotFound
+
+func (s *SyncServer) startShareCleanup() {
+	go func() {
+		ticker := time.NewTicker(time.Hour)
+		defer ticker.Stop()
+		for range ticker.C {
+			cutoff := time.Now().Add(-24 * time.Hour)
+			var shares []Share
+			if err := s.db.Where("revoked_at IS NOT NULL OR (expires_at IS NOT NULL AND expires_at < ?)", time.Now()).
+				Find(&shares).Error; err != nil {
+				continue
+			}
+			for _, share := range shares {
+				if share.RevokedAt != nil && share.RevokedAt.After(cutoff) {
+					continue
+				}
+				_ = os.Remove(filepath.Join(shareStorageDir(), share.ObjectName))
+				s.db.Delete(&share)
+			}
+		}
+	}()
+}
