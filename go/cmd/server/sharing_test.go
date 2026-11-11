@@ -16,6 +16,7 @@ import (
 
 func shareTestServer(t *testing.T) (*httptest.Server, *SyncServer) {
 	t.Helper()
+	t.Setenv("SHARE_STORAGE_DIR", t.TempDir())
 	db, err := gorm.Open(sqlite.Open("file:shares-"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	if err != nil {
 		t.Fatal(err)
