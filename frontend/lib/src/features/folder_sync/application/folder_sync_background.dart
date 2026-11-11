@@ -12,6 +12,8 @@ import '../../connections/data/connection_service.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../data/folder_sync_metadata_sync_service.dart';
 import '../data/sync_pair_service.dart';
+import 'folder_sync_runner.dart';
+import 'folder_sync_scheduler.dart';
 
 const folderSyncMetadataTask = 'syncter.folderSyncMetadata';
 
@@ -29,13 +31,26 @@ void folderSyncBackgroundDispatcher() {
       await vault.init();
       if (!await vault.unlockFromBackground()) return false;
       final syncClient = SyncClientService(database: db);
-      final service = FolderSyncMetadataSyncService(
-        syncClient,
-        SyncPairService(db),
-        ConnectionService(db),
-        RepositoryConfigService(db, const FlutterSecureStorage(), vault),
+      final pairs = SyncPairService(db);
+      final connections = ConnectionService(db);
+      final repositories = RepositoryConfigService(
+        db,
+        const FlutterSecureStorage(),
+        vault,
       );
-      await service.sync();
+      await FolderSyncMetadataSyncService(
+        syncClient,
+        pairs,
+        connections,
+        repositories,
+      ).sync();
+      final runner = FolderSyncRunner(
+        pairs: pairs,
+        connections: connections,
+        repositories: repositories,
+        vault: vault,
+      );
+      await FolderSyncScheduler(pairs: pairs, runner: runner).runDue();
       return true;
     } finally {
       await db.close();
