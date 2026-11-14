@@ -83,7 +83,7 @@ func (s *SyncServer) registerShareRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/shares", s.corsMiddleware(s.requireAuth(s.handleListShares)))
 	mux.HandleFunc("DELETE /api/v1/shares/{id}", s.corsMiddleware(s.requireAuth(s.handleRevokeShare)))
 	mux.HandleFunc("PUT /api/v1/shares/{id}/content", s.corsMiddleware(s.requireAuth(s.handleUploadShare)))
-	mux.HandleFunc("GET /api/v1/shares/{id}/download", s.corsMiddleware(s.handleDownloadShare))
+	mux.HandleFunc("GET /api/v1/shares/{id}/download", s.corsMiddleware(s.optionalAuth(s.handleDownloadShare)))
 }
 
 func (s *SyncServer) handlePutShareKey(w http.ResponseWriter, r *http.Request) {

@@ -263,6 +263,23 @@ func (s *SyncServer) apiCORSMiddleware(next http.Handler) http.Handler {
 	})
 }
 
+func (s *SyncServer) optionalAuth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		token := r.Header.Get("Authorization")
+		if strings.HasPrefix(token, "Bearer ") {
+			claims := &Claims{}
+			if _, err := jwt.ParseWithClaims(token[7:], claims, func(token *jwt.Token) (interface{}, error) {
+				return []byte(s.jwtSecret), nil
+			}); err == nil {
+				ctx := context.WithValue(r.Context(), "userID", claims.UserID)
+				ctx = context.WithValue(ctx, "email", claims.Email)
+				r = r.WithContext(ctx)
+			}
+		}
+		next(w, r)
+	}
+}
+
 func (s *SyncServer) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// Extract token from header
