@@ -6,7 +6,7 @@ services:
 
   sftp:
     image: atmoz/sftp:latest
-    command: syncter:syncter-test-password:1001
+    command: syncter:syncter-test-password:1001:1001:upload
     ports:
       - "2222:22"
     volumes:
