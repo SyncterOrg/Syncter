@@ -47,7 +47,7 @@ func TestBackendMatrix(t *testing.T) {
 		{
 			name:   "sftp",
 			remote: "matrix_sftp",
-			path:   "/home/syncter/upload/" + suffix,
+			path:   "files/" + suffix,
 			config: map[string]string{
 				"type": "sftp", "host": "192.0.2.17", "port": "2222",
 				"user": "syncter", "pass": "syncter-test-password",
@@ -56,7 +56,7 @@ func TestBackendMatrix(t *testing.T) {
 		{
 			name:   "webdav",
 			remote: "matrix_webdav",
-			path:   suffix,
+			path:   "files/" + suffix,
 			config: map[string]string{
 				"type": "webdav", "url": "http://192.0.2.17:8080",
 				"vendor": "other", "user": "syncter", "pass": "syncter-test-password",

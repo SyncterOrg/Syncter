@@ -5,12 +5,12 @@ services:
       - "9000:5000"
 
   sftp:
-    image: atmoz/sftp:latest
-    command: syncter:syncter-test-password:1001:1001:upload
+    build:
+      context: ./docker/sftp
     ports:
       - "2222:22"
     volumes:
-      - sftp-data:/home/syncter/upload
+      - sftp-data:/data
 
   webdav:
     image: rclone/rclone:latest
