@@ -1233,6 +1233,20 @@ class FFIBridge {
     });
   }
 
+  static Future<Map<String, dynamic>> rclonePublicShareLink({
+    required String remote,
+    required String path,
+    required String localPath,
+    int expireSeconds = 604800,
+  }) {
+    return _callJsonFunctionAsync('RclonePublicShareLink', {
+      'remote': remote,
+      'path': path,
+      'local_path': localPath,
+      'expire_seconds': expireSeconds,
+    });
+  }
+
   static Future<Map<String, dynamic>> startWebDav(String password) {
     return _callJsonFunctionAsync('WebDAVStart', {'password': password});
   }

@@ -261,6 +261,13 @@ abstract class _RepositoryTransport {
     bool confirm = false,
   });
 
+  Future<Map<String, dynamic>> rclonePublicShareLink({
+    required String remote,
+    required String path,
+    required String localPath,
+    int expireSeconds,
+  });
+
   Future<Map<String, dynamic>> startWebDav(String password);
 
   Future<void> stopWebDav();
@@ -592,6 +599,23 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
   Future<void> cancelCopy() async {
     final result = await FFIBridge.cancelCopy();
     _require(result, 'cancelCopy');
+  }
+
+  @override
+  Future<Map<String, dynamic>> rclonePublicShareLink({
+    required String remote,
+    required String path,
+    required String localPath,
+    int expireSeconds = 604800,
+  }) async {
+    final result = await FFIBridge.rclonePublicShareLink(
+      remote: remote,
+      path: path,
+      localPath: localPath,
+      expireSeconds: expireSeconds,
+    );
+    _require(result, 'rclonePublicShareLink');
+    return _resultDataMap(result);
   }
 
   @override
@@ -1161,6 +1185,19 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
   Future<void> cancelCopy() async {
     throw const FfiException(
       'Snapshot copy is not available for embedded local repositories.',
+      code: 'UNSUPPORTED_PLATFORM',
+    );
+  }
+
+  @override
+  Future<Map<String, dynamic>> rclonePublicShareLink({
+    required String remote,
+    required String path,
+    required String localPath,
+    int expireSeconds = 604800,
+  }) async {
+    throw const FfiException(
+      'rclone public links are not available for embedded local repositories.',
       code: 'UNSUPPORTED_PLATFORM',
     );
   }

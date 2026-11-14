@@ -224,6 +224,15 @@ class FFIBridge {
     return _unsupported('deep repository checks');
   }
 
+  static Future<Map<String, dynamic>> rclonePublicShareLink({
+    required String remote,
+    required String path,
+    required String localPath,
+    int expireSeconds = 604800,
+  }) async {
+    return _unsupported('rclone public links');
+  }
+
   static Future<Map<String, dynamic>> startWebDav(String password) async {
     return _unsupported('WebDAV browsing');
   }

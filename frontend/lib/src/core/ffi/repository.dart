@@ -715,6 +715,21 @@ class FFIRepository {
     return _requireConnectedTransport('cancelCopy').cancelCopy();
   }
 
+  Future<Map<String, dynamic>> rclonePublicShareLink({
+    required String remote,
+    required String path,
+    required String localPath,
+    int expireSeconds = 604800,
+  }) async {
+    return _requireConnectedTransport('rclonePublicShareLink')
+        .rclonePublicShareLink(
+          remote: remote,
+          path: path,
+          localPath: localPath,
+          expireSeconds: expireSeconds,
+        );
+  }
+
   Future<Map<String, dynamic>> startWebDav(String password) async {
     return _requireConnectedTransport('startWebDav').startWebDav(password);
   }

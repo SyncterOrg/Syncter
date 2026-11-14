@@ -89,3 +89,7 @@ Widget buildExtractedImagePreview(String localPath) {
 Future<Uint8List> readExtractedFileBytes(String localPath) {
   throw UnsupportedError('Snapshot sharing requires a native file extraction.');
 }
+
+Future<String> writeShareTempFile(Uint8List bytes, String name) {
+  throw UnsupportedError('rclone links require a native temp file.');
+}

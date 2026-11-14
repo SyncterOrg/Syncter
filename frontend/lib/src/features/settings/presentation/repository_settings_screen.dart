@@ -15,6 +15,7 @@ import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/data/repository_metadata_cache_service.dart';
 import '../../connections/data/connection_service.dart';
 import '../../sharing/presentation/share_file_screen.dart';
+import '../../sharing/presentation/rclone_share_screen.dart';
 import '../../sharing/presentation/shares_screen.dart';
 import '../../connections/domain/connection.dart';
 import '../../dashboard/domain/repository_config.dart';
@@ -133,6 +134,16 @@ class _RepositorySettingsScreenState
             subtitle: 'Open link shares or download account shares.',
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute<void>(builder: (_) => const SharesScreen()),
+            ),
+          ),
+          QuietRow(
+            title: 'Create rclone public link',
+            subtitle:
+                'Upload an encrypted file and use the backend public link.',
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const RcloneShareScreen(),
+              ),
             ),
           ),
           QuietRow(

@@ -36,3 +36,12 @@ Widget buildExtractedImagePreview(String localPath) {
 Future<Uint8List> readExtractedFileBytes(String localPath) {
   return File(localPath).readAsBytes();
 }
+
+Future<String> writeShareTempFile(Uint8List bytes, String name) async {
+  final dir = await Directory.systemTemp.createTemp('syncter-share-');
+  final file = File(
+    '${dir.path}/${name.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_')}',
+  );
+  await file.writeAsBytes(bytes, flush: true);
+  return file.path;
+}
