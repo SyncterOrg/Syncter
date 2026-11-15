@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io' show stdout;
 import 'dart:math';
 
 import 'package:cryptography/cryptography.dart';
@@ -194,8 +195,9 @@ Future<void> main(List<String> args) async {
   final publicDownload = await http.get(
     Uri.parse('$base/api/v1/shares/$publicId/download'),
   );
-  if (publicDownload.statusCode != 200)
+  if (publicDownload.statusCode != 200) {
     throw 'public download ${publicDownload.statusCode}';
+  }
   final publicPayload =
       jsonDecode(utf8.decode(publicDownload.bodyBytes)) as Map;
   final publicBox = SecretBox(
@@ -207,8 +209,9 @@ Future<void> main(List<String> args) async {
     publicBox,
     secretKey: SecretKey(contentKey),
   );
-  if (utf8.decode(publicClear) != 'hello encrypted share')
+  if (utf8.decode(publicClear) != 'hello encrypted share') {
     throw 'public content mismatch';
-  print('LIVE SHARE OK: account=$aEmail recipient=$bEmail share=$id');
-  print('LIVE PUBLIC LINK OK: share=$publicId');
+  }
+  stdout.writeln('LIVE SHARE OK: account=$aEmail recipient=$bEmail share=$id');
+  stdout.writeln('LIVE PUBLIC LINK OK: share=$publicId');
 }
