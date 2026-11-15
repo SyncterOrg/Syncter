@@ -17,6 +17,7 @@ import 'folder_sync_scheduler.dart';
 
 const folderSyncMetadataTask = 'syncter.folderSyncMetadata';
 const _folderSyncNextTask = 'syncter.folderSyncNext';
+const _legacyFolderSyncPeriodicTask = 'syncter-folder-sync-metadata';
 
 @pragma('vm:entry-point')
 void folderSyncBackgroundDispatcher() {
@@ -82,6 +83,9 @@ Future<void> initializeFolderSyncBackground() async {
     return;
   }
   await Workmanager().initialize(folderSyncBackgroundDispatcher);
+  // Older builds registered an OS-scheduled 15-minute periodic task. Remove it
+  // so it cannot keep firing alongside the self-rescheduling one-off chain.
+  await Workmanager().cancelByUniqueName(_legacyFolderSyncPeriodicTask);
   if (kDebugMode) {
     await Workmanager().registerOneOffTask(
       'syncter-folder-sync-debug-${DateTime.now().millisecondsSinceEpoch}',
