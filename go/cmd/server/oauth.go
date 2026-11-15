@@ -443,7 +443,7 @@ func maskClientID(clientID string) string {
 
 func (s *SyncServer) handleGetCustomOAuthApp(w http.ResponseWriter, r *http.Request) {
 	provider := strings.TrimSpace(r.PathValue("provider"))
-	userID := r.Context().Value("userID").(string)
+	userID, _ := r.Context().Value("userID").(string)
 
 	var row OAuthProviderCredential
 	if err := s.db.Where("user_id = ? AND provider = ?", userID, provider).First(&row).Error; err != nil {
@@ -469,7 +469,7 @@ func (s *SyncServer) handlePutCustomOAuthApp(w http.ResponseWriter, r *http.Requ
 	}
 
 	provider := strings.TrimSpace(r.PathValue("provider"))
-	userID := r.Context().Value("userID").(string)
+	userID, _ := r.Context().Value("userID").(string)
 
 	var req customOAuthAppRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -535,7 +535,7 @@ func (s *SyncServer) handleDeleteCustomOAuthApp(w http.ResponseWriter, r *http.R
 	}
 
 	provider := strings.TrimSpace(r.PathValue("provider"))
-	userID := r.Context().Value("userID").(string)
+	userID, _ := r.Context().Value("userID").(string)
 	if err := s.db.Where("user_id = ? AND provider = ?", userID, provider).Delete(&OAuthProviderCredential{}).Error; err != nil {
 		http.Error(w, `{"error":"Failed to delete custom OAuth app"}`, http.StatusInternalServerError)
 		return
@@ -550,7 +550,7 @@ func (s *SyncServer) handleStartOAuth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userID := r.Context().Value("userID").(string)
+	userID, _ := r.Context().Value("userID").(string)
 	var req oauthStartRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, `{"error":"Invalid request"}`, http.StatusBadRequest)
@@ -616,7 +616,7 @@ func (s *SyncServer) handleExchangeOAuth(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	userID := r.Context().Value("userID").(string)
+	userID, _ := r.Context().Value("userID").(string)
 	var req oauthExchangeRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, `{"error":"Invalid request"}`, http.StatusBadRequest)
@@ -639,7 +639,7 @@ func (s *SyncServer) handleExchangeOAuth(w http.ResponseWriter, r *http.Request)
 	}
 	s.mu.Unlock()
 
-	if !ok || session.UserID != userID || session.Provider != provider {
+	if !ok || session.Provider != provider || (userID != "" && session.UserID != userID) {
 		http.Error(w, `{"error":"OAuth session not found or expired"}`, http.StatusBadRequest)
 		return
 	}
@@ -665,7 +665,7 @@ func (s *SyncServer) handleRefreshOAuth(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	userID := r.Context().Value("userID").(string)
+	userID, _ := r.Context().Value("userID").(string)
 	var req oauthRefreshRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, `{"error":"Invalid request"}`, http.StatusBadRequest)

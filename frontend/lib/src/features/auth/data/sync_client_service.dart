@@ -921,7 +921,7 @@ class SyncClientService {
     bool useCustomProviderCredentials = false,
     String? clientIdHint,
   }) async {
-    final response = await _postAuthorized('/api/v1/oauth/start', {
+    final response = await _postPublic('/api/v1/oauth/start', {
       'provider': provider,
       'redirectUri': redirectUri,
       'useCustomProviderCredentials': useCustomProviderCredentials,
@@ -936,7 +936,7 @@ class SyncClientService {
     required String state,
     required String code,
   }) async {
-    final response = await _postAuthorized('/api/v1/oauth/exchange', {
+    final response = await _postPublic('/api/v1/oauth/exchange', {
       'provider': provider,
       'state': state,
       'code': code,
@@ -949,7 +949,7 @@ class SyncClientService {
     required String refreshToken,
     String? clientIdHint,
   }) async {
-    final response = await _postAuthorized('/api/v1/oauth/refresh', {
+    final response = await _postPublic('/api/v1/oauth/refresh', {
       'provider': provider,
       'refreshToken': refreshToken,
       if (clientIdHint != null && clientIdHint.trim().isNotEmpty)
@@ -1265,6 +1265,20 @@ class SyncClientService {
       Uri.parse('$serverUrl$path'),
       headers: _authorizedHeaders(contentType: null),
     );
+    return _decodeResponse(response);
+  }
+
+  Future<Map<String, dynamic>> _postPublic(
+    String path,
+    Map<String, dynamic> body,
+  ) async {
+    await _ensureInitialized();
+    final response = await _http.post(
+      Uri.parse('$serverUrl$path'),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode(body),
+    );
+    if (response.statusCode == 204) return const <String, dynamic>{};
     return _decodeResponse(response);
   }
 
