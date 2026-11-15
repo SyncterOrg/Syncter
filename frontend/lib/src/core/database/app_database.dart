@@ -1,4 +1,5 @@
 import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../config/runtime_config.dart';
@@ -258,6 +259,10 @@ class SyncConflicts extends Table {
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(_openConnection());
+
+  /// In-memory database for widget/unit tests.
+  @visibleForTesting
+  AppDatabase.test(super.e);
 
   @override
   int get schemaVersion => 11;

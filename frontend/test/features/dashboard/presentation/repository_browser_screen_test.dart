@@ -1,8 +1,10 @@
 import 'dart:ui' show SemanticsAction;
 
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:syncter/src/core/database/app_database.dart';
 import 'package:syncter/src/core/theme/app_theme.dart';
 import 'package:syncter/src/features/dashboard/application/repository_browser_controller.dart';
 import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
@@ -89,8 +91,11 @@ void main() {
         hostname: 'Alex laptop',
       ),
     ];
+    final database = AppDatabase.test(NativeDatabase.memory());
+    addTearDown(database.close);
     final container = ProviderContainer(
       overrides: [
+        appDatabaseProvider.overrideWithValue(database),
         repositorySnapshotsProvider(repository)
             .overrideWith((ref) async => snapshots),
         repositoryStatsProvider(repository).overrideWith((ref) async => stats),
@@ -124,6 +129,10 @@ void main() {
       expect(find.byType(FloatingActionButton), findsNothing);
       expect(tester.takeException(), isNull);
     }
+    // Dispose FolderSyncSection's database stream before the binding checks
+    // for pending timers.
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 100));
     semantics.dispose();
   });
 
@@ -131,8 +140,11 @@ void main() {
     tester,
   ) async {
     final semantics = tester.ensureSemantics();
+    final database = AppDatabase.test(NativeDatabase.memory());
+    addTearDown(database.close);
     final container = ProviderContainer(
       overrides: [
+        appDatabaseProvider.overrideWithValue(database),
         repositorySnapshotsProvider(repository)
             .overrideWith((ref) async => const []),
         repositoryStatsProvider(repository).overrideWith(
@@ -155,6 +167,8 @@ void main() {
       findsOneWidget,
     );
     expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 100));
     semantics.dispose();
   });
 }
