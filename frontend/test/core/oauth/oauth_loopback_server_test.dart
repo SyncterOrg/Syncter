@@ -130,6 +130,10 @@ void main() {
         ),
         'http://localhost:8090/app',
       );
+      expect(
+        OAuthConstants.webRedirectUriFrom(Uri.parse('https://api.syncter.com')),
+        'https://api.syncter.com/',
+      );
     });
   });
 }

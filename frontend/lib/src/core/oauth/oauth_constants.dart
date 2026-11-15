@@ -52,7 +52,7 @@ class OAuthConstants {
       scheme: base.scheme,
       host: base.host,
       port: base.hasPort ? base.port : null,
-      path: base.path,
+      path: base.path.isEmpty ? '/' : base.path,
     ).toString();
   }
 
