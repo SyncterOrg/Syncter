@@ -332,6 +332,12 @@ class _RepoFolderPicker extends ConsumerWidget {
               subtitle: '$repoName inside ${folder.name}',
               onTap: () => notifier.selectFolder(folder.path),
             ),
+          const SizedBox(height: 16),
+          QuietPrimaryButton(
+            label: 'Use this folder',
+            onPressed: () => notifier.selectFolder(null),
+          ),
+          const SizedBox(height: 12),
           Container(height: 1, color: context.quietHair),
         ],
       ),
