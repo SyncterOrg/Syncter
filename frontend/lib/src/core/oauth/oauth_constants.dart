@@ -22,6 +22,40 @@ class OAuthConstants {
   static const localhostCallbackHost = 'localhost';
   static const localhostCallbackPath = '/oauth/callback';
 
+  /// Loopback ports registered in each provider's OAuth app console.
+  ///
+  /// Google matches the redirect URI, including the port, exactly, so it must
+  /// bind one of the registered ports. Dropbox accepts any localhost port as
+  /// long as the callback path matches; the explicit ports are preferred for
+  /// consistency but a fallback port is allowed. OneDrive ignores the port for
+  /// loopback redirects, so it is intentionally absent.
+  static const Map<String, List<int>> loopbackPorts = <String, List<int>>{
+    'google': <int>[8080, 18080],
+    'dropbox': <int>[17000, 17001, 17002],
+  };
+
+  static List<int> loopbackPortsForProvider(String provider) {
+    return loopbackPorts[provider] ?? const <int>[];
+  }
+
+  /// Only Google requires the callback to use one of [loopbackPorts].
+  static bool requiresRegisteredLoopbackPort(String provider) {
+    return provider == 'google';
+  }
+
+  /// A clean web redirect URI: current origin and path, without query/fragment.
+  ///
+  /// `Uri.base.replace(queryParameters: {}, fragment: '')` keeps a trailing
+  /// `?` and `#`, which OAuth providers reject.
+  static String webRedirectUriFrom(Uri base) {
+    return Uri(
+      scheme: base.scheme,
+      host: base.host,
+      port: base.hasPort ? base.port : null,
+      path: base.path,
+    ).toString();
+  }
+
   /// Production web callback base. The embedded/standalone web build uses
   /// `Uri.base` (the page it is served from) as its OAuth redirect URI, so the
   /// registered redirect URI in each provider console must match the deployed

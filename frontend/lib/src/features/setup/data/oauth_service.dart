@@ -204,9 +204,7 @@ class OAuthService {
     }
 
     if (kIsWeb) {
-      final redirectUri = Uri.base
-          .replace(queryParameters: const <String, String>{}, fragment: '')
-          .toString();
+      final redirectUri = OAuthConstants.webRedirectUriFrom(Uri.base);
       _log('Resolved web redirect URI for $provider: $redirectUri');
       return redirectUri;
     }

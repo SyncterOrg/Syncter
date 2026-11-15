@@ -200,7 +200,9 @@ class OAuthController extends _$OAuthController {
   // --------------------------------------------------------------------------
 
   bool _usesLoopbackCallback(String provider) {
-    return provider == 'google' || provider == 'dropbox';
+    // Web completes the callback by reloading the page with the query string;
+    // only native targets can bind a localhost loopback server.
+    return !kIsWeb && (provider == 'google' || provider == 'dropbox');
   }
 
   Future<void> startOAuth({
@@ -251,7 +253,15 @@ class OAuthController extends _$OAuthController {
       final service = ref.read(oAuthServiceProvider);
       int? loopbackPort;
       if (_usesLoopbackCallback(provider)) {
-        loopbackPort = await _startLoopbackServer();
+        final registeredPorts = OAuthConstants.loopbackPortsForProvider(
+          provider,
+        );
+        loopbackPort = await _startLoopbackServer(
+          preferredPorts: registeredPorts,
+          allowFallbackPort: !OAuthConstants.requiresRegisteredLoopbackPort(
+            provider,
+          ),
+        );
         _log('Loopback server started for $provider on port=$loopbackPort');
       }
 
@@ -679,16 +689,21 @@ class OAuthController extends _$OAuthController {
     unawaited(_exchangeCode(code, returnedState: returnedState));
   }
 
-  Future<int> _startLoopbackServer() async {
+  Future<int> _startLoopbackServer({
+    List<int> preferredPorts = const <int>[],
+    bool allowFallbackPort = true,
+  }) async {
     final server = await startOAuthLoopbackServer(
       callbackPath: OAuthConstants.localhostCallbackPath,
       onCallback: _handleLoopbackCallback,
+      preferredPorts: preferredPorts,
+      allowFallbackPort: allowFallbackPort,
     );
 
     _loopbackServer = server;
     _log(
       'Loopback HTTP server bound to '
-      '127.0.0.1:${server.port}',
+      'localhost:${server.port} (tried ${preferredPorts.join(', ')})',
     );
     return server.port;
   }

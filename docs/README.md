@@ -24,6 +24,7 @@ These docs describe the implementation that is currently in this repository.
 - [Option B: E2E Recovery & Value Key (v1 reference)](./option-b-e2e-recovery-integrity-spec.md) — detailed key hierarchy/integrity reference, social sign-in, optional 2FA/email, recovery/reset paths, integrity design, and the technical→user value dictionary
 - [One Account Password & Naming](./account-password-and-naming-analysis.md) — single-password key hierarchy, recovery/reset options, and user-facing backup terminology
 - [OAuth Credential Automation](./oauth-credential-automation.md) — repeatable browser-automation playbook for obtaining Google Drive / OneDrive / Dropbox OAuth credentials
+- [Dropbox OAuth Investigation](./dropbox-oauth-investigation.md) — root causes of the Dropbox/Google SSO stall, provider redirect rules, and live verification evidence
 
 ## Archived material
 
