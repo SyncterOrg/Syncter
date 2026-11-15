@@ -6,6 +6,7 @@ import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/quiet_ui.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../connections/presentation/connect_screen.dart';
 import '../../auth/data/sync_client_service.dart';
 import '../../account/presentation/vault_security_screen.dart';
 import '../../auth/presentation/login_screen.dart';
@@ -230,17 +231,41 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     String? selectedRepositoryId,
   ) {
     return repositoriesAsync.when(
-      data: (repositories) => [
-        for (final repository in repositories)
-          QuietRow(
-            title: repository.name,
-            subtitle: selectedRepositoryId == repository.id
-                ? 'Active · ${repository.path}'
-                : repository.path,
-            leading: RoleIcon(_repositoryRole(repository), size: 20),
-            onTap: () => _openRepositorySettings(context, ref, repository),
-          ),
-      ],
+      data: (repositories) {
+        if (repositories.isEmpty) {
+          return [
+            QuietEmptyState(
+              title: 'No backup locations yet',
+              body:
+                  'Add a backup location to choose what to protect and where '
+                  'it lives.',
+              action: QuietLink(
+                label: 'Add repository',
+                onTap: () async {
+                  await Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const ConnectScreen(),
+                    ),
+                  );
+                  if (!mounted) return;
+                  ref.invalidate(repositoriesProvider);
+                },
+              ),
+            ),
+          ];
+        }
+        return [
+          for (final repository in repositories)
+            QuietRow(
+              title: repository.name,
+              subtitle: selectedRepositoryId == repository.id
+                  ? 'Active · ${repository.path}'
+                  : repository.path,
+              leading: RoleIcon(_repositoryRole(repository), size: 20),
+              onTap: () => _openRepositorySettings(context, ref, repository),
+            ),
+        ];
+      },
       loading: () => const [_QuietLoading(label: 'Loading backup locations')],
       error: (error, _) => [
         _QuietInlineError(

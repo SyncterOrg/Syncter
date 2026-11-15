@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/quiet_ui.dart';
 import '../../dashboard/domain/repository_config.dart';
@@ -13,13 +16,73 @@ import '../domain/sync_pair.dart';
 import 'folder_sync_pair_detail_screen.dart';
 import 'folder_sync_pair_edit_screen.dart';
 
-class FolderSyncSection extends ConsumerWidget {
+class FolderSyncSection extends ConsumerStatefulWidget {
   const FolderSyncSection({super.key, required this.repository});
 
   final RepositoryConfig repository;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<FolderSyncSection> createState() => _FolderSyncSectionState();
+}
+
+class _FolderSyncSectionState extends ConsumerState<FolderSyncSection> {
+  StreamSubscription<List<SyncPair>>? _subscription;
+  List<SyncPair> _pairs = const [];
+  bool _loading = true;
+  Object? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _subscribe();
+  }
+
+  @override
+  void dispose() {
+    final subscription = _subscription;
+    if (subscription != null) unawaited(subscription.cancel());
+    super.dispose();
+  }
+
+  void _subscribe() {
+    final previous = _subscription;
+    if (previous != null) unawaited(previous.cancel());
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      _subscription = ref
+          .read(syncPairServiceProvider)
+          .watchForRepository(widget.repository.id)
+          .listen(
+            (pairs) {
+              if (!mounted) return;
+              setState(() {
+                _pairs = pairs;
+                _loading = false;
+                _error = null;
+              });
+            },
+            onError: (Object error, StackTrace stackTrace) {
+              if (!mounted) return;
+              setState(() {
+                _error = error;
+                _loading = false;
+              });
+            },
+          );
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = error;
+        _loading = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     if (kIsWeb) {
       return const Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -34,49 +97,54 @@ class FolderSyncSection extends ConsumerWidget {
         ],
       );
     }
-    final service = ref.watch(syncPairServiceProvider);
-
-    return StreamBuilder<List<SyncPair>>(
-      stream: service.watchForRepository(repository.id),
-      builder: (context, snapshot) {
-        final pairs = snapshot.data ?? const <SyncPair>[];
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
           children: [
-            Row(
-              children: [
-                const Expanded(child: QuietSectionLabel('Folder sync')),
-                QuietLink(
-                  label: 'New pair',
-                  onTap: () => _openEditor(context, ref),
-                ),
-              ],
+            const Expanded(child: QuietSectionLabel('Folder sync')),
+            QuietLink(
+              label: 'New pair',
+              onTap: () => _openEditor(context, ref),
             ),
-            if (pairs.isEmpty)
-              const QuietEmptyState(
-                title: 'No folder sync pairs',
-                body:
-                    'Mirror a working folder to this repository\'s backend '
-                    'without sending file data through Syncter cloud.',
-              )
-            else
-              for (final pair in pairs)
-                _PairRow(
-                  pair: pair,
-                  onTap: () => _openDetail(context, ref, pair),
-                  onRun: () => _run(context, ref, pair),
-                  onCancel: () => _cancel(context, ref, pair),
-                ),
           ],
-        );
-      },
+        ),
+        if (_loading)
+          const _FolderSyncSkeleton()
+        else if (_error != null)
+          QuietEmptyState(
+            title: 'Could not load folder sync pairs',
+            body: uiErrorMessage(
+              _error!,
+              fallback:
+                  'Folder sync pairs could not be loaded. Check the '
+                  'connection and try again.',
+            ),
+            action: QuietLink(label: 'Retry', onTap: _subscribe),
+          )
+        else if (_pairs.isEmpty)
+          const QuietEmptyState(
+            title: 'No folder sync pairs',
+            body:
+                'Mirror a working folder to this repository\'s backend '
+                'without sending file data through Syncter cloud.',
+          )
+        else
+          for (final pair in _pairs)
+            _PairRow(
+              pair: pair,
+              onTap: () => _openDetail(context, ref, pair),
+              onRun: () => _run(context, ref, pair),
+              onCancel: () => _cancel(context, ref, pair),
+            ),
+      ],
     );
   }
 
   Future<void> _openEditor(BuildContext context, WidgetRef ref) async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => FolderSyncPairEditScreen(repository: repository),
+        builder: (_) => FolderSyncPairEditScreen(repository: widget.repository),
       ),
     );
   }
@@ -88,8 +156,10 @@ class FolderSyncSection extends ConsumerWidget {
   ) async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) =>
-            FolderSyncPairDetailScreen(pair: pair, repository: repository),
+        builder: (_) => FolderSyncPairDetailScreen(
+          pair: pair,
+          repository: widget.repository,
+        ),
       ),
     );
   }
@@ -106,6 +176,19 @@ class FolderSyncSection extends ConsumerWidget {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(error.message)));
       }
+    } on Object catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              uiErrorMessage(
+                error,
+                fallback: 'The folder sync could not be started. Try again.',
+              ),
+            ),
+          ),
+        );
+      }
     }
   }
 
@@ -118,10 +201,76 @@ class FolderSyncSection extends ConsumerWidget {
       await ref.read(folderSyncRunnerProvider).cancel(pair.id);
     } on Object catch (error) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.toString())));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              uiErrorMessage(
+                error,
+                fallback: 'The folder sync could not be cancelled. Try again.',
+              ),
+            ),
+          ),
+        );
       }
     }
+  }
+}
+
+class _FolderSyncSkeleton extends StatelessWidget {
+  const _FolderSyncSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    final hair = context.quietHair;
+    return Column(
+      children: [
+        for (var index = 0; index < 2; index++)
+          Container(
+            constraints: const BoxConstraints(minHeight: 56),
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            decoration: BoxDecoration(
+              border: Border(top: BorderSide(color: hair)),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 22,
+                  height: 22,
+                  decoration: BoxDecoration(
+                    color: hair,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        width: index.isEven ? 156 : 128,
+                        height: 12,
+                        decoration: BoxDecoration(
+                          color: hair,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Container(
+                        width: 200,
+                        height: 10,
+                        decoration: BoxDecoration(
+                          color: hair,
+                          borderRadius: BorderRadius.circular(5),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
   }
 }
 

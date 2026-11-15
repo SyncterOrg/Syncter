@@ -203,6 +203,16 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
                   status: status,
                   error: connectState.error,
                   provider: _lastAttempt?.provider ?? status.provider,
+                  buckets: step == ConnectStep.selectBucket
+                      ? ref
+                            .read(connectControllerProvider.notifier)
+                            .pendingBuckets
+                      : const <({String accountId, String bucketName})>[],
+                  onSelectBucket: step == ConnectStep.selectBucket
+                      ? (bucket) => ref
+                            .read(connectControllerProvider.notifier)
+                            .selectR2Bucket(bucket)
+                      : null,
                   onRetry:
                       _lastAttempt != null ||
                           widget.reconnectConnectionId != null
@@ -892,6 +902,8 @@ class _ConnectOverlay extends StatelessWidget {
   final VoidCallback? onRetry;
   final VoidCallback? onUseThisDevice;
   final VoidCallback? onClose;
+  final List<({String accountId, String bucketName})> buckets;
+  final ValueChanged<String>? onSelectBucket;
 
   const _ConnectOverlay({
     required this.status,
@@ -900,6 +912,8 @@ class _ConnectOverlay extends StatelessWidget {
     this.onRetry,
     this.onUseThisDevice,
     this.onClose,
+    this.buckets = const [],
+    this.onSelectBucket,
   });
 
   @override
@@ -1072,6 +1086,37 @@ class _ConnectOverlay extends StatelessWidget {
                     color: cs.onSurface.withValues(alpha: 0.65),
                   ),
                 ),
+                if (step == ConnectStep.selectBucket && buckets.isNotEmpty) ...[
+                  const SizedBox(height: 20),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 360),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final bucket in buckets)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: SizedBox(
+                              width: double.infinity,
+                              child: OutlinedButton.icon(
+                                onPressed: onSelectBucket == null
+                                    ? null
+                                    : () => onSelectBucket!(bucket.bucketName),
+                                icon: const Icon(
+                                  Icons.storage_rounded,
+                                  size: 18,
+                                ),
+                                label: Text(
+                                  bucket.bucketName,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
                 if (status.actionError != null) ...[
                   const SizedBox(height: 16),
                   Container(

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/ffi/repository.dart';
 import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/quiet_ui.dart';
 import '../application/repository_browser_controller.dart';
 import '../data/repository_metadata_cache_service.dart';
@@ -117,8 +118,16 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
           .showSnackBar(const SnackBar(content: Text('Versions deleted')));
     } on Exception catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Failed: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            uiErrorMessage(
+              e,
+              fallback: 'The versions could not be loaded. Try again.',
+            ),
+          ),
+        ),
+      );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -187,8 +196,16 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
       }
     } on Exception catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Failed: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            uiErrorMessage(
+              e,
+              fallback: 'The versions could not be loaded. Try again.',
+            ),
+          ),
+        ),
+      );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -248,14 +265,22 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
       await _invalidateRepositoryStats();
       if (!mounted) return;
       final newId = result['new_snapshot_id'] as String? ?? '?';
+      final shortId = newId.length >= 8 ? newId.substring(0, 8) : newId;
       ref.invalidate(repositorySnapshotsProvider(widget.repository));
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Rewritten → ${newId.substring(0, 8)}')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Rewritten → $shortId')));
     } on Exception catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Rewrite failed: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            uiErrorMessage(
+              e,
+              fallback: 'The version could not be rewritten. Try again.',
+            ),
+          ),
+        ),
+      );
     } finally {
       if (mounted) setState(() => _busy = false);
     }

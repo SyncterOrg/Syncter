@@ -6,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import '../../../core/utils/user_facing_errors.dart';
 import '../../auth/data/sync_client_service.dart';
 
 part 'sharing_service.g.dart';
@@ -258,3 +259,29 @@ class SharingService {
 @riverpod
 SharingService sharingService(Ref ref) =>
     SharingService(ref.watch(syncClientServiceProvider));
+
+/// Maps a sharing failure to copy that names the next step.
+///
+/// Known server messages are already written for people; everything else uses
+/// the shared error mapper so a stack trace never reaches the screen.
+String sharingErrorMessage(
+  Object error, {
+  String fallback =
+      'Sharing could not be completed. Check your connection and try again.',
+}) {
+  if (error is SharingException) {
+    const known = {
+      'Sign in before sharing.',
+      'Invalid share link',
+      'Share link has no key',
+      'Share not found',
+      'Share is no longer available',
+      'Share content is not ready',
+      'Not authorized',
+      'Not the share owner',
+      'File is empty.',
+    };
+    if (known.contains(error.message)) return error.message;
+  }
+  return uiErrorMessage(error, fallback: fallback);
+}

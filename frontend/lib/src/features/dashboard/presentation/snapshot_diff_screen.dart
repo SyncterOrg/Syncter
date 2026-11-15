@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:syncter/src/features/dashboard/application/snapshot_version_controller.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/quiet_ui.dart';
 import '../domain/diff_result.dart';
 import '../domain/repository_config.dart';
@@ -53,7 +54,10 @@ class SnapshotDiffScreen extends ConsumerWidget {
               error: (error, _) => SingleChildScrollView(
                 child: QuietEmptyState(
                   title: 'Could not compute diff',
-                  body: '$error',
+                  body: uiErrorMessage(
+                    error,
+                    fallback: 'The versions could not be compared. Try again.',
+                  ),
                 ),
               ),
             ),

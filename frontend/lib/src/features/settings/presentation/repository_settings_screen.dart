@@ -21,6 +21,8 @@ import '../../connections/domain/connection.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../../setup/presentation/setup_screen.dart';
 import '../../sync/data/mirrored_repository_sync_service.dart';
+import '../../sync/presentation/sync_policy_screen.dart';
+import '../../sync/presentation/sync_settings_screen.dart';
 import '../data/backup_defaults_service.dart';
 import '../data/sync_preferences_service.dart';
 
@@ -159,6 +161,27 @@ class _RepositorySettingsScreenState
             title: 'Copy snapshots to another backend',
             subtitle: 'Replicate all versions into a second repository.',
             onTap: _copySnapshots,
+          ),
+          const SizedBox(height: 32),
+          const QuietSectionLabel('Sync'),
+          QuietRow(
+            title: 'Sync policy',
+            subtitle:
+                'Choose what syncs, when it runs, and how conflicts resolve.',
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => SyncPolicyScreen(repositoryId: repository.id),
+              ),
+            ),
+          ),
+          QuietRow(
+            title: 'Sync activity',
+            subtitle: 'Review recent sync jobs from this device.',
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const SyncSettingsScreen(),
+              ),
+            ),
           ),
           const SizedBox(height: 32),
           const QuietSectionLabel('Maintenance'),

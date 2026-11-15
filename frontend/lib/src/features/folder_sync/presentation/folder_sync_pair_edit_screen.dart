@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/quiet_ui.dart';
 import '../../connections/data/connection_service.dart';
 import '../../connections/domain/connection.dart';
@@ -234,7 +235,12 @@ class _FolderSyncPairEditScreenState
     } on Object catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);
-      _show(error.toString());
+      _show(
+        uiErrorMessage(
+          error,
+          fallback: 'The sync pair could not be saved. Try again.',
+        ),
+      );
     }
   }
 

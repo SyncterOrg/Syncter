@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/vault/vault_providers.dart';
 import '../../recovery/data/recovery_providers.dart';
 import '../../../core/widgets/app_icons.dart';
+import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/quiet_ui.dart';
 import 'vault_errors.dart';
 import 'vault_keys.dart';
@@ -65,7 +66,12 @@ class _VaultSecurityScreenState extends ConsumerState<VaultSecurityScreen> {
       await _loadBackgroundUnlock();
     } on Object catch (error) {
       if (!mounted) return;
-      setState(() => _passkeyError = error.toString());
+      setState(
+        () => _passkeyError = uiErrorMessage(
+          error,
+          fallback: 'The background sync key could not be changed. Try again.',
+        ),
+      );
     }
   }
 
@@ -207,7 +213,10 @@ class _VaultSecurityScreenState extends ConsumerState<VaultSecurityScreen> {
       if (!mounted) return;
       setState(() {
         _passkeyBusy = false;
-        _passkeyError = 'The passkey could not be removed: $error';
+        _passkeyError = uiErrorMessage(
+          error,
+          fallback: 'The passkey could not be removed. Try again.',
+        );
       });
     }
   }

@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/quiet_ui.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../application/folder_sync_runner.dart';
@@ -81,7 +82,12 @@ class _FolderSyncPairDetailScreenState
       _show(error.message);
       await _load();
     } on Object catch (error) {
-      _show(error.toString());
+      _show(
+        uiErrorMessage(
+          error,
+          fallback: 'Folder sync could not be completed. Try again.',
+        ),
+      );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -120,7 +126,12 @@ class _FolderSyncPairDetailScreenState
       await ref.read(folderSyncRunnerProvider).cancel(_pair.id);
       await _load();
     } on Object catch (error) {
-      _show(error.toString());
+      _show(
+        uiErrorMessage(
+          error,
+          fallback: 'Folder sync could not be completed. Try again.',
+        ),
+      );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -148,17 +159,26 @@ class _FolderSyncPairDetailScreenState
       ),
     );
     if (confirmed != true) return;
-    await ref.read(syncPairServiceProvider).delete(_pair.id);
-    await ref.read(folderSyncSchedulerProvider).refresh();
-    unawaited(
-      ref.read(folderSyncMetadataSyncServiceProvider).sync().catchError((
-        Object error,
-      ) {
-        debugPrint('[FolderSyncPairDetail] metadata sync failed: $error');
-        return const FolderSyncMetadataSyncResult(cloudUnavailable: true);
-      }),
-    );
-    if (mounted) Navigator.of(context).pop();
+    try {
+      await ref.read(syncPairServiceProvider).delete(_pair.id);
+      await ref.read(folderSyncSchedulerProvider).refresh();
+      unawaited(
+        ref.read(folderSyncMetadataSyncServiceProvider).sync().catchError((
+          Object error,
+        ) {
+          debugPrint('[FolderSyncPairDetail] metadata sync failed: $error');
+          return const FolderSyncMetadataSyncResult(cloudUnavailable: true);
+        }),
+      );
+      if (mounted) Navigator.of(context).pop();
+    } on Object catch (error) {
+      _show(
+        uiErrorMessage(
+          error,
+          fallback: 'The sync pair could not be deleted. Try again.',
+        ),
+      );
+    }
   }
 
   void _show(String message) {
@@ -333,8 +353,16 @@ class _ConflictsListState extends ConsumerState<_ConflictsList> {
       }
     } on Object catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.toString())));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              uiErrorMessage(
+                error,
+                fallback: 'The conflict could not be resolved. Try again.',
+              ),
+            ),
+          ),
+        );
       }
     }
   }

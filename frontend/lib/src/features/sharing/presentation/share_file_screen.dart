@@ -105,7 +105,12 @@ class _ShareFileScreenState extends ConsumerState<ShareFileScreen> {
             : 'Shared with ${_email.text.trim()}',
       );
     } on Object catch (error) {
-      setState(() => _error = error.toString());
+      setState(
+        () => _error = sharingErrorMessage(
+          error,
+          fallback: 'The file could not be shared. Check the connection and try again.',
+        ),
+      );
     } finally {
       if (mounted) setState(() => _busy = false);
     }

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/ffi/selected_repository_session.dart';
 import '../../../core/platform/extracted_file_actions.dart';
+import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/quiet_ui.dart';
 import '../../connections/data/connection_service.dart';
 import '../../connections/domain/connection.dart';
@@ -51,7 +52,16 @@ class _RcloneShareScreenState extends ConsumerState<RcloneShareScreen> {
         _connectionId = connections.isEmpty ? null : connections.first.id;
       });
     } on Object catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) {
+        setState(
+          () => _error = uiErrorMessage(
+            error,
+            fallback:
+                'Your saved connections could not be loaded. Check the '
+                'connection and try again.',
+          ),
+        );
+      }
     }
   }
 
@@ -96,7 +106,14 @@ class _RcloneShareScreenState extends ConsumerState<RcloneShareScreen> {
       if (!mounted) return;
       setState(() => _url = (result['url'] ?? '').toString());
     } on Object catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) {
+        setState(
+          () => _error = uiErrorMessage(
+            error,
+            fallback: 'The public link could not be created. Check the connection and try again.',
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
