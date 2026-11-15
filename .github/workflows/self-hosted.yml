@@ -1,0 +1,138 @@
+name: Self-hosted CI
+
+# All jobs run on the dedicated Linux runner at user@192.0.2.17.
+# See docs/self-hosted-runner.md for host setup, labels, and platform gaps.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: self-hosted-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: 3.47.7
+
+jobs:
+  linux-android:
+    name: Verify, test, and build APKs
+    runs-on: [self-hosted, Linux, X64, syncter-linux]
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Toolchain information
+        run: |
+          flutter --version
+          dart --version
+          java -version
+          go version
+          echo "ANDROID_HOME=${ANDROID_HOME:-<unset>}"
+          adb version
+
+      - name: Resolve Dart dependencies
+        working-directory: frontend
+        run: flutter pub get
+
+      - name: Regenerate FFI, Wasm, and generated Dart
+        run: ./regen_all.sh
+
+      - name: Analyze Dart
+        working-directory: frontend
+        run: flutter analyze
+
+      - name: Unit and widget tests
+        working-directory: frontend
+        run: flutter test
+
+      - name: Go server tests and vet
+        working-directory: go
+        run: |
+          go test ./cmd/server ./internal/recoverykms
+          go vet ./cmd/server ./internal/recoverykms
+
+      - name: Linux desktop integration smoke
+        working-directory: frontend
+        run: |
+          xvfb-run -a -s "-screen 0 1440x900x24" \
+            flutter test integration_test/smoke_test.dart -d linux
+
+      - name: Start Android emulator
+        run: |
+          set -euo pipefail
+          adb kill-server || true
+          adb start-server
+          adb -s emulator-5554 emu kill >/dev/null 2>&1 || true
+          sleep 2
+          if ! emulator -list-avds | grep -qx syncter-ci-api34; then
+            echo no | avdmanager create avd \
+              -n syncter-ci-api34 \
+              -k "system-images;android-34;google_apis;x86_64" \
+              -d pixel_6 --force
+          fi
+          nohup emulator -avd syncter-ci-api34 \
+            -no-window -no-audio -no-boot-anim \
+            -gpu swiftshader_indirect -no-snapshot -wipe-data \
+            > "${RUNNER_TEMP}/emulator.log" 2>&1 &
+          adb wait-for-device
+          for _ in $(seq 1 60); do
+            if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
+              break
+            fi
+            sleep 5
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
+          adb devices -l
+
+      - name: Android integration smoke
+        working-directory: frontend
+        run: flutter test integration_test/smoke_test.dart -d emulator-5554
+
+      - name: Android local repository journey
+        working-directory: frontend
+        run: |
+          flutter test integration_test/local_repository_journey_test.dart \
+            -d emulator-5554
+
+      - name: Build release APKs
+        working-directory: frontend
+        run: flutter build apk --release --split-per-abi
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: syncter-apk-${{ github.sha }}
+          path: frontend/build/app/outputs/flutter-apk/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Stop Android emulator
+        if: always()
+        run: adb -s emulator-5554 emu kill || true
+
+      - name: Emulator log on failure
+        if: failure()
+        run: |
+          cat "${RUNNER_TEMP}/emulator.log" 2>/dev/null || true

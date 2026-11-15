@@ -133,12 +133,17 @@ WebDriver for Android, macOS, and web (Chromium lane). Verified results:
 | iOS | ✅ simulator (`flutter drive`) | ✅ headless simulator |
 | macOS | ✅ | ⚠️ blocked on OS Automation Mode auth |
 | Linux | ✅ remote host, Xvfb | ⛔ no Appium Linux desktop driver |
-| Windows | ✅ CI workflow (`windows-latest`) | ⛔ no Appium Windows Flutter driver |
+| Windows | ✅ local `flutter test` (no CI lane) | ⛔ no Appium Windows Flutter driver |
 | Web | ✅ chromedriver | ✅ Chromium lane |
 
-`.github/workflows/integration-matrix.yml` runs the native journey on Linux,
-Windows, macOS, iOS, Android, and web on every push/PR. Windows and Linux
-desktop coverage is native-only because no Appium Flutter driver targets them.
+`.github/workflows/self-hosted.yml` runs on the dedicated Linux runner at
+`user@192.0.2.17` (labels `self-hosted, Linux, X64, syncter-linux`).
+It regenerates FFI/codegen, runs analyze, unit/widget tests, Go tests, the Linux
+desktop smoke journey, Android emulator journeys, and builds split release APKs
+on every push/PR. macOS, iOS, Windows, and web are **not** part of that workflow:
+they need their own self-hosted runners (or manual local runs). Cloud-hosted
+runners were removed on 2026-11-15. See
+[self-hosted-runner.md](./self-hosted-runner.md) for setup and operation.
 
 The iOS lane also caught a real bug: Darwin initialization was requesting
 notification permission at launch. `DarwinInitializationSettings` now disables

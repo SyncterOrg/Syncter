@@ -15,6 +15,7 @@ These docs describe the implementation that is currently in this repository.
 - [Notesnook Security Review](./notesnook-security-review.md) — how Notesnook handles recovery keys, email reset, 2FA, and what Syncter should copy or avoid
 - [Code Signing](./signing.md) — macOS ad-hoc/release signing, iOS/Android prerequisites
 - [Platform E2E](./platform-e2e.md) — Android/iOS/macOS/web verification commands and FFI setup
+- [Self-Hosted CI Runner](./self-hosted-runner.md) — Linux runner on `user@192.0.2.17`, labels, service, coverage, and APK artifacts
 - [Passkeys](./passkeys/README.md) — WebAuthn/PRF vault unlock, platform association and testing
 - [Implementation Status](./implementation-status.md) — what is functional, verification evidence, and remaining gaps (passkeys, HSM/TPM, notifications)
 - [Option B Full Implementation Plan](./option-b-full-implementation-plan.md) — end-to-end delivery plan for E2E defaults, opt-in Cloud Recovery, 2FA/social, and full self-host
