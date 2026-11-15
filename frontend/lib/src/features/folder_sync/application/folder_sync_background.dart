@@ -67,9 +67,12 @@ Future<void> initializeFolderSyncBackground() async {
   await Workmanager().initialize(folderSyncBackgroundDispatcher);
   if (kDebugMode) {
     await Workmanager().registerOneOffTask(
-      'syncter-folder-sync-debug',
+      'syncter-folder-sync-debug-${DateTime.now().millisecondsSinceEpoch}',
       folderSyncMetadataTask,
       existingWorkPolicy: ExistingWorkPolicy.replace,
+      initialDelay: Duration.zero,
+      expedited: true,
+      outOfQuotaPolicy: OutOfQuotaPolicy.runAsNonExpeditedWorkRequest,
     );
   }
   await Workmanager().registerPeriodicTask(
