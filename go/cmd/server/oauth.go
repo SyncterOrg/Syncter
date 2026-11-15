@@ -341,7 +341,9 @@ func (s *SyncServer) exchangeOAuthToken(
 
 	form := url.Values{}
 	form.Set("client_id", credentials.ClientID)
-	if strings.TrimSpace(credentials.ClientSecret) != "" {
+	// OneDrive is registered as a public client, so Microsoft rejects a
+	// client secret during the authorization-code exchange.
+	if provider != "onedrive" && strings.TrimSpace(credentials.ClientSecret) != "" {
 		form.Set("client_secret", credentials.ClientSecret)
 	}
 	form.Set("grant_type", "authorization_code")
@@ -386,7 +388,7 @@ func (s *SyncServer) refreshOAuthToken(
 
 	form := url.Values{}
 	form.Set("client_id", credentials.ClientID)
-	if strings.TrimSpace(credentials.ClientSecret) != "" {
+	if provider != "onedrive" && strings.TrimSpace(credentials.ClientSecret) != "" {
 		form.Set("client_secret", credentials.ClientSecret)
 	}
 	form.Set("grant_type", "refresh_token")
