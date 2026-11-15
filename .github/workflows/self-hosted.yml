@@ -45,6 +45,26 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
 
+      - name: Ensure Android 37 platform alias
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$sdk" ]; then
+            echo "ANDROID_HOME is not set" >&2
+            exit 1
+          fi
+          if [ -e "$sdk/platforms/android-37" ]; then
+            echo "android-37 already present"
+            exit 0
+          fi
+          candidate="$(ls -d "$sdk"/platforms/android-37.* 2>/dev/null | sort -V | tail -n 1)"
+          if [ -z "$candidate" ]; then
+            echo "No android-37.x platform installed under $sdk/platforms" >&2
+            exit 1
+          fi
+          ln -s "$(basename "$candidate")" "$sdk/platforms/android-37"
+          ls -l "$sdk/platforms/android-37"
+
       - name: Toolchain information
         run: |
           flutter --version

@@ -30,7 +30,12 @@ void folderSyncBackgroundDispatcher() {
         backgroundStore: BackgroundVaultStore(),
       );
       await vault.init();
-      if (!await vault.unlockFromBackground()) return false;
+      if (!await vault.unlockFromBackground()) {
+        // A locked/unconfigured background vault is a normal state, not a
+        // transient failure. The 15-minute one-off chain retries; returning
+        // false here would add a WorkManager retry storm on top of it.
+        return true;
+      }
       final syncClient = SyncClientService(database: db);
       final pairs = SyncPairService(db);
       final connections = ConnectionService(db);
