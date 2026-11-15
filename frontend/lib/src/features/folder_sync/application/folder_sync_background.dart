@@ -16,6 +16,7 @@ import 'folder_sync_runner.dart';
 import 'folder_sync_scheduler.dart';
 
 const folderSyncMetadataTask = 'syncter.folderSyncMetadata';
+const _folderSyncNextTask = 'syncter.folderSyncNext';
 
 @pragma('vm:entry-point')
 void folderSyncBackgroundDispatcher() {
@@ -54,8 +55,19 @@ void folderSyncBackgroundDispatcher() {
       return true;
     } finally {
       await db.close();
+      await _scheduleNextFolderSync();
     }
   });
+}
+
+Future<void> _scheduleNextFolderSync() async {
+  await Workmanager().registerOneOffTask(
+    _folderSyncNextTask,
+    folderSyncMetadataTask,
+    existingWorkPolicy: ExistingWorkPolicy.replace,
+    initialDelay: const Duration(minutes: 15),
+    constraints: Constraints(networkType: NetworkType.connected),
+  );
 }
 
 Future<void> initializeFolderSyncBackground() async {
@@ -75,11 +87,5 @@ Future<void> initializeFolderSyncBackground() async {
       outOfQuotaPolicy: OutOfQuotaPolicy.runAsNonExpeditedWorkRequest,
     );
   }
-  await Workmanager().registerPeriodicTask(
-    'syncter-folder-sync-metadata',
-    folderSyncMetadataTask,
-    frequency: const Duration(minutes: 15),
-    constraints: Constraints(networkType: NetworkType.connected),
-    existingWorkPolicy: ExistingPeriodicWorkPolicy.keep,
-  );
+  await _scheduleNextFolderSync();
 }
