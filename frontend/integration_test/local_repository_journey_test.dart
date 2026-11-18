@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:syncter/main.dart' as app;
+import 'package:syncter/src/core/widgets/quiet_ui.dart';
 
 import 'support/vault_bootstrap.dart';
 
@@ -43,25 +44,29 @@ void main() {
     // Restic has to initialise the repository on disk.
     await _waitFor(
       tester,
-      find.text('Backups'),
+      find.text('Files'),
       timeout: const Duration(minutes: 3),
     );
+    await _waitFor(tester, find.text('No backups yet'));
 
-    await _waitFor(tester, find.textContaining('verify-repo'));
-    expect(find.textContaining('verify-repo'), findsOneWidget);
-
-    // Repository detail.
-    await tester.tap(find.textContaining('verify-repo').first);
-    await tester.pumpAndSettle(const Duration(seconds: 2));
-    expect(find.text('Versions'), findsWidgets);
-    await tester.tap(find.text('Back'));
-    await tester.pumpAndSettle();
-
-    // Destinations via the shell.
-    for (final destination in ['Backup', 'Restore', 'Settings']) {
+    for (final destination in ['Files', 'Backup', 'Settings']) {
       await tester.tap(find.text(destination).last);
       await tester.pumpAndSettle(const Duration(seconds: 2));
       expect(tester.takeException(), isNull);
+      if (destination == 'Settings') {
+        // The row shows the repository name (the last path segment) as its
+        // title and the full path as its subtitle.
+        await _waitFor(tester, find.text('verify-repo'));
+        await tester.tap(find.text('verify-repo').first);
+        await tester.pumpAndSettle();
+        expect(find.text('Rename'), findsOneWidget);
+        // Repository settings use QuietHeader's arrow, not a Material
+        // BackButton, so pageBack() would find nothing to tap.
+        await tester.tap(find.byType(QuietBackRow));
+        await tester.pumpAndSettle();
+        expect(find.text('Rename'), findsNothing);
+        expect(tester.takeException(), isNull);
+      }
     }
   }, timeout: const Timeout(Duration(minutes: 6)));
 }
