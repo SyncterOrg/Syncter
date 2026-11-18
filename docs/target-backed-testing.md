@@ -20,6 +20,8 @@ authorization codes, rotates refresh tokens, and exposes provider-shaped
 folder list/create APIs for Google Drive, OneDrive and Dropbox. It is a test
 identity provider, not a production cloud emulator.
 
+The Docker harness uses Chainguard’s MinIO build because upstream no longer publishes images.
+
 ## Common commands
 
 From the repository root:

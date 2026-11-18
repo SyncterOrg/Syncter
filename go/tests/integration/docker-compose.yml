@@ -1,9 +1,12 @@
 services:
   minio:
-    image: minio/minio:latest
+    # Chainguard maintains a pullable MinIO image; upstream no longer publishes community images.
+    image: cgr.dev/chainguard/minio:latest
     container_name: syncter-test-minio
     command: server /data --console-address ":9001"
     environment:
+      HOME: /tmp
+      MC_HOST_local: http://minioadmin:minioadmin@localhost:9000
       MINIO_ROOT_USER: minioadmin
       MINIO_ROOT_PASSWORD: minioadmin
     ports:
