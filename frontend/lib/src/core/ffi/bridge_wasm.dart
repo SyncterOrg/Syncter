@@ -25,9 +25,37 @@ class FFIBridge {
   static const _invokeTimeout = Duration(seconds: 45);
 
   static Map<String, dynamic> _unsupported(String operation) {
-    final message =
-        'Restic operations are not available in the web build. Use the desktop or mobile app for $operation.';
+    final message = 'Use the desktop or mobile app for $operation.';
     return {'success': false, 'error': message, 'code': _code};
+  }
+
+  static Future<Map<String, dynamic>> rcloneSync({
+    required String sourcePath,
+    required String destPath,
+    bool deleteAtDest = true,
+    bool copyEmptyDirs = false,
+  }) async => _unsupported('folder sync');
+
+  static Future<Map<String, dynamic>> rcloneCopy({
+    required String sourcePath,
+    required String destPath,
+    bool copyEmptyDirs = false,
+  }) async => _unsupported('folder sync');
+
+  static Future<Map<String, dynamic>> rcloneBisync({
+    required String path1,
+    required String path2,
+    String conflictResolve = 'newer',
+    bool dryRun = false,
+  }) async => _unsupported('two-way folder sync');
+
+  static Future<Map<String, dynamic>> rcloneCheckRemote({
+    required String sourcePath,
+    required String destPath,
+  }) async => _unsupported('folder sync checks');
+
+  static Map<String, dynamic> rcloneGetSyncProgress() {
+    return _unsupported('folder sync');
   }
 
   static Future<Map<String, dynamic>> _invoke(
