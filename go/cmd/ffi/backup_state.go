@@ -24,6 +24,7 @@ var (
 
 	errRepositoryNotInitialized = resticops.ErrRepositoryNotInitialized
 
+	backupMu         sync.Mutex
 	backupProgressMu sync.RWMutex
 	backupProgress   = newIdleBackupProgress()
 )

@@ -21,6 +21,20 @@ func lock(ctx context.Context, repo *client_adapter.Repository, exclusive bool) 
 	return unlock, lockedCtx, nil
 }
 
+// LockForBackup refreshes the index under a shared lock before the archiver
+// uses it to deduplicate data. An earlier prune may have removed indexed blobs.
+func LockForBackup(ctx context.Context, repo *client_adapter.Repository) (func(), context.Context, error) {
+	unlock, lockedCtx, err := lock(ctx, repo, false)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := repo.LoadIndex(lockedCtx, nil); err != nil {
+		unlock()
+		return nil, nil, &Error{Code: "REPO_ERROR", Err: fmt.Errorf("refresh backup index: %w", err)}
+	}
+	return unlock, lockedCtx, nil
+}
+
 // ============================================================================
 // FORGET
 // ============================================================================

@@ -29,6 +29,7 @@ var (
 	browserUploadSessions   = map[string]*browserUploadSession{}
 	browserUploadBuilds     = map[string]*browserUploadBuildSession{}
 	browserUploadSessionSeq uint64
+	backupMu                sync.Mutex
 	backupProgressMu        sync.RWMutex
 	backupProgress          = newIdleBackupProgress()
 )
@@ -480,6 +481,12 @@ func backupFromJSON(payload string) string {
 }
 
 func runBrowserBackup(req backupRequest, session *browserUploadSession) string {
+	// Only one backup can update the shared repository and progress state.
+	if !backupMu.TryLock() {
+		return encodeResponseJSON(false, nil, "a backup is already running", "BACKUP_BUSY")
+	}
+	defer backupMu.Unlock()
+
 	ctx := context.Background()
 	beginBackupProgress("starting")
 	snapshotTime := time.Now().UTC()
@@ -533,10 +540,10 @@ func runBrowserBackup(req backupRequest, session *browserUploadSession) string {
 		return encodeResticErrorJSON(err, err.Error(), "REPO_ERROR")
 	}
 	if !req.DryRun {
-		unlock, lockedCtx, err := client_adapter.LockRepository(ctx, repo, false)
+		unlock, lockedCtx, err := resticops.LockForBackup(ctx, repo)
 		if err != nil {
 			finishBackupProgress("failed", nil)
-			return encodeResticErrorJSON(err, fmt.Sprintf("failed to lock repository: %v", err), "REPO_LOCK_ERROR")
+			return encodeResticErrorJSON(err, err.Error(), resticops.Code(err, "REPO_ERROR"))
 		}
 		defer unlock()
 		ctx = lockedCtx

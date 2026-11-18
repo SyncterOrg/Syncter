@@ -869,10 +869,10 @@ func runEmbeddedLocalBackup(ctx context.Context, path string, req embeddedLocalB
 		// Safe: this repository instance is opened per request, never cached.
 		client_adapter.SetRepositoryDryRun(repo)
 	} else {
-		unlock, lockedCtx, err := client_adapter.LockRepository(ctx, repo, false)
+		unlock, lockedCtx, err := resticops.LockForBackup(ctx, repo)
 		if err != nil {
 			finishEmbeddedLocalBackupProgress("failed", nil)
-			return embeddedLocalResticErrorResponse(err, fmt.Sprintf("failed to lock repository: %v", err), "REPO_LOCK_ERROR")
+			return embeddedLocalResticErrorResponse(err, err.Error(), resticops.Code(err, "REPO_ERROR"))
 		}
 		defer unlock()
 		ctx = lockedCtx

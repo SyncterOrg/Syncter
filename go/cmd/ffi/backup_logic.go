@@ -71,6 +71,12 @@ func normalizePaths(values []string) ([]string, error) {
 }
 
 func runBackup(req backupRequest) *C.char {
+	// Only one backup can update the shared repository and progress state.
+	if !backupMu.TryLock() {
+		return encodeResponse(false, nil, "a backup is already running", "BACKUP_BUSY")
+	}
+	defer backupMu.Unlock()
+
 	ctx := context.Background()
 	beginBackupProgress("starting")
 	snapshotTime := time.Now()
@@ -117,10 +123,10 @@ func runBackup(req backupRequest) *C.char {
 		return encodeResticError(err, err.Error(), "REPO_ERROR")
 	}
 	if !req.DryRun {
-		unlock, lockedCtx, err := client_adapter.LockRepository(ctx, repo, false)
+		unlock, lockedCtx, err := resticops.LockForBackup(ctx, repo)
 		if err != nil {
 			finishBackupProgress("failed", nil)
-			return encodeResticError(err, fmt.Sprintf("failed to lock repository: %v", err), "REPO_LOCK_ERROR")
+			return encodeResticError(err, err.Error(), resticops.Code(err, "REPO_ERROR"))
 		}
 		defer unlock()
 		ctx = lockedCtx
