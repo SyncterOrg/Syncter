@@ -17,7 +17,7 @@ import '../../../core/widgets/quiet_ui.dart';
 import '../../connections/presentation/connect_screen.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/domain/repository_config.dart';
-import '../../dashboard/presentation/dashboard_screen.dart';
+import '../../../core/widgets/three_tab_shell.dart';
 import '../../settings/data/sync_preferences_service.dart';
 import '../../sync/data/mirrored_repository_sync_service.dart';
 import '../application/oauth_controller.dart';
@@ -62,7 +62,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
       return;
     }
     navigator.pushReplacement(
-      MaterialPageRoute(builder: (_) => const DashboardScreen()),
+      MaterialPageRoute(builder: (_) => const ThreeTabShell()),
     );
   }
 
@@ -944,7 +944,7 @@ class _ManualFormState extends State<_ManualForm> {
         await onCompleted();
       } else if (mounted) {
         Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const DashboardScreen()),
+          MaterialPageRoute(builder: (_) => const ThreeTabShell()),
         );
       }
     } catch (e) {

@@ -79,7 +79,7 @@ class BackupController extends _$BackupController {
           .read(selectedRepositorySessionFacadeProvider)
           .connectSelectedRepository(
             missingRepositoryMessage:
-                'No repository configured. Please set up a repository first.',
+                'No backup configured. Please create a backup first.',
           );
       final repo = session.ffiRepository;
 

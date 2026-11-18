@@ -33,7 +33,7 @@ class SyncSettingsScreen extends ConsumerWidget {
                 ? const QuietEmptyState(
                     title: 'No sync jobs yet',
                     body:
-                        'Run a sync from a repository\'s sync policy. Recent '
+                        'Run a sync from a backup\'s sync policy. Recent '
                         'jobs will appear here.',
                   )
                 : Column(

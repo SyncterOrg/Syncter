@@ -9,6 +9,7 @@ import '../../../core/ffi/selected_repository_session.dart';
 import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/notifications/local_notification_service.dart';
 import '../../dashboard/application/repository_browser_controller.dart';
+import '../../dashboard/data/activity_ledger_service.dart';
 import '../../dashboard/data/repository_metadata_cache_service.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../../dashboard/domain/snapshot_summary.dart';
@@ -129,10 +130,10 @@ class BackupQueueJob {
       return errorMessage!.trim();
     }
     if (dryRun && isTerminal && status == BackupQueueJobStatus.succeeded) {
-      return 'Dry run finished. No snapshot was created.';
+      return 'Dry run finished. No version was created.';
     }
     if (snapshotSkipped && isTerminal) {
-      return 'No changes detected. Snapshot creation was skipped.';
+      return 'No changes detected. Version creation was skipped.';
     }
     if (snapshotId?.isNotEmpty == true) {
       return 'Version ${snapshotId!.substring(0, snapshotId!.length >= 8 ? 8 : snapshotId!.length)}';
@@ -269,12 +270,13 @@ class BackupQueueController extends Notifier<BackupQueueState> {
     );
     final notificationService = ref.read(localNotificationServiceProvider);
     FFIRepository? connectedRepository;
+    final repositoryId = _jobById(jobId)?.repository.id ?? '';
 
     _setActiveJob(jobId);
     await _setManualProgressPhase(
       jobId,
       status: BackupQueueJobStatus.connecting,
-      phase: 'Connecting to repository',
+      phase: 'Connecting to backup',
       notificationTitle: 'Preparing backup',
     );
 
@@ -313,7 +315,7 @@ class BackupQueueController extends Notifier<BackupQueueState> {
         // the correct fingerprint and returns from the store with zero
         // additional network summary fetches.
         postSteps.add((
-          label: 'Upload finished. Saving snapshot summary',
+          label: 'Upload finished. Saving version summary',
           action: () async {
             try {
               final rawEntries = await repo.getSnapshotSummariesBatch([
@@ -344,7 +346,7 @@ class BackupQueueController extends Notifier<BackupQueueState> {
         final rawTreeByPath = data['tree_by_path'];
         if (rawTreeByPath is Map) {
           postSteps.add((
-            label: 'Caching snapshot directory metadata',
+            label: 'Caching version file list',
             action: () async {
               final entriesByPath = <String, StoredDirectoryEntries>{};
               for (final entry in rawTreeByPath.entries) {
@@ -383,7 +385,7 @@ class BackupQueueController extends Notifier<BackupQueueState> {
         // from the store without triggering a full FFI recomputation.
         final dataAdded = (data['data_added'] as num?)?.toInt() ?? 0;
         postSteps.add((
-          label: 'Updating repository stats',
+          label: 'Updating backup stats',
           action: () async {
             await store.incrementStatsAfterBackup(
               repoConfig.id,
@@ -411,7 +413,7 @@ class BackupQueueController extends Notifier<BackupQueueState> {
           !job.dryRun &&
           !job.snapshotSkipped) {
         postSteps.add((
-          label: 'Syncing mirrored repository state',
+          label: 'Syncing backup details',
           action: () async {
             try {
               await ref
@@ -475,6 +477,20 @@ class BackupQueueController extends Notifier<BackupQueueState> {
         body: finishedJob.statusMessage,
         success: true,
       );
+      await ref
+          .read(activityLedgerServiceProvider)
+          .record(
+            repositoryId: repositoryId,
+            kind: 'backup',
+            status: finishedJob.snapshotSkipped ? 'info' : 'success',
+            title: finishedJob.snapshotSkipped
+                ? 'Backup skipped'
+                : 'Backup completed',
+            detail: finishedJob.statusMessage,
+          )
+          .catchError((Object error) {
+            debugPrint('[BackupQueue] activity ledger skipped: $error');
+          });
     } on FfiException catch (error) {
       final failedJob = _updateJob(
         jobId,
@@ -488,6 +504,18 @@ class BackupQueueController extends Notifier<BackupQueueState> {
         body: failedJob.statusMessage,
         success: false,
       );
+      await ref
+          .read(activityLedgerServiceProvider)
+          .record(
+            repositoryId: repositoryId,
+            kind: 'backup',
+            status: 'error',
+            title: 'Backup failed',
+            detail: failedJob.statusMessage,
+          )
+          .catchError((Object error) {
+            debugPrint('[BackupQueue] activity ledger skipped: $error');
+          });
     } catch (error) {
       final failedJob = _updateJob(
         jobId,
@@ -501,6 +529,18 @@ class BackupQueueController extends Notifier<BackupQueueState> {
         body: failedJob.statusMessage,
         success: false,
       );
+      await ref
+          .read(activityLedgerServiceProvider)
+          .record(
+            repositoryId: repositoryId,
+            kind: 'backup',
+            status: 'error',
+            title: 'Backup failed',
+            detail: failedJob.statusMessage,
+          )
+          .catchError((Object error) {
+            debugPrint('[BackupQueue] activity ledger skipped: $error');
+          });
     } finally {
       _stopProgressPolling();
       _setActiveJob(null);

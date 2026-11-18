@@ -19,7 +19,6 @@ import '../../sharing/presentation/rclone_share_screen.dart';
 import '../../sharing/presentation/shares_screen.dart';
 import '../../connections/domain/connection.dart';
 import '../../dashboard/domain/repository_config.dart';
-import '../../setup/presentation/setup_screen.dart';
 import '../../sync/data/mirrored_repository_sync_service.dart';
 import '../../sync/presentation/sync_policy_screen.dart';
 import '../../sync/presentation/sync_settings_screen.dart';
@@ -64,7 +63,7 @@ class _RepositorySettingsScreenState
     final availability = operations.availability;
     final pruneSupport = operations.prune;
     final subtitle =
-        '${isLocal ? 'Local repository' : 'Remote ${repository.type}'} '
+        '${isLocal ? 'This device' : 'Cloud storage'} '
         '· ${repository.path}';
 
     return QuietPage(
@@ -82,21 +81,21 @@ class _RepositorySettingsScreenState
             _HairlineNotice(
               message:
                   availability.reason ??
-                  'This repository is unavailable in the current app variant.',
+                  'This backup is unavailable in the current app variant.',
             ),
             const SizedBox(height: 24),
           ],
-          const QuietSectionLabel('Repository'),
+          const QuietSectionLabel('Backup'),
           QuietRow(title: 'Rename', onTap: _showRenameDialog),
           QuietRow(
             title: 'Password',
-            subtitle: 'Update the saved password for this location.',
+            subtitle: 'Update the saved password for this backup.',
             onTap: _showPasswordDialog,
           ),
           QuietRow(
-            title: 'Use this repository',
+            title: 'Use this backup',
             subtitle: availability.isAvailable
-                ? 'Make this the active backup location.'
+                ? 'Make this the active backup.'
                 : 'Unavailable in this app variant.',
             onTap: availability.isAvailable
                 ? () => _activateRepository(context)
@@ -120,7 +119,7 @@ class _RepositorySettingsScreenState
                 subtitle: repoCompression.isEmpty
                     ? 'Inheriting global default: '
                           '${backupCompressionLabel(effectiveCompression)}'
-                    : 'Repository default: '
+                    : 'Backup default: '
                           '${backupCompressionLabel(effectiveCompression)}',
                 onTap: () => _showCompressionDialog(globalCompression),
               );
@@ -158,8 +157,8 @@ class _RepositorySettingsScreenState
           const SizedBox(height: 32),
           const QuietSectionLabel('Copy'),
           QuietRow(
-            title: 'Copy snapshots to another backend',
-            subtitle: 'Replicate all versions into a second repository.',
+            title: 'Copy versions to another backup',
+            subtitle: 'Replicate every version into a second backup.',
             onTap: _copySnapshots,
           ),
           const SizedBox(height: 32),
@@ -186,14 +185,14 @@ class _RepositorySettingsScreenState
           const SizedBox(height: 32),
           const QuietSectionLabel('Maintenance'),
           QuietRow(
-            title: 'Browse snapshots over WebDAV',
+            title: 'Browse versions over WebDAV',
             subtitle:
-                'Serve snapshots read-only on localhost for Finder, '
+                'Serve versions read-only on localhost for Finder, '
                 'Explorer, or a video player.',
             onTap: _startWebDav,
           ),
           QuietRow(
-            title: 'Repair damaged snapshots',
+            title: 'Repair damaged versions',
             subtitle: 'Remove missing blobs and unreadable directories.',
             onTap: _repairSnapshots,
           ),
@@ -203,7 +202,7 @@ class _RepositorySettingsScreenState
             onTap: _repairIndex,
           ),
           QuietRow(
-            title: 'Unlock repository',
+            title: 'Unlock backup',
             subtitle: 'Remove stale locks, or forcefully remove all locks.',
             onTap: _unlockRepository,
           ),
@@ -212,7 +211,7 @@ class _RepositorySettingsScreenState
             subtitle: _isCheckingHealth
                 ? 'Checking…'
                 : (_healthResult == null
-                      ? 'Verify repository integrity.'
+                      ? 'Verify this backup.'
                       : 'Status: $_healthResult'),
             trailingChevron: false,
             trailing: _isCheckingHealth
@@ -221,12 +220,12 @@ class _RepositorySettingsScreenState
                     height: 16,
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
-                      semanticsLabel: 'Running repository health check',
+                      semanticsLabel: 'Running backup health check',
                     ),
                   )
                 : _QuietRowAction(
                     label: 'Check',
-                    semanticsLabel: 'Run repository health check',
+                    semanticsLabel: 'Run backup health check',
                     onTap: availability.isAvailable ? _runHealthCheck : null,
                   ),
           ),
@@ -238,12 +237,12 @@ class _RepositorySettingsScreenState
                 ? null
                 : _QuietRowAction(
                     label: 'Deep check',
-                    semanticsLabel: 'Read all repository data',
+                    semanticsLabel: 'Read all backup data',
                     onTap: availability.isAvailable ? _confirmDeepCheck : null,
                   ),
           ),
           QuietRow(
-            title: 'Prune unused data',
+            title: 'Clean up old versions',
             subtitle: _isPruning
                 ? 'Pruning…'
                 : (_pruneResult ?? 'Reclaim unused space.'),
@@ -254,12 +253,12 @@ class _RepositorySettingsScreenState
                     height: 16,
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
-                      semanticsLabel: 'Pruning repository',
+                      semanticsLabel: 'Cleaning up old versions',
                     ),
                   )
                 : _QuietRowAction(
-                    label: 'Prune',
-                    semanticsLabel: 'Prune repository',
+                    label: 'Clean up',
+                    semanticsLabel: 'Clean up old versions',
                     onTap: pruneSupport.isAvailable
                         ? () => _showPruneDialog(context)
                         : null,
@@ -268,7 +267,7 @@ class _RepositorySettingsScreenState
           const SizedBox(height: 32),
           const QuietSectionLabel('Danger zone'),
           _QuietDangerRow(
-            label: 'Remove this repository',
+            label: 'Remove this backup',
             onTap: () => _confirmDeleteRepo(context),
           ),
           const SizedBox(height: 48),
@@ -356,7 +355,7 @@ class _RepositorySettingsScreenState
         context: context,
         builder: (dialogContext) => AlertDialog(
           scrollable: true,
-          title: const Text('Repository password'),
+          title: const Text('Backup password'),
           content: Form(
             key: formKey,
             child: Column(
@@ -366,7 +365,7 @@ class _RepositorySettingsScreenState
                 Text(
                   'The saved password unlocks this backup location. Changing '
                   'it does not re-encrypt existing backups, so it must match '
-                  "the repository's password.",
+                  "the backup's password.",
                   style: context.quietBodySm,
                 ),
                 const SizedBox(height: 16),
@@ -378,7 +377,7 @@ class _RepositorySettingsScreenState
                   textInputAction: TextInputAction.done,
                   validator: (value) {
                     if (value == null || value.isEmpty) {
-                      return 'Please enter the repository password';
+                      return 'Please enter the backup password';
                     }
                     return null;
                   },
@@ -420,9 +419,8 @@ class _RepositorySettingsScreenState
     await _pushRepositoryUpdate(updated);
     if (!mounted) return;
     setState(() => _repository = updated);
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Repository password updated')),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('Backup password updated')));
   }
 
   Future<void> _confirmDeepCheck() async {
@@ -431,7 +429,7 @@ class _RepositorySettingsScreenState
       builder: (context) => AlertDialog(
         title: const Text('Deep health check?'),
         content: const Text(
-          'Syncter will read every data blob in the repository. This verifies '
+          'Syncter will read every data block in this backup. This verifies '
           'the actual backup data but can take a long time and download a lot.',
         ),
         actions: [
@@ -547,8 +545,8 @@ class _RepositorySettingsScreenState
         SnackBar(
           content: Text(
             settings.dryRun
-                ? 'Would inspect $count snapshot(s).'
-                : 'Repaired $count snapshot(s).',
+                ? 'Would inspect $count version(s).'
+                : 'Repaired $count version(s).',
           ),
         ),
       );
@@ -557,7 +555,7 @@ class _RepositorySettingsScreenState
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            uiErrorMessage(error, fallback: 'Snapshot repair failed.'),
+            uiErrorMessage(error, fallback: 'Version repair failed.'),
           ),
         ),
       );
@@ -580,9 +578,9 @@ class _RepositorySettingsScreenState
         confirm: true,
       );
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Repository index repaired.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Backup index repaired.')));
     } on Object catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -715,7 +713,7 @@ class _RepositorySettingsScreenState
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            uiErrorMessage(error, fallback: 'Snapshot copy failed.'),
+            uiErrorMessage(error, fallback: 'Version copy failed.'),
           ),
         ),
       );
@@ -747,7 +745,7 @@ class _RepositorySettingsScreenState
         _keysLoading = false;
         _keysError = uiErrorMessage(
           error,
-          fallback: 'Repository keys could not be loaded.',
+          fallback: 'Backup keys could not be loaded.',
         );
       });
     }
@@ -772,7 +770,7 @@ class _RepositorySettingsScreenState
       await _loadKeys();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Added repository key ${id.substring(0, 8)}.')),
+        SnackBar(content: Text('Added backup key ${id.substring(0, 8)}.')),
       );
     } on Object catch (error) {
       if (!mounted) return;
@@ -790,7 +788,7 @@ class _RepositorySettingsScreenState
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Remove repository key?'),
+        title: const Text('Remove backup key?'),
         content: Text(
           'Remove key ${key.shortId}? Any device using this password will lose '
           'access.',
@@ -863,7 +861,7 @@ class _RepositorySettingsScreenState
           ),
         QuietRow(
           title: 'Add password key',
-          subtitle: 'Add another password that can unlock this repository.',
+          subtitle: 'Add another password that can unlock this backup.',
           onTap: _addKey,
         ),
       ],
@@ -915,8 +913,8 @@ class _RepositorySettingsScreenState
       setState(() {
         _isPruning = false;
         _pruneResult = settings.dryRun
-            ? 'Prune dry run complete. No data was removed.'
-            : 'Prune completed successfully';
+            ? 'Cleanup preview complete. No data was removed.'
+            : 'Cleanup completed successfully';
       });
     } catch (error) {
       debugPrint('[RepositorySettings] prune failed: $error');
@@ -940,7 +938,7 @@ class _RepositorySettingsScreenState
       builder: (dialogContext) {
         final colorScheme = Theme.of(dialogContext).colorScheme;
         return AlertDialog(
-          title: const Text('Remove Repository'),
+          title: const Text('Remove Backup'),
           content: Text(deleteMessage),
           actions: [
             TextButton(
@@ -967,17 +965,10 @@ class _RepositorySettingsScreenState
                   }
                 }
                 if (dialogContext.mounted) Navigator.pop(dialogContext);
-                final hasRepos = await ref
-                    .read(repositoryConfigServiceProvider)
-                    .hasRepositories();
                 if (!context.mounted) return;
-                if (!hasRepos) {
-                  Navigator.of(context).pushAndRemoveUntil(
-                    MaterialPageRoute(builder: (_) => const SetupScreen()),
-                    (route) => false,
-                  );
-                  return;
-                }
+                // Keep AppRoot mounted. Its repository listener shows the
+                // first-run screen when no backups remain; the root route and
+                // background services stay alive either way.
                 Navigator.of(context).popUntil((route) => route.isFirst);
               },
               child: const Text('Remove'),
@@ -993,11 +984,11 @@ class _RepositorySettingsScreenState
     RepositoryAvailability availability,
   ) {
     if (repository.type == 'local' && availability.deletesStoredData) {
-      return 'This will permanently delete the repository directory and all backup data stored inside it. This cannot be undone.';
+      return 'This will permanently delete the backup directory and all data stored inside it. This cannot be undone.';
     }
 
     if (repository.type == 'local') {
-      return 'This will remove the repository from this app only. The underlying local repository data will remain on the machine where it was created.';
+      return 'This will remove the backup from this app only. The underlying backup data will remain on the machine where it was created.';
     }
 
     return 'This removes the backup from this app only. It does not delete versions or data stored in the destination.';
@@ -1012,7 +1003,7 @@ class _RepositorySettingsScreenState
         return StatefulBuilder(
           builder: (context, setDialogState) {
             return AlertDialog(
-              title: const Text('Repository Compression Default'),
+              title: const Text('Backup Compression Default'),
               content: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1114,14 +1105,14 @@ class _WebDavDialogState extends State<_WebDavDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('WebDAV snapshots'),
+      title: const Text('WebDAV versions'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
             'The server is bound to localhost with a random token. Anyone with '
-            'this URL can read the snapshots until you stop it.',
+            'this URL can read the versions until you stop it.',
           ),
           const SizedBox(height: 12),
           SelectableText(widget.url),
@@ -1167,13 +1158,13 @@ class _RepairSnapshotsDialogState extends State<_RepairSnapshotsDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Repair damaged snapshots'),
+      title: const Text('Repair damaged versions'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           const Text(
-            'Creates replacement snapshots with missing blobs and unreadable '
-            'directories removed. This can cause data loss. Copy the repository '
+            'Creates replacement versions with missing blobs and unreadable '
+            'directories removed. This can cause data loss. Copy the backup '
             'first and run a dry run.',
           ),
           SwitchListTile.adaptive(
@@ -1184,7 +1175,7 @@ class _RepairSnapshotsDialogState extends State<_RepairSnapshotsDialog> {
           ),
           SwitchListTile.adaptive(
             contentPadding: EdgeInsets.zero,
-            title: const Text('Remove original damaged snapshots'),
+            title: const Text('Remove original damaged versions'),
             subtitle: const Text('Forget originals after saving replacements.'),
             value: _forget,
             onChanged: (value) {
@@ -1242,13 +1233,13 @@ class _RepairDialogState extends State<_RepairDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Repair repository index'),
+      title: const Text('Repair backup index'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           const Text(
             'Rebuilds the index from pack files. This can take a long time on '
-            'large repositories and should not run during a backup.',
+            'large backups and should not run during a backup.',
           ),
           SwitchListTile.adaptive(
             contentPadding: EdgeInsets.zero,
@@ -1261,7 +1252,7 @@ class _RepairDialogState extends State<_RepairDialog> {
           ),
           CheckboxListTile.adaptive(
             contentPadding: EdgeInsets.zero,
-            title: const Text('I understand this modifies repository metadata'),
+            title: const Text('I understand this modifies backup metadata'),
             value: _confirm,
             onChanged: (value) => setState(() => _confirm = value ?? false),
           ),
@@ -1307,7 +1298,7 @@ class _UnlockDialogState extends State<_UnlockDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Unlock repository'),
+      title: const Text('Unlock backup'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1319,7 +1310,7 @@ class _UnlockDialogState extends State<_UnlockDialog> {
             contentPadding: EdgeInsets.zero,
             title: const Text('Remove all locks'),
             subtitle: const Text(
-              'Only use when you are sure no backup or prune is running.',
+              'Only use when you are sure no backup or cleanup is running.',
             ),
             value: _removeAll,
             onChanged: (value) => setState(() {
@@ -1427,7 +1418,7 @@ class _CopyProgressDialogState extends State<_CopyProgressDialog> {
     final dataBlobs = _stats['data_blobs'] ?? 0;
     final treeBlobs = _stats['tree_blobs'] ?? 0;
     return AlertDialog(
-      title: const Text('Copying snapshots'),
+      title: const Text('Copying versions'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1435,7 +1426,7 @@ class _CopyProgressDialogState extends State<_CopyProgressDialog> {
           if (_error == null) ...[
             const LinearProgressIndicator(),
             const SizedBox(height: 16),
-            Text('$snapshots snapshots'),
+            Text('$snapshots versions'),
             Text('$dataBlobs data blobs'),
             Text('$treeBlobs tree blobs'),
             const SizedBox(height: 12),
@@ -1547,13 +1538,13 @@ class _CopySnapshotsDialogState extends State<_CopySnapshotsDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Copy snapshots'),
+      title: const Text('Copy versions'),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              'Copy versions from ${widget.sourceName} into another repository. '
+              'Copy versions from ${widget.sourceName} into another backup. '
               'Existing copies are skipped.',
             ),
             const SizedBox(height: 12),
@@ -1575,7 +1566,7 @@ class _CopySnapshotsDialogState extends State<_CopySnapshotsDialog> {
             TextField(
               controller: _path,
               decoration: const InputDecoration(
-                labelText: 'Destination repository path',
+                labelText: 'Destination backup path',
               ),
             ),
             const SizedBox(height: 12),
@@ -1583,7 +1574,7 @@ class _CopySnapshotsDialogState extends State<_CopySnapshotsDialog> {
               controller: _password,
               obscureText: true,
               decoration: const InputDecoration(
-                labelText: 'Destination repository password',
+                labelText: 'Destination backup password',
               ),
             ),
             const SizedBox(height: 12),
@@ -1671,7 +1662,7 @@ class _AddKeyDialogState extends State<_AddKeyDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Add repository key'),
+      title: const Text('Add backup key'),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1752,7 +1743,7 @@ class _PruneDialogState extends State<_PruneDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Prune Repository'),
+      title: const Text('Clean Up Backup'),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1826,7 +1817,7 @@ class _PruneDialogState extends State<_PruneDialog> {
               ),
             );
           },
-          child: Text(_dryRun ? 'Preview prune' : 'Prune'),
+          child: Text(_dryRun ? 'Preview cleanup' : 'Clean up'),
         ),
       ],
     );

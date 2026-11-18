@@ -2,21 +2,35 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/platform/repository_capabilities.dart';
+import '../../../core/utils/transfer_formatters.dart';
 import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/app_icons.dart';
-import '../../../core/widgets/app_shell.dart';
 import '../../../core/widgets/app_test_keys.dart';
 import '../../../core/widgets/quiet_ui.dart';
-import '../../../core/widgets/shell_navigation.dart';
+import '../../backup/presentation/backup_screen.dart';
 import '../../connections/presentation/connect_screen.dart';
+import '../../folder_sync/presentation/folder_sync_screen.dart';
+import '../../restore/presentation/restore_screen.dart';
+import '../../sync/presentation/sync_home_screen.dart';
+import '../../snapshot_browser/presentation/files_screen.dart';
+import '../../snapshot_browser/presentation/snapshot_browser_screen.dart';
+import '../application/recent_files_controller.dart';
 import '../application/repository_browser_controller.dart';
 import '../data/repository_config_service.dart';
+import '../domain/recent_file.dart';
 import '../domain/repository_config.dart';
 import '../domain/snapshot_summary.dart';
+import 'activity_screen.dart';
 import 'repository_detail_screen.dart';
 
+/// Consumer home: one status card, one primary action, recent files, and the
+/// list of backups. No quick-action grid, queue, protocol names or repository
+/// vocabulary.
 class DashboardScreen extends ConsumerWidget {
-  const DashboardScreen({super.key});
+  const DashboardScreen({super.key, this.embedded = false});
+
+  /// When true, the page is rendered inside the three-tab shell's Backup tab.
+  final bool embedded;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -25,6 +39,8 @@ class DashboardScreen extends ConsumerWidget {
       storedSelectedRepositoryIdProvider,
     );
     final selectedRepositoryId = ref.watch(selectedRepositoryIdProvider);
+    final selectedAsync = ref.watch(selectedRepositoryProvider);
+    final selected = selectedAsync.value;
 
     repositoriesAsync.whenData((repositories) {
       if (repositories.isEmpty) return;
@@ -48,94 +64,160 @@ class DashboardScreen extends ConsumerWidget {
     });
 
     final repositories = repositoriesAsync.value ?? const <RepositoryConfig>[];
+    final statsAsync = selected == null
+        ? null
+        : ref.watch(repositoryStatsProvider(selected));
+    final recentAsync = selected == null
+        ? null
+        : ref.watch(recentFilesProvider(selected));
     final subtitle = repositories.isEmpty
         ? null
         : '${repositories.length} '
-              '${repositories.length == 1 ? 'location' : 'locations'}';
+              '${repositories.length == 1 ? 'backup' : 'backups'}';
 
-    void openAddRepository() {
+    void openAddBackup() {
       Navigator.of(context)
           .push(MaterialPageRoute(builder: (_) => const ConnectScreen()))
           .then((_) => ref.invalidate(repositoriesProvider));
     }
 
-    void refresh() => ref.invalidate(repositoriesProvider);
+    void refresh() {
+      ref.invalidate(repositoriesProvider);
+      if (selected != null) {
+        ref.invalidate(repositoryStatsProvider(selected));
+        ref.invalidate(recentFilesProvider(selected));
+      }
+    }
 
-    return AppShell(
-      selectedDestination: AppDestination.dashboard,
-      onDestinationSelected: (destination) =>
-          openShellDestination(context, ref, destination),
-      child: QuietPage(
-        maxWidth: 880,
-        scrollable: false,
-        child: RefreshIndicator(
-          onRefresh: () async {
-            refresh();
-          },
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            children: [
+    final page = QuietPage(
+      maxWidth: 880,
+      vertical: 40,
+      scrollable: false,
+      child: RefreshIndicator(
+        onRefresh: () async => refresh(),
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          children: [
+            if (embedded)
               QuietHeader(
-                title: 'Repositories',
-                subtitle: subtitle,
-                actions: [
-                  IconButton(
-                    tooltip: 'Refresh',
-                    onPressed: refresh,
-                    icon: const Icon(Icons.refresh_rounded),
-                  ),
-                  IconButton(
-                    key: AppTestKeys.addRepository,
-                    tooltip: 'Add Repository',
-                    onPressed: openAddRepository,
-                    icon: const Icon(Icons.add_rounded),
-                  ),
-                ],
+                title: 'Backup',
+                subtitle: subtitle ?? 'No backups yet',
+                actions: [QuietLink(label: 'New backup', onTap: openAddBackup)],
+              )
+            else
+              _HomeGreeting(
+                hasBackups: repositories.isNotEmpty,
+                subtitle: subtitle ?? 'Get started',
+                onAddBackup: openAddBackup,
               ),
-              const SizedBox(height: 32),
-              ...repositoriesAsync.when(
-                data: (items) {
-                  if (items.isEmpty) {
-                    return [
-                      QuietEmptyState(
-                        title: 'No backups yet',
-                        body:
-                            'Add a backup location to start protecting files '
-                            'and browsing versions.',
-                        action: SizedBox(
-                          width: 216,
-                          child: QuietPrimaryButton(
-                            label: 'Add repository',
-                            onPressed: openAddRepository,
+            const SizedBox(height: 22),
+            if (repositoriesAsync.isLoading)
+              const _DashboardSkeleton()
+            else if (repositoriesAsync.hasError)
+              QuietEmptyState(
+                title: "Couldn't load backups",
+                body: uiErrorMessage(
+                  repositoriesAsync.error!,
+                  fallback: 'Your backups could not be loaded. Try again.',
+                ),
+                action: QuietLink(label: 'Try again', onTap: refresh),
+              )
+            else if (repositories.isEmpty)
+              QuietEmptyState(
+                title: 'No backups yet',
+                body: 'Create your first backup to protect your files.',
+                action: SizedBox(
+                  width: 216,
+                  child: QuietPrimaryButton(
+                    label: 'New backup',
+                    onPressed: openAddBackup,
+                  ),
+                ),
+              )
+            else ...[
+              if (embedded && selected != null) ...[
+                _ActivityRail(repository: selected),
+                const SizedBox(height: 22),
+              ],
+              if (selected != null)
+                _BackupStatusCard(
+                  repository: selected,
+                  statsAsync: statsAsync,
+                  onRetry: refresh,
+                ),
+              if (selected != null) const SizedBox(height: 12),
+              if (selected != null)
+                QuietPrimaryButton(
+                  label: 'Back up now',
+                  onPressed:
+                      RepositoryCapabilities.describe(selected).isAvailable
+                      ? () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => BackupScreen(repository: selected),
                           ),
-                        ),
-                      ),
-                    ];
-                  }
-
-                  return [
-                    _RepositoryList(
-                      repositories: items,
-                      onOpen: (repository) =>
-                          _openRepository(context, ref, repository),
+                        )
+                      : null,
+                ),
+              if (embedded && selected != null) ...[
+                const SizedBox(height: 22),
+                const QuietSectionLabel('Recover'),
+                QuietRow(
+                  title: 'Recover files',
+                  subtitle: 'Choose a version and a destination',
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => RestoreScreen(repository: selected),
                     ),
-                  ];
-                },
-                loading: () => const [_RepositoryListSkeleton()],
-                error: (error, _) => [
-                  QuietEmptyState(
-                    title: 'Unable to load repositories',
-                    body: uiErrorMessage(error),
-                    action: QuietLink(label: 'Try again', onTap: refresh),
                   ),
-                ],
+                ),
+                const SizedBox(height: 22),
+                const QuietSectionLabel('Sync & folders'),
+                QuietRow(
+                  title: 'Folder sync',
+                  subtitle: 'Mirror a working folder to your storage',
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => FolderSyncScreen(repository: selected),
+                    ),
+                  ),
+                ),
+                QuietRow(
+                  title: 'Sync',
+                  subtitle: 'Policy, conflicts and sync activity',
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => SyncHomeScreen(repository: selected),
+                    ),
+                  ),
+                ),
+              ],
+              if (!embedded && selected != null && recentAsync != null) ...[
+                const SizedBox(height: 30),
+                _RecentFilesSection(
+                  filesAsync: recentAsync,
+                  repository: selected,
+                  onSeeAll: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const FilesScreen(),
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 30),
+              _SectionHeading(title: 'Your backups'),
+              const SizedBox(height: 4),
+              _RepositoryList(
+                repositories: repositories,
+                onOpen: (repository) =>
+                    _openRepository(context, ref, repository),
               ),
-              const SizedBox(height: 40),
             ],
-          ),
+            const SizedBox(height: 40),
+          ],
         ),
       ),
     );
+    return page;
   }
 
   Future<void> _openRepository(
@@ -154,6 +236,531 @@ class DashboardScreen extends ConsumerWidget {
       ),
     );
   }
+}
+
+class _ActivityRail extends ConsumerWidget {
+  const _ActivityRail({required this.repository});
+
+  final RepositoryConfig repository;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final feed = ref.watch(activityFeedProvider(repository));
+    final latest = feed.value?.firstOrNull;
+    final latestText = latest == null
+        ? 'No activity yet'
+        : '${latest.title} · ${_relativeDate(latest.time)}';
+    return Row(
+      children: [
+        Icon(
+          latest == null
+              ? Icons.history_rounded
+              : latest.bad
+              ? Icons.error_outline_rounded
+              : Icons.check_circle,
+          size: 14,
+          color: latest == null
+              ? context.quietFaint
+              : latest.bad
+              ? Theme.of(context).colorScheme.error
+              : const Color(0xFF8FD3B6),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            latestText,
+            style: context.quietBodySm,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        QuietLink(
+          label: 'Activity',
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => ActivityScreen(repository: repository),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  static String _relativeDate(DateTime value) {
+    final local = value.toLocal();
+    final now = DateTime.now();
+    final sameDay =
+        local.year == now.year &&
+        local.month == now.month &&
+        local.day == now.day;
+    final time =
+        '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
+    return sameDay
+        ? 'today $time'
+        : '${local.year}-${local.month.toString().padLeft(2, '0')}-${local.day.toString().padLeft(2, '0')}';
+  }
+}
+
+class _HomeGreeting extends StatelessWidget {
+  const _HomeGreeting({
+    required this.hasBackups,
+    required this.subtitle,
+    required this.onAddBackup,
+  });
+
+  final bool hasBackups;
+  final String subtitle;
+  final VoidCallback onAddBackup;
+
+  @override
+  Widget build(BuildContext context) {
+    final hour = DateTime.now().hour;
+    final greeting = hour < 12
+        ? 'Good morning'
+        : hour < 18
+        ? 'Good afternoon'
+        : 'Good evening';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: context.quietInk,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                Icons.person_outline_rounded,
+                size: 20,
+                color: context.quietCanvas,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(greeting, style: context.quietBodySm),
+                  const SizedBox(height: 2),
+                  Text('Your files are protected', style: context.quietHint),
+                ],
+              ),
+            ),
+            IconButton(
+              key: AppTestKeys.addRepository,
+              tooltip: 'New backup',
+              onPressed: onAddBackup,
+              icon: const Icon(Icons.add_rounded, size: 22),
+            ),
+          ],
+        ),
+        const SizedBox(height: 22),
+        Text('Backups', style: context.quietDisplay),
+        const SizedBox(height: 6),
+        Text(subtitle, style: context.quietBodySm),
+      ],
+    );
+  }
+}
+
+class _SectionHeading extends StatelessWidget {
+  const _SectionHeading({required this.title, this.onSeeAll});
+
+  final String title;
+  final VoidCallback? onSeeAll;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Expanded(
+          child: Text(title, style: context.quietTitle.copyWith(fontSize: 16)),
+        ),
+        if (onSeeAll != null) QuietLink(label: 'See all', onTap: onSeeAll),
+      ],
+    );
+  }
+}
+
+class _BackupStatusCard extends StatelessWidget {
+  const _BackupStatusCard({
+    required this.repository,
+    required this.statsAsync,
+    required this.onRetry,
+  });
+
+  final RepositoryConfig repository;
+  final AsyncValue<DashboardStats>? statsAsync;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final availability = RepositoryCapabilities.describe(repository);
+    final stats = statsAsync?.value;
+    final count = stats?.totalSnapshots;
+    final hasVersions = count != null && count > 0;
+    final loading = statsAsync?.isLoading ?? false;
+    final failed = statsAsync?.hasError ?? false;
+    final size = stats?.totalSizeBytes ?? 0;
+    final status = !availability.isAvailable
+        ? 'Unavailable in this app'
+        : failed
+        ? 'Status unavailable'
+        : loading
+        ? 'Checking backup…'
+        : hasVersions
+        ? 'All backed up'
+        : 'No versions yet';
+    final detail = !availability.isAvailable
+        ? (availability.reason ?? 'Open this on the device that created it.')
+        : failed
+        ? 'Pull to refresh, or try again.'
+        : loading
+        ? 'Reading this backup…'
+        : hasVersions
+        ? _lastBackupLabel(stats?.daysSinceLastBackup)
+        : 'Run a backup to create your first version.';
+    final statusColor = !availability.isAvailable || failed
+        ? Theme.of(context).colorScheme.error
+        : hasVersions
+        ? const Color(0xFF8FD3B6)
+        : context.quietFaint;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        border: Border.all(color: context.quietHair),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Backup status',
+                      style: context.quietTitle.copyWith(fontSize: 13.5),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Container(
+                          width: 6,
+                          height: 6,
+                          decoration: BoxDecoration(
+                            color: statusColor,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 7),
+                        Flexible(
+                          child: Text(status, style: context.quietBodySm),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(detail, style: context.quietHint),
+                    if (failed) ...[
+                      const SizedBox(height: 4),
+                      QuietLink(label: 'Try again', onTap: onRetry),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 16),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    count == null ? '—' : '$count',
+                    style: context.quietDisplay.copyWith(
+                      fontSize: 30,
+                      height: 1,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text('versions', style: context.quietHint),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Text(
+            size > 0
+                ? '${TransferFormatters.formatBytes(size)} protected'
+                : 'Space used is unavailable',
+            style: context.quietHint,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RecentFilesSection extends StatelessWidget {
+  const _RecentFilesSection({
+    required this.filesAsync,
+    required this.repository,
+    required this.onSeeAll,
+  });
+
+  final AsyncValue<List<RecentFile>> filesAsync;
+  final RepositoryConfig repository;
+  final VoidCallback onSeeAll;
+
+  @override
+  Widget build(BuildContext context) {
+    final files = filesAsync.value ?? const <RecentFile>[];
+    final showSkeleton = filesAsync.isLoading && files.isEmpty;
+    if (!showSkeleton && files.isEmpty) return const SizedBox.shrink();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _SectionHeading(
+          title: 'Recent files',
+          onSeeAll: files.isEmpty ? null : onSeeAll,
+        ),
+        const SizedBox(height: 8),
+        if (showSkeleton)
+          const SizedBox(height: 100, child: _RecentFilesSkeleton())
+        else
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final cardWidth = constraints.maxWidth > 600
+                  ? (constraints.maxWidth - 24) / 3
+                  : 108.0;
+              return SizedBox(
+                height: 100,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: files.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 9),
+                  itemBuilder: (context, index) => SizedBox(
+                    width: cardWidth,
+                    child: _RecentFileCard(
+                      file: files[index],
+                      repository: repository,
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+      ],
+    );
+  }
+}
+
+class _RecentFileCard extends StatelessWidget {
+  const _RecentFileCard({required this.file, required this.repository});
+
+  final RecentFile file;
+  final RepositoryConfig repository;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: 'Open ${file.name}',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => SnapshotBrowserScreen(
+              snapshotID: file.snapshotId,
+              password: repository.password,
+              snapshotLabel: _shortId(file.snapshotId),
+              repository: repository,
+            ),
+          ),
+        ),
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            border: Border.all(color: context.quietHair),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: context.quietInk.withValues(alpha: 0.06),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(
+                  _fileIcon(file.name),
+                  size: 17,
+                  color: context.quietMuted,
+                ),
+              ),
+              const Spacer(),
+              Text(
+                file.name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: context.quietTitleSm.copyWith(fontSize: 10.5),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                _recentMeta(file),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: context.quietHint.copyWith(fontSize: 8.5),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RecentFilesSkeleton extends StatelessWidget {
+  const _RecentFilesSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        for (var index = 0; index < 3; index++) ...[
+          if (index > 0) const SizedBox(width: 9),
+          Expanded(
+            child: Container(
+              decoration: BoxDecoration(
+                border: Border.all(color: context.quietHair),
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _DashboardSkeleton extends StatelessWidget {
+  const _DashboardSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Container(
+          height: 142,
+          decoration: BoxDecoration(
+            border: Border.all(color: context.quietHair),
+            borderRadius: BorderRadius.circular(16),
+          ),
+        ),
+        const SizedBox(height: 30),
+        const _RepositoryListSkeleton(),
+      ],
+    );
+  }
+}
+
+String? _backupKind(RepositoryConfig repository) {
+  switch (repository.type) {
+    case 'local':
+      return 'This device';
+    case 'google':
+      return 'Google Drive';
+    case 'onedrive':
+      return 'OneDrive';
+    case 'sftp':
+    case 'smb':
+    case 'webdav':
+      return 'Network folder';
+    case 's3':
+    case 'b2':
+      return 'Cloud storage';
+    default:
+      return repository.remoteName.isEmpty ? 'Backup' : 'Cloud storage';
+  }
+}
+
+String _rowSubtitle(
+  RepositoryConfig repository,
+  AsyncValue<DashboardStats>? statsAsync, {
+  required bool isAvailable,
+}) {
+  if (!isAvailable) return 'Unavailable in this app';
+  final kind = _backupKind(repository);
+  if (statsAsync == null) return '$kind · Checking status…';
+  return statsAsync.when(
+    data: (stats) => '$kind · ${_statsSummary(stats)}',
+    loading: () => '$kind · Checking status…',
+    error: (_, _) => '$kind · Status unavailable',
+  );
+}
+
+String _statsSummary(DashboardStats stats) {
+  if (stats.totalSnapshots == 0) return 'No versions yet';
+  final count = stats.totalSnapshots;
+  return '$count ${count == 1 ? 'version' : 'versions'} · '
+      '${_lastBackupLabel(stats.daysSinceLastBackup)}';
+}
+
+String _lastBackupLabel(int? days) {
+  if (days == null || days < 0) return 'No backups yet';
+  if (days == 0) return 'Today';
+  if (days == 1) return 'Yesterday';
+  return '${days}d ago';
+}
+
+String _shortId(String id) => id.length >= 8 ? id.substring(0, 8) : id;
+
+String _recentMeta(RecentFile file) {
+  final size = TransferFormatters.formatBytes(file.sizeBytes);
+  final date = file.modifiedAt;
+  if (date == null) return size;
+  final days = DateTime.now().difference(date).inDays;
+  final when = days <= 0
+      ? 'Today'
+      : days == 1
+      ? 'Yesterday'
+      : '${days}d ago';
+  return '$size · $when';
+}
+
+IconData _fileIcon(String name) {
+  final ext = name.contains('.')
+      ? name.substring(name.lastIndexOf('.') + 1).toLowerCase()
+      : '';
+  if (const {'png', 'jpg', 'jpeg', 'gif', 'webp', 'heic'}.contains(ext)) {
+    return Icons.image_outlined;
+  }
+  if (const {'zip', 'tar', 'gz', 'bz2', 'xz', '7z', 'rar'}.contains(ext)) {
+    return Icons.folder_zip_outlined;
+  }
+  if (const {
+    'txt',
+    'md',
+    'log',
+    'csv',
+    'json',
+    'yaml',
+    'yml',
+    'xml',
+    'pdf',
+  }.contains(ext)) {
+    return Icons.description_outlined;
+  }
+  return Icons.insert_drive_file_outlined;
 }
 
 String? _resolveRepositorySelection(
@@ -220,6 +827,7 @@ class _RepositoryRow extends ConsumerWidget {
         : null;
     final isLocal = repository.type == 'local';
     final unavailableReason = availability.reason;
+    final kind = _backupKind(repository);
 
     void handleTap() {
       if (isAvailable) {
@@ -232,8 +840,8 @@ class _RepositoryRow extends ConsumerWidget {
     }
 
     final semanticsLabel = isAvailable
-        ? 'Open ${repository.name}, ${availability.kindLabel}, ${repository.path}'
-        : '${repository.name}, ${availability.kindLabel}, unavailable. '
+        ? 'Open ${repository.name}, $kind'
+        : '${repository.name}, unavailable. '
               '${unavailableReason ?? 'Tap for availability details.'}';
 
     return Semantics(
@@ -245,7 +853,11 @@ class _RepositoryRow extends ConsumerWidget {
         opacity: isAvailable ? 1 : 0.74,
         child: QuietRow(
           title: repository.name,
-          subtitle: _rowSubtitle(statsAsync, isAvailable: isAvailable),
+          subtitle: _rowSubtitle(
+            repository,
+            statsAsync,
+            isAvailable: isAvailable,
+          ),
           leading: RoleIcon(
             isLocal ? QuietRole.device : QuietRole.cloud,
             size: 22,
@@ -255,33 +867,6 @@ class _RepositoryRow extends ConsumerWidget {
       ),
     );
   }
-}
-
-String _rowSubtitle(
-  AsyncValue<DashboardStats>? statsAsync, {
-  required bool isAvailable,
-}) {
-  if (!isAvailable) return 'Unavailable in this app';
-  if (statsAsync == null) return 'Status loading…';
-  return statsAsync.when(
-    data: _statsSummary,
-    loading: () => 'Loading status…',
-    error: (_, _) => 'Status unavailable',
-  );
-}
-
-String _statsSummary(DashboardStats stats) {
-  if (stats.totalSnapshots == 0) return 'No versions yet';
-  final count = stats.totalSnapshots;
-  return '$count ${count == 1 ? 'version' : 'versions'} · '
-      '${_lastBackupLabel(stats.daysSinceLastBackup)}';
-}
-
-String _lastBackupLabel(int? days) {
-  if (days == null || days < 0) return 'No backups yet';
-  if (days == 0) return 'Today';
-  if (days == 1) return 'Yesterday';
-  return '${days}d ago';
 }
 
 class _RepositoryListSkeleton extends StatelessWidget {
@@ -346,7 +931,7 @@ class _SkeletonBar extends StatelessWidget {
       height: height,
       decoration: BoxDecoration(
         color: context.quietHair,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(4),
       ),
     );
   }

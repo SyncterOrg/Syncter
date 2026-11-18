@@ -38,7 +38,7 @@ Future<void> ensureIntegrationVault(WidgetTester tester) async {
       return;
     }
     if (find.text('Set up your first backup.').evaluate().isNotEmpty ||
-        find.text('Repositories').evaluate().isNotEmpty) {
+        find.text('Backups').evaluate().isNotEmpty) {
       return;
     }
   }

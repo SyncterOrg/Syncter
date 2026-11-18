@@ -98,5 +98,10 @@ void main() {
       expect(restored.keepMonthly, 4);
       expect(restored.keepYearly, 5);
     });
+
+    test('missing autoPrune defaults off', () {
+      final restored = RetentionPolicy.fromJson({});
+      expect(restored.autoPrune, false);
+    });
   });
 }

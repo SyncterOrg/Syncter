@@ -155,13 +155,20 @@ class _FolderSyncPairEditScreenState
       _show('Choose a backend connection for the destination.');
       return;
     }
-    if (destination == widget.repository.path.trim()) {
-      // User decision Q43: warn, do not hard-block. The runner still refuses
-      // source==destination roots, and this warning is deliberately explicit.
+    // A working tree written into the backup storage path can corrupt the
+    // repository. This is a hard stop, not a dismissible warning.
+    String normalizePath(String value) =>
+        value.trim().replaceAll(RegExp(r'/+$'), '');
+    final backupPath = normalizePath(widget.repository.path);
+    final destinationPath = normalizePath(destination);
+    if (backupPath.isNotEmpty &&
+        (destinationPath == backupPath ||
+            destinationPath.startsWith('$backupPath/'))) {
       _show(
-        'Warning: that is the restic repository path. Writing a working tree '
-        'there can corrupt the backup repository.',
+        'Choose a destination outside the backup storage path. '
+        'Writing a working tree there can corrupt the backup.',
       );
+      return;
     }
 
     setState(() => _saving = true);
@@ -355,7 +362,7 @@ class _FolderSyncPairEditScreenState
               decoration: const InputDecoration(
                 labelText: 'Destination path',
                 hintText: 'mirrors/documents',
-                helperText: 'A prefix on the backend. Never the restic repository path.',
+                helperText: 'A prefix in backup storage. Never the backup storage path.',
               ),
             ),
           ],

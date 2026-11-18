@@ -7,8 +7,8 @@ import '../../../core/widgets/accessible_modal.dart';
 import '../../../core/widgets/app_test_keys.dart';
 import '../../../core/widgets/quiet_ui.dart';
 import '../../connections/domain/connection.dart';
+import '../../dashboard/application/repository_browser_controller.dart';
 import '../../dashboard/data/repository_config_service.dart';
-import '../../dashboard/presentation/dashboard_screen.dart';
 import '../application/repository_setup_controller.dart';
 
 class RepositoryCreateScreen extends ConsumerStatefulWidget {
@@ -56,10 +56,10 @@ class _RepositoryCreateScreenState
           reduceMotion ? Duration.zero : const Duration(milliseconds: 700),
           () {
             if (!mounted) return;
-            navigator.pushAndRemoveUntil(
-              MaterialPageRoute(builder: (_) => const DashboardScreen()),
-              (route) => false,
-            );
+            // Keep AppRoot/VaultGate and background services mounted. The
+            // repository listener in AppRoot rebuilds the first-run gate.
+            ref.invalidate(repositoriesProvider);
+            navigator.popUntil((route) => route.isFirst);
           },
         );
       },
@@ -76,7 +76,7 @@ class _RepositoryCreateScreenState
           ModalBackground(modalActive: modalActive, child: _buildBody(context)),
           if (modalActive)
             AccessibleModal(
-              label: 'Repository setup',
+              label: 'Backup setup',
               child: _RepoSetupOverlay(status: status, error: setupState.error),
             ),
         ],
@@ -88,7 +88,7 @@ class _RepositoryCreateScreenState
     final provider = widget.connection.provider;
     final isOAuth =
         provider == 'google' || provider == 'onedrive' || provider == 'dropbox';
-    final pathLabel = isOAuth ? 'Folder name' : 'Repository path';
+    final pathLabel = isOAuth ? 'Folder name' : 'Backup folder';
 
     return QuietPage(
       maxWidth: 560,
@@ -135,7 +135,7 @@ class _RepositoryCreateScreenState
             key: AppTestKeys.repositoryCreate,
             label: _connectingExisting
                 ? 'Connect existing backup'
-                : 'Create repository',
+                : 'Create backup',
             busy: _isLoading,
             onPressed: _connectingExisting ? _onConnectExisting : _onCreateNew,
           ),
@@ -169,7 +169,7 @@ class _RepositoryCreateScreenState
     final path = _pathCtrl.text.trim();
     if (path.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('A repository path is required')),
+        const SnackBar(content: Text('A backup folder is required')),
       );
       return;
     }
@@ -242,9 +242,9 @@ class _RepoSetupOverlay extends ConsumerWidget {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 440),
               child: AccessibleStatus(
-                message: 'Repository setup failed. $message',
+                message: 'Backup setup failed. $message',
                 child: QuietEmptyState(
-                  title: 'Repository setup failed',
+                  title: 'Backup setup failed',
                   body: message,
                   action: QuietLink(
                     label: 'Go back',

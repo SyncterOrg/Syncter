@@ -1,9 +1,7 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/theme/app_theme.dart';
 import 'package:syncter/src/core/widgets/accessible_modal.dart';
-import 'package:syncter/src/core/widgets/app_shell.dart';
 
 void main() {
   group('accessible theme', () {
@@ -76,57 +74,6 @@ void main() {
     final statusNode = tester.getSemantics(find.byType(AccessibleStatus));
     expect(statusNode.getSemanticsData().flagsCollection.isLiveRegion, isTrue);
     semantics.dispose();
-  });
-
-  testWidgets('navigation adapts across iOS, Android, and wide windows', (
-    tester,
-  ) async {
-    Future<void> pumpShell({
-      required TargetPlatform platform,
-      required Size size,
-    }) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = size;
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: ThemeData(platform: platform),
-          themeAnimationDuration: Duration.zero,
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(
-              context,
-            ).copyWith(textScaler: const TextScaler.linear(2)),
-            child: child!,
-          ),
-          home: AppShell(
-            onDestinationSelected: (_) {},
-            child: const ColoredBox(
-              color: Colors.transparent,
-              child: Text('Private storage'),
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-    }
-
-    await pumpShell(platform: TargetPlatform.iOS, size: const Size(390, 844));
-    expect(find.byType(CupertinoTabBar), findsOneWidget);
-
-    await pumpShell(
-      platform: TargetPlatform.android,
-      size: const Size(360, 640),
-    );
-    expect(find.byType(NavigationBar), findsOneWidget);
-
-    await pumpShell(
-      platform: TargetPlatform.android,
-      size: const Size(1024, 720),
-    );
-    expect(find.byType(NavigationRail), findsOneWidget);
-
-    tester.view.resetPhysicalSize();
-    tester.view.resetDevicePixelRatio();
   });
 }
 

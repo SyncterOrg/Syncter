@@ -163,7 +163,7 @@ class RetentionPolicy {
     this.keepWeekly = 4,
     this.keepMonthly = 6,
     this.keepYearly = 2,
-    this.autoPrune = true,
+    this.autoPrune = false,
     this.autoCheck = true,
     this.checkIntervalHours = 168,
   });
@@ -175,7 +175,7 @@ class RetentionPolicy {
       keepWeekly: _readInt(json, 'weekly', 'keepWeekly', 4),
       keepMonthly: _readInt(json, 'monthly', 'keepMonthly', 6),
       keepYearly: _readInt(json, 'yearly', 'keepYearly', 2),
-      autoPrune: json['autoPrune'] != false,
+      autoPrune: json['autoPrune'] == true,
       autoCheck: json['autoCheck'] != false,
       checkIntervalHours: (json['checkIntervalHours'] as num?)?.toInt() ?? 168,
     );

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show debugPrint, kDebugMode, kIsWeb;
 import 'package:flutter/material.dart';
@@ -10,6 +11,7 @@ import '../../../core/ffi/repository.dart';
 import '../../../core/ffi/selected_repository_session.dart';
 import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/platform/extracted_file_actions.dart';
+import '../../../core/platform/folder_archive.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/transfer_formatters.dart';
 import '../../../core/utils/user_facing_errors.dart';
@@ -20,12 +22,25 @@ import '../../dashboard/application/snapshot_version_controller.dart';
 import '../../dashboard/data/repository_metadata_cache_service.dart';
 import '../../dashboard/domain/extract_progress.dart';
 import '../../dashboard/domain/repository_config.dart';
+import '../../restore/presentation/restore_screen.dart';
 import '../../setup/presentation/setup_screen.dart';
 import '../../sharing/presentation/share_file_screen.dart';
+import 'thumbnail_loader.dart';
 
-enum SnapshotBrowserViewType { list, compact, grid }
+const _surface = Color(0xFF0D0D0D);
 
-enum SnapshotBrowserSortOption { nameAsc, nameDesc, sizeAsc, sizeDesc }
+enum FilesLayout { mosaic, list, gallery, columns }
+
+enum SnapshotBrowserSortOption {
+  nameAsc,
+  nameDesc,
+  newest,
+  oldest,
+  sizeAsc,
+  sizeDesc,
+}
+
+enum FileTypeFilter { all, photos, documents, audio, video, other }
 
 void _snapshotBrowserLog(String message) {
   if (!kDebugMode) return;
@@ -41,12 +56,22 @@ class SnapshotBrowserScreen extends ConsumerStatefulWidget {
   final String snapshotLabel; // short human-readable id for the header
   final RepositoryConfig repository;
 
+  /// Root Files destination: title/subtitle are consumer-facing, the back
+  /// affordance is omitted, grid view is the default and a search field is
+  /// shown above the current folder.
+  final bool consumerMode;
+  final String? headerSubtitle;
+  final VoidCallback? onChangeVersion;
+
   const SnapshotBrowserScreen({
     super.key,
     required this.snapshotID,
     required this.password,
     required this.snapshotLabel,
     required this.repository,
+    this.consumerMode = false,
+    this.headerSubtitle,
+    this.onChangeVersion,
   });
 
   @override
@@ -80,8 +105,13 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
   final Set<String> _selectedPaths = {};
   bool _extractingSelection = false;
 
-  SnapshotBrowserViewType _viewType = SnapshotBrowserViewType.list;
+  FilesLayout _layout = FilesLayout.list;
   SnapshotBrowserSortOption _sortOption = SnapshotBrowserSortOption.nameAsc;
+  FileTypeFilter _typeFilter = FileTypeFilter.all;
+  final Map<String, Future<Uint8List?>> _thumbFutures = {};
+  Map<String, dynamic>? _selectedEntry;
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
 
   String get _currentPath => _pathStack.last;
 
@@ -91,6 +121,9 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
   @override
   void initState() {
     super.initState();
+    if (widget.consumerMode) {
+      _layout = FilesLayout.mosaic;
+    }
     _ffiRepository = ref.read(ffiRepositoryProvider);
     _repositorySessionFacade = ref.read(
       selectedRepositorySessionFacadeProvider,
@@ -104,6 +137,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
   @override
   void dispose() {
     _disposed = true;
+    _searchController.dispose();
     _loadingPaths.clear();
     _metadataRefreshLoads.clear();
     _metadataRefreshPaths.clear();
@@ -137,6 +171,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       _repository = widget.repository;
     }
     if (oldWidget.snapshotID != widget.snapshotID) {
+      _thumbFutures.clear();
       _invalidateSnapshotCache(oldWidget.snapshotID);
       _pathStack
         ..clear()
@@ -485,6 +520,8 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
 
   void _pushDir(String name) {
     final next = _currentPath == '/' ? '/$name' : '$_currentPath/$name';
+    _searchQuery = '';
+    _searchController.clear();
 
     if (mounted) {
       setState(() => _pathStack.add(next));
@@ -535,6 +572,8 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       }
     }
 
+    _searchQuery = '';
+    _searchController.clear();
     if (mounted) {
       setState(() {
         _pathStack
@@ -549,6 +588,8 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
   bool _onPop() {
     if (_pathStack.length > 1) {
       final parentPath = _pathStack[_pathStack.length - 2];
+      _searchQuery = '';
+      _searchController.clear();
       setState(() => _pathStack.removeLast());
       _loadDirectory(parentPath)
           .catchError((_) => const <Map<String, dynamic>>[]);
@@ -657,75 +698,6 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       if (mounted) {
         setState(() => _extracting.remove(fullPath));
       }
-    }
-  }
-
-  Future<void> _shareFile(
-    String name,
-    String fullPath,
-    Map<String, dynamic> entry,
-  ) async {
-    if (kIsWeb) return;
-    setState(() => _extracting.add(fullPath));
-    ref.read(extractProgressControllerProvider.notifier).startPolling();
-    final dialogCompleter = Completer<void>();
-    if (mounted) {
-      showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => _ExtractingDialog(fileName: name),
-      ).then((_) {
-        if (!dialogCompleter.isCompleted) dialogCompleter.complete();
-      });
-    }
-    void dismiss() {
-      if (mounted && Navigator.of(context).canPop()) {
-        Navigator.of(context).pop();
-      }
-      if (!dialogCompleter.isCompleted) dialogCompleter.complete();
-    }
-
-    try {
-      await _ensureConnected();
-      final parentTreeId = await _resolveParentTreeIdForEntry(
-        _currentPath,
-        entry,
-      );
-      final localPath = await _ffiRepository.extractFileWithProgress(
-        snapshotId: widget.snapshotID,
-        filePath: fullPath,
-        password: widget.password,
-        parentTreeId: parentTreeId,
-      );
-      final bytes = await readExtractedFileBytes(localPath);
-      dismiss();
-      if (!mounted) return;
-      await Navigator.of(context).push<void>(
-        MaterialPageRoute(
-          builder: (_) => ShareFileScreen(
-            initialName: name,
-            initialBytes: bytes,
-            snapshotId: widget.snapshotID,
-            filePath: fullPath,
-          ),
-        ),
-      );
-    } on Object catch (error) {
-      dismiss();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            uiErrorMessage(
-              error,
-              fallback: 'Could not prepare file for sharing.',
-            ),
-          ),
-        ),
-      );
-    } finally {
-      ref.read(extractProgressControllerProvider.notifier).stopPolling();
-      if (mounted) setState(() => _extracting.remove(fullPath));
     }
   }
 
@@ -1110,41 +1082,6 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     );
   }
 
-  IconData _iconFor(Map<String, dynamic> entry) {
-    final type = entry['type'] as String? ?? '';
-    if (type == 'dir') return Icons.folder_rounded;
-    final name = entry['name'] as String? ?? '';
-    if (!name.contains('.')) return Icons.insert_drive_file_rounded;
-    final ext = name.split('.').last.toLowerCase();
-    if (_isImage(ext)) return Icons.image_rounded;
-    if (const {'mp4', 'mov', 'mkv', 'avi', 'webm'}.contains(ext)) {
-      return Icons.video_file_rounded;
-    }
-    if (const {'mp3', 'wav', 'flac', 'ogg', 'aac'}.contains(ext)) {
-      return Icons.audio_file_rounded;
-    }
-    if (const {'pdf'}.contains(ext)) return Icons.picture_as_pdf_rounded;
-    if (const {'zip', 'tar', 'gz', 'bz2', 'xz', '7z', 'rar'}.contains(ext)) {
-      return Icons.folder_zip_rounded;
-    }
-    if (const {
-      'txt',
-      'md',
-      'log',
-      'csv',
-      'json',
-      'yaml',
-      'yml',
-      'xml',
-      'toml',
-      'ini',
-      'conf',
-    }.contains(ext)) {
-      return Icons.description_rounded;
-    }
-    return Icons.insert_drive_file_rounded;
-  }
-
   String _fmtSize(dynamic raw) {
     final bytes = (raw as num?)?.toInt() ?? 0;
     if (bytes < 1024) return '${bytes}B';
@@ -1178,6 +1115,12 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     return (entry['size'] as num?)?.toInt() ?? 0;
   }
 
+  DateTime _entryModified(Map<String, dynamic> entry) {
+    final raw = entry['mtime'];
+    if (raw is! String) return DateTime.fromMillisecondsSinceEpoch(0);
+    return DateTime.tryParse(raw) ?? DateTime.fromMillisecondsSinceEpoch(0);
+  }
+
   List<Map<String, dynamic>> _sortedEntries(
     List<Map<String, dynamic>> entries,
   ) {
@@ -1190,12 +1133,18 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       final an = (a['name'] as String? ?? '').toLowerCase();
       final bn = (b['name'] as String? ?? '').toLowerCase();
       final sizeCompare = _entrySize(a).compareTo(_entrySize(b));
+      final aTime = _entryModified(a);
+      final bTime = _entryModified(b);
 
       switch (_sortOption) {
         case SnapshotBrowserSortOption.nameAsc:
           return an.compareTo(bn);
         case SnapshotBrowserSortOption.nameDesc:
           return bn.compareTo(an);
+        case SnapshotBrowserSortOption.newest:
+          return bTime.compareTo(aTime);
+        case SnapshotBrowserSortOption.oldest:
+          return aTime.compareTo(bTime);
         case SnapshotBrowserSortOption.sizeAsc:
           return sizeCompare != 0 ? sizeCompare : an.compareTo(bn);
         case SnapshotBrowserSortOption.sizeDesc:
@@ -1211,6 +1160,10 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         return 'Name A-Z';
       case SnapshotBrowserSortOption.nameDesc:
         return 'Name Z-A';
+      case SnapshotBrowserSortOption.newest:
+        return 'Newest first';
+      case SnapshotBrowserSortOption.oldest:
+        return 'Oldest first';
       case SnapshotBrowserSortOption.sizeAsc:
         return 'Size small-large';
       case SnapshotBrowserSortOption.sizeDesc:
@@ -1218,31 +1171,243 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     }
   }
 
-  Widget _buildViewSwitcher() {
+  Widget _buildConsumerHeader(BuildContext context) {
     return Row(
-      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        for (final type in SnapshotBrowserViewType.values)
-          _ViewToggleButton(
-            label: _viewLabel(type),
-            icon: switch (type) {
-              SnapshotBrowserViewType.list => Icons.view_agenda_rounded,
-              SnapshotBrowserViewType.compact => Icons.reorder_rounded,
-              SnapshotBrowserViewType.grid => Icons.grid_view_rounded,
-            },
-            selected: _viewType == type,
-            onTap: () => setState(() => _viewType = type),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Files', style: context.quietDisplay),
+              if (widget.headerSubtitle != null) ...[
+                const SizedBox(height: 6),
+                Text(widget.headerSubtitle!, style: context.quietBodySm),
+              ],
+            ],
           ),
+        ),
+        if (widget.onChangeVersion != null)
+          QuietLink(label: 'Change version', onTap: widget.onChangeVersion),
+        const SizedBox(width: 4),
+        IconButton(
+          tooltip: 'View, sort and filter',
+          onPressed: _showFilesMenu,
+          icon: const Icon(Icons.more_horiz_rounded),
+          visualDensity: VisualDensity.compact,
+        ),
       ],
     );
   }
 
-  String _viewLabel(SnapshotBrowserViewType type) {
-    return switch (type) {
-      SnapshotBrowserViewType.list => 'List view',
-      SnapshotBrowserViewType.compact => 'Compact view',
-      SnapshotBrowserViewType.grid => 'Grid view',
-    };
+  Future<void> _showFilesMenu() async {
+    final wide = MediaQuery.sizeOf(context).width >= 760;
+    var layout = _layout;
+    var sort = _sortOption;
+    var filter = _typeFilter;
+    final result = await showModalBottomSheet<_FilesMenuSelection>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: context.quietCanvas,
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (context, sheetSetState) {
+            Widget section(String label) => Padding(
+              padding: const EdgeInsets.only(top: 18, bottom: 4),
+              child: Text(
+                label.toUpperCase(),
+                style: context.quietHint.copyWith(
+                  fontFamily: 'JetBrains Mono',
+                  fontSize: 9,
+                  letterSpacing: 0.9,
+                ),
+              ),
+            );
+            Widget option(
+              String label, {
+              required bool selected,
+              required VoidCallback? onTap,
+              String? note,
+            }) {
+              return InkWell(
+                onTap: onTap,
+                borderRadius: BorderRadius.circular(12),
+                child: SizedBox(
+                  height: 42,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          label,
+                          style: context.quietBodySm.copyWith(
+                            color: onTap == null
+                                ? context.quietFaint
+                                : context.quietInk,
+                          ),
+                        ),
+                      ),
+                      if (note != null) Text(note, style: context.quietHint),
+                      if (selected) ...[
+                        const SizedBox(width: 8),
+                        Icon(
+                          Icons.check_rounded,
+                          size: 18,
+                          color: context.quietInk,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              );
+            }
+
+            return SafeArea(
+              child: SizedBox(
+                height: MediaQuery.sizeOf(context).height * 0.82,
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+                  children: [
+                    Text(
+                      'View & sort',
+                      style: context.quietTitle.copyWith(fontSize: 20),
+                    ),
+                    section('View'),
+                    option(
+                      'Mosaic',
+                      selected: layout == FilesLayout.mosaic,
+                      onTap: () =>
+                          sheetSetState(() => layout = FilesLayout.mosaic),
+                    ),
+                    option(
+                      'List',
+                      selected: layout == FilesLayout.list,
+                      onTap: () =>
+                          sheetSetState(() => layout = FilesLayout.list),
+                    ),
+                    option(
+                      'Gallery',
+                      selected: layout == FilesLayout.gallery,
+                      onTap: () =>
+                          sheetSetState(() => layout = FilesLayout.gallery),
+                    ),
+                    option(
+                      'Columns',
+                      selected: layout == FilesLayout.columns,
+                      note: wide ? null : 'Desktop only',
+                      onTap: wide
+                          ? () => sheetSetState(
+                              () => layout = FilesLayout.columns,
+                            )
+                          : null,
+                    ),
+                    section('Sort'),
+                    for (final value in SnapshotBrowserSortOption.values)
+                      option(
+                        _sortLabel(value),
+                        selected: sort == value,
+                        onTap: () => sheetSetState(() => sort = value),
+                      ),
+                    section('Filter'),
+                    for (final value in [
+                      FileTypeFilter.all,
+                      FileTypeFilter.photos,
+                      FileTypeFilter.documents,
+                      FileTypeFilter.audio,
+                      FileTypeFilter.video,
+                    ])
+                      option(
+                        switch (value) {
+                          FileTypeFilter.all => 'All files',
+                          FileTypeFilter.photos => 'Photos',
+                          FileTypeFilter.documents => 'Documents',
+                          FileTypeFilter.audio => 'Audio',
+                          FileTypeFilter.video => 'Video',
+                          FileTypeFilter.other => 'Other',
+                        },
+                        selected: filter == value,
+                        onTap: () => sheetSetState(() => filter = value),
+                      ),
+                    const SizedBox(height: 18),
+                    QuietPrimaryButton(
+                      label: 'Apply',
+                      onPressed: () => Navigator.of(sheetContext).pop(
+                        _FilesMenuSelection(
+                          layout: layout,
+                          sort: sort,
+                          filter: filter,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+    if (result == null || !mounted) return;
+    setState(() {
+      _layout = result.layout;
+      _sortOption = result.sort;
+      _typeFilter = result.filter;
+    });
+  }
+
+  Widget _buildSearchField() {
+    return Padding(
+      padding: const EdgeInsets.only(top: 8, bottom: 4),
+      child: TextField(
+        controller: _searchController,
+        onChanged: (value) {
+          setState(() => _searchQuery = value.trim().toLowerCase());
+        },
+        style: context.quietBodySm,
+        textInputAction: TextInputAction.search,
+        decoration: InputDecoration(
+          hintText: 'Search this folder',
+          hintStyle: context.quietHint,
+          prefixIcon: Icon(
+            Icons.search_rounded,
+            size: 18,
+            color: context.quietFaint,
+          ),
+          suffixIcon: _searchQuery.isEmpty
+              ? null
+              : IconButton(
+                  tooltip: 'Clear search',
+                  onPressed: () {
+                    _searchController.clear();
+                    setState(() => _searchQuery = '');
+                  },
+                  icon: Icon(
+                    Icons.close_rounded,
+                    size: 17,
+                    color: context.quietMuted,
+                  ),
+                ),
+          filled: true,
+          fillColor: context.quietInk.withValues(alpha: 0.04),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 12,
+          ),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: BorderSide.none,
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: BorderSide.none,
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: BorderSide(color: context.quietHair),
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _buildPathRow() {
@@ -1252,8 +1417,6 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
               .split('/')
               .where((segment) => segment.isNotEmpty)
               .toList();
-    final compact = MediaQuery.sizeOf(context).width < 600;
-
     return Padding(
       padding: const EdgeInsets.only(top: 20, bottom: 4),
       child: Row(
@@ -1291,54 +1454,6 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
               ),
             ),
           ),
-          const SizedBox(width: 12),
-          PopupMenuButton<SnapshotBrowserSortOption>(
-            tooltip: 'Sort',
-            onSelected: (value) => setState(() => _sortOption = value),
-            itemBuilder: (context) => SnapshotBrowserSortOption.values
-                .map(
-                  (option) => PopupMenuItem(
-                    value: option,
-                    child: Row(
-                      children: [
-                        Icon(
-                          option == _sortOption
-                              ? Icons.check_rounded
-                              : Icons.swap_vert_rounded,
-                          size: 16,
-                          color: option == _sortOption
-                              ? context.quietInk
-                              : context.quietFaint,
-                        ),
-                        const SizedBox(width: 10),
-                        Text(_sortLabel(option), style: context.quietBodySm),
-                      ],
-                    ),
-                  ),
-                )
-                .toList(),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: SizedBox(
-                height: 48,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.swap_vert_rounded,
-                      size: 16,
-                      color: context.quietMuted,
-                    ),
-                    if (!compact) ...[
-                      const SizedBox(width: 6),
-                      Text(_sortLabel(_sortOption), style: context.quietLabel),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ),
-          if (!compact) ...[const SizedBox(width: 8), _buildViewSwitcher()],
         ],
       ),
     );
@@ -1352,7 +1467,6 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     final name = entry['name'] as String? ?? '';
     final type = entry['type'] as String? ?? 'file';
     final fullPath = _currentPath == '/' ? '/$name' : '$_currentPath/$name';
-    final icon = _iconFor(entry);
     final isExtracting = _extracting.contains(fullPath);
     final isFolderLoading = type == 'dir' && _isFolderLoading(fullPath);
     final isSelected = _selectMode && _selectedPaths.contains(fullPath);
@@ -1413,18 +1527,11 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                 )
               else
                 SizedBox(
-                  width: 32,
-                  child: Center(
-                    child: isFolderLoading
-                        ? const _TileTrailingSkeleton()
-                        : Icon(
-                            isExtracting ? Icons.more_horiz_rounded : icon,
-                            size: 18,
-                            color: type == 'dir'
-                                ? context.quietMuted
-                                : context.quietFaint,
-                          ),
-                  ),
+                  width: 52,
+                  height: 52,
+                  child: isFolderLoading
+                      ? const _TileTrailingSkeleton()
+                      : _buildPreviewBox(entry, height: 52, tiny: true),
                 ),
               const SizedBox(width: 12),
               Expanded(
@@ -1452,125 +1559,14 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                   ],
                 ),
               ),
-              const SizedBox(width: 12),
-              if (type == 'dir')
-                isFolderLoading
-                    ? const _TileTrailingSkeleton()
-                    : QuietGlyph(
-                        'chevron-right',
-                        size: 15,
-                        color: context.quietFaint,
-                      )
-              else if (!_selectMode)
-                PopupMenuButton<String>(
-                  tooltip: 'File actions',
-                  onSelected: (action) {
-                    if (action == 'share') {
-                      _shareFile(name, fullPath, entry);
-                    } else {
-                      _openFile(name, fullPath, entry);
-                    }
-                  },
-                  itemBuilder: (context) => [
-                    const PopupMenuItem(value: 'open', child: Text('Open')),
-                    if (!kIsWeb)
-                      const PopupMenuItem(value: 'share', child: Text('Share')),
-                  ],
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-
-    return MergeSemantics(
-      child: Semantics(checked: isFile ? isSelected : null, child: tile),
-    );
-  }
-
-  Widget _buildGridTile(Map<String, dynamic> entry) {
-    final name = entry['name'] as String? ?? '';
-    final type = entry['type'] as String? ?? 'file';
-    final fullPath = _currentPath == '/' ? '/$name' : '$_currentPath/$name';
-    final icon = _iconFor(entry);
-    final isExtracting = _extracting.contains(fullPath);
-    final isFolderLoading = type == 'dir' && _isFolderLoading(fullPath);
-    final isSelected = _selectMode && _selectedPaths.contains(fullPath);
-    final isFile = type != 'dir';
-
-    final tile = Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(8),
-        onTap: isExtracting
-            ? null
-            : _selectMode
-            ? () {
-                if (isFile) {
-                  _toggleSelect(fullPath);
-                } else {
-                  _pushDir(name);
-                }
-              }
-            : () {
-                if (type == 'dir') {
-                  _pushDir(name);
-                } else {
-                  _openFile(name, fullPath, entry);
-                }
-              },
-        onLongPress: isExtracting || type == 'dir'
-            ? null
-            : () {
-                if (!_selectMode) {
-                  _enterSelectMode(fullPath);
-                }
-              },
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  if (isFolderLoading)
-                    const _TileTrailingSkeleton()
-                  else
-                    Icon(
-                      isExtracting ? Icons.more_horiz_rounded : icon,
-                      size: 18,
-                      color: type == 'dir'
-                          ? context.quietMuted
-                          : context.quietFaint,
-                    ),
-                  const Spacer(),
-                  if (_selectMode && isFile)
-                    Checkbox(
-                      value: isSelected,
-                      onChanged: isExtracting
-                          ? null
-                          : (_) => _toggleSelect(fullPath),
-                      visualDensity: VisualDensity.compact,
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Text(
-                name,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: context.quietTitleSm.copyWith(fontSize: 14),
-              ),
-              const SizedBox(height: 5),
-              if (isFolderLoading)
-                const _TileSkeletonLines(compact: true)
-              else
-                Text(
-                  _entrySubtitle(entry),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: context.quietHint,
+              const SizedBox(width: 8),
+              if (!_selectMode)
+                _entryMenuButton(entry, fullPath, compact: true)
+              else if (!isFile)
+                QuietGlyph(
+                  'chevron-right',
+                  size: 15,
+                  color: context.quietFaint,
                 ),
             ],
           ),
@@ -1668,6 +1664,1001 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     );
   }
 
+  String _extensionOf(Map<String, dynamic> entry) {
+    final name = entry['name'] as String? ?? '';
+    final dot = name.lastIndexOf('.');
+    if (dot < 0 || dot == name.length - 1) return '';
+    return name.substring(dot + 1).toLowerCase();
+  }
+
+  bool _isImageEntry(Map<String, dynamic> entry) {
+    return const {
+      'png',
+      'jpg',
+      'jpeg',
+      'gif',
+      'webp',
+      'heic',
+      'heif',
+      'bmp',
+      'tif',
+      'tiff',
+    }.contains(_extensionOf(entry));
+  }
+
+  String _typeLabel(Map<String, dynamic> entry) {
+    if ((entry['type'] as String? ?? '') == 'dir') return 'DIR';
+    final ext = _extensionOf(entry);
+    if (ext.isEmpty) return 'FILE';
+    return ext.length > 4
+        ? ext.substring(0, 4).toUpperCase()
+        : ext.toUpperCase();
+  }
+
+  Color _typeColor(Map<String, dynamic> entry) {
+    if ((entry['type'] as String? ?? '') == 'dir') {
+      return const Color(0xFFE0A33A);
+    }
+    final ext = _extensionOf(entry);
+    if (const {'pdf'}.contains(ext)) return const Color(0xFFE4573D);
+    if (const {
+      'png',
+      'jpg',
+      'jpeg',
+      'gif',
+      'webp',
+      'heic',
+      'heif',
+      'bmp',
+      'tif',
+      'tiff',
+    }.contains(ext)) {
+      return const Color(0xFF4EA8DE);
+    }
+    if (const {'mp4', 'mov', 'mkv', 'avi', 'webm', 'm4v'}.contains(ext)) {
+      return const Color(0xFF9B7EDE);
+    }
+    if (const {'mp3', 'wav', 'flac', 'aac', 'ogg', 'm4a'}.contains(ext)) {
+      return const Color(0xFFE7A93C);
+    }
+    if (const {'zip', 'tar', 'gz', 'bz2', 'xz', '7z', 'rar'}.contains(ext)) {
+      return const Color(0xFF3FA68C);
+    }
+    if (const {
+      'py',
+      'dart',
+      'js',
+      'ts',
+      'go',
+      'rs',
+      'sh',
+      'json',
+      'yaml',
+      'yml',
+      'toml',
+    }.contains(ext)) {
+      return const Color(0xFF6FBF73);
+    }
+    return const Color(0xFF8A94A6);
+  }
+
+  bool _matchesFilter(Map<String, dynamic> entry) {
+    if (_typeFilter == FileTypeFilter.all) return true;
+    if ((entry['type'] as String? ?? '') == 'dir') return false;
+    final ext = _extensionOf(entry);
+    return switch (_typeFilter) {
+      FileTypeFilter.all => true,
+      FileTypeFilter.photos => const {
+        'png',
+        'jpg',
+        'jpeg',
+        'gif',
+        'webp',
+        'heic',
+        'heif',
+        'bmp',
+        'tif',
+        'tiff',
+      }.contains(ext),
+      FileTypeFilter.documents => const {
+        'pdf',
+        'doc',
+        'docx',
+        'txt',
+        'md',
+        'rtf',
+        'pages',
+        'key',
+        'ppt',
+        'pptx',
+        'xls',
+        'xlsx',
+        'csv',
+        'json',
+        'xml',
+      }.contains(ext),
+      FileTypeFilter.audio => const {
+        'mp3',
+        'wav',
+        'flac',
+        'aac',
+        'ogg',
+        'm4a',
+      }.contains(ext),
+      FileTypeFilter.video => const {
+        'mp4',
+        'mov',
+        'mkv',
+        'avi',
+        'webm',
+        'm4v',
+      }.contains(ext),
+      FileTypeFilter.other => !const {
+        'png',
+        'jpg',
+        'jpeg',
+        'gif',
+        'webp',
+        'heic',
+        'heif',
+        'bmp',
+        'tif',
+        'tiff',
+        'pdf',
+        'doc',
+        'docx',
+        'txt',
+        'md',
+        'rtf',
+        'pages',
+        'key',
+        'ppt',
+        'pptx',
+        'xls',
+        'xlsx',
+        'csv',
+        'json',
+        'xml',
+        'mp3',
+        'wav',
+        'flac',
+        'aac',
+        'ogg',
+        'm4a',
+        'mp4',
+        'mov',
+        'mkv',
+        'avi',
+        'webm',
+        'm4v',
+      }.contains(ext),
+    };
+  }
+
+  Future<Uint8List?>? _thumbnailFor(Map<String, dynamic> entry) {
+    if (kIsWeb || !_isImageEntry(entry)) return null;
+    final name = entry['name'] as String? ?? '';
+    final fullPath = _currentPath == '/' ? '/$name' : '$_currentPath/$name';
+    final key = '${widget.snapshotID}|$fullPath';
+    final existing = _thumbFutures[key];
+    if (existing != null) return existing;
+    if (_thumbFutures.length >= 12) return null;
+    return _thumbFutures.putIfAbsent(key, () async {
+      try {
+        await _ensureConnected();
+        final localPath = await _ffiRepository.extractFile(
+          widget.snapshotID,
+          fullPath,
+          widget.password,
+        );
+        return await loadThumbnailBytes(localPath);
+      } on Object {
+        return null;
+      }
+    });
+  }
+
+  Widget _buildPreviewBox(
+    Map<String, dynamic> entry, {
+    required double height,
+    bool tiny = false,
+  }) {
+    final thumb = _thumbnailFor(entry);
+    Widget fallback = _typePreview(entry, tiny: tiny);
+    if (thumb != null) {
+      fallback = FutureBuilder<Uint8List?>(
+        future: thumb,
+        builder: (context, snapshot) {
+          final bytes = snapshot.data;
+          if (bytes == null) return _typePreview(entry, tiny: tiny);
+          return ColorFiltered(
+            colorFilter: const ColorFilter.matrix(<double>[
+              0.2126,
+              0.7152,
+              0.0722,
+              0,
+              0,
+              0.2126,
+              0.7152,
+              0.0722,
+              0,
+              0,
+              0.2126,
+              0.7152,
+              0.0722,
+              0,
+              0,
+              0,
+              0,
+              0,
+              1,
+              0,
+            ]),
+            child: Image.memory(
+              bytes,
+              fit: BoxFit.cover,
+              width: double.infinity,
+              height: height,
+              gaplessPlayback: true,
+              errorBuilder: (_, _, _) => _typePreview(entry, tiny: tiny),
+            ),
+          );
+        },
+      );
+    }
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(tiny ? 10 : 0),
+      child: SizedBox(
+        height: height,
+        width: double.infinity,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            fallback,
+            if (!tiny) Positioned(left: 10, top: 10, child: _typeBadge(entry)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _typeBadge(Map<String, dynamic> entry, {bool small = false}) {
+    final size = small ? 18.0 : 28.0;
+    final radius = small ? 5.0 : 8.0;
+    if ((entry['type'] as String? ?? '') == 'dir') {
+      return Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          color: const Color(0xFFE0A33A).withValues(alpha: 0.92),
+          borderRadius: BorderRadius.circular(radius),
+        ),
+        child: Icon(
+          Icons.folder_rounded,
+          size: small ? 11 : 16,
+          color: Colors.white,
+        ),
+      );
+    }
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: small ? 3.5 : 6,
+        vertical: small ? 2.5 : 4,
+      ),
+      decoration: BoxDecoration(
+        color: _typeColor(entry),
+        borderRadius: BorderRadius.circular(small ? 4 : 6),
+      ),
+      child: Text(
+        _typeLabel(entry),
+        style: TextStyle(
+          color: Colors.white,
+          fontFamily: 'JetBrains Mono',
+          fontSize: small ? 5.2 : 7,
+          fontWeight: FontWeight.w700,
+          height: 1,
+        ),
+      ),
+    );
+  }
+
+  Widget _typePreview(Map<String, dynamic> entry, {bool tiny = false}) {
+    final isDir = (entry['type'] as String? ?? '') == 'dir';
+    final ext = _extensionOf(entry);
+    if (isDir) {
+      return ColoredBox(
+        color: const Color(0xFF151515),
+        child: Center(
+          child: Icon(
+            Icons.folder_rounded,
+            size: tiny ? 22 : 42,
+            color: const Color(0xFFB8B4AB),
+          ),
+        ),
+      );
+    }
+    if (const {'pdf', 'doc', 'docx', 'txt', 'md', 'rtf', 'csv'}.contains(ext)) {
+      return _paperPreview(tiny: tiny);
+    }
+    if (const {'mp4', 'mov', 'mkv', 'avi', 'webm', 'm4v'}.contains(ext)) {
+      return _videoPreview(tiny: tiny);
+    }
+    if (const {'mp3', 'wav', 'flac', 'aac', 'ogg', 'm4a'}.contains(ext)) {
+      return _audioPreview(tiny: tiny);
+    }
+    if (const {'zip', 'tar', 'gz', 'bz2', 'xz', '7z', 'rar'}.contains(ext)) {
+      return _archivePreview(tiny: tiny);
+    }
+    if (const {
+      'py',
+      'dart',
+      'js',
+      'ts',
+      'go',
+      'rs',
+      'sh',
+      'json',
+      'yaml',
+      'yml',
+      'toml',
+    }.contains(ext)) {
+      return _codePreview(tiny: tiny);
+    }
+    if (_isImageEntry(entry)) {
+      return ColoredBox(
+        color: const Color(0xFF202020),
+        child: Center(
+          child: Icon(
+            Icons.image_rounded,
+            size: tiny ? 22 : 42,
+            color: const Color(0xFFB8B4AB),
+          ),
+        ),
+      );
+    }
+    return ColoredBox(
+      color: const Color(0xFF181818),
+      child: Center(
+        child: Icon(
+          Icons.insert_drive_file_rounded,
+          size: tiny ? 22 : 42,
+          color: const Color(0xFF8A94A6),
+        ),
+      ),
+    );
+  }
+
+  Widget _paperPreview({required bool tiny}) {
+    return Container(
+      color: const Color(0xFFE6E2D8),
+      padding: EdgeInsets.all(tiny ? 7 : 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(height: tiny ? 4 : 20, color: const Color(0xFF2D2B27)),
+          SizedBox(height: tiny ? 5 : 16),
+          for (var i = 0; i < (tiny ? 4 : 7); i++) ...[
+            Container(
+              height: tiny ? 2 : 4,
+              width: (tiny ? 26 : 120) - i * (tiny ? 2 : 7),
+              color: const Color(0xFF77736A),
+            ),
+            SizedBox(height: tiny ? 3 : 9),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _videoPreview({required bool tiny}) {
+    return Container(
+      color: const Color(0xFF181322),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFF22172F), Color(0xFF0E0D14)],
+              ),
+            ),
+          ),
+          Center(
+            child: Container(
+              width: tiny ? 22 : 42,
+              height: tiny ? 22 : 42,
+              decoration: const BoxDecoration(
+                color: Color(0x99000000),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                Icons.play_arrow_rounded,
+                size: tiny ? 14 : 26,
+                color: Colors.white,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _audioPreview({required bool tiny}) {
+    return Container(
+      color: const Color(0xFF1C1510),
+      padding: EdgeInsets.symmetric(horizontal: tiny ? 6 : 16),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          for (var i = 0; i < (tiny ? 7 : 16); i++) ...[
+            Expanded(
+              child: Container(
+                height: (tiny ? 8 : 30) + (i % 4) * (tiny ? 3 : 12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFB8B4AB).withValues(alpha: 0.85),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(width: 3),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _archivePreview({required bool tiny}) {
+    return Container(
+      color: const Color(0xFF141C1A),
+      child: Center(
+        child: Icon(
+          Icons.folder_zip_rounded,
+          size: tiny ? 22 : 42,
+          color: const Color(0xFFB8B4AB),
+        ),
+      ),
+    );
+  }
+
+  Widget _codePreview({required bool tiny}) {
+    return Container(
+      color: const Color(0xFF10140F),
+      padding: EdgeInsets.all(tiny ? 7 : 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (var i = 0; i < (tiny ? 4 : 8); i++) ...[
+            Container(
+              height: tiny ? 2 : 4,
+              width: (tiny ? 26 : 130) - (i % 3) * (tiny ? 4 : 20),
+              color: const Color(0xFF6FBF73)
+                  .withValues(alpha: i.isEven ? 0.75 : 0.35),
+            ),
+            SizedBox(height: tiny ? 3 : 9),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _entryMenuButton(
+    Map<String, dynamic> entry,
+    String fullPath, {
+    bool compact = false,
+  }) {
+    return SizedBox(
+      width: compact ? 36 : 30,
+      height: compact ? 36 : 30,
+      child: IconButton(
+        padding: EdgeInsets.zero,
+        visualDensity: VisualDensity.compact,
+        tooltip: 'File options',
+        onPressed: () => _showEntryActions(entry, fullPath),
+        icon: Icon(
+          Icons.more_horiz_rounded,
+          size: compact ? 18 : 16,
+          color: context.quietMuted,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showEntryActions(
+    Map<String, dynamic> entry,
+    String fullPath,
+  ) async {
+    final name = entry['name'] as String? ?? '';
+    final isDir = (entry['type'] as String? ?? '') == 'dir';
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: context.quietCanvas,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 4, 24, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    name,
+                    style: context.quietTitle.copyWith(fontSize: 18),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    isDir ? 'Folder' : _entrySubtitle(entry),
+                    style: context.quietHint,
+                  ),
+                ],
+              ),
+            ),
+            _actionRow('Open', () {
+              Navigator.pop(sheetContext);
+              if (isDir) {
+                _pushDir(name);
+              } else {
+                _openFile(name, fullPath, entry);
+              }
+            }),
+            _actionRow(isDir ? 'Share folder' : 'Share', () {
+              Navigator.pop(sheetContext);
+              if (isDir) {
+                _shareFolder(name, fullPath, entry);
+              } else {
+                _shareFile(name, fullPath, entry);
+              }
+            }),
+            _actionRow('Recover this version', () {
+              Navigator.pop(sheetContext);
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => RestoreScreen(repository: widget.repository),
+                ),
+              );
+            }),
+            _actionRow('Details', () {
+              Navigator.pop(sheetContext);
+              showDialog<void>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  title: Text(name),
+                  content: Text(
+                    '${isDir ? 'Folder' : _entrySubtitle(entry)}\n$fullPath',
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: const Text('Close'),
+                    ),
+                  ],
+                ),
+              );
+            }),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _actionRow(String label, VoidCallback onTap) {
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+        child: Row(
+          children: [
+            Expanded(child: Text(label, style: context.quietBody)),
+            QuietGlyph('chevron-right', size: 14, color: context.quietFaint),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _shareFile(
+    String name,
+    String fullPath,
+    Map<String, dynamic> entry,
+  ) async {
+    if (kIsWeb) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Sharing files is native-only.')),
+      );
+      return;
+    }
+    setState(() => _extracting.add(fullPath));
+    ref.read(extractProgressControllerProvider.notifier).startPolling();
+    final dialogCompleter = Completer<void>();
+    if (mounted) {
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => _ExtractingDialog(fileName: name),
+      ).then((_) {
+        if (!dialogCompleter.isCompleted) dialogCompleter.complete();
+      });
+    }
+    void dismiss() {
+      if (mounted && Navigator.of(context).canPop()) {
+        Navigator.of(context).pop();
+      }
+      if (!dialogCompleter.isCompleted) dialogCompleter.complete();
+    }
+
+    try {
+      await _ensureConnected();
+      final parentTreeId = await _resolveParentTreeIdForEntry(
+        _currentPath,
+        entry,
+      );
+      final localPath = await _ffiRepository.extractFileWithProgress(
+        snapshotId: widget.snapshotID,
+        filePath: fullPath,
+        password: widget.password,
+        parentTreeId: parentTreeId,
+      );
+      final bytes = await readExtractedFileBytes(localPath);
+      dismiss();
+      if (!mounted) return;
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => ShareFileScreen(
+            initialName: name,
+            initialBytes: bytes,
+            snapshotId: widget.snapshotID,
+            filePath: fullPath,
+          ),
+        ),
+      );
+    } on Object catch (error) {
+      dismiss();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            uiErrorMessage(
+              error,
+              fallback: 'Could not prepare file for sharing.',
+            ),
+          ),
+        ),
+      );
+    } finally {
+      ref.read(extractProgressControllerProvider.notifier).stopPolling();
+      if (mounted) setState(() => _extracting.remove(fullPath));
+    }
+  }
+
+  Future<void> _shareFolder(
+    String name,
+    String fullPath,
+    Map<String, dynamic> entry,
+  ) async {
+    if (kIsWeb) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Folder sharing is native-only.')),
+      );
+      return;
+    }
+    setState(() => _extracting.add(fullPath));
+    ref.read(extractProgressControllerProvider.notifier).startPolling();
+    final dialogCompleter = Completer<void>();
+    if (mounted) {
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => _ExtractingDialog(fileName: '$name.zip'),
+      ).then((_) {
+        if (!dialogCompleter.isCompleted) dialogCompleter.complete();
+      });
+    }
+    void dismiss() {
+      if (mounted && Navigator.of(context).canPop()) {
+        Navigator.of(context).pop();
+      }
+      if (!dialogCompleter.isCompleted) dialogCompleter.complete();
+    }
+
+    try {
+      await _ensureConnected();
+      final parentTreeId = await _resolveParentTreeIdForEntry(
+        _currentPath,
+        entry,
+      );
+      final localPath = await _ffiRepository.extractFileWithProgress(
+        snapshotId: widget.snapshotID,
+        filePath: fullPath,
+        password: widget.password,
+        parentTreeId: parentTreeId,
+      );
+      final bytes = await zipExtractedFolder(
+        localPath,
+        archiveName: '$name.zip',
+      );
+      dismiss();
+      if (!mounted) return;
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => ShareFileScreen(
+            initialName: '$name.zip',
+            initialBytes: bytes,
+            snapshotId: widget.snapshotID,
+            filePath: fullPath,
+          ),
+        ),
+      );
+    } on Object catch (error) {
+      dismiss();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            uiErrorMessage(
+              error,
+              fallback: 'The folder could not be prepared for sharing.',
+            ),
+          ),
+        ),
+      );
+    } finally {
+      ref.read(extractProgressControllerProvider.notifier).stopPolling();
+      if (mounted) setState(() => _extracting.remove(fullPath));
+    }
+  }
+
+  Widget _buildFileCard(
+    Map<String, dynamic> entry, {
+    required double height,
+    bool hero = false,
+  }) {
+    final name = entry['name'] as String? ?? '';
+    final isDir = (entry['type'] as String? ?? '') == 'dir';
+    final previewHeight = height - (hero ? 52 : 46);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () =>
+            isDir ? _pushDir(name) : _openFile(name, _fullPath(name), entry),
+        child: Container(
+          height: height,
+          decoration: BoxDecoration(
+            color: _surface,
+            border: Border.all(color: context.quietHair),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    _buildPreviewBox(entry, height: previewHeight),
+                    if (!_selectMode)
+                      Positioned(
+                        top: 6,
+                        right: 6,
+                        child: _entryMenuButton(entry, _fullPath(name)),
+                      ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.quietTitleSm.copyWith(
+                        fontSize: hero ? 12 : 10.5,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _entrySubtitle(entry),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.quietHint.copyWith(fontSize: 8.5),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _fullPath(String name) =>
+      _currentPath == '/' ? '/$name' : '$_currentPath/$name';
+
+  Widget _buildMosaic(List<Map<String, dynamic>> entries) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final hero = entries.first;
+        final rest = entries.skip(1).toList();
+        final cardWidth = (constraints.maxWidth - 10) / 2;
+        return ListView(
+          padding: const EdgeInsets.only(bottom: 24),
+          children: [
+            _buildFileCard(hero, height: 176, hero: true),
+            if (rest.isNotEmpty) const SizedBox(height: 10),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                for (final entry in rest)
+                  SizedBox(
+                    width: cardWidth,
+                    child: _buildFileCard(
+                      entry,
+                      height:
+                          _isImageEntry(entry) ||
+                              const {
+                                'mp4',
+                                'mov',
+                                'mkv',
+                                'avi',
+                                'webm',
+                                'm4v',
+                              }.contains(_extensionOf(entry))
+                          ? 146
+                          : 112,
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildGallery(List<Map<String, dynamic>> entries) {
+    return ListView.separated(
+      padding: const EdgeInsets.only(bottom: 24),
+      itemCount: entries.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 10),
+      itemBuilder: (context, index) =>
+          _buildFileCard(entries[index], height: 232, hero: true),
+    );
+  }
+
+  Widget _buildColumns(List<Map<String, dynamic>> entries) {
+    final selected = _selectedEntry == null
+        ? entries.first
+        : entries.firstWhere(
+            (entry) => entry['name'] == _selectedEntry!['name'],
+            orElse: () => entries.first,
+          );
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          flex: 3,
+          child: ListView.builder(
+            padding: const EdgeInsets.only(bottom: 24),
+            itemCount: entries.length,
+            itemBuilder: (context, index) {
+              final entry = entries[index];
+              final active = entry['name'] == selected['name'];
+              return Material(
+                color: active
+                    ? context.quietInk.withValues(alpha: 0.05)
+                    : Colors.transparent,
+                child: InkWell(
+                  onTap: () => setState(() => _selectedEntry = entry),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 40,
+                          height: 40,
+                          child: _buildPreviewBox(
+                            entry,
+                            height: 40,
+                            tiny: true,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                entry['name'] as String? ?? '',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: context.quietTitleSm.copyWith(
+                                  fontSize: 11.5,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                _entrySubtitle(entry),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: context.quietHint.copyWith(
+                                  fontSize: 8.5,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        _typeBadge(entry),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(width: 16),
+        Expanded(
+          flex: 2,
+          child: Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              border: Border.all(color: context.quietHair),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: _buildPreviewBox(selected, height: 260),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  selected['name'] as String? ?? '',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.quietTitle,
+                ),
+                const SizedBox(height: 3),
+                Text(_entrySubtitle(selected), style: context.quietHint),
+                const SizedBox(height: 12),
+                QuietPrimaryButton(
+                  label: (selected['type'] as String? ?? '') == 'dir'
+                      ? 'Open folder'
+                      : 'Recover file',
+                  onPressed: () {
+                    final name = selected['name'] as String? ?? '';
+                    if ((selected['type'] as String? ?? '') == 'dir') {
+                      _pushDir(name);
+                    } else {
+                      _openFile(name, _fullPath(name), selected);
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildDirectoryContent(List<Map<String, dynamic>> entries) {
     if (entries.isEmpty) {
       return Center(
@@ -1681,76 +2672,102 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       );
     }
 
-    final sorted = _sortedEntries(entries);
+    var sorted = _sortedEntries(entries);
+    if (_searchQuery.isNotEmpty) {
+      sorted = sorted
+          .where(
+            (entry) => (entry['name'] as String? ?? '').toLowerCase().contains(
+              _searchQuery,
+            ),
+          )
+          .toList();
+      if (sorted.isEmpty) {
+        return Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: const QuietEmptyState(
+              title: 'No files match',
+              body: 'Try a different name or clear the search.',
+            ),
+          ),
+        );
+      }
+    }
 
-    switch (_viewType) {
-      case SnapshotBrowserViewType.list:
+    var visible = sorted.where(_matchesFilter).toList();
+    if (visible.isEmpty) {
+      return Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: QuietEmptyState(
+            title: 'No files match',
+            body: _typeFilter == FileTypeFilter.all
+                ? 'Try a different name or clear the search.'
+                : 'Try another filter or clear the search.',
+          ),
+        ),
+      );
+    }
+    if (_typeFilter != FileTypeFilter.all && _isImageEntry(visible.first)) {
+      // Keep the selected entry valid when a filter hides it.
+      _selectedEntry = null;
+    }
+    switch (_layout) {
+      case FilesLayout.mosaic:
+        return _buildMosaic(visible);
+      case FilesLayout.list:
         return ListView.builder(
           padding: const EdgeInsets.only(bottom: 24),
-          itemCount: sorted.length,
+          itemCount: visible.length,
           itemBuilder: (context, index) => _buildListTile(
-            sorted[index],
+            visible[index],
             compact: false,
-            isLast: index == sorted.length - 1,
+            isLast: index == visible.length - 1,
           ),
         );
-      case SnapshotBrowserViewType.compact:
-        return ListView.builder(
-          padding: const EdgeInsets.only(bottom: 24),
-          itemCount: sorted.length,
-          itemBuilder: (context, index) => _buildListTile(
-            sorted[index],
-            compact: true,
-            isLast: index == sorted.length - 1,
-          ),
-        );
-      case SnapshotBrowserViewType.grid:
-        return GridView.builder(
-          padding: const EdgeInsets.only(bottom: 24),
-          gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-            maxCrossAxisExtent: 200,
-            crossAxisSpacing: 16,
-            mainAxisSpacing: 8,
-            mainAxisExtent: _gridTileExtent(context),
-          ),
-          itemCount: sorted.length,
-          itemBuilder: (context, index) => _buildGridTile(sorted[index]),
+      case FilesLayout.gallery:
+        return _buildGallery(visible);
+      case FilesLayout.columns:
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            if (constraints.maxWidth < 760) {
+              return ListView.builder(
+                padding: const EdgeInsets.only(bottom: 24),
+                itemCount: visible.length,
+                itemBuilder: (context, index) => _buildListTile(
+                  visible[index],
+                  compact: false,
+                  isLast: index == visible.length - 1,
+                ),
+              );
+            }
+            return _buildColumns(visible);
+          },
         );
     }
   }
 
-  /// Grid tiles grow with the user's text size instead of clipping content at
-  /// a fixed aspect ratio.
-  double _gridTileExtent(BuildContext context) {
-    final textScale = MediaQuery.textScalerOf(context).scale(1);
-    return (132 + (textScale - 1) * 64).clamp(132.0, 360.0);
-  }
-
   Widget _buildDirectorySkeleton() {
-    switch (_viewType) {
-      case SnapshotBrowserViewType.list:
+    switch (_layout) {
+      case FilesLayout.mosaic:
+      case FilesLayout.gallery:
+        return GridView.builder(
+          padding: const EdgeInsets.only(bottom: 24),
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 2,
+            crossAxisSpacing: 10,
+            mainAxisSpacing: 10,
+            mainAxisExtent: 146,
+          ),
+          itemCount: 8,
+          itemBuilder: (_, _) => const _DirectoryGridSkeleton(),
+        );
+      case FilesLayout.list:
+      case FilesLayout.columns:
         return ListView.builder(
           padding: const EdgeInsets.only(bottom: 24),
           itemCount: 8,
           itemBuilder: (_, _) => const _DirectoryListSkeleton(compact: false),
-        );
-      case SnapshotBrowserViewType.compact:
-        return ListView.builder(
-          padding: const EdgeInsets.only(bottom: 24),
-          itemCount: 10,
-          itemBuilder: (_, _) => const _DirectoryListSkeleton(compact: true),
-        );
-      case SnapshotBrowserViewType.grid:
-        return GridView.builder(
-          padding: const EdgeInsets.only(bottom: 24),
-          gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-            maxCrossAxisExtent: 200,
-            crossAxisSpacing: 16,
-            mainAxisSpacing: 8,
-            mainAxisExtent: _gridTileExtent(context),
-          ),
-          itemCount: 10,
-          itemBuilder: (_, _) => const _DirectoryGridSkeleton(),
         );
     }
   }
@@ -1759,7 +2776,6 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
   Widget build(BuildContext context) {
     final extractProgress = ref.watch(extractProgressControllerProvider);
     final extractTransferSpeed = ref.watch(extractTransferSpeedProvider);
-    final compactHeader = MediaQuery.sizeOf(context).width < 600;
 
     // Gather current entries for "select all"
     final currentEntries = _getLoadedEntries(_cacheKey(_currentPath));
@@ -1781,7 +2797,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         }
       },
       child: QuietPage(
-        maxWidth: 1040,
+        maxWidth: widget.consumerMode ? 880 : 1040,
         vertical: 40,
         scrollable: false,
         bottom: _selectMode && _selectedPaths.isNotEmpty
@@ -1790,54 +2806,42 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            QuietHeader(
-              title: 'Version ${widget.snapshotLabel}',
-              subtitle: _repository.name,
-              compactTitle: true,
-              onBack: _selectMode
-                  ? _exitSelectMode
-                  : _pathStack.length > 1
-                  ? _onPop
-                  : () => Navigator.of(context).maybePop(),
-              actions: _selectMode
-                  ? [
-                      if (currentEntries != null)
-                        QuietLink(
-                          label: 'Select all',
-                          onTap: () => _selectAll(currentEntries),
-                        ),
-                      QuietLink(label: 'Cancel', onTap: _exitSelectMode),
-                    ]
-                  : [
-                      QuietLink(
-                        label: 'Select',
-                        onTap: hasSelectableFiles ? _enterSelectMode : null,
-                      ),
-                      if (compactHeader)
-                        PopupMenuButton<SnapshotBrowserViewType>(
-                          tooltip: 'Change file view',
-                          initialValue: _viewType,
-                          icon: Icon(
-                            Icons.view_agenda_rounded,
-                            size: 18,
-                            color: context.quietMuted,
+            if (widget.consumerMode && !_selectMode)
+              _buildConsumerHeader(context)
+            else
+              QuietHeader(
+                title: 'Version ${widget.snapshotLabel}',
+                subtitle: _repository.name,
+                compactTitle: true,
+                onBack: _selectMode
+                    ? _exitSelectMode
+                    : _pathStack.length > 1
+                    ? _onPop
+                    : () => Navigator.of(context).maybePop(),
+                actions: _selectMode
+                    ? [
+                        if (currentEntries != null)
+                          QuietLink(
+                            label: 'Select all',
+                            onTap: () => _selectAll(currentEntries),
                           ),
-                          onSelected: (value) =>
-                              setState(() => _viewType = value),
-                          itemBuilder: (context) => [
-                            for (final type in SnapshotBrowserViewType.values)
-                              PopupMenuItem(
-                                value: type,
-                                child: Text(
-                                  _viewLabel(type),
-                                  style: context.quietBodySm,
-                                ),
-                              ),
-                          ],
+                        QuietLink(label: 'Cancel', onTap: _exitSelectMode),
+                      ]
+                    : [
+                        QuietLink(
+                          label: 'Select',
+                          onTap: hasSelectableFiles ? _enterSelectMode : null,
                         ),
-                    ],
-            ),
-            _buildPathRow(),
+                        IconButton(
+                          tooltip: 'View, sort and filter',
+                          onPressed: _showFilesMenu,
+                          icon: const Icon(Icons.more_horiz_rounded),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      ],
+              ),
+            if (!widget.consumerMode || _pathStack.length > 1) _buildPathRow(),
+            if (widget.consumerMode) _buildSearchField(),
             Expanded(child: _buildCurrentDirectoryBody()),
           ],
         ),
@@ -2076,46 +3080,6 @@ class _DirectoryGridSkeleton extends StatelessWidget {
   }
 }
 
-class _ViewToggleButton extends StatelessWidget {
-  final String label;
-  final IconData icon;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _ViewToggleButton({
-    required this.label,
-    required this.icon,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: label,
-      child: Tooltip(
-        message: label,
-        excludeFromSemantics: true,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(8),
-          child: SizedBox(
-            width: 48,
-            height: 48,
-            child: Icon(
-              icon,
-              size: 18,
-              color: selected ? context.quietInk : context.quietFaint,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _PathSegment extends StatelessWidget {
   final String label;
   final VoidCallback? onTap;
@@ -2212,4 +3176,16 @@ class _ExtractingDialog extends ConsumerWidget {
       ),
     );
   }
+}
+
+class _FilesMenuSelection {
+  const _FilesMenuSelection({
+    required this.layout,
+    required this.sort,
+    required this.filter,
+  });
+
+  final FilesLayout layout;
+  final SnapshotBrowserSortOption sort;
+  final FileTypeFilter filter;
 }

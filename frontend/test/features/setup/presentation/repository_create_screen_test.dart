@@ -35,7 +35,7 @@ void main() {
       expect(find.text('Existing backup password'), findsNothing);
       expect(find.byKey(AppTestKeys.repositoryPassword), findsNothing);
       expect(find.textContaining('random encryption key'), findsOneWidget);
-      expect(find.text('Create repository'), findsOneWidget);
+      expect(find.text('Create backup'), findsOneWidget);
 
       await tester.tap(find.text('Connect an existing backup'));
       await tester.pump();

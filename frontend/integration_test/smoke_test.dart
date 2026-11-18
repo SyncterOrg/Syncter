@@ -20,7 +20,7 @@ void main() {
 
     await _waitForAny(tester, [
       find.text('Set up your first backup.'),
-      find.text('Repositories'),
+      find.text('Backups'),
     ], const Duration(seconds: 90));
 
     if (find.text('Set up your first backup.').evaluate().isNotEmpty) {
@@ -44,8 +44,8 @@ void main() {
       // A developer machine may already have repositories. The shell must
       // still expose the destination labels.
       expect(find.text('Home'), findsWidgets);
-      expect(find.text('Backup'), findsWidgets);
-      expect(find.text('Restore'), findsWidgets);
+      expect(find.text('Back up'), findsWidgets);
+      expect(find.text('Recover'), findsWidgets);
     }
   }, timeout: const Timeout(Duration(minutes: 3)));
 }

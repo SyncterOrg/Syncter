@@ -63,6 +63,7 @@ dependencies:
   flutter_svg: ^2.0.10+1
   cryptography: ^2.9.0
   passkeys: ^2.23.1
+  archive: ^4.7.1
 dev_dependencies:
   flutter_test:
     sdk: flutter

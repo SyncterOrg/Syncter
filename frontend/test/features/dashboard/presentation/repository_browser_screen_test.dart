@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/database/app_database.dart';
 import 'package:syncter/src/core/theme/app_theme.dart';
+import 'package:syncter/src/features/dashboard/application/recent_files_controller.dart';
 import 'package:syncter/src/features/dashboard/application/repository_browser_controller.dart';
 import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
 import 'package:syncter/src/features/dashboard/domain/snapshot_summary.dart';
@@ -40,6 +41,7 @@ void main() {
           (ref) async => repository.id,
         ),
         repositoryStatsProvider(repository).overrideWith((ref) async => stats),
+        recentFilesProvider(repository).overrideWith((ref) async => const []),
       ],
     );
     addTearDown(container.dispose);
@@ -53,16 +55,14 @@ void main() {
         child: const DashboardScreen(),
       );
 
-      expect(find.text('Repositories'), findsOneWidget);
+      expect(find.text('Backups'), findsOneWidget);
       expect(find.text(repository.name), findsOneWidget);
       expect(find.textContaining('2 versions'), findsOneWidget);
       expect(find.text('Active'), findsNothing);
       expect(find.text('Selected'), findsNothing);
       expect(find.text('Open'), findsNothing);
       final repositorySemantics = tester.getSemantics(
-        find.bySemanticsLabel(
-          'Open Personal archive, Local repository, /home/alex/Backups',
-        ),
+        find.bySemanticsLabel('Open Personal archive, This device'),
       );
       expect(
         repositorySemantics.getSemanticsData().hasAction(SemanticsAction.tap),

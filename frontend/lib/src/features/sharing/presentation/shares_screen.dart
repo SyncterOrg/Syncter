@@ -202,7 +202,7 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
               QuietRow(
                 title: share['file_path']?.toString().isNotEmpty == true
                     ? share['file_path'].toString()
-                    : 'Shared snapshot',
+                    : 'Shared version',
                 subtitle:
                     '${share['kind']} · ${share['revoked_at'] == null ? 'active' : 'revoked'}',
                 trailing: share['owner'] == true

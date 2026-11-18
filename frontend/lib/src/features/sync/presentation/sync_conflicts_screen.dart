@@ -57,7 +57,7 @@ class SyncConflictsScreen extends ConsumerWidget {
               loading: () => _loading('Loading settings conflicts'),
               error: (error, _) => _loadError(context, ref, error),
             ),
-            loading: () => _loading('Loading repository conflicts'),
+            loading: () => _loading('Loading backup conflicts'),
             error: (error, _) => _loadError(context, ref, error),
           ),
         ],
@@ -119,7 +119,7 @@ class SyncConflictsScreen extends ConsumerWidget {
       if (children.isNotEmpty) {
         children.add(const SizedBox(height: 40));
       }
-      children.add(const QuietSectionLabel('Repositories'));
+      children.add(const QuietSectionLabel('Backups'));
       for (final conflict in repositoryConflicts) {
         children.add(_RepositoryConflictRow(conflict: conflict));
       }
@@ -192,10 +192,11 @@ class _RepositoryConflictRow extends ConsumerWidget {
                 action: () => ref
                     .read(mirroredRepositorySyncServiceProvider)
                     .keepLocalVersion(conflict.id),
-                successMessage: 'Kept the local repository version and pushed it to the sync backend.',
+                successMessage:
+                    'Kept the local backup details and pushed them to sync.',
                 confirmTitle: "Use this device's version?",
                 confirmBody:
-                    'This replaces the synced copy of "${conflict.serverRepository.name}" with the details on this device. Other devices will receive these details the next time they sync.',
+                    'This replaces the synced backup "${conflict.serverRepository.name}" with the details on this device. Other devices will receive these details next time they sync.',
                 confirmLabel: 'Use this device',
               ),
               _ConflictChoice(
@@ -203,8 +204,7 @@ class _RepositoryConflictRow extends ConsumerWidget {
                 action: () => ref
                     .read(mirroredRepositorySyncServiceProvider)
                     .applySyncedVersion(conflict.id),
-                successMessage:
-                    'Applied the synced repository version locally.',
+                successMessage: 'Applied the synced backup details locally.',
                 confirmTitle: 'Use the synced version?',
                 confirmBody: 'This replaces the backup location details stored on this device with the synced version. Changes made on this device will be lost.',
                 confirmLabel: 'Use synced version',

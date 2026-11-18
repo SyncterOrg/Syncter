@@ -135,24 +135,102 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
 
   // ── Retention policy ──────────────────────────────────────────────────
 
-  Future<void> _applyPolicy({required bool dryRun}) async {
-    if (!_canManageSnapshots) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(_manageSnapshotsReason)));
-      return;
-    }
+  Map<String, dynamic> _retentionPolicyMap() {
     final policy = <String, dynamic>{};
     if (_keepLast > 0) policy['last'] = _keepLast;
     if (_keepDaily > 0) policy['daily'] = _keepDaily;
     if (_keepWeekly > 0) policy['weekly'] = _keepWeekly;
     if (_keepMonthly > 0) policy['monthly'] = _keepMonthly;
     if (_keepYearly > 0) policy['yearly'] = _keepYearly;
+    return policy;
+  }
 
+  int _removedCount(Map<String, dynamic> result) {
+    final removedRaw = result['removed'];
+    return removedRaw is List
+        ? removedRaw.length
+        : (removedRaw as num?)?.toInt() ?? 0;
+  }
+
+  Future<bool> _confirmPolicyRemoval(Map<String, dynamic> policy) async {
+    final ffi = ref.read(ffiRepositoryProvider);
+    setState(() => _busy = true);
+    var removed = 0;
+    try {
+      final preview = await ffi.forgetByPolicy(
+        password: _password,
+        policy: policy,
+        dryRun: true,
+      );
+      removed = _removedCount(preview);
+    } on Exception catch (e) {
+      if (!mounted) return false;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            uiErrorMessage(
+              e,
+              fallback: 'The retention preview failed. Nothing was removed.',
+            ),
+          ),
+        ),
+      );
+      return false;
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+
+    if (!mounted) return false;
+    if (removed == 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No versions match this policy')),
+      );
+      return false;
+    }
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Remove $removed version(s)?'),
+        content: Text(
+          'This retention policy will permanently remove $removed version(s). '
+          'This cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    return confirmed == true;
+  }
+
+  Future<void> _applyPolicy({required bool dryRun}) async {
+    if (!_canManageSnapshots) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(_manageSnapshotsReason)));
+      return;
+    }
+    final policy = _retentionPolicyMap();
     if (policy.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Set at least one retention value')),
       );
       return;
+    }
+
+    if (!dryRun) {
+      final confirmed = await _confirmPolicyRemoval(policy);
+      if (!confirmed || !mounted) return;
     }
 
     setState(() => _busy = true);
@@ -164,10 +242,7 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
         dryRun: dryRun,
       );
       if (!mounted) return;
-      final removedRaw = result['removed'];
-      final removed = removedRaw is List
-          ? removedRaw.length
-          : (removedRaw as num?)?.toInt() ?? 0;
+      final removed = _removedCount(result);
       if (dryRun) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -339,7 +414,7 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
                       if (versionCount == 0)
                         const QuietEmptyState(
                           title: 'No versions',
-                          body: 'This backup target has no versions.',
+                          body: 'This backup has no versions.',
                         )
                       else
                         for (var index = 0; index < versionCount; index++)

@@ -113,7 +113,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       if (!mounted) return;
       setState(() => _repositoryResolved = true);
       _showFailure(
-        title: 'Could not load repository',
+        title: "Couldn't load this backup",
         error: error,
         retry: _prefillPassword,
       );
@@ -140,7 +140,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       repositories = await ref.read(repositoriesProvider.future);
     } catch (error) {
       _showFailure(
-        title: 'Repositories unavailable',
+        title: 'Backups unavailable',
         error: error,
         retry: _changeRepository,
       );
@@ -159,10 +159,10 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
         builder: (sheetContext) => Padding(
           padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
           child: QuietEmptyState(
-            title: 'No repositories available',
+            title: 'No backups available',
             body:
-                'Create or connect a repository before queueing a backup. '
-                'Local repositories in the standalone web build must be opened in the native app.',
+                'Create or connect a backup before starting. '
+                'Local backups in the standalone web build must be opened in the native app.',
             action: QuietLink(
               label: 'Close',
               onTap: () => Navigator.of(sheetContext).pop(),
@@ -190,7 +190,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
           .setSelectedRepositoryId(chosen.id);
     } catch (error) {
       _showFailure(
-        title: 'Could not switch repository',
+        title: "Couldn't switch backup",
         error: error,
         retry: _changeRepository,
       );
@@ -567,10 +567,10 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       final repository = await _getActiveRepository();
       if (repository == null) {
         _showFailure(
-          title: 'No repository selected',
-          message: 'Choose a repository before queueing this backup. The job will write to the repository shown at the top of this screen.',
+          title: 'Choose a backup first',
+          message: 'Choose a backup before starting. The job will write to the backup shown at the top of this screen.',
           retry: _changeRepository,
-          retryLabel: 'Choose repository',
+          retryLabel: 'Choose a backup',
         );
         return;
       }
@@ -699,7 +699,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   Widget _buildTargetRow(bool isLoading, RepositoryConfig? repository) {
     return QuietRow(
       title: 'Backup target',
-      subtitle: repository == null ? 'No repository selected' : repository.name,
+      subtitle: repository == null ? 'Choose a backup first' : repository.name,
       trailing: QuietLink(
         label: repository == null ? 'Choose' : 'Change',
         onTap: isLoading ? null : _changeRepository,
@@ -1035,7 +1035,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
               ),
               if (defaultTargetPlatform == TargetPlatform.windows)
                 _QuietSwitchRow(
-                  title: 'Windows VSS snapshot',
+                  title: 'Windows VSS backup',
                   subtitle:
                       'Back up open/locked files. Requires administrator.',
                   value: _useFsSnapshot,
@@ -1118,7 +1118,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
           children: [
             _QuietSummaryRow(
               label: 'Target',
-              value: repository?.name ?? 'No repository selected',
+              value: repository?.name ?? 'Choose a backup first',
             ),
             _QuietSummaryRow(
               label: 'Sources',
@@ -1135,14 +1135,14 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
           ],
         ),
         const SizedBox(height: 24),
-        QuietFieldLabel('Repository password'),
+        QuietFieldLabel('Backup password'),
         const SizedBox(height: 8),
         TextFormField(
           controller: _passwordController,
           obscureText: _obscurePassword,
           enabled: !isLoading,
           validator: (value) =>
-              _validateRequiredValue(value, 'Repository password'),
+              _validateRequiredValue(value, 'Backup password'),
           onChanged: (value) {
             if (_availableTags.isEmpty && value.trim().isNotEmpty) {
               _loadTagSuggestions(value);
@@ -1207,7 +1207,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
             QuietHeader(
               title: 'Back up',
               subtitle: repository == null
-                  ? 'No repository selected'
+                  ? 'Choose a backup first'
                   : '${repository.name} · ${_repositoryLocationLabel(repository)}',
               onBack: () => Navigator.of(context).maybePop(),
               actions: [
@@ -1251,11 +1251,11 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
             ] else if (_repositoryResolved && _resolvedRepository == null) ...[
               const SizedBox(height: 24),
               ErrorView(
-                title: 'No repository selected',
-                message: 'Choose where this backup should go. Syncter writes to the repository named above, never silently to the last-used one.',
+                title: 'Choose a backup first',
+                message: 'Choose where this backup should go. Syncter writes to the backup named above, never silently to the last-used one.',
                 icon: Icons.storage_rounded,
                 tone: ErrorViewTone.warning,
-                actionLabel: 'Choose repository',
+                actionLabel: 'Choose a backup',
                 onAction: _changeRepository,
                 showDetails: false,
               ),
@@ -1476,12 +1476,12 @@ class _RepositoryPickerSheet extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Choose repository',
+                    'Choose a backup',
                     style: context.quietTitle.copyWith(fontSize: 20),
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'This backup only runs against the repository selected here.',
+                    'This backup only runs against the backup selected here.',
                     style: context.quietBodySm,
                   ),
                 ],
@@ -1498,7 +1498,7 @@ class _RepositoryPickerSheet extends StatelessWidget {
                   return QuietRow(
                     title: repository.name,
                     subtitle:
-                        '${RepositoryCapabilities.kindLabelFor(repository)} · ${_repositoryLocationLabel(repository)}',
+                        '${_backupKind(repository)} · ${_repositoryLocationLabel(repository)}',
                     trailing: isSelected
                         ? Text('Selected', style: context.quietLabel)
                         : null,
@@ -1522,4 +1522,24 @@ String _repositoryLocationLabel(RepositoryConfig repository) {
       ? repository.remoteName.trim()
       : repository.type;
   return path.isEmpty ? remote : '$remote:$path';
+}
+
+String _backupKind(RepositoryConfig repository) {
+  switch (repository.type) {
+    case 'local':
+      return 'This device';
+    case 'google':
+      return 'Google Drive';
+    case 'onedrive':
+      return 'OneDrive';
+    case 'sftp':
+    case 'smb':
+    case 'webdav':
+      return 'Network folder';
+    case 's3':
+    case 'b2':
+      return 'Cloud storage';
+    default:
+      return 'Backup';
+  }
 }

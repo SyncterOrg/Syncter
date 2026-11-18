@@ -5,7 +5,7 @@
       <stop offset="1" stop-color="#F59E0B"/>
     </linearGradient>
   </defs>
-  <path d="M8.4 10.7 15.6 7.3M8.4 13.3l7.2 3.4" stroke="url(#shr)" stroke-width="1.9" stroke-linecap="round"/>
+  <path d="M8.4 10.7 15.6 7.3M8.4 13.3l7.2 3.4" stroke="url(#shr)" stroke-width="2.4" stroke-linecap="round"/>
   <circle cx="6" cy="12" r="2.9" fill="url(#shr)"/>
   <circle cx="18" cy="6.2" r="2.9" fill="url(#shr)"/>
   <circle cx="18" cy="17.8" r="2.9" fill="url(#shr)"/>

@@ -321,7 +321,7 @@ class OAuthController extends _$OAuthController {
     final rawConfig = repository.rcloneConfig?.trim();
     if (rawConfig == null || rawConfig.isEmpty) {
       throw Exception(
-        'This repository has no stored cloud configuration to reconnect.',
+        'This backup has no stored cloud configuration to reconnect.',
       );
     }
 
@@ -345,7 +345,7 @@ class OAuthController extends _$OAuthController {
         provider != 'onedrive' &&
         provider != 'dropbox') {
       throw Exception(
-        'Reconnect is currently available for Google Drive, OneDrive, and Dropbox repositories only.',
+        'Reconnect is currently available for Google Drive, OneDrive, and Dropbox backups only.',
       );
     }
 
@@ -566,7 +566,7 @@ class OAuthController extends _$OAuthController {
       _log('selectFolder failed error=$e');
       _showFolderPicker(
         detail:
-            'Select where to store the repository on '
+            'Select where to store the backup on '
             '${_providerDisplayName(_pendingProvider ?? '')}.',
         actionError: _describeError(e),
       );
@@ -1010,8 +1010,8 @@ class OAuthController extends _$OAuthController {
 
       _setProgress(
         OAuthStep.initializingRepository,
-        title: 'Creating encrypted repository',
-        detail: 'Initializing the restic repository on the cloud destination.',
+        title: 'Creating encrypted backup',
+        detail: 'Preparing the encrypted backup in cloud storage.',
       );
 
       final connectedExistingRepository = await _initializeOrConnectRepository(
@@ -1027,10 +1027,10 @@ class OAuthController extends _$OAuthController {
         password: password,
         rcloneConfig: rcloneConfig,
         connectedExistingRepository: connectedExistingRepository,
-        doneTitle: 'Cloud repository ready',
+        doneTitle: 'Backup ready',
         doneDetail: connectedExistingRepository
-            ? 'The existing repository was connected and is ready to use.'
-            : 'The connection succeeded and the repository is available to use.',
+            ? 'The existing backup was connected and is ready to use.'
+            : 'The connection succeeded and the backup is available to use.',
       );
 
       _log('OAuth flow completed successfully remoteName=$remoteName');
@@ -1071,8 +1071,8 @@ class OAuthController extends _$OAuthController {
 
     _setProgress(
       OAuthStep.initializingRepository,
-      title: 'Verifying repository access',
-      detail: 'Reconnecting to the existing repository and verifying access.',
+      title: 'Verifying backup access',
+      detail: 'Reconnecting to the existing backup and verifying access.',
     );
     final session = await repositorySessionFacade.connectRepository(
       reconnectRepository,
@@ -1254,7 +1254,7 @@ class OAuthController extends _$OAuthController {
       title: 'Choose a folder',
       detail:
           detail ??
-          'Select where to store the repository on '
+          'Select where to store the backup on '
               '${_providerDisplayName(provider)}.',
       isBusy: isBusy,
       actionError: actionError,
@@ -1298,10 +1298,10 @@ class OAuthController extends _$OAuthController {
       password: password,
       rcloneConfig: config,
       connectedExistingRepository: connectedExistingRepository,
-      doneTitle: 'Cloud repository ready',
+      doneTitle: 'Backup ready',
       doneDetail: connectedExistingRepository
-          ? 'The existing repository was connected and is ready to use.'
-          : 'The connection succeeded and the repository is available to use.',
+          ? 'The existing backup was connected and is ready to use.'
+          : 'The connection succeeded and the backup is available to use.',
     );
     _log('OAuth flow completed successfully remoteName=$remoteName');
 
@@ -1349,15 +1349,15 @@ class OAuthController extends _$OAuthController {
     required String doneTitle,
     required String doneDetail,
     RepositoryConfig? existingRepository,
-    String savingDetail = 'Storing the repository configuration locally so it is available on restart.',
+    String savingDetail = 'Storing the backup configuration locally so it is available on restart.',
   }) async {
     _setProgress(
       OAuthStep.savingRepository,
       title: connectedExistingRepository
-          ? 'Saving existing repository'
-          : 'Saving repository settings',
+          ? 'Saving existing backup'
+          : 'Saving backup settings',
       detail: connectedExistingRepository
-          ? 'The existing repository was verified and is being stored locally.'
+          ? 'The existing backup was verified and is being stored locally.'
           : savingDetail,
     );
 
@@ -1390,9 +1390,7 @@ class OAuthController extends _$OAuthController {
   bool _isExistingRepositoryError(Object error) {
     return error is FfiException &&
         error.code == 'INIT_ERROR' &&
-        error.message.toLowerCase().contains(
-          'repository already contains keys',
-        );
+        error.message.toLowerCase().contains('backup already contains keys');
   }
 
   String _describeError(Object error) {

@@ -17,6 +17,10 @@ These docs describe the implementation that is currently in this repository.
 - [Platform E2E](./platform-e2e.md) — Android/iOS/macOS/web verification commands and FFI setup
 - [Self-Hosted CI Runner](./self-hosted-runner.md) — Linux runner on `user@192.0.2.17`, labels, service, coverage, and APK artifacts
 - [Design deliverable (FigCraft / Figma)](./design-figcraft.md) — design system, all flows, wireframes, mobile/desktop screens and landing page
+- [Three-tab implementation map](./three-tab-implementation.md) — Files / Backup / Settings shell, action map and known limits
+- [App UI audit](./audits/app-ui-inventory.md) — complete screen/action/dialog/state sweep and missing-state plan
+- [Design coverage audit](./audits/design-coverage.md) — frame inventory, missing screens, cover-to-landing watermark anatomy
+- [UX options](./audits/ux-options.md) — three information-architecture options, landing hero and trust checklist
 - [Passkeys](./passkeys/README.md) — WebAuthn/PRF vault unlock, platform association and testing
 - [Implementation Status](./implementation-status.md) — what is functional, verification evidence, and remaining gaps (passkeys, HSM/TPM, notifications)
 - [Option B Full Implementation Plan](./option-b-full-implementation-plan.md) — end-to-end delivery plan for E2E defaults, opt-in Cloud Recovery, 2FA/social, and full self-host

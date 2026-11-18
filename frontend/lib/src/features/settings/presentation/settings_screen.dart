@@ -26,7 +26,9 @@ import 'security_screen.dart';
 const _appVersion = '1.0.0';
 
 class SettingsScreen extends ConsumerStatefulWidget {
-  const SettingsScreen({super.key});
+  const SettingsScreen({super.key, this.rootTab = false});
+
+  final bool rootTab;
 
   @override
   ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
@@ -124,28 +126,33 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         children: [
           QuietHeader(
             title: 'Settings',
-            onBack: () => Navigator.of(context).maybePop(),
+            onBack: widget.rootTab
+                ? null
+                : () => Navigator.of(context).maybePop(),
           ),
           const SizedBox(height: 44),
-          const QuietSectionLabel('Backup & storage'),
-          ..._buildRepositoryRows(
-            context,
-            repositoriesAsync,
-            selectedRepositoryId,
-          ),
-          QuietRow(
-            title: 'Default backup compression',
-            subtitle: '${backupCompressionLabel(compression)} for new backups.',
-            onTap: () => _showGlobalCompressionDialog(context, ref),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: QuietLink(
-              label: _showAdvanced ? 'Hide advanced' : 'Advanced',
-              onTap: () => setState(() => _showAdvanced = !_showAdvanced),
+          if (!widget.rootTab) ...[
+            const QuietSectionLabel('Backup & storage'),
+            ..._buildRepositoryRows(
+              context,
+              repositoriesAsync,
+              selectedRepositoryId,
             ),
-          ),
-          if (_showAdvanced) ..._buildBrowseCacheRows(context, defaultsAsync),
+            _SettingsRow(
+              title: 'Default backup compression',
+              subtitle:
+                  '${backupCompressionLabel(compression)} for new backups.',
+              onTap: () => _showGlobalCompressionDialog(context, ref),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: QuietLink(
+                label: _showAdvanced ? 'Hide advanced' : 'Advanced',
+                onTap: () => setState(() => _showAdvanced = !_showAdvanced),
+              ),
+            ),
+            if (_showAdvanced) ..._buildBrowseCacheRows(context, defaultsAsync),
+          ],
           const SizedBox(height: 40),
           const QuietSectionLabel('Appearance'),
           ..._buildThemeRows(context, appearance),
@@ -154,7 +161,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ..._buildAccountRows(context, user?.email, serverUrlAsync),
           const SizedBox(height: 40),
           const QuietSectionLabel('Vault & recovery'),
-          QuietRow(
+          _SettingsRow(
             title: 'Vault security',
             subtitle: 'Account password, recovery code, lock now',
             onTap: () => Navigator.of(context).push(
@@ -163,7 +170,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
             ),
           ),
-          QuietRow(
+          _SettingsRow(
             title: 'Cloud Recovery',
             subtitle: 'Optional provider-assisted recovery',
             onTap: () => Navigator.of(context).push(
@@ -172,25 +179,27 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
             ),
           ),
-          const SizedBox(height: 8),
-          const QuietSectionLabel('When Syncter syncs'),
-          if (!hasAccount)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text(
-                'Saved now. These settings apply after you sign in.',
-                style: context.quietBodySm,
+          if (!widget.rootTab) ...[
+            const SizedBox(height: 8),
+            const QuietSectionLabel('When Syncter syncs'),
+            if (!hasAccount)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  'Saved now. These settings apply after you sign in.',
+                  style: context.quietBodySm,
+                ),
               ),
-            ),
-          ..._buildSyncRows(context, hasAccount: hasAccount),
+            ..._buildSyncRows(context, hasAccount: hasAccount),
+          ],
           const SizedBox(height: 40),
           const QuietSectionLabel('About & help'),
-          QuietRow(
+          _SettingsRow(
             title: 'Syncter',
             subtitle: 'Version $_appVersion',
             trailingChevron: false,
           ),
-          QuietRow(
+          _SettingsRow(
             title: 'How Syncter works',
             trailing: _showHowItWorks
                 ? QuietGlyph(
@@ -202,7 +211,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             onTap: () => setState(() => _showHowItWorks = !_showHowItWorks),
           ),
           if (_showHowItWorks) _buildHowItWorks(context),
-          QuietRow(
+          _SettingsRow(
             title: 'Privacy',
             trailing: _showPrivacy
                 ? QuietGlyph(
@@ -235,12 +244,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         if (repositories.isEmpty) {
           return [
             QuietEmptyState(
-              title: 'No backup locations yet',
-              body:
-                  'Add a backup location to choose what to protect and where '
-                  'it lives.',
+              title: 'No backups yet',
+              body: 'Create your first backup to protect your files.',
               action: QuietLink(
-                label: 'Add repository',
+                label: 'New backup',
                 onTap: () async {
                   await Navigator.of(context).push(
                     MaterialPageRoute<void>(
@@ -256,7 +263,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         }
         return [
           for (final repository in repositories)
-            QuietRow(
+            _SettingsRow(
               title: repository.name,
               subtitle: selectedRepositoryId == repository.id
                   ? 'Active · ${repository.path}'
@@ -266,7 +273,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
         ];
       },
-      loading: () => const [_QuietLoading(label: 'Loading backup locations')],
+      loading: () => const [_QuietLoading(label: 'Loading backups')],
       error: (error, _) => [
         _QuietInlineError(
           message: uiErrorMessage(
@@ -287,7 +294,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   ) {
     return defaultsAsync.when(
       data: (defaults) => [
-        QuietRow(
+        _SettingsRow(
           title: 'Browse cache',
           subtitle:
               'Up to ${defaults.browseCacheMemoryCapMB} MB kept in memory.',
@@ -323,7 +330,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       for (final mode in ThemeMode.values)
         Semantics(
           selected: appearance.themeMode == mode,
-          child: QuietRow(
+          child: _SettingsRow(
             title: _themeModeLabel(mode),
             trailingChevron: false,
             trailing: appearance.themeMode == mode
@@ -344,7 +351,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   ) {
     if (email == null) {
       return [
-        QuietRow(
+        _SettingsRow(
           title: 'Sign in or create an account',
           subtitle: 'Sync your settings and backup locations across devices.',
           onTap: () {
@@ -357,8 +364,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
 
     return [
-      QuietRow(title: email, trailingChevron: false),
-      QuietRow(
+      _SettingsRow(title: email, trailingChevron: false),
+      _SettingsRow(
         title: 'Sync server',
         subtitle: switch (serverUrlAsync) {
           AsyncData(:final value) => value,
@@ -377,7 +384,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
         ),
       ),
-      QuietRow(
+      _SettingsRow(
         title: 'Account security',
         subtitle: 'Two-factor authentication and email verification',
         onTap: () => Navigator.of(
@@ -438,7 +445,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
           ),
           if (settings.periodicSyncEnabled)
-            QuietRow(
+            _SettingsRow(
               title: 'Sync interval',
               trailingChevron: false,
               trailing: Semantics(
@@ -473,12 +480,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               (current) => current.copyWith(requireConflictReview: value),
             ),
           ),
-          QuietRow(
+          _SettingsRow(
             title: 'Sync now',
             subtitle: hasAccount ? null : 'Sign in first.',
             onTap: hasAccount ? () => _runMirroredSync(context) : null,
           ),
-          QuietRow(
+          _SettingsRow(
             title: 'Review sync conflicts',
             subtitle: switch (conflictCountAsync) {
               AsyncData(:final value) when value > 0 =>
@@ -513,22 +520,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     const entries = [
       ('Backup', 'A copy of your files saved at a specific time.'),
       (
-        'Backup location (repository)',
+        'Backup location',
         'Where your backups are stored. It can be a folder on this device '
             'or storage you connect, such as Google Drive.',
       ),
       (
         'Version',
         'A saved version of your files at a specific time. Choose one when '
-            'you restore.',
+            'you recover.',
       ),
-      ('Restore', 'Copy files from a restore point back to this device.'),
-      (
-        'Under the hood',
-        'Syncter uses restic for encrypted backups and rclone to connect to '
-            'cloud storage. On the web, a WebAssembly (WASM) bridge runs the '
-            'backup engine in your browser.',
-      ),
+      ('Recover', 'Copy files from a version back to this device.'),
+      ('Encryption', 'Your files are encrypted before they are uploaded.'),
     ];
 
     return Padding(
@@ -1028,4 +1030,65 @@ class _DialogChoiceRow extends StatelessWidget {
 
 String _plural(int count, String singular) {
   return count == 1 ? singular : '${singular}s';
+}
+
+class _SettingsRow extends StatelessWidget {
+  const _SettingsRow({
+    required this.title,
+    this.subtitle,
+    this.leading,
+    this.trailing,
+    this.onTap,
+    this.trailingChevron = true,
+  });
+
+  final String title;
+  final String? subtitle;
+  final Widget? leading;
+  final Widget? trailing;
+  final VoidCallback? onTap;
+  final bool trailingChevron;
+
+  @override
+  Widget build(BuildContext context) {
+    final row = Padding(
+      padding: const EdgeInsets.symmetric(vertical: 14),
+      child: Row(
+        children: [
+          if (leading != null) ...[
+            SizedBox(width: 26, child: Center(child: leading)),
+            const SizedBox(width: 12),
+          ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: context.quietDisplay.copyWith(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w400,
+                    letterSpacing: -0.3,
+                  ),
+                ),
+                if (subtitle != null) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    subtitle!,
+                    style: context.quietBodySm.copyWith(fontSize: 9.5),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          if (trailing != null)
+            trailing!
+          else if (trailingChevron && onTap != null)
+            QuietGlyph('chevron-right', size: 15, color: context.quietFaint),
+        ],
+      ),
+    );
+    if (onTap == null) return row;
+    return InkWell(onTap: onTap, child: row);
+  }
 }

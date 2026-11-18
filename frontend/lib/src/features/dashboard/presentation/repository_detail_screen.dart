@@ -19,6 +19,26 @@ import '../domain/snapshot_group.dart';
 import '../domain/snapshot_summary.dart';
 import 'version_history_screen.dart';
 
+String _backupKind(RepositoryConfig repository) {
+  switch (repository.type) {
+    case 'local':
+      return 'This device';
+    case 'google':
+      return 'Google Drive';
+    case 'onedrive':
+      return 'OneDrive';
+    case 'sftp':
+    case 'smb':
+    case 'webdav':
+      return 'Network folder';
+    case 's3':
+    case 'b2':
+      return 'Cloud storage';
+    default:
+      return 'Backup';
+  }
+}
+
 class RepositoryDetailScreen extends ConsumerWidget {
   final RepositoryConfig repository;
 
@@ -47,14 +67,14 @@ class RepositoryDetailScreen extends ConsumerWidget {
           children: [
             QuietHeader(
               title: repository.name,
-              subtitle: '${availability.kindLabel} · ${repository.path}',
+              subtitle: '${_backupKind(repository)} · ${repository.path}',
               onBack: () => Navigator.of(context).maybePop(),
               actions: [
                 // QuietHeader packs actions next to the back row when both are
                 // present; the spacer keeps them at the trailing edge.
                 const Spacer(),
                 IconButton(
-                  tooltip: 'Repository Settings',
+                  tooltip: 'Backup settings',
                   onPressed: () => Navigator.of(context).push(
                     MaterialPageRoute(
                       builder: (_) =>
@@ -74,8 +94,7 @@ class RepositoryDetailScreen extends ConsumerWidget {
             if (!availability.isAvailable)
               _QuietNotice(
                 availability.reason ??
-                    'This repository is unavailable in the current app '
-                        'variant.',
+                    'This backup is unavailable in the current app variant.',
               )
             else
               statsAsync!.when(
@@ -83,7 +102,7 @@ class RepositoryDetailScreen extends ConsumerWidget {
                 loading: () =>
                     Text('Loading status…', style: context.quietBodySm),
                 error: (error, _) => _QuietNotice(
-                  'Repository status is unavailable. Pull to retry.',
+                  'Backup status is unavailable. Pull to retry.',
                   isError: true,
                 ),
               ),
@@ -108,9 +127,7 @@ class RepositoryDetailScreen extends ConsumerWidget {
                     return [
                       QuietEmptyState(
                         title: 'No versions yet',
-                        body:
-                            'Run a backup to start browsing history for this '
-                            'location.',
+                        body: 'Run a backup to start browsing history for this backup.',
                       ),
                     ];
                   }
@@ -273,7 +290,7 @@ class _SnapshotToolbar extends StatelessWidget {
                 icon: const Icon(Icons.backup_rounded),
               ),
             ] else ...[
-              TextButton(onPressed: onRestore, child: const Text('Restore')),
+              TextButton(onPressed: onRestore, child: const Text('Recover')),
               const SizedBox(width: 8),
               FilledButton(onPressed: onBackup, child: const Text('Back up')),
             ],

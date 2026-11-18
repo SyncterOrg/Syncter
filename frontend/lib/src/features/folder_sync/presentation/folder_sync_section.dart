@@ -126,7 +126,7 @@ class _FolderSyncSectionState extends ConsumerState<FolderSyncSection> {
           const QuietEmptyState(
             title: 'No folder sync pairs',
             body:
-                'Mirror a working folder to this repository\'s backend '
+                'Mirror a working folder to this backup\'s storage '
                 'without sending file data through Syncter cloud.',
           )
         else

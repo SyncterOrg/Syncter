@@ -54,7 +54,7 @@ class RestoreController extends _$RestoreController {
           .read(selectedRepositorySessionFacadeProvider)
           .connectSelectedRepository(
             missingRepositoryMessage:
-                'No repository configured. Please select a repository first.',
+                'No backup configured. Please choose a backup first.',
           );
       await session.ffiRepository.restore(
         snapshotID,
@@ -79,7 +79,7 @@ class RestoreController extends _$RestoreController {
           .read(selectedRepositorySessionFacadeProvider)
           .connectSelectedRepository(
             missingRepositoryMessage:
-                'No repository configured. Please select a repository first.',
+                'No backup configured. Please choose a backup first.',
           );
       final result = await session.ffiRepository.extractSnapshotArchive(
         snapshotId: snapshotID,
@@ -111,7 +111,7 @@ class RestoreController extends _$RestoreController {
           .read(selectedRepositorySessionFacadeProvider)
           .connectSelectedRepository(
             missingRepositoryMessage:
-                'No repository configured. Please select a repository first.',
+                'No backup configured. Please choose a backup first.',
           );
       final result = await session.ffiRepository.restoreSnapshotToDirectory(
         snapshotId: snapshotId,
@@ -138,7 +138,7 @@ class RestoreController extends _$RestoreController {
           .read(selectedRepositorySessionFacadeProvider)
           .connectSelectedRepository(
             missingRepositoryMessage:
-                'No repository configured. Please select a repository first.',
+                'No backup configured. Please choose a backup first.',
           );
       final result = await session.ffiRepository.exportSnapshotArchive(
         snapshotId: snapshotId,

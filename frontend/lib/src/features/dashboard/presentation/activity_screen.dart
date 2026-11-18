@@ -1,0 +1,230 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/utils/user_facing_errors.dart';
+import '../../../core/database/app_database.dart';
+import '../../../core/widgets/quiet_ui.dart';
+import '../../snapshot_browser/presentation/snapshot_browser_screen.dart';
+import '../../sync/application/sync_job_queue.dart';
+import '../../sync/domain/sync_types.dart';
+import '../../sync/presentation/sync_settings_screen.dart';
+import '../application/repository_browser_controller.dart';
+import '../data/activity_ledger_service.dart';
+import '../domain/repository_config.dart';
+
+enum ActivityKind { backup, recovery, sync, folderSync }
+
+class ActivityFeedItem {
+  const ActivityFeedItem({
+    required this.id,
+    required this.kind,
+    required this.title,
+    required this.detail,
+    required this.time,
+    this.snapshotId,
+    this.bad = false,
+  });
+
+  final String id;
+  final ActivityKind kind;
+  final String title;
+  final String detail;
+  final DateTime time;
+  final String? snapshotId;
+  final bool bad;
+}
+
+final activityFeedProvider =
+    FutureProvider.family<List<ActivityFeedItem>, RepositoryConfig>((
+      ref,
+      repository,
+    ) async {
+      final snapshots = await ref.watch(
+        repositorySnapshotsProvider(repository).future,
+      );
+      final restoreEvents = await ref
+          .watch(activityLedgerServiceProvider)
+          .recent(repository.id);
+      final jobs = await ref
+          .watch(syncJobQueueProvider)
+          .getJobHistory(limit: 50);
+      final database = ref.watch(appDatabaseProvider);
+      final runs = await database.select(database.syncRuns).get();
+      final pairs = await database.select(database.syncPairs).get();
+      final pairNames = {for (final pair in pairs) pair.id: pair.name};
+      final pairRepositories = {
+        for (final pair in pairs) pair.id: pair.repositoryId,
+      };
+
+      final items = <ActivityFeedItem>[
+        for (final snapshot in snapshots)
+          ActivityFeedItem(
+            id: 'backup-${snapshot.id}',
+            kind: ActivityKind.backup,
+            title: 'Backup succeeded',
+            detail:
+                '${snapshot.paths.length} '
+                '${snapshot.paths.length == 1 ? 'path' : 'paths'} · '
+                '${snapshot.hostname.trim().isEmpty ? 'this device' : snapshot.hostname}',
+            time: snapshot.time,
+            snapshotId: snapshot.id,
+          ),
+        for (final job in jobs.where(
+          (job) => job.repositoryId == repository.id,
+        ))
+          ActivityFeedItem(
+            id: 'sync-${job.id}',
+            kind: ActivityKind.sync,
+            title: 'Sync ${job.status.name}',
+            detail: '${job.syncMode.name} · ${job.triggerType}',
+            time: job.finishedAt ?? job.startedAt ?? job.createdAt,
+            bad:
+                job.status == SyncJobStatus.failed ||
+                job.status == SyncJobStatus.dead,
+          ),
+        for (final run in runs.where(
+          (run) => pairRepositories[run.pairId] == repository.id,
+        ))
+          ActivityFeedItem(
+            id: 'folder-${run.id}',
+            kind: ActivityKind.folderSync,
+            title: 'Folder sync ${run.status}',
+            detail: pairNames[run.pairId] ?? 'Folder pair',
+            time: DateTime.fromMillisecondsSinceEpoch(
+              run.finishedAt ?? run.startedAt,
+            ),
+            bad: run.status == 'failed' || run.status == 'cancelled',
+          ),
+        for (final event in restoreEvents)
+          if (!(event.kind == 'backup' && event.status == 'success'))
+            ActivityFeedItem(
+              id: 'ledger-${event.id}',
+              kind: switch (event.kind) {
+                'folderSync' => ActivityKind.folderSync,
+                'recovery' => ActivityKind.recovery,
+                'backup' => ActivityKind.backup,
+                _ => ActivityKind.sync,
+              },
+              title: event.title,
+              detail: event.detail,
+              time: event.occurredAt,
+              bad: event.status == 'error',
+            ),
+      ]..sort((a, b) => b.time.compareTo(a.time));
+      return items.take(80).toList(growable: false);
+    });
+
+/// Full activity screen opened from the Backup tab's activity rail.
+class ActivityScreen extends ConsumerWidget {
+  const ActivityScreen({super.key, required this.repository});
+
+  final RepositoryConfig repository;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final feedAsync = ref.watch(activityFeedProvider(repository));
+
+    return QuietPage(
+      maxWidth: 720,
+      scrollable: false,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          QuietHeader(
+            title: 'Activity',
+            subtitle: '${repository.name} · backups, sync and recovery',
+            onBack: () => Navigator.of(context).maybePop(),
+          ),
+          const SizedBox(height: 36),
+          Expanded(
+            child: feedAsync.when(
+              loading: () => const Center(
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              error: (error, _) => QuietEmptyState(
+                title: 'Could not load activity',
+                body: uiErrorMessage(
+                  error,
+                  fallback: 'The activity feed could not be loaded. Try again.',
+                ),
+                action: QuietLink(
+                  label: 'Try again',
+                  onTap: () => ref.invalidate(activityFeedProvider(repository)),
+                ),
+              ),
+              data: (items) => items.isEmpty
+                  ? const QuietEmptyState(
+                      title: 'No activity yet',
+                      body:
+                          'Back up this device or run a sync to start the log.',
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.only(bottom: 32),
+                      itemCount: items.length,
+                      itemBuilder: (context, index) {
+                        final item = items[index];
+                        return _ActivityRow(
+                          item: item,
+                          onTap: switch (item.kind) {
+                            ActivityKind.backup =>
+                              item.snapshotId == null
+                                  ? null
+                                  : () => Navigator.of(context).push(
+                                      MaterialPageRoute<void>(
+                                        builder: (_) => SnapshotBrowserScreen(
+                                          snapshotID: item.snapshotId!,
+                                          password: repository.password,
+                                          snapshotLabel: _shortId(
+                                            item.snapshotId!,
+                                          ),
+                                          repository: repository,
+                                        ),
+                                      ),
+                                    ),
+                            ActivityKind.sync || ActivityKind.folderSync =>
+                              () => Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => const SyncSettingsScreen(),
+                                ),
+                              ),
+                            ActivityKind.recovery => null,
+                          },
+                        );
+                      },
+                    ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static String _shortId(String id) => id.length >= 8 ? id.substring(0, 8) : id;
+}
+
+class _ActivityRow extends StatelessWidget {
+  const _ActivityRow({required this.item, required this.onTap});
+
+  final ActivityFeedItem item;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final local = item.time.toLocal();
+    final date =
+        '${local.year}-${local.month.toString().padLeft(2, '0')}-${local.day.toString().padLeft(2, '0')} '
+        '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
+    final icon = switch (item.kind) {
+      ActivityKind.backup => Icons.cloud_done_outlined,
+      ActivityKind.recovery => Icons.restore_rounded,
+      ActivityKind.sync => Icons.sync_rounded,
+      ActivityKind.folderSync => Icons.folder_copy_rounded,
+    };
+    return QuietRow(
+      title: item.title,
+      subtitle: '${item.detail} · $date',
+      leading: Icon(icon, size: 19),
+      onTap: onTap,
+    );
+  }
+}

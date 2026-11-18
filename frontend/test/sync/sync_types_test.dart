@@ -41,22 +41,54 @@ void main() {
     });
 
     test('parses trigger strings', () {
-      expect(SyncPolicy.fromJson({'trigger': 'manual'}).trigger, SyncTrigger.manual);
-      expect(SyncPolicy.fromJson({'trigger': 'scheduled'}).trigger, SyncTrigger.scheduled);
-      expect(SyncPolicy.fromJson({'trigger': 'onFileChange'}).trigger, SyncTrigger.onFileChange);
-      expect(SyncPolicy.fromJson({'trigger': 'onAppOpen'}).trigger, SyncTrigger.onAppOpen);
+      expect(
+        SyncPolicy.fromJson({'trigger': 'manual'}).trigger,
+        SyncTrigger.manual,
+      );
+      expect(
+        SyncPolicy.fromJson({'trigger': 'scheduled'}).trigger,
+        SyncTrigger.scheduled,
+      );
+      expect(
+        SyncPolicy.fromJson({'trigger': 'onFileChange'}).trigger,
+        SyncTrigger.onFileChange,
+      );
+      expect(
+        SyncPolicy.fromJson({'trigger': 'onAppOpen'}).trigger,
+        SyncTrigger.onAppOpen,
+      );
     });
 
     test('parses conflict resolution strings', () {
-      expect(SyncPolicy.fromJson({'conflictResolution': 'newer'}).conflictResolution, ConflictResolution.newer);
-      expect(SyncPolicy.fromJson({'conflictResolution': 'local'}).conflictResolution, ConflictResolution.local);
-      expect(SyncPolicy.fromJson({'conflictResolution': 'remote'}).conflictResolution, ConflictResolution.remote);
-      expect(SyncPolicy.fromJson({'conflictResolution': 'manual'}).conflictResolution, ConflictResolution.manual);
+      expect(
+        SyncPolicy.fromJson({'conflictResolution': 'newer'}).conflictResolution,
+        ConflictResolution.newer,
+      );
+      expect(
+        SyncPolicy.fromJson({'conflictResolution': 'local'}).conflictResolution,
+        ConflictResolution.local,
+      );
+      expect(
+        SyncPolicy.fromJson({'conflictResolution': 'remote'})
+            .conflictResolution,
+        ConflictResolution.remote,
+      );
+      expect(
+        SyncPolicy.fromJson({'conflictResolution': 'manual'})
+            .conflictResolution,
+        ConflictResolution.manual,
+      );
     });
 
     test('parses network constraint strings', () {
-      expect(SyncPolicy.fromJson({'network': 'any'}).network, NetworkConstraint.any);
-      expect(SyncPolicy.fromJson({'network': 'wifiOnly'}).network, NetworkConstraint.wifiOnly);
+      expect(
+        SyncPolicy.fromJson({'network': 'any'}).network,
+        NetworkConstraint.any,
+      );
+      expect(
+        SyncPolicy.fromJson({'network': 'wifiOnly'}).network,
+        NetworkConstraint.wifiOnly,
+      );
     });
 
     test('RetentionPolicy defaults', () {
@@ -66,7 +98,7 @@ void main() {
       expect(r.keepWeekly, 4);
       expect(r.keepMonthly, 6);
       expect(r.keepYearly, 2);
-      expect(r.autoPrune, true);
+      expect(r.autoPrune, false);
       expect(r.autoCheck, true);
       expect(r.checkIntervalHours, 168);
     });
@@ -152,9 +184,13 @@ void main() {
         'bytes_transferred': 1024000,
         'snapshot_id': 'abc123',
         'retry_count': 0,
-        'started_at': now.subtract(const Duration(minutes: 5)).millisecondsSinceEpoch,
+        'started_at': now
+            .subtract(const Duration(minutes: 5))
+            .millisecondsSinceEpoch,
         'finished_at': now.millisecondsSinceEpoch,
-        'created_at': now.subtract(const Duration(minutes: 5)).millisecondsSinceEpoch,
+        'created_at': now
+            .subtract(const Duration(minutes: 5))
+            .millisecondsSinceEpoch,
       });
 
       expect(job.id, 'test-id');
@@ -292,9 +328,7 @@ void main() {
     });
 
     test('handles null data gracefully', () {
-      final result = SyncResult.fromMap({
-        'success': true,
-      }, SyncMode.backup);
+      final result = SyncResult.fromMap({'success': true}, SyncMode.backup);
 
       expect(result.success, true);
       expect(result.filesChecked, 0);
@@ -357,11 +391,17 @@ void main() {
 /// Helper for status parsing (mirrors SyncJob._parseJobStatus)
 SyncJobStatus statusFromMap(String? value) {
   switch (value) {
-    case 'active': return SyncJobStatus.active;
-    case 'done': return SyncJobStatus.done;
-    case 'failed': return SyncJobStatus.failed;
-    case 'dead': return SyncJobStatus.dead;
-    case 'paused': return SyncJobStatus.paused;
-    default: return SyncJobStatus.queued;
+    case 'active':
+      return SyncJobStatus.active;
+    case 'done':
+      return SyncJobStatus.done;
+    case 'failed':
+      return SyncJobStatus.failed;
+    case 'dead':
+      return SyncJobStatus.dead;
+    case 'paused':
+      return SyncJobStatus.paused;
+    default:
+      return SyncJobStatus.queued;
   }
 }

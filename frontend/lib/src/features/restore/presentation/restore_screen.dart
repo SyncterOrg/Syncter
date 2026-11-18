@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,6 +16,8 @@ import '../../../core/widgets/quiet_ui.dart';
 import '../../backup/presentation/backup_screen.dart';
 import '../../dashboard/application/repository_browser_controller.dart';
 import '../../dashboard/application/snapshot_version_controller.dart';
+import '../../dashboard/data/activity_ledger_service.dart';
+import '../../dashboard/presentation/activity_screen.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/domain/extract_progress.dart';
 import '../../dashboard/domain/repository_config.dart';
@@ -52,7 +56,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
 
   Object? _operationError;
   String? _operationErrorMessage;
-  String _operationErrorTitle = 'Restore failed';
+  String _operationErrorTitle = 'Recovery failed';
   VoidCallback? _retryAction;
 
   RestoreUiCapabilities get _restoreUi => RepositoryCapabilities.restoreUiFor(
@@ -106,7 +110,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
       if (!mounted) return;
       setState(() => _repositoryResolved = true);
       _showFailure(
-        title: 'Could not load repository',
+        title: "Couldn't load this backup",
         error: error,
         retry: _prefillPassword,
       );
@@ -168,7 +172,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
       repositories = await ref.read(repositoriesProvider.future);
     } catch (error) {
       _showFailure(
-        title: 'Repositories unavailable',
+        title: 'Backups unavailable',
         error: error,
         retry: _changeRepository,
       );
@@ -187,10 +191,10 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
         builder: (sheetContext) => Padding(
           padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
           child: QuietEmptyState(
-            title: 'No repositories available',
+            title: 'No backups available',
             body:
-                'Create or connect a repository before restoring files. '
-                'Local repositories in the standalone web build must be opened in the native app.',
+                'Create or connect a backup before recovering files. '
+                'Local backups in the standalone web build must be opened in the native app.',
             action: QuietLink(
               label: 'Close',
               onTap: () => Navigator.of(sheetContext).pop(),
@@ -218,7 +222,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
           .setSelectedRepositoryId(chosen.id);
     } catch (error) {
       _showFailure(
-        title: 'Could not switch repository',
+        title: "Couldn't switch backup",
         error: error,
         retry: _changeRepository,
       );
@@ -241,7 +245,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
 
   Future<void> _pickDest() async {
     final dir = await FilePicker.getDirectoryPath(
-      dialogTitle: 'Select restore destination',
+      dialogTitle: 'Choose recovery folder',
     );
     if (dir != null && mounted) setState(() => _destController.text = dir);
   }
@@ -290,7 +294,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
   Future<void> _openSnapshotBrowser() async {
     if (_selectedSnapshotId == null) {
       if (!mounted) return;
-      _showValidationMessage('Choose a restore point first.');
+      _showValidationMessage('Choose a version first.');
       return;
     }
     if (!(_formKey.currentState?.validate() ?? false)) {
@@ -301,7 +305,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
     if (repository == null) {
       if (!mounted) return;
       _showFailure(
-        title: 'No repository selected',
+        title: 'Choose a backup first',
         message: 'Choose a backup before browsing a version.',
         retry: _changeRepository,
       );
@@ -314,7 +318,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
           .setSelectedRepositoryId(repository.id);
     } catch (error) {
       _showFailure(
-        title: 'Could not select repository',
+        title: "Couldn't select backup",
         error: error,
         retry: _openSnapshotBrowser,
       );
@@ -357,22 +361,22 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
       return null;
     }
     if (_selectedSnapshotId == null || _selectedSnapshot == null) {
-      _showValidationMessage('Choose a restore point first.');
+      _showValidationMessage('Choose a version first.');
       return null;
     }
 
     final repository = await _getActiveRepository();
     if (repository == null) {
       _showFailure(
-        title: 'No repository selected',
-        message: 'Choose a repository before restoring files.',
+        title: 'Choose a backup first',
+        message: 'Choose a backup before recovering files.',
         retry: _changeRepository,
       );
       return null;
     }
     if (!RepositoryCapabilities.canRunRestore(repository)) {
       _showFailure(
-        title: 'Restore is not available',
+        title: 'Recovery is not available',
         message: RepositoryCapabilities.unsupportedMutationReason,
         retry: _changeRepository,
       );
@@ -385,7 +389,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
           .setSelectedRepositoryId(repository.id);
     } catch (error) {
       _showFailure(
-        title: 'Could not select repository',
+        title: "Couldn't select backup",
         error: error,
         retry: _submit,
       );
@@ -561,7 +565,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
     if (_usesDirectRestoreMode) {
       final directoryToken = (_browserRestoreDirectoryToken ?? '').trim();
       if (directoryToken.isEmpty) {
-        _showValidationMessage('Choose a restore folder first.');
+        _showValidationMessage('Choose a recovery folder first.');
         return;
       }
 
@@ -597,6 +601,30 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
     );
     if (confirmation == null || !mounted) return;
     await _runNativeRestore(snapshot: snapshot, confirmation: confirmation);
+  }
+
+  void _recordRestore({
+    required String status,
+    required String title,
+    required String detail,
+  }) {
+    final repository = _resolvedRepository;
+    if (repository == null) return;
+    unawaited(
+      ref
+          .read(activityLedgerServiceProvider)
+          .record(
+            repositoryId: repository.id,
+            kind: 'recovery',
+            status: status,
+            title: title,
+            detail: detail,
+          )
+          .catchError((Object error) {
+            debugPrint('[RestoreScreen] activity ledger skipped: $error');
+          }),
+    );
+    ref.invalidate(activityFeedProvider(repository));
   }
 
   Future<_RestoreConfirmation?> _confirmRestore({
@@ -645,26 +673,41 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
           );
       final restoreState = ref.read(restoreControllerProvider);
       if (restoreState.hasError) {
+        _recordRestore(
+          status: 'error',
+          title: 'Recovery failed',
+          detail: confirmation.destinationPath,
+        );
         _showFailure(
-          title: 'Restore failed',
+          title: 'Recovery failed',
           error: restoreState.error,
           retry: _submit,
         );
         return;
       }
       if (!mounted) return;
+      _recordRestore(
+        status: _dryRun ? 'info' : 'success',
+        title: _dryRun ? 'Recovery dry run' : 'Recovery completed',
+        detail: confirmation.destinationPath,
+      );
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
             _dryRun
                 ? 'Dry run completed. No files were written.'
-                : 'Restore completed to ${confirmation.destinationPath}.',
+                : 'Recovery completed to ${confirmation.destinationPath}.',
           ),
         ),
       );
       Navigator.of(context).pop();
     } catch (error) {
-      _showFailure(title: 'Restore failed', error: error, retry: _submit);
+      _recordRestore(
+        status: 'error',
+        title: 'Recovery failed',
+        detail: confirmation.destinationPath,
+      );
+      _showFailure(title: 'Recovery failed', error: error, retry: _submit);
     } finally {
       progressController.stopPolling();
       if (mounted) {
@@ -693,16 +736,26 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
             destPath: confirmation.subpath,
           );
       if (!mounted) return;
+      _recordRestore(
+        status: 'success',
+        title: 'Recovery completed',
+        detail: confirmation.destinationPath,
+      );
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Restore completed to ${confirmation.destinationPath}.',
+            'Recovery completed to ${confirmation.destinationPath}.',
           ),
         ),
       );
       Navigator.of(context).pop();
     } catch (error) {
-      _showFailure(title: 'Restore failed', error: error, retry: _submit);
+      _recordRestore(
+        status: 'error',
+        title: 'Recovery failed',
+        detail: confirmation.destinationPath,
+      );
+      _showFailure(title: 'Recovery failed', error: error, retry: _submit);
     } finally {
       progressController.stopPolling();
       if (mounted) {
@@ -775,7 +828,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
       await _openVersionPicker(snapshots);
     } catch (error) {
       _showFailure(
-        title: 'Could not load restore points',
+        title: "Couldn't load versions",
         error: error,
         retry: _openVersionPickerFromProvider,
       );
@@ -788,7 +841,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
   }) {
     final header = Row(
       children: [
-        const Expanded(child: QuietSectionLabel('Restore point')),
+        const Expanded(child: QuietSectionLabel('Version')),
         QuietLink(
           label: 'Refresh',
           onTap: isLoading || _resolvedRepository == null
@@ -815,10 +868,10 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
         children: [
           header,
           QuietEmptyState(
-            title: 'No repository selected',
-            body: 'Choose a repository to see its restore points.',
+            title: 'Choose a backup first',
+            body: 'Choose a backup to see its versions.',
             action: QuietLink(
-              label: 'Choose repository',
+              label: 'Choose a backup',
               onTap: _changeRepository,
             ),
           ),
@@ -855,8 +908,8 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
         if (snapshots.isEmpty) {
           return selectedRow ??
               QuietEmptyState(
-                title: 'No restore points yet',
-                body: 'Run a backup to create your first restore point.',
+                title: 'No versions yet',
+                body: 'Run a backup to create your first version.',
                 action: QuietLink(
                   label: 'Run a backup',
                   onTap: _openBackupForNewRestorePoint,
@@ -865,7 +918,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
         }
         if (selectedRow != null) return selectedRow;
         return QuietRow(
-          title: 'Choose a restore point',
+          title: 'Choose a version',
           subtitle: 'Newest first.',
           trailing: QuietLink(
             label: 'Choose',
@@ -881,7 +934,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
         children: [
           if (selectedRow != null) ...[selectedRow, const SizedBox(height: 12)],
           ErrorView(
-            title: 'Could not load restore points',
+            title: "Couldn't load versions",
             error: error,
             retryLabel: 'Try again',
             onRetry: _refreshRestorePoints,
@@ -927,7 +980,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           QuietRow(
-            title: 'Restore folder',
+            title: 'Recovery folder',
             subtitle: selectedLabel.isEmpty
                 ? 'No folder selected'
                 : selectedLabel,
@@ -1007,7 +1060,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const QuietSectionLabel('Restore options'),
+        const QuietSectionLabel('Recovery options'),
         DropdownButtonFormField<String>(
           initialValue: _overwrite,
           decoration: const InputDecoration(
@@ -1054,7 +1107,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
           contentPadding: EdgeInsets.zero,
           title: const Text('Delete files not in this version'),
           subtitle: const Text(
-            'Only use inside a dedicated restore folder. This cannot be undone.',
+            'Only use inside a dedicated recovery folder. This cannot be undone.',
           ),
           value: _deleteNotInVersion,
           onChanged: isLoading
@@ -1069,7 +1122,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        QuietFieldLabel('Repository password'),
+        QuietFieldLabel('Backup password'),
         const SizedBox(height: 8),
         TextFormField(
           controller: _passwordController,
@@ -1121,13 +1174,13 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             QuietHeader(
-              title: 'Restore',
-              subtitle: repository?.name ?? 'No repository selected',
+              title: 'Recover',
+              subtitle: repository?.name ?? 'Choose a backup first',
               onBack: () => Navigator.of(context).maybePop(),
               actions: [
                 const Spacer(),
                 QuietLink(
-                  label: repository == null ? 'Choose repository' : 'Change',
+                  label: repository == null ? 'Choose a backup' : 'Change',
                   onTap: isLoading ? null : _changeRepository,
                 ),
               ],
@@ -1185,7 +1238,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
             ],
             const SizedBox(height: 24),
             QuietPrimaryButton(
-              label: downloadOnly ? 'Download this version' : 'Review restore',
+              label: downloadOnly ? 'Download this version' : 'Review recovery',
               busy: isLoading,
               onPressed: isLoading ? null : _submit,
             ),
@@ -1203,7 +1256,7 @@ class _LoadingRestorePoints extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Semantics(
-      label: 'Loading restore points',
+      label: 'Loading versions',
       container: true,
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 16),
@@ -1218,10 +1271,10 @@ class _LoadingRestorePoints extends StatelessWidget {
           children: [
             const LinearProgressIndicator(
               minHeight: 2,
-              semanticsLabel: 'Loading restore points',
+              semanticsLabel: 'Loading versions',
             ),
             const SizedBox(height: 10),
-            Text('Loading restore points…', style: context.quietBodySm),
+            Text('Loading versions…', style: context.quietBodySm),
           ],
         ),
       ),
@@ -1256,7 +1309,7 @@ class _RestorePointPickerSheet extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Choose a restore point',
+                    'Choose a version',
                     style: context.quietTitle.copyWith(fontSize: 20),
                   ),
                   const SizedBox(height: 6),
@@ -1328,12 +1381,12 @@ class _RepositoryPickerSheet extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Choose repository',
+                    'Choose a backup',
                     style: context.quietTitle.copyWith(fontSize: 20),
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Restores only read the repository selected here.',
+                    'Recovery only reads the backup selected here.',
                     style: context.quietBodySm,
                   ),
                 ],
@@ -1350,7 +1403,7 @@ class _RepositoryPickerSheet extends StatelessWidget {
                   return QuietRow(
                     title: repository.name,
                     subtitle:
-                        '${RepositoryCapabilities.kindLabelFor(repository)} · ${_repositoryLocationLabel(repository)}',
+                        '${_backupKind(repository)} · ${_repositoryLocationLabel(repository)}',
                     trailing: isSelected
                         ? Text('Selected', style: context.quietLabel)
                         : null,
@@ -1420,7 +1473,7 @@ class _RestoreConfirmationSheetState extends State<_RestoreConfirmationSheet> {
     final snapshot = widget.snapshot;
     final warningText = _useNewSubfolder
         ? 'Restoring into a new subfolder leaves existing files untouched unless that subfolder already exists, in which case same-named files may be overwritten.'
-        : 'Existing files at the destination may be overwritten. This restore has no skip, merge, or keep-both option.';
+        : 'Existing files at the destination may be overwritten. This recovery has no skip, merge, or keep-both option.';
 
     return SafeArea(
       top: false,
@@ -1431,7 +1484,7 @@ class _RestoreConfirmationSheetState extends State<_RestoreConfirmationSheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Restore this backup?',
+              'Recover this backup?',
               style: context.quietTitle.copyWith(fontSize: 20),
             ),
             const SizedBox(height: 12),
@@ -1451,7 +1504,7 @@ class _RestoreConfirmationSheetState extends State<_RestoreConfirmationSheet> {
             Text(warningText, style: context.quietBodySm),
             const SizedBox(height: 16),
             QuietRow(
-              title: 'Restore into a new subfolder',
+              title: 'Recover into a new subfolder',
               subtitle: _useNewSubfolder ? 'Creates "$_subfolderName".' : null,
               trailing: Switch.adaptive(
                 value: _useNewSubfolder,
@@ -1481,7 +1534,7 @@ class _RestoreConfirmationSheetState extends State<_RestoreConfirmationSheet> {
                     foregroundColor: colorScheme.onError,
                     minimumSize: const Size(0, 48),
                   ),
-                  child: const Text('Restore anyway'),
+                  child: const Text('Recover anyway'),
                 ),
               ],
             ),
@@ -1509,12 +1562,12 @@ class _RestoreProgressPanel extends StatelessWidget {
     final progressTitle = switch (action) {
       _RestoreAction.downloadZip => 'Download progress',
       _RestoreAction.exportZip => 'Export progress',
-      _RestoreAction.restore => 'Restore progress',
+      _RestoreAction.restore => 'Recovery progress',
     };
     final progressSemanticsLabel = switch (action) {
       _RestoreAction.downloadZip => 'Download progress',
       _RestoreAction.exportZip => 'Export progress',
-      _RestoreAction.restore => 'Restore progress',
+      _RestoreAction.restore => 'Recovery progress',
     };
     final progressValue = progress.bytesTotal > 0 ? progress.fraction : null;
     final progressValueLabel = progress.bytesTotal > 0
@@ -1557,7 +1610,7 @@ class _RestoreProgressPanel extends StatelessWidget {
                     _RestoreAction.downloadZip =>
                       'Preparing version archive...',
                     _RestoreAction.exportZip => 'Preparing archive export...',
-                    _RestoreAction.restore => 'Preparing restore...',
+                    _RestoreAction.restore => 'Preparing recovery...',
                   },
             style: context.quietBodySm,
           ),
@@ -1632,4 +1685,24 @@ String _formatRelative(DateTime time) {
   if (diff.inHours < 24) return '${diff.inHours}h ago';
   if (diff.inDays < 7) return '${diff.inDays}d ago';
   return '${diff.inDays ~/ 7}w ago';
+}
+
+String _backupKind(RepositoryConfig repository) {
+  switch (repository.type) {
+    case 'local':
+      return 'This device';
+    case 'google':
+      return 'Google Drive';
+    case 'onedrive':
+      return 'OneDrive';
+    case 'sftp':
+    case 'smb':
+    case 'webdav':
+      return 'Network folder';
+    case 's3':
+    case 'b2':
+      return 'Cloud storage';
+    default:
+      return 'Backup';
+  }
 }

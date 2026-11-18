@@ -13,15 +13,18 @@ import 'core/theme/app_theme.dart';
 import 'core/theme/appearance_settings.dart';
 import 'core/vault/vault_providers.dart';
 import 'features/recovery/data/recovery_providers.dart';
-import 'core/widgets/app_shell.dart';
+import 'core/widgets/app_destination.dart';
+import 'core/widgets/three_tab_shell.dart';
 import 'core/widgets/command_palette.dart';
 import 'core/widgets/desktop_title_bar.dart';
 import 'core/widgets/error_view.dart';
-import 'core/widgets/shell_navigation.dart';
 import 'features/account/presentation/vault_gate.dart';
 import 'features/auth/application/auth_controller.dart';
 import 'features/auth/domain/user.dart';
 import 'features/backup/application/backup_queue_controller.dart';
+import 'features/backup/presentation/backup_screen.dart';
+import 'features/dashboard/presentation/activity_screen.dart';
+import 'features/restore/presentation/restore_screen.dart';
 import 'features/folder_sync/application/folder_sync_scheduler.dart';
 import 'features/folder_sync/data/folder_sync_metadata_sync_service.dart';
 import 'features/sharing/data/sharing_service.dart';
@@ -29,8 +32,9 @@ import 'features/connections/application/connect_controller.dart';
 import 'features/connections/presentation/connect_screen.dart';
 import 'features/dashboard/application/repository_browser_controller.dart';
 import 'features/dashboard/data/repository_config_service.dart';
-import 'features/dashboard/presentation/dashboard_screen.dart';
+import 'features/dashboard/domain/repository_config.dart';
 import 'features/settings/data/backup_defaults_service.dart';
+import 'features/settings/presentation/repository_settings_screen.dart';
 import 'features/settings/data/sync_preferences_service.dart';
 import 'features/setup/data/pending_oauth_session_service.dart';
 import 'features/welcome/presentation/welcome_screen.dart';
@@ -221,8 +225,8 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
     return [
       PaletteCommand(
         id: 'new-backup',
-        label: 'New Backup',
-        category: 'Backup',
+        label: 'Back up now',
+        category: 'Backups',
         icon: Icons.backup_rounded,
         keywords: ['backup', 'snapshot', 'create'],
         shortcut: 'Ctrl+N',
@@ -231,17 +235,17 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
       ),
       PaletteCommand(
         id: 'add-repository',
-        label: 'Add Repository',
-        category: 'Repository',
+        label: 'New backup',
+        category: 'Backups',
         icon: Icons.add_circle_outline_rounded,
-        keywords: ['add', 'new', 'create', 'repo'],
+        keywords: ['add', 'new', 'create', 'backup'],
         onInvoke: () =>
             _afterPaletteDismiss(() => _pushScreen(const ConnectScreen())),
       ),
       PaletteCommand(
         id: 'refresh-dashboard',
-        label: 'Refresh Repositories',
-        category: 'Repository',
+        label: 'Refresh backups',
+        category: 'Backups',
         icon: Icons.refresh_rounded,
         keywords: ['refresh', 'reload', 'sync'],
         shortcut: 'Ctrl+R',
@@ -260,10 +264,10 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
       ),
       PaletteCommand(
         id: 'go-dashboard',
-        label: 'Go to Dashboard',
+        label: 'Go to Backups',
         category: 'Navigate',
         icon: Icons.dashboard_rounded,
-        keywords: ['home', 'dashboard', 'repos'],
+        keywords: ['home', 'backups', 'dashboard'],
         onInvoke: () => _afterPaletteDismiss(
           () => _openDestination(AppDestination.dashboard),
         ),
@@ -303,8 +307,8 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
       ),
       PaletteCommand(
         id: 'restore',
-        label: 'Restore Snapshot',
-        category: 'Backup',
+        label: 'Recover files',
+        category: 'Backups',
         icon: Icons.restore_rounded,
         keywords: ['restore', 'recover', 'extract'],
         onInvoke: () => _afterPaletteDismiss(
@@ -313,21 +317,20 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
       ),
       PaletteCommand(
         id: 'browse-snapshots',
-        label: 'Browse Snapshots',
-        category: 'Backup',
+        label: 'Browse files',
+        category: 'Backups',
         icon: Icons.folder_open_rounded,
-        keywords: ['browse', 'snapshot', 'files', 'explore'],
+        keywords: ['browse', 'version', 'files', 'explore'],
         onInvoke: () =>
             _afterPaletteDismiss(() => _openDestination(AppDestination.browse)),
       ),
       PaletteCommand(
         id: 'queue-panel',
-        label: 'View Backup Queue',
-        category: 'Backup',
+        label: 'View backup activity',
+        category: 'Backups',
         icon: Icons.queue_rounded,
         keywords: ['queue', 'jobs', 'running', 'pending'],
-        onInvoke: () =>
-            _afterPaletteDismiss(() => _openDestination(AppDestination.browse)),
+        onInvoke: () => _afterPaletteDismiss(_openActivity),
       ),
       PaletteCommand(
         id: 'conflicts',
@@ -336,15 +339,15 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
         icon: Icons.rule_folder_rounded,
         keywords: ['conflict', 'merge', 'review', 'sync'],
         onInvoke: () => _afterPaletteDismiss(
-          () => _pushScreen(const SyncConflictsScreen()),
+          () => _pushInBackup(const SyncConflictsScreen()),
         ),
       ),
       PaletteCommand(
         id: 'prune',
-        label: 'Prune Repository',
-        category: 'Repository',
+        label: 'Clean up old versions',
+        category: 'Backups',
         icon: Icons.cleaning_services_rounded,
-        keywords: ['prune', 'clean', 'forget', 'remove'],
+        keywords: ['cleanup', 'clean', 'old versions', 'remove'],
         onInvoke: () => _afterPaletteDismiss(_openRepositorySettings),
       ),
     ];
@@ -362,13 +365,80 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
   void _openDestination(AppDestination destination) {
     final context = _navigatorContext;
     if (context == null) return;
-    openShellDestination(context, ref, destination);
+    final tab = switch (destination) {
+      AppDestination.dashboard || AppDestination.browse => 0,
+      AppDestination.backup || AppDestination.restore => 1,
+      AppDestination.settings => 2,
+    };
+    ref.read(threeTabIndexProvider).value = tab;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    if (destination == AppDestination.backup ||
+        destination == AppDestination.restore) {
+      _pushBackupDestination(destination);
+    }
+  }
+
+  void _pushBackupDestination(AppDestination destination) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final repository = ref.read(selectedRepositoryProvider).value;
+      if (repository == null) return;
+      backupNavigatorKey.currentState?.push(
+        MaterialPageRoute<void>(
+          builder: (_) => destination == AppDestination.backup
+              ? BackupScreen(repository: repository)
+              : RestoreScreen(repository: repository),
+        ),
+      );
+    });
+  }
+
+  void _openActivity() {
+    final context = _navigatorContext;
+    if (context == null) return;
+    ref.read(threeTabIndexProvider).value = 1;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final repository = ref.read(selectedRepositoryProvider).value;
+      if (repository == null) return;
+      backupNavigatorKey.currentState?.push(
+        MaterialPageRoute<void>(
+          builder: (_) => ActivityScreen(repository: repository),
+        ),
+      );
+    });
+  }
+
+  void _pushInBackup(Widget screen) {
+    final context = _navigatorContext;
+    if (context == null) return;
+    ref.read(threeTabIndexProvider).value = 1;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      backupNavigatorKey.currentState?.push(
+        MaterialPageRoute<void>(builder: (_) => screen),
+      );
+    });
   }
 
   void _openRepositorySettings() {
     final context = _navigatorContext;
     if (context == null) return;
-    openShellRepositorySettings(context, ref);
+    final repository = ref.read(selectedRepositoryProvider).value;
+    if (repository == null) {
+      ScaffoldMessenger.maybeOf(
+        context,
+      )?.showSnackBar(const SnackBar(content: Text('Create a backup first.')));
+      return;
+    }
+    ref.read(threeTabIndexProvider).value = 1;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      backupNavigatorKey.currentState?.push(
+        MaterialPageRoute<void>(
+          builder: (_) => RepositorySettingsScreen(repository: repository),
+        ),
+      );
+    });
   }
 
   void _pushScreen(Widget screen) {
@@ -377,7 +447,7 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
 
   void _refreshRepositories() {
     ref.invalidate(repositoriesProvider);
-    _showMessage('Refreshing repositories…');
+    _showMessage('Refreshing backups…');
   }
 
   Future<void> _syncNow() async {
@@ -538,6 +608,8 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
   _syncPreferencesSubscription;
   ProviderSubscription<VaultGateState>? _vaultGateSubscription;
   ProviderSubscription<AsyncValue<User?>>? _authSubscription;
+  ProviderSubscription<AsyncValue<List<RepositoryConfig>>>?
+  _repositoriesSubscription;
   bool _servicesStarted = false;
   DateTime? _pausedAt;
   bool _syncInFlight = false;
@@ -547,6 +619,17 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _configureSyncListeners();
+    _repositoriesSubscription = ref.listenManual(repositoriesProvider, (
+      previous,
+      next,
+    ) {
+      final repositories = next.asData?.value;
+      if (repositories == null) return;
+      final hasRepos = repositories.isNotEmpty;
+      if (_hasRepos != hasRepos && mounted) {
+        setState(() => _hasRepos = hasRepos);
+      }
+    });
     _authSubscription = ref.listenManual(authControllerProvider, (
       previous,
       next,
@@ -587,6 +670,7 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
     _syncPreferencesSubscription?.close();
     _vaultGateSubscription?.close();
     _authSubscription?.close();
+    _repositoriesSubscription?.close();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -876,7 +960,7 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
               child: ErrorView(
                 title: "Syncter couldn't open",
                 message:
-                    'Something went wrong while loading your repositories. '
+                    'Something went wrong while loading your backups. '
                     'Your data has not been changed.',
                 error: _startupError,
                 onRetry: _retryStartup,
@@ -902,7 +986,7 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
       return WelcomeScreen(onCompleted: _retryStartup);
     }
 
-    return const DashboardScreen();
+    return const ThreeTabShell();
   }
 }
 
@@ -951,7 +1035,7 @@ class _StartupLoadingView extends StatelessWidget {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Checking your repositories and settings.',
+                    'Checking your backups and settings.',
                     textAlign: TextAlign.center,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colorScheme.onSurface.withValues(alpha: 0.70),

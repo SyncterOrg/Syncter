@@ -43,7 +43,7 @@ void main() {
     // Restic has to initialise the repository on disk.
     await _waitFor(
       tester,
-      find.text('Repositories'),
+      find.text('Backups'),
       timeout: const Duration(minutes: 3),
     );
 

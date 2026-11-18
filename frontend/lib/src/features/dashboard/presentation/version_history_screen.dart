@@ -59,7 +59,7 @@ class VersionHistoryScreen extends StatelessWidget {
             child: versions.isEmpty
                 ? const QuietEmptyState(
                     title: 'No versions',
-                    body: 'This backup target has no versions yet.',
+                    body: 'This backup has no versions yet.',
                   )
                 : ListView.builder(
                     padding: const EdgeInsets.only(bottom: 32),
@@ -187,7 +187,7 @@ class _VersionRow extends StatelessWidget {
               ),
               if (onDiff != null) ...[
                 const SizedBox(width: 12),
-                QuietLink(label: 'Diff', onTap: onDiff),
+                QuietLink(label: 'Compare', onTap: onDiff),
               ],
               const SizedBox(width: 8),
               QuietGlyph('chevron-right', size: 15, color: context.quietFaint),

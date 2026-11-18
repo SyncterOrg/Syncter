@@ -368,7 +368,7 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
             ),
             const SizedBox(height: 16),
             _QuietToggleRow(
-              title: 'Auto-prune after backup',
+              title: 'Clean up old versions after backup',
               value: _retention.autoPrune,
               onChanged: (value) => setState(
                 () => _retention = RetentionPolicy(

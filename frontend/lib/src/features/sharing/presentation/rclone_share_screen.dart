@@ -91,7 +91,7 @@ class _RcloneShareScreenState extends ConsumerState<RcloneShareScreen> {
       final session = await ref
           .read(selectedRepositorySessionFacadeProvider)
           .connectSelectedRepository(
-            missingRepositoryMessage: 'Select a repository first.',
+            missingRepositoryMessage: 'Choose a backup first.',
           );
       await session.ffiRepository.registerRemote(connection.id, config);
       final bytes = await _file!.readAsBytes();

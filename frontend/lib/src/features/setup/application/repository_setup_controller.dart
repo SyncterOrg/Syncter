@@ -273,10 +273,10 @@ class RepositorySetupController extends _$RepositorySetupController {
       password: password,
       rcloneConfig: config,
       connectedExistingRepository: connectedExistingRepository,
-      doneTitle: 'Cloud repository ready',
+      doneTitle: 'Backup ready',
       doneDetail: connectedExistingRepository
-          ? 'The existing repository was connected and is ready to use.'
-          : 'The connection succeeded and the repository is available to use.',
+          ? 'The existing backup was connected and is ready to use.'
+          : 'The connection succeeded and the backup is available to use.',
     );
 
     _mirrorToServer(
@@ -314,8 +314,8 @@ class RepositorySetupController extends _$RepositorySetupController {
 
     _setProgress(
       RepoSetupStep.initializingRepository,
-      title: 'Creating encrypted repository',
-      detail: 'Initializing the restic repository on the cloud destination.',
+      title: 'Creating encrypted backup',
+      detail: 'Preparing the encrypted backup in cloud storage.',
     );
 
     final connectedExistingRepository = await _initializeOrConnectRepository(
@@ -331,10 +331,10 @@ class RepositorySetupController extends _$RepositorySetupController {
       password: password,
       rcloneConfig: rcloneConfig,
       connectedExistingRepository: connectedExistingRepository,
-      doneTitle: 'Repository ready',
+      doneTitle: 'Backup ready',
       doneDetail: connectedExistingRepository
-          ? 'The existing repository was connected and is ready to use.'
-          : 'The connection succeeded and the repository is available to use.',
+          ? 'The existing backup was connected and is ready to use.'
+          : 'The connection succeeded and the backup is available to use.',
     );
 
     _mirrorToServer(
@@ -383,11 +383,11 @@ class RepositorySetupController extends _$RepositorySetupController {
     _setProgress(
       RepoSetupStep.savingRepository,
       title: connectedExistingRepository
-          ? 'Saving existing repository'
-          : 'Saving repository settings',
+          ? 'Saving existing backup'
+          : 'Saving backup settings',
       detail: connectedExistingRepository
-          ? 'The existing repository was verified and is being stored locally.'
-          : 'Storing the repository configuration locally.',
+          ? 'The existing backup was verified and is being stored locally.'
+          : 'Storing the backup configuration locally.',
     );
 
     final repoConfig = RepositoryConfig(
@@ -473,9 +473,7 @@ class RepositorySetupController extends _$RepositorySetupController {
   bool _isExistingRepositoryError(Object error) {
     return error is FfiException &&
         error.code == 'INIT_ERROR' &&
-        error.message.toLowerCase().contains(
-          'repository already contains keys',
-        );
+        error.message.toLowerCase().contains('backup already contains keys');
   }
 
   String _describeError(Object error) {

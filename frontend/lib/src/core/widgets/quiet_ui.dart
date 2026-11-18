@@ -157,11 +157,9 @@ class QuietHeader extends StatelessWidget {
         if (onBack != null || actions.isNotEmpty) ...[
           Row(
             children: [
-              if (onBack != null)
-                QuietBackRow(onBack: onBack!)
-              else
-                const Spacer(),
               if (actions.isNotEmpty) ...actions,
+              const Spacer(),
+              if (onBack != null) QuietBackRow(onBack: onBack!),
             ],
           ),
           const SizedBox(height: 36),
@@ -193,14 +191,7 @@ class QuietBackRow extends StatelessWidget {
       borderRadius: BorderRadius.circular(8),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            QuietGlyph('arrow-left', size: 16, color: context.quietFaint),
-            const SizedBox(width: 8),
-            Text('Back', style: context.quietLabel.copyWith(fontSize: 13)),
-          ],
-        ),
+        child: QuietGlyph('arrow-left', size: 16, color: context.quietFaint),
       ),
     );
   }

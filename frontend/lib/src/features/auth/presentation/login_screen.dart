@@ -11,7 +11,7 @@ import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/app_test_keys.dart';
 import '../../../core/widgets/quiet_ui.dart';
-import '../../dashboard/presentation/dashboard_screen.dart';
+import '../../../core/widgets/three_tab_shell.dart';
 import '../application/auth_controller.dart';
 import '../data/auth_repository.dart';
 import '../data/sync_client_service.dart';
@@ -134,7 +134,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     if (_navigated || !mounted) return;
     _navigated = true;
     Navigator.of(context).pushReplacement(
-      MaterialPageRoute<void>(builder: (_) => const DashboardScreen()),
+      MaterialPageRoute<void>(builder: (_) => const ThreeTabShell()),
     );
   }
 
