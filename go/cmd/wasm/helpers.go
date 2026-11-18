@@ -10,94 +10,16 @@ import (
 	"sync"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/backend"
+	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
+	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
-type repoStatsResult struct {
-	TotalSize              uint64
-	TotalFileCount         uint64
-	TotalBlobCount         uint64
-	SnapshotsCount         int
-	TotalUncompressedSize  uint64
-	CompressionSpaceSaving float64
-	CompressionRatio       float64
-}
+type repoStatsResult = resticops.RepositoryStats
 
 func computeRepoStats(ctx context.Context, repo *client_adapter.Repository) (*repoStatsResult, error) {
-	repoStateMu.RLock()
-	backendRef := currentRcloneBackend
-	repoStateMu.RUnlock()
-
-	if backendRef == nil {
-		return nil, fmt.Errorf("no backend connected")
-	}
-
-	stats := &repoStatsResult{}
-	if err := backendRef.List(ctx, client_adapter.PackFile, func(fi client_adapter.FileInfo) error {
-		stats.TotalSize += uint64(fi.Size)
-		stats.TotalBlobCount++
-		return nil
-	}); err != nil {
-		return nil, fmt.Errorf("list pack files: %w", err)
-	}
-
-	snapshotIDs := make([]client_adapter.ID, 0, 32)
-	if err := backendRef.List(ctx, client_adapter.SnapshotFile, func(fi client_adapter.FileInfo) error {
-		id, err := client_adapter.ParseID(fi.Name)
-		if err == nil {
-			snapshotIDs = append(snapshotIDs, id)
-		}
-		return nil
-	}); err != nil {
-		return nil, fmt.Errorf("list snapshots: %w", err)
-	}
-	stats.SnapshotsCount = len(snapshotIDs)
-
-	type snapshotResult struct {
-		sn  *client_adapter.Snapshot
-		err error
-	}
-	results := make([]snapshotResult, len(snapshotIDs))
-	var wg sync.WaitGroup
-	sem := make(chan struct{}, 4)
-
-	for i, id := range snapshotIDs {
-		wg.Add(1)
-		go func(index int, snapshotID client_adapter.ID) {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-			sn, err := client_adapter.LoadSnapshot(ctx, repo, snapshotID)
-			results[index] = snapshotResult{sn: sn, err: err}
-		}(i, id)
-	}
-	wg.Wait()
-
-	var latestSnapshot *client_adapter.Snapshot
-	for _, result := range results {
-		if result.err != nil || result.sn == nil {
-			continue
-		}
-		if result.sn.Summary != nil {
-			stats.TotalUncompressedSize += result.sn.Summary.DataAdded
-		}
-		if latestSnapshot == nil || result.sn.Time.After(latestSnapshot.Time) {
-			latestSnapshot = result.sn
-		}
-	}
-
-	if latestSnapshot != nil && latestSnapshot.Summary != nil {
-		stats.TotalFileCount = uint64(latestSnapshot.Summary.TotalFilesProcessed)
-	}
-
-	if stats.TotalUncompressedSize > 0 && stats.TotalSize > 0 {
-		stats.CompressionRatio = float64(stats.TotalUncompressedSize) / float64(stats.TotalSize)
-		if stats.TotalUncompressedSize > stats.TotalSize {
-			stats.CompressionSpaceSaving = (1 - float64(stats.TotalSize)/float64(stats.TotalUncompressedSize)) * 100
-		}
-	}
-
-	return stats, nil
+	return resticops.Stats(ctx, repo)
 }
 
 func initRepo(ctx context.Context, pwd string) (*client_adapter.Repository, error) {
@@ -144,44 +66,10 @@ func initRepoWithOptions(ctx context.Context, pwd string, opts client_adapter.Op
 			return cachedRepoRef, nil
 		}
 
-		repo, err := client_adapter.NewRepository(backendRef, opts)
+		repo, err := openRepoOnBackend(ctx, backendRef, pwd, opts, keyHint)
 		if err != nil {
-			return nil, fmt.Errorf("failed to create repo: %w", err)
+			return nil, err
 		}
-
-		fastKeyOpened := false
-		if keyHint != "" {
-			searchKeyStartedAt := time.Now()
-			if err := repo.SearchKey(ctx, pwd, 1, keyHint); err == nil {
-				debugElapsed(searchKeyStartedAt, "wasm.initRepo.SearchKey", "hint=true")
-				fastKeyOpened = true
-			}
-		}
-
-		if !fastKeyOpened {
-			keyCount := 0
-			if err := backendRef.List(ctx, client_adapter.KeyFile, func(_ client_adapter.FileInfo) error {
-				keyCount++
-				return nil
-			}); err != nil {
-				return nil, fmt.Errorf("failed to inspect repository keys: %w", err)
-			}
-			if keyCount == 0 {
-				return nil, fmt.Errorf("%w: no key files found — run Setup → Create first", errRepositoryNotInitialized)
-			}
-
-			searchKeyStartedAt := time.Now()
-			if err := repo.SearchKey(ctx, pwd, 10, ""); err != nil {
-				return nil, fmt.Errorf("invalid password: %w", err)
-			}
-			debugElapsed(searchKeyStartedAt, "wasm.initRepo.SearchKey", "hint=false")
-		}
-
-		loadIndexStartedAt := time.Now()
-		if err := repo.LoadIndex(ctx, nil); err != nil {
-			return nil, fmt.Errorf("failed to load index: %w", err)
-		}
-		debugElapsed(loadIndexStartedAt, "wasm.initRepo.LoadIndex", "")
 
 		newKeyHint := client_adapter.RepositoryKeyID(repo).String()
 		repoStateMu.Lock()
@@ -200,6 +88,40 @@ func initRepoWithOptions(ctx context.Context, pwd string, opts client_adapter.Op
 
 	debugElapsed(startedAt, "wasm.initRepo", "cached=false compression=%q shared=%v", compressionKey, shared)
 	return value.(*client_adapter.Repository), nil
+}
+
+// openRepoOnBackend unlocks a repository on backendRef (trying keyHint first
+// to skip the key-listing loop) and loads its index. It never reads or writes
+// the shared repository cache.
+func openRepoOnBackend(ctx context.Context, backendRef *backend.RcloneBackend, pwd string, opts client_adapter.Options, keyHint string) (*client_adapter.Repository, error) {
+	startedAt := time.Now()
+	repo, err := resticops.OpenRepository(ctx, backendRef, pwd, resticops.OpenOptions{
+		Repository: opts,
+		KeyHint:    keyHint,
+		Logf:       debuglog.Printf,
+	})
+	debugElapsed(startedAt, "wasm.initRepo.open", "hint=%v err=%v", keyHint != "", err)
+	return repo, err
+}
+
+// initDetachedRepoWithCompression opens a private repository instance that is
+// never cached or shared. Use it before mutating Repository state that cannot
+// be undone, such as SetRepositoryDryRun: on the cached instance that would
+// turn every later backup on this connection into a silent no-op, and the dry
+// run's pending blobs would leak into the shared in-memory index.
+func initDetachedRepoWithCompression(ctx context.Context, pwd, compression string) (*client_adapter.Repository, error) {
+	mode, err := client_adapter.ParseCompressionMode(compression)
+	if err != nil {
+		return nil, err
+	}
+	repoStateMu.RLock()
+	backendRef := currentRcloneBackend
+	keyHint := cachedKeyHint
+	repoStateMu.RUnlock()
+	if backendRef == nil {
+		return nil, fmt.Errorf("no backend connected")
+	}
+	return openRepoOnBackend(ctx, backendRef, pwd, client_adapter.Options{Compression: mode}, keyHint)
 }
 
 func snapshotSummaryData(snapshotID string, sn *client_adapter.Snapshot) map[string]interface{} {
@@ -396,48 +318,11 @@ func loadTreeAtPath(ctx context.Context, repo *client_adapter.Repository, snapsh
 	return current, nil
 }
 
-type snapshotBrowserEntry struct {
-	Name         string `json:"name"`
-	Type         string `json:"type"`
-	Size         uint64 `json:"size"`
-	Mtime        string `json:"mtime"`
-	ParentTreeID string `json:"_parent_tree_id,omitempty"`
-	SubtreeID    string `json:"_subtree_id,omitempty"`
-}
-
-type snapshotBrowserDirectoryData struct {
-	TreeID  string                 `json:"tree_id"`
-	Entries []snapshotBrowserEntry `json:"entries"`
-}
+type snapshotBrowserEntry = resticops.BrowserEntry
+type snapshotBrowserDirectoryData = resticops.BrowserDirectory
 
 func directoryDataForTree(treeID client_adapter.ID, tree *client_adapter.Tree) snapshotBrowserDirectoryData {
-	data := snapshotBrowserDirectoryData{TreeID: treeID.String(), Entries: []snapshotBrowserEntry{}}
-	if tree == nil || len(tree.Nodes) == 0 {
-		return data
-	}
-
-	parentTreeID := treeID.String()
-	entries := make([]snapshotBrowserEntry, 0, len(tree.Nodes))
-	for _, node := range tree.Nodes {
-		entryType := "file"
-		if node.Type == "dir" {
-			entryType = "dir"
-		}
-
-		entry := snapshotBrowserEntry{
-			Name:         node.Name,
-			Type:         entryType,
-			Size:         node.Size,
-			Mtime:        node.ModTime.Format(time.RFC3339),
-			ParentTreeID: parentTreeID,
-		}
-		if node.Type == "dir" && node.Subtree != nil {
-			entry.SubtreeID = node.Subtree.String()
-		}
-		entries = append(entries, entry)
-	}
-	data.Entries = entries
-	return data
+	return resticops.DirectoryForTree(treeID, tree)
 }
 
 func splitPath(p string) []string {

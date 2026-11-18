@@ -5,6 +5,8 @@ import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
+import 'package:flutter/foundation.dart' show kDebugMode;
+
 import '../platform/browser_upload_registry.dart';
 
 @JS('globalThis')
@@ -151,6 +153,33 @@ class FFIBridge {
     bool sparse = false,
   }) async {
     return _unsupported('advanced restores');
+  }
+
+  /// Browser builds have no disk for restic's cache; only logging applies.
+  static Future<void> configure() async {
+    await _invoke('configure', {'debugLogging': kDebugMode});
+  }
+
+  static Future<Map<String, dynamic>> repositoryLayout() {
+    return _invoke('repositoryLayout');
+  }
+
+  static Future<Map<String, dynamic>> upgradeRepositoryLayout({
+    required String password,
+  }) {
+    return _invoke('upgradeRepositoryLayout', {
+      'password': password,
+      'confirm': true,
+    });
+  }
+
+  /// The Wasm upgrade runs to completion inside one call; there is no
+  /// separate progress to poll.
+  static Future<Map<String, dynamic>> upgradeRepositoryLayoutProgress() async {
+    return {
+      'success': true,
+      'data': {'active': false, 'total': 0, 'moved': 0},
+    };
   }
 
   static Future<Map<String, dynamic>> check(String password) {

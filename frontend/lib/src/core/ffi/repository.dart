@@ -702,6 +702,23 @@ class FFIRepository {
         .repairIndex(password, readAllPacks: readAllPacks, confirm: confirm);
   }
 
+  /// `{layout: standard|legacy, upgrade_available: bool}`.
+  Future<Map<String, dynamic>> repositoryLayout() {
+    return _requireConnectedTransport('repositoryLayout').repositoryLayout();
+  }
+
+  /// Moves a legacy Syncter repository to the standard restic layout, so the
+  /// restic CLI can open it. Older Syncter versions cannot open it afterwards.
+  Future<Map<String, dynamic>> upgradeRepositoryLayout(String password) {
+    return _requireConnectedTransport('upgradeRepositoryLayout')
+        .upgradeRepositoryLayout(password);
+  }
+
+  Future<Map<String, dynamic>> upgradeRepositoryLayoutProgress() {
+    return _requireConnectedTransport('upgradeRepositoryLayoutProgress')
+        .upgradeRepositoryLayoutProgress();
+  }
+
   Future<int> unlockRepository(
     String password, {
     bool removeAll = false,

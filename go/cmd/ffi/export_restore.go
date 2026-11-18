@@ -7,11 +7,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
@@ -97,13 +97,13 @@ func runRestore(req restoreRequest) *C.char {
 		return encodeResponse(false, nil, err.Error(), restoreValidationCode(err))
 	}
 
-	fmt.Fprintf(os.Stderr, "[DEBUG RcloneRestore] snapshotID=%q dest=%q pwd_len=%d has_backend=%v\n", sID, dst, len(pwd), currentRcloneBackend != nil)
+	debuglog.Printf("[DEBUG RcloneRestore] snapshotID=%q dest=%q pwd_len=%d has_backend=%v", sID, dst, len(pwd), currentRcloneBackend != nil)
 
 	repo, err := initRepo(ctx, pwd)
 	if err != nil {
 		return encodeResticError(err, err.Error(), "REPO_ERROR")
 	}
-	fmt.Fprintf(os.Stderr, "[DEBUG RcloneRestore] initRepo OK\n")
+	debuglog.Printf("[DEBUG RcloneRestore] initRepo OK")
 
 	id, err := client_adapter.ParseID(sID)
 	if err != nil {
@@ -141,14 +141,14 @@ func runRestore(req restoreRequest) *C.char {
 	resetExtractProgress()
 	res := client_adapter.NewRestorer(repo, sn, opts)
 
-	fmt.Fprintf(os.Stderr, "[DEBUG RcloneRestore] starting RestoreTo dest=%q overwrite=%s dry_run=%v delete=%v\n", dst, overwrite, req.DryRun, req.Delete)
+	debuglog.Printf("[DEBUG RcloneRestore] starting RestoreTo dest=%q overwrite=%s dry_run=%v delete=%v", dst, overwrite, req.DryRun, req.Delete)
 	if _, err := res.RestoreTo(ctx, dst); err != nil {
 		extractProgressMu.Lock()
 		extractProgressState.Active = false
 		extractProgressMu.Unlock()
 		return encodeResticError(err, fmt.Sprintf("restore failed: %v", err), "RESTORE_ERROR")
 	}
-	fmt.Fprintf(os.Stderr, "[DEBUG RcloneRestore] RestoreTo OK: dest=%q\n", dst)
+	debuglog.Printf("[DEBUG RcloneRestore] RestoreTo OK: dest=%q", dst)
 
 	return encodeResponse(true, map[string]interface{}{
 		"status":      "restored",

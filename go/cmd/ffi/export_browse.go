@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
@@ -92,7 +93,7 @@ func RcloneExtractFile(snapshotID *C.char, filePath *C.char, password *C.char) *
 
 	// Fast path: return previously extracted file if it still exists on disk.
 	if cached, ok := lookupExtractedFile(sID, fPath); ok {
-		fmt.Fprintf(os.Stderr, "[DEBUG RcloneExtractFile] cache hit: %s\n", cached)
+		debuglog.Printf("[DEBUG RcloneExtractFile] cache hit: %s", cached)
 		return encodeResponse(true, map[string]string{"local_path": cached}, "", "")
 	}
 
@@ -115,7 +116,7 @@ func RcloneExtractFile(snapshotID *C.char, filePath *C.char, password *C.char) *
 		return encodeResponse(false, nil, err.Error(), code)
 	}
 
-	fmt.Fprintf(os.Stderr, "[DEBUG RcloneExtractFile] OK: blobs=%d path=%s\n", result.blobCount, result.path)
+	debuglog.Printf("[DEBUG RcloneExtractFile] OK: blobs=%d path=%s", result.blobCount, result.path)
 	return encodeResponse(true, map[string]string{"local_path": result.path}, "", "")
 }
 
@@ -159,7 +160,7 @@ func RcloneExtractFileWithProgress(inputJSON *C.char) *C.char {
 	if parentTreeIDText := strings.TrimSpace(req.ParentTreeID); parentTreeIDText != "" {
 		parentTreeID, parseErr := client_adapter.ParseID(parentTreeIDText)
 		if parseErr != nil {
-			fmt.Fprintf(os.Stderr, "[DEBUG RcloneExtractFileWithProgress] ignore invalid parent_tree_id=%q err=%v\n", parentTreeIDText, parseErr)
+			debuglog.Printf("[DEBUG RcloneExtractFileWithProgress] ignore invalid parent_tree_id=%q err=%v", parentTreeIDText, parseErr)
 		} else {
 			result, code, hintErr := extractSingleFileToTempFromParentTree(
 				ctx,
@@ -182,7 +183,7 @@ func RcloneExtractFileWithProgress(inputJSON *C.char) *C.char {
 				return encodeResponse(false, nil, hintErr.Error(), code)
 			}
 
-			fmt.Fprintf(os.Stderr, "[DEBUG RcloneExtractFileWithProgress] parent tree hint fallback file=%q code=%s err=%v\n", fPath, code, hintErr)
+			debuglog.Printf("[DEBUG RcloneExtractFileWithProgress] parent tree hint fallback file=%q code=%s err=%v", fPath, code, hintErr)
 		}
 	}
 

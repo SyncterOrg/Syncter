@@ -343,8 +343,31 @@ class BackupQueueController extends Notifier<BackupQueueState> {
         // store empty directories and reuse immutable tree payloads across
         // snapshots instead of rewriting per-path JSON blobs everywhere.
         // Only metadata is stored — no file content.
+        // Native builds pre-encode the tree in the backup isolate
+        // (tree_by_path_json); web and embedded transports return the
+        // decoded map.
+        final encodedTreeByPath = data['tree_by_path_json'];
         final rawTreeByPath = data['tree_by_path'];
-        if (rawTreeByPath is Map) {
+        if (encodedTreeByPath is Map && encodedTreeByPath.isNotEmpty) {
+          postSteps.add((
+            label: 'Caching version file list',
+            action: () async {
+              final entriesByPath = <String, StoredDirectoryEntries>{
+                for (final entry in encodedTreeByPath.entries)
+                  if (entry.key is String && entry.value is List)
+                    entry.key as String: StoredDirectoryEntries(
+                      treeId: (entry.value as List)[0] as String,
+                      entriesJson: (entry.value as List)[1] as String,
+                    ),
+              };
+              await store.writeDirectoryEntriesBatch(
+                repoConfig.id,
+                snapshotId,
+                entriesByPath,
+              );
+            },
+          ));
+        } else if (rawTreeByPath is Map) {
           postSteps.add((
             label: 'Caching version file list',
             action: () async {

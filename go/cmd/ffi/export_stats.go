@@ -7,9 +7,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
 	"github.com/SyncterOrg/Syncter/go/internal/rclone"
 )
 
@@ -73,8 +73,7 @@ func RcloneUpdateOptimizationSettings(inputJSON *C.char) *C.char {
 	browseCacheMemoryCapMB := settings.BrowseCacheMemoryCapMB
 	rclone.SetBrowseCacheMemoryCap(browseCacheMemoryCapMB)
 
-	fmt.Fprintf(
-		os.Stderr,
+	debuglog.Printf(
 		"[DEBUG UpdateOptimizationSettings] listingMemory=%dMB\n",
 		browseCacheMemoryCapMB,
 	)

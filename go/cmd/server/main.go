@@ -165,7 +165,14 @@ func main() {
 		oauthSessions: make(map[string]oauthPendingSession),
 	}
 
-	if server.jwtSecret == "" {
+	if strings.TrimSpace(server.jwtSecret) == "" {
+		// A built-in default would let anyone forge session tokens and would
+		// also become the data encryption key (see initDataEncryptionKey).
+		// Local development can opt in explicitly.
+		if os.Getenv("SYNCTER_INSECURE_DEV_DEFAULTS") != "1" {
+			log.Fatalf("JWT_SECRET is required (generate one with `openssl rand -base64 32`); set SYNCTER_INSECURE_DEV_DEFAULTS=1 only for local development")
+		}
+		log.Printf("WARNING: JWT_SECRET is unset; using an insecure development default (SYNCTER_INSECURE_DEV_DEFAULTS=1)")
 		server.jwtSecret = "your-secret-key-change-in-production"
 	}
 	server.initDataEncryptionKey(os.Getenv("DATA_ENCRYPTION_KEY"))
@@ -226,7 +233,17 @@ func main() {
 	}
 
 	log.Printf("🚀 Sync server starting on port %s", port)
-	if err := http.ListenAndServe(":"+port, server.apiCORSMiddleware(mux)); err != nil {
+	httpServer := &http.Server{
+		Addr:    ":" + port,
+		Handler: server.apiCORSMiddleware(mux),
+		// Bound how long a client may take to send headers and how long idle
+		// keep-alive connections stay open, so slow or stalled clients cannot
+		// exhaust connections. Read/write timeouts are left unset because some
+		// endpoints stream large bodies.
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+	}
+	if err := httpServer.ListenAndServe(); err != nil {
 		log.Fatalf("Server error: %v", err)
 	}
 }
@@ -259,8 +276,26 @@ func (s *SyncServer) apiCORSMiddleware(next http.Handler) http.Handler {
 			return
 		}
 
+		// Cap request bodies so a client cannot make a handler buffer
+		// unbounded JSON in memory. Share uploads stream to disk under their
+		// own (much larger) limit; vault and recovery handlers set stricter
+		// limits themselves.
+		if r.Body != nil && r.Body != http.NoBody && !isShareContentUpload(r) {
+			r.Body = http.MaxBytesReader(w, r.Body, maxAPIRequestBodyBytes)
+		}
+
 		next.ServeHTTP(w, r)
 	})
+}
+
+// maxAPIRequestBodyBytes bounds JSON request bodies. It comfortably fits the
+// largest legitimate payloads (restore selections, synced settings).
+const maxAPIRequestBodyBytes = 8 << 20
+
+func isShareContentUpload(r *http.Request) bool {
+	return r.Method == http.MethodPut &&
+		strings.HasPrefix(r.URL.Path, "/api/v1/shares/") &&
+		strings.HasSuffix(r.URL.Path, "/content")
 }
 
 func (s *SyncServer) optionalAuth(next http.HandlerFunc) http.HandlerFunc {

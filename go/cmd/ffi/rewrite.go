@@ -9,21 +9,19 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
 //export RcloneRewriteSnapshot
 func RcloneRewriteSnapshot(inputJSON *C.char) *C.char {
 	startedAt := time.Now()
-	raw := C.GoString(inputJSON)
-	ctx := context.Background()
-
 	var req struct {
 		SnapshotID   string   `json:"snapshot_id"`
 		ExcludePaths []string `json:"exclude_paths"`
 		Password     string   `json:"password"`
 	}
-	if err := json.Unmarshal([]byte(raw), &req); err != nil {
+	if err := json.Unmarshal([]byte(C.GoString(inputJSON)), &req); err != nil {
 		return encodeResponse(false, nil, fmt.Sprintf("invalid input: %v", err), "INVALID_INPUT")
 	}
 	if req.SnapshotID == "" {
@@ -33,35 +31,29 @@ func RcloneRewriteSnapshot(inputJSON *C.char) *C.char {
 		return encodeResponse(false, nil, "exclude_paths is required", "INVALID_INPUT")
 	}
 
+	ctx := context.Background()
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {
 		return encodeResticError(err, err.Error(), "REPO_ERROR")
 	}
+	beginResticOperation()
+	defer endResticOperation()
 
-	id, err := client_adapter.ParseID(req.SnapshotID)
+	result, err := resticops.Rewrite(ctx, repo, req.SnapshotID, req.ExcludePaths,
+		func(ctx context.Context, id client_adapter.ID) (*client_adapter.Snapshot, error) {
+			return getOrLoadSnapshot(ctx, repo, id.String(), id)
+		})
 	if err != nil {
-		return encodeResponse(false, nil, fmt.Sprintf("invalid snapshot_id: %v", err), "INVALID_ID")
+		return encodeResticError(err, err.Error(), resticops.Code(err, "REWRITE_ERROR"))
 	}
-
-	sn, err := getOrLoadSnapshot(ctx, repo, req.SnapshotID, id)
-	if err != nil {
-		return encodeResponse(false, nil, fmt.Sprintf("load snapshot: %v", err), "LOAD_ERROR")
-	}
-
-	newID, size, err := client_adapter.RewriteSnapshot(ctx, repo, sn, req.ExcludePaths)
-	if err != nil {
-		return encodeResponse(false, nil, fmt.Sprintf("rewrite failed: %v", err), "REWRITE_ERROR")
-	}
-
-	debugElapsed(startedAt, "RcloneRewriteSnapshot", "old=%s new=%s excluded=%d fileCount=%d fileSize=%d",
-		req.SnapshotID[:8], newID.String()[:8], len(req.ExcludePaths), size.FileCount, size.FileSize)
-
+	debugElapsed(startedAt, "RcloneRewriteSnapshot", "new=%s excluded=%d fileCount=%d fileSize=%d",
+		result.NewSnapshotID, len(req.ExcludePaths), result.FileCount, result.FileSize)
 	return encodeResponse(true, map[string]interface{}{
-		"new_snapshot_id": newID.String(),
-		"excluded_paths":  req.ExcludePaths,
+		"new_snapshot_id": result.NewSnapshotID,
+		"excluded_paths":  result.ExcludedPaths,
 		"snapshot_size": map[string]interface{}{
-			"file_count": size.FileCount,
-			"file_size":  size.FileSize,
+			"file_count": result.FileCount,
+			"file_size":  result.FileSize,
 		},
 	}, "", "")
 }

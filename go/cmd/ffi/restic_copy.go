@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/backend"
+	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
+	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
@@ -92,16 +94,15 @@ func openCopyRepository(ctx context.Context, remote, path, password string) (*cl
 	if err != nil {
 		return nil, fmt.Errorf("open backend: %w", err)
 	}
-	repo, err := client_adapter.NewRepository(be, client_adapter.Options{})
+	repo, err := client_adapter.NewRepository(be.ForRepository(), client_adapter.Options{})
 	if err != nil {
 		return nil, fmt.Errorf("open repository: %w", err)
 	}
 	if err := repo.SearchKey(ctx, password, 10, ""); err != nil {
 		return nil, fmt.Errorf("unlock repository: %w", err)
 	}
-	if err := repo.LoadIndex(ctx, nil); err != nil {
-		return nil, fmt.Errorf("load repository index: %w", err)
-	}
+	resticops.UseCache(repo, be, debuglog.Printf)
+	// The index is loaded by the caller once the repository is locked.
 	return repo, nil
 }
 
@@ -139,32 +140,37 @@ func runResticCopy(req *resticCopyRequest) (*resticCopyResponse, error) {
 		return nil, fmt.Errorf("destination: %w", err)
 	}
 
+	// Like `restic copy`, both repositories take non-exclusive locks: that
+	// keeps prune/forget from removing data underneath the copy while still
+	// allowing backups to either repository. Locks are taken in a stable
+	// order, and each lock context derives from the previous one, so losing
+	// either lock cancels the copy.
 	type copyLock struct {
-		name      string
-		repo      *client_adapter.Repository
-		exclusive bool
+		name string
+		repo *client_adapter.Repository
 	}
 	locks := []copyLock{
 		{name: copyLockName(req.SourceRemote, req.SourcePath), repo: src},
-		{name: copyLockName(req.DestinationRemote, req.DestinationPath), repo: dst, exclusive: true},
+		{name: copyLockName(req.DestinationRemote, req.DestinationPath), repo: dst},
 	}
 	sort.Slice(locks, func(i, j int) bool { return locks[i].name < locks[j].name })
 	for _, lock := range locks {
-		var unlock func()
-		var lockCtx context.Context
-		var err error
-		if lock.exclusive {
-			unlock, lockCtx, err = client_adapter.NewExclusiveLock(ctx, lock.repo, time.Second, nil)
-		} else {
-			unlock, lockCtx, err = client_adapter.NewSharedLock(ctx, lock.repo, time.Second, nil)
-		}
+		unlock, lockCtx, err := client_adapter.NewSharedLock(ctx, lock.repo, time.Second, nil)
 		if err != nil {
 			return nil, fmt.Errorf("lock repository %s: %w", lock.name, err)
 		}
 		defer unlock()
-		if lock.exclusive {
-			ctx = lockCtx
-		}
+		ctx = lockCtx
+	}
+
+	// Load the indexes only now: the copy skips blobs the destination index
+	// already lists, so an index read before locking could still list blobs
+	// that a prune removed in the meantime.
+	if err := src.LoadIndex(ctx, nil); err != nil {
+		return nil, fmt.Errorf("source: load repository index: %w", err)
+	}
+	if err := dst.LoadIndex(ctx, nil); err != nil {
+		return nil, fmt.Errorf("destination: load repository index: %w", err)
 	}
 
 	existing := make(map[string]bool)

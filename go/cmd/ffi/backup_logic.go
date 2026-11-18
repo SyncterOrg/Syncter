@@ -9,9 +9,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
+	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
@@ -21,7 +22,7 @@ func scanBackupSources(targets []string, selectByName client_adapter.SelectByNam
 	scanner.SelectByName = selectByName
 	scanner.Select = selectByInfo
 	scanner.Error = func(item string, err error) error {
-		fmt.Fprintf(os.Stderr, "[DEBUG RcloneBackup] scan warning: path=%q err=%v\n", item, err)
+		debuglog.Printf("[DEBUG RcloneBackup] scan warning: path=%q err=%v", item, err)
 		return nil
 	}
 
@@ -33,7 +34,7 @@ func scanBackupSources(targets []string, selectByName client_adapter.SelectByNam
 	}
 
 	if err := scanner.Scan(context.Background(), targets); err != nil {
-		fmt.Fprintf(os.Stderr, "[DEBUG RcloneBackup] scan ERROR: %v\n", err)
+		debuglog.Printf("[DEBUG RcloneBackup] scan ERROR: %v", err)
 	}
 
 	return totalFiles, totalBytes
@@ -69,145 +70,6 @@ func normalizePaths(values []string) ([]string, error) {
 	return out, nil
 }
 
-func combineSelectByNames(selectors []client_adapter.SelectByNameFunc) client_adapter.SelectByNameFunc {
-	return func(item string) bool {
-		for _, selector := range selectors {
-			if selector == nil {
-				continue
-			}
-			if !selector(item) {
-				return false
-			}
-		}
-		return true
-	}
-}
-
-func makeExcludePathRejector(paths []string) client_adapter.RejectByNameFunc {
-	normalized := make([]string, 0, len(paths))
-	for _, path := range paths {
-		normalized = append(normalized, filepath.Clean(path))
-	}
-
-	return func(item string) bool {
-		candidate := filepath.Clean(item)
-		for _, excluded := range normalized {
-			if candidate == excluded {
-				return true
-			}
-			if strings.HasPrefix(candidate, excluded+string(os.PathSeparator)) {
-				return true
-			}
-		}
-		return false
-	}
-}
-
-func buildSnapshotExcludes(req backupRequest, excludePaths []string) []string {
-	excludes := trimUniqueStrings(req.ExcludePatterns)
-
-	for _, path := range excludePaths {
-		excludes = append(excludes, "path:"+path)
-	}
-
-	for _, spec := range trimUniqueStrings(req.ExcludeIfPresent) {
-		excludes = append(excludes, "exclude-if-present:"+spec)
-	}
-
-	if req.OneFileSystem {
-		excludes = append(excludes, "one-file-system")
-	}
-
-	if value := strings.TrimSpace(req.ExcludeLargerThan); value != "" {
-		excludes = append(excludes, "exclude-larger-than:"+value)
-	}
-
-	if req.CaseInsensitiveMatch && len(req.ExcludePatterns) > 0 {
-		excludes = append(excludes, "exclude-patterns-case-insensitive")
-	}
-
-	return trimUniqueStrings(excludes)
-}
-
-func buildBackupFilters(req backupRequest, targets []string) (client_adapter.SelectByNameFunc, client_adapter.SelectFunc, []string, []string, error) {
-	selectByNameParts := make([]client_adapter.SelectByNameFunc, 0, 2)
-	rejectByNameFuncs := make([]client_adapter.RejectByNameFunc, 0)
-	rejectFuncs := make([]client_adapter.RejectFunc, 0)
-	warnings := make([]string, 0)
-
-	warnf := func(msg string, args ...interface{}) {
-		warning := fmt.Sprintf(msg, args...)
-		warnings = append(warnings, warning)
-		fmt.Fprintf(os.Stderr, "[DEBUG RcloneBackup] filter warning: %s\n", warning)
-	}
-
-	includePatterns := trimUniqueStrings(req.IncludePatterns)
-	if len(includePatterns) > 0 {
-		includeFuncs := make([]client_adapter.IncludeByNameFunc, 0, 1)
-		if req.CaseInsensitiveMatch {
-			includeFuncs = append(includeFuncs, client_adapter.IncludeByInsensitivePattern(includePatterns, warnf))
-		} else {
-			includeFuncs = append(includeFuncs, client_adapter.IncludeByPattern(includePatterns, warnf))
-		}
-		selectByNameParts = append(selectByNameParts, client_adapter.CombineIncludeByNames(includeFuncs))
-	}
-
-	excludePatterns := trimUniqueStrings(req.ExcludePatterns)
-	if len(excludePatterns) > 0 {
-		if req.CaseInsensitiveMatch {
-			rejectByNameFuncs = append(rejectByNameFuncs, client_adapter.RejectByInsensitivePattern(excludePatterns, warnf))
-		} else {
-			rejectByNameFuncs = append(rejectByNameFuncs, client_adapter.RejectByPattern(excludePatterns, warnf))
-		}
-	}
-
-	excludePaths, err := normalizePaths(req.ExcludePaths)
-	if err != nil {
-		return nil, nil, warnings, nil, err
-	}
-	if len(excludePaths) > 0 {
-		rejectByNameFuncs = append(rejectByNameFuncs, makeExcludePathRejector(excludePaths))
-	}
-
-	if len(rejectByNameFuncs) > 0 {
-		selectByNameParts = append(selectByNameParts, client_adapter.CombineRejectByNames(rejectByNameFuncs))
-	}
-
-	localFS := client_adapter.NewLocalFS()
-	if req.OneFileSystem {
-		rejectByDevice, err := client_adapter.RejectByDevice(targets, localFS)
-		if err != nil {
-			return nil, nil, warnings, nil, err
-		}
-		rejectFuncs = append(rejectFuncs, rejectByDevice)
-	}
-
-	if strings.TrimSpace(req.ExcludeLargerThan) != "" {
-		maxSize, err := client_adapter.ParseBytes(strings.TrimSpace(req.ExcludeLargerThan))
-		if err != nil {
-			return nil, nil, warnings, nil, err
-		}
-		rejectBySize, err := client_adapter.RejectBySize(maxSize)
-		if err != nil {
-			return nil, nil, warnings, nil, err
-		}
-		rejectFuncs = append(rejectFuncs, rejectBySize)
-	}
-
-	for _, spec := range trimUniqueStrings(req.ExcludeIfPresent) {
-		rejectIfPresent, err := client_adapter.RejectIfPresent(spec, warnf)
-		if err != nil {
-			return nil, nil, warnings, nil, err
-		}
-		rejectFuncs = append(rejectFuncs, rejectIfPresent)
-	}
-
-	selectByName := combineSelectByNames(selectByNameParts)
-	selectByInfo := client_adapter.CombineRejects(rejectFuncs)
-	snapshotExcludes := buildSnapshotExcludes(req, excludePaths)
-	return selectByName, selectByInfo, warnings, snapshotExcludes, nil
-}
-
 func runBackup(req backupRequest) *C.char {
 	ctx := context.Background()
 	beginBackupProgress("starting")
@@ -236,20 +98,37 @@ func runBackup(req backupRequest) *C.char {
 			}
 			return encodeResponse(false, nil, fmt.Sprintf("cannot access source path %s: %v", target, statErr), "INVALID_PATH")
 		}
-		fmt.Fprintf(os.Stderr, "[DEBUG RcloneBackup] source stat OK: path=%q isDir=%v size=%d\n", target, fi.IsDir(), fi.Size())
+		debuglog.Printf("[DEBUG RcloneBackup] source stat OK: path=%q isDir=%v size=%d", target, fi.IsDir(), fi.Size())
 	}
 
-	repo, err := initRepoWithCompression(ctx, req.Password, req.Compression)
+	var repo *client_adapter.Repository
+	if req.DryRun {
+		// SetRepositoryDryRun is irreversible, so never apply it to the
+		// cached repository shared with later (real) backups.
+		repo, err = initDetachedRepoWithCompression(ctx, req.Password, req.Compression)
+		if err == nil {
+			client_adapter.SetRepositoryDryRun(repo)
+		}
+	} else {
+		repo, err = initRepoWithCompression(ctx, req.Password, req.Compression)
+	}
 	if err != nil {
 		finishBackupProgress("failed", nil)
 		return encodeResticError(err, err.Error(), "REPO_ERROR")
 	}
-
-	if req.DryRun {
-		client_adapter.SetRepositoryDryRun(repo)
+	if !req.DryRun {
+		unlock, lockedCtx, err := client_adapter.LockRepository(ctx, repo, false)
+		if err != nil {
+			finishBackupProgress("failed", nil)
+			return encodeResticError(err, fmt.Sprintf("failed to lock repository: %v", err), "REPO_LOCK_ERROR")
+		}
+		defer unlock()
+		ctx = lockedCtx
 	}
 
-	selectByName, selectByInfo, filterWarnings, snapshotExcludes, err := buildBackupFilters(req, targets)
+	backupWarnings := &resticops.Warnings{}
+	filters, err := resticops.BuildBackupFilters(backupFilterRequest(req), targets, resticops.BackupFilterEnv{Warnings: backupWarnings})
+	selectByName, selectByInfo, snapshotExcludes := filters.SelectByName, filters.Select, filters.SnapshotExcludes
 	if err != nil {
 		finishBackupProgress("failed", nil)
 		return encodeResponse(false, nil, fmt.Sprintf("invalid backup filters: %v", err), "INVALID_FILTERS")
@@ -280,19 +159,13 @@ func runBackup(req backupRequest) *C.char {
 	arch.SelectByName = selectByName
 	arch.Select = selectByInfo
 
-	var (
-		warningMu      sync.Mutex
-		backupWarnings = append([]string(nil), filterWarnings...)
-	)
 	arch.Error = func(file string, err error) error {
 		warning := err.Error()
 		if file != "" {
 			warning = fmt.Sprintf("%s: %v", file, err)
 		}
-		fmt.Fprintf(os.Stderr, "[DEBUG RcloneBackup] archiver warning: %s\n", warning)
-		warningMu.Lock()
-		backupWarnings = append(backupWarnings, warning)
-		warningMu.Unlock()
+		debuglog.Printf("[DEBUG RcloneBackup] archiver warning: %s", warning)
+		backupWarnings.Add(warning)
 		return nil
 	}
 	arch.CompleteItem = func(item string, action client_adapter.ItemAction, s client_adapter.ItemStats, d time.Duration) {
@@ -333,8 +206,7 @@ func runBackup(req backupRequest) *C.char {
 				return
 			case <-ticker.C:
 				progress := snapshotBackupProgress()
-				fmt.Fprintf(
-					os.Stderr,
+				debuglog.Printf(
 					"[DEBUG RcloneBackup] still running: elapsed=%ds phase=%q files=%d/%d bytes=%d/%d percent=%.2f\n",
 					progress.SecondsElapsed,
 					progress.Phase,
@@ -360,7 +232,7 @@ func runBackup(req backupRequest) *C.char {
 	})
 	close(snapshotDone)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "[DEBUG RcloneBackup] Snapshot ERROR: %v\n", err)
+		debuglog.Printf("[DEBUG RcloneBackup] Snapshot ERROR: %v", err)
 		finishBackupProgress("failed", nil)
 		return encodeResticError(err, fmt.Sprintf("backup failed: %v", err), "BACKUP_ERROR")
 	}
@@ -416,14 +288,12 @@ func runBackup(req backupRequest) *C.char {
 				}
 			}
 		}
-		fmt.Fprintf(os.Stderr, "[DEBUG RcloneBackup] tree walk: paths=%d\n", len(treeByPath))
+		debuglog.Printf("[DEBUG RcloneBackup] tree walk: paths=%d", len(treeByPath))
 		backupData["tree_by_path"] = treeByPath
 	}
 
-	warningMu.Lock()
-	hadWarnings := len(backupWarnings) > 0
-	warnings := append([]string(nil), backupWarnings...)
-	warningMu.Unlock()
+	warnings := backupWarnings.List()
+	hadWarnings := len(warnings) > 0
 	if hadWarnings {
 		percentDone := 1.0
 		finishBackupProgress("warning", &percentDone)
@@ -434,4 +304,16 @@ func runBackup(req backupRequest) *C.char {
 	percentDone := 1.0
 	finishBackupProgress("done", &percentDone)
 	return encodeResponse(true, backupData, "", "")
+}
+
+func backupFilterRequest(req backupRequest) resticops.BackupFilterRequest {
+	return resticops.BackupFilterRequest{
+		IncludePatterns:      req.IncludePatterns,
+		ExcludePatterns:      req.ExcludePatterns,
+		ExcludePaths:         req.ExcludePaths,
+		ExcludeIfPresent:     req.ExcludeIfPresent,
+		CaseInsensitiveMatch: req.CaseInsensitiveMatch,
+		OneFileSystem:        req.OneFileSystem,
+		ExcludeLargerThan:    req.ExcludeLargerThan,
+	}
 }

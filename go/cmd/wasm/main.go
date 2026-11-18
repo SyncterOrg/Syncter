@@ -12,6 +12,7 @@ import (
 
 	"github.com/SyncterOrg/Syncter/go/internal/backend"
 	"github.com/SyncterOrg/Syncter/go/internal/rclone"
+	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	fsconfig "github.com/rclone/rclone/fs/config"
 	"github.com/restic/restic/pkg/client_adapter"
 )
@@ -111,7 +112,7 @@ func invoke(method, payload string) (result string) {
 	switch method {
 	case "connect":
 		return connectFromJSON(payload)
-	case "prune":
+	case "prune", "pruneAdvanced":
 		return pruneFromJSON(payload)
 	case "listSnapshots":
 		return listSnapshotsJSON()
@@ -145,6 +146,12 @@ func invoke(method, payload string) (result string) {
 		return rewriteSnapshotFromJSON(payload)
 	case "check":
 		return checkFromJSON(payload)
+	case "configure":
+		return configureFromJSON(payload)
+	case "repositoryLayout":
+		return repositoryLayoutJSON()
+	case "upgradeRepositoryLayout":
+		return upgradeRepositoryLayoutFromJSON(payload)
 	case "disconnect":
 		return disconnectJSON()
 	case "registerRemote":
@@ -334,26 +341,11 @@ func checkFromJSON(payload string) string {
 		return encodeResticErrorJSON(err, fmt.Sprintf("failed to open repo: %v", err), "REPO_ERROR")
 	}
 
-	checker := client_adapter.NewChecker(repo, true)
-	if err := client_adapter.CheckerLoadSnapshots(ctx, checker, nil); err != nil {
-		return encodeResponseJSON(false, nil, fmt.Sprintf("failed to load snapshots: %v", err), "CHECK_ERROR")
+	result, err := resticops.Check(ctx, repo, false)
+	if err != nil {
+		return encodeResticErrorJSON(err, err.Error(), resticops.Code(err, "CHECK_ERROR"))
 	}
-
-	errChan := make(chan error)
-	go checker.Packs(ctx, errChan)
-
-	var errorsList []string
-	for err := range errChan {
-		errorsList = append(errorsList, err.Error())
-	}
-
-	errChan = make(chan error)
-	go client_adapter.CheckerStructure(ctx, checker, nil, errChan)
-	for err := range errChan {
-		errorsList = append(errorsList, err.Error())
-	}
-
-	return encodeResponseJSON(true, map[string]interface{}{"healthy": len(errorsList) == 0, "errors": errorsList}, "", "")
+	return encodeResponseJSON(true, map[string]interface{}{"healthy": result.Healthy, "errors": result.Errors, "hints": result.Hints}, "", "")
 }
 
 func disconnectJSON() string {
@@ -404,7 +396,7 @@ func initRepositoryFromJSON(payload string) string {
 		return encodeResponseJSON(false, nil, fmt.Sprintf("failed to connect: %v", err), "CONNECT_ERROR")
 	}
 
-	repo, err := client_adapter.InitRepository(ctx, b, req.Password)
+	repo, err := resticops.InitRepository(ctx, b, req.Password)
 	if err != nil {
 		return encodeResticErrorJSON(err, fmt.Sprintf("init failed: %v", err), "INIT_ERROR")
 	}

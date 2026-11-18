@@ -6,10 +6,11 @@ import (
 	"C"
 	"context"
 	"fmt"
-	"os"
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/backend"
+	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
+	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
@@ -25,11 +26,11 @@ func RcloneConnect(remoteName *C.char, path *C.char) *C.char {
 	rName := C.GoString(remoteName)
 	rPath := C.GoString(path)
 
-	fmt.Fprintf(os.Stderr, "[DEBUG RcloneConnect] remote=%q path=%q\n", rName, rPath)
+	debuglog.Printf("[DEBUG RcloneConnect] remote=%q path=%q", rName, rPath)
 
 	// Validate inputs - path is always required, remoteName can be empty for local repos
 	if rPath == "" {
-		fmt.Fprintf(os.Stderr, "[DEBUG RcloneConnect] ERROR: path is empty\n")
+		debuglog.Printf("[DEBUG RcloneConnect] ERROR: path is empty")
 		return encodeResponse(false, nil,
 			"path is required", "INVALID_INPUT")
 	}
@@ -39,7 +40,7 @@ func RcloneConnect(remoteName *C.char, path *C.char) *C.char {
 	if effectiveRemote == "" {
 		effectiveRemote = "local"
 	}
-	fmt.Fprintf(os.Stderr, "[DEBUG RcloneConnect] effectiveRemote=%q\n", effectiveRemote)
+	debuglog.Printf("[DEBUG RcloneConnect] effectiveRemote=%q", effectiveRemote)
 
 	repoStateMu.RLock()
 	alreadyConnected := currentRcloneBackend != nil &&
@@ -47,7 +48,7 @@ func RcloneConnect(remoteName *C.char, path *C.char) *C.char {
 		currentBackendPath == rPath
 	repoStateMu.RUnlock()
 	if alreadyConnected {
-		fmt.Fprintf(os.Stderr, "[DEBUG RcloneConnect] reusing existing backend\n")
+		debuglog.Printf("[DEBUG RcloneConnect] reusing existing backend")
 		debugElapsed(startedAt, "RcloneConnect", "remote=%q path=%q reused=true", effectiveRemote, rPath)
 		return encodeResponse(true, map[string]string{
 			"status": "connected",
@@ -59,7 +60,7 @@ func RcloneConnect(remoteName *C.char, path *C.char) *C.char {
 	// Initialize backend
 	b, err := backend.NewRcloneBackend(ctx, effectiveRemote, rPath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "[DEBUG RcloneConnect] NewRcloneBackend ERROR: %v\n", err)
+		debuglog.Printf("[DEBUG RcloneConnect] NewRcloneBackend ERROR: %v", err)
 		if isRemoteAuthExpiredError(err) {
 			return encodeResponse(false, nil,
 				remoteAuthExpiredMessage(effectiveRemote), "REMOTE_AUTH_EXPIRED")
@@ -90,7 +91,7 @@ func RcloneConnect(remoteName *C.char, path *C.char) *C.char {
 	extractedFileMu.Lock()
 	extractedFileCache = map[string]string{}
 	extractedFileMu.Unlock()
-	fmt.Fprintf(os.Stderr, "[DEBUG RcloneConnect] OK: backend set, remote=%q path=%q\n", effectiveRemote, rPath)
+	debuglog.Printf("[DEBUG RcloneConnect] OK: backend set, remote=%q path=%q", effectiveRemote, rPath)
 	debugElapsed(startedAt, "RcloneConnect", "remote=%q path=%q reused=false", effectiveRemote, rPath)
 
 	return encodeResponse(true, map[string]string{
@@ -102,7 +103,7 @@ func RcloneConnect(remoteName *C.char, path *C.char) *C.char {
 
 //export RcloneDisconnect
 func RcloneDisconnect() *C.char {
-	fmt.Fprintf(os.Stderr, "[DEBUG RcloneDisconnect] was_connected=%v\n", currentRcloneBackend != nil)
+	debuglog.Printf("[DEBUG RcloneDisconnect] was_connected=%v", currentRcloneBackend != nil)
 	repoStateMu.Lock()
 	currentRcloneBackend = nil
 	currentBackendRemote = ""
@@ -125,7 +126,7 @@ func RcloneDisconnect() *C.char {
 	extractedFileCache = map[string]string{}
 	extractedFileMu.Unlock()
 
-	fmt.Fprintf(os.Stderr, "[DEBUG RcloneDisconnect] backend cleared\n")
+	debuglog.Printf("[DEBUG RcloneDisconnect] backend cleared")
 	return encodeResponse(true, nil, "", "")
 }
 
@@ -136,37 +137,37 @@ func RcloneInit(remoteName *C.char, path *C.char, password *C.char) *C.char {
 	pwd := C.GoString(password)
 	ctx := context.Background()
 
-	fmt.Fprintf(os.Stderr, "[DEBUG RcloneInit] remote=%q path=%q pwd_len=%d\n", rName, rPath, len(pwd))
+	debuglog.Printf("[DEBUG RcloneInit] remote=%q path=%q pwd_len=%d", rName, rPath, len(pwd))
 
 	// Normalize empty remote name to "local" (consistent with RcloneConnect)
 	if rName == "" {
 		rName = "local"
 	}
-	fmt.Fprintf(os.Stderr, "[DEBUG RcloneInit] normalized: remote=%q path=%q pwd_len=%d\n", rName, rPath, len(pwd))
+	debuglog.Printf("[DEBUG RcloneInit] normalized: remote=%q path=%q pwd_len=%d", rName, rPath, len(pwd))
 	// Path is required
 	if rPath == "" {
-		fmt.Fprintf(os.Stderr, "[DEBUG RcloneInit] ERROR: path empty\n")
+		debuglog.Printf("[DEBUG RcloneInit] ERROR: path empty")
 		return encodeResponse(false, nil, "path is required", "INVALID_INPUT")
 	}
 
 	// 1. Connect Backend
 	b, err := backend.NewRcloneBackend(ctx, rName, rPath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "[DEBUG RcloneInit] NewRcloneBackend ERROR: %v\n", err)
+		debuglog.Printf("[DEBUG RcloneInit] NewRcloneBackend ERROR: %v", err)
 		if isRemoteAuthExpiredError(err) {
 			return encodeResponse(false, nil, remoteAuthExpiredMessage(rName), "REMOTE_AUTH_EXPIRED")
 		}
 		return encodeResponse(false, nil, fmt.Sprintf("failed to connect: %v", err), "CONNECT_ERROR")
 	}
-	fmt.Fprintf(os.Stderr, "[DEBUG RcloneInit] backend created OK\n")
+	debuglog.Printf("[DEBUG RcloneInit] backend created OK")
 
 	// 2. Initialize repository
-	repo, err := client_adapter.InitRepository(ctx, b, pwd)
+	repo, err := resticops.InitRepository(ctx, b, pwd)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "[DEBUG RcloneInit] InitRepository ERROR: %v\n", err)
+		debuglog.Printf("[DEBUG RcloneInit] InitRepository ERROR: %v", err)
 		return encodeResticError(err, fmt.Sprintf("init failed: %v", err), "INIT_ERROR")
 	}
-	fmt.Fprintf(os.Stderr, "[DEBUG RcloneInit] InitRepository OK: id=%s\n", repo.Config().ID)
+	debuglog.Printf("[DEBUG RcloneInit] InitRepository OK: id=%s", repo.Config().ID)
 
 	repoStateMu.Lock()
 	currentRcloneBackend = b

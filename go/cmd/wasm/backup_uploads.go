@@ -17,6 +17,7 @@ import (
 	"syscall/js"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
@@ -499,19 +500,46 @@ func runBrowserBackup(req backupRequest, session *browserUploadSession) string {
 	}
 
 	fileSystem := &browserUploadFileSystem{session: session}
-	selectByName, selectByInfo, filterWarnings, snapshotExcludes, err := buildBrowserBackupFilters(req, sources, fileSystem)
+	backupWarnings := &resticops.Warnings{}
+	filters, err := resticops.BuildBackupFilters(browserBackupFilterRequest(req), sources, resticops.BackupFilterEnv{
+		FS: fileSystem,
+		NormalizePaths: func(values []string) ([]string, error) {
+			return normalizeBrowserPaths(values, fileSystem)
+		},
+		RejectPaths: func(paths []string) client_adapter.RejectByNameFunc {
+			return makeBrowserExcludePathRejector(paths, fileSystem)
+		},
+		Warnings: backupWarnings,
+	})
+	selectByName, selectByInfo, snapshotExcludes := filters.SelectByName, filters.Select, filters.SnapshotExcludes
 	if err != nil {
 		finishBackupProgress("failed", nil)
 		return encodeResponseJSON(false, nil, fmt.Sprintf("invalid backup filters: %v", err), "INVALID_FILTERS")
 	}
 
-	repo, err := initRepoWithCompression(ctx, req.Password, req.Compression)
+	var repo *client_adapter.Repository
+	if req.DryRun {
+		// SetRepositoryDryRun is irreversible, so never apply it to the
+		// cached repository shared with later (real) backups.
+		repo, err = initDetachedRepoWithCompression(ctx, req.Password, req.Compression)
+		if err == nil {
+			client_adapter.SetRepositoryDryRun(repo)
+		}
+	} else {
+		repo, err = initRepoWithCompression(ctx, req.Password, req.Compression)
+	}
 	if err != nil {
 		finishBackupProgress("failed", nil)
 		return encodeResticErrorJSON(err, err.Error(), "REPO_ERROR")
 	}
-	if req.DryRun {
-		client_adapter.SetRepositoryDryRun(repo)
+	if !req.DryRun {
+		unlock, lockedCtx, err := client_adapter.LockRepository(ctx, repo, false)
+		if err != nil {
+			finishBackupProgress("failed", nil)
+			return encodeResticErrorJSON(err, fmt.Sprintf("failed to lock repository: %v", err), "REPO_LOCK_ERROR")
+		}
+		defer unlock()
+		ctx = lockedCtx
 	}
 
 	mutateBackupProgress(func(progress *backupProgressState) {
@@ -528,18 +556,12 @@ func runBrowserBackup(req backupRequest, session *browserUploadSession) string {
 	archiver.SelectByName = selectByName
 	archiver.Select = selectByInfo
 
-	var (
-		warningMu      sync.Mutex
-		backupWarnings = append([]string(nil), filterWarnings...)
-	)
 	archiver.Error = func(file string, err error) error {
 		warning := err.Error()
 		if file != "" {
 			warning = fmt.Sprintf("%s: %v", file, err)
 		}
-		warningMu.Lock()
-		backupWarnings = append(backupWarnings, warning)
-		warningMu.Unlock()
+		backupWarnings.Add(warning)
 		return nil
 	}
 	archiver.CompleteItem = func(item string, action client_adapter.ItemAction, stats client_adapter.ItemStats, d time.Duration) {
@@ -622,10 +644,8 @@ func runBrowserBackup(req backupRequest, session *browserUploadSession) string {
 		invalidateConnectedRepositoryState()
 	}
 
-	warningMu.Lock()
-	hadWarnings := len(backupWarnings) > 0
-	warnings := append([]string(nil), backupWarnings...)
-	warningMu.Unlock()
+	warnings := backupWarnings.List()
+	hadWarnings := len(warnings) > 0
 	if hadWarnings {
 		percentDone := 1.0
 		finishBackupProgress("warning", &percentDone)
@@ -685,20 +705,6 @@ func trimUniqueStrings(values []string) []string {
 	return out
 }
 
-func combineBrowserSelectByNames(selectors []client_adapter.SelectByNameFunc) client_adapter.SelectByNameFunc {
-	return func(item string) bool {
-		for _, selector := range selectors {
-			if selector == nil {
-				continue
-			}
-			if !selector(item) {
-				return false
-			}
-		}
-		return true
-	}
-}
-
 func normalizeBrowserPaths(values []string, fileSystem *browserUploadFileSystem) ([]string, error) {
 	paths := trimUniqueStrings(values)
 	out := make([]string, 0, len(paths))
@@ -729,106 +735,6 @@ func makeBrowserExcludePathRejector(paths []string, fileSystem *browserUploadFil
 		}
 		return false
 	}
-}
-
-func buildBrowserSnapshotExcludes(req backupRequest, excludePaths []string) []string {
-	excludes := trimUniqueStrings(req.ExcludePatterns)
-	for _, path := range excludePaths {
-		excludes = append(excludes, "path:"+path)
-	}
-	for _, spec := range trimUniqueStrings(req.ExcludeIfPresent) {
-		excludes = append(excludes, "exclude-if-present:"+spec)
-	}
-	if req.OneFileSystem {
-		excludes = append(excludes, "one-file-system")
-	}
-	if value := strings.TrimSpace(req.ExcludeLargerThan); value != "" {
-		excludes = append(excludes, "exclude-larger-than:"+value)
-	}
-	if req.CaseInsensitiveMatch && len(req.ExcludePatterns) > 0 {
-		excludes = append(excludes, "exclude-patterns-case-insensitive")
-	}
-	return trimUniqueStrings(excludes)
-}
-
-func buildBrowserBackupFilters(
-	req backupRequest,
-	targets []string,
-	fileSystem *browserUploadFileSystem,
-) (client_adapter.SelectByNameFunc, client_adapter.SelectFunc, []string, []string, error) {
-	selectByNameParts := make([]client_adapter.SelectByNameFunc, 0, 2)
-	rejectByNameFuncs := make([]client_adapter.RejectByNameFunc, 0)
-	rejectFuncs := make([]client_adapter.RejectFunc, 0)
-	warnings := make([]string, 0)
-
-	warnf := func(msg string, args ...interface{}) {
-		warnings = append(warnings, fmt.Sprintf(msg, args...))
-	}
-
-	includePatterns := trimUniqueStrings(req.IncludePatterns)
-	if len(includePatterns) > 0 {
-		includeFuncs := make([]client_adapter.IncludeByNameFunc, 0, 1)
-		if req.CaseInsensitiveMatch {
-			includeFuncs = append(includeFuncs, client_adapter.IncludeByInsensitivePattern(includePatterns, warnf))
-		} else {
-			includeFuncs = append(includeFuncs, client_adapter.IncludeByPattern(includePatterns, warnf))
-		}
-		selectByNameParts = append(selectByNameParts, client_adapter.CombineIncludeByNames(includeFuncs))
-	}
-
-	excludePatterns := trimUniqueStrings(req.ExcludePatterns)
-	if len(excludePatterns) > 0 {
-		if req.CaseInsensitiveMatch {
-			rejectByNameFuncs = append(rejectByNameFuncs, client_adapter.RejectByInsensitivePattern(excludePatterns, warnf))
-		} else {
-			rejectByNameFuncs = append(rejectByNameFuncs, client_adapter.RejectByPattern(excludePatterns, warnf))
-		}
-	}
-
-	excludePaths, err := normalizeBrowserPaths(req.ExcludePaths, fileSystem)
-	if err != nil {
-		return nil, nil, warnings, nil, err
-	}
-	if len(excludePaths) > 0 {
-		rejectByNameFuncs = append(rejectByNameFuncs, makeBrowserExcludePathRejector(excludePaths, fileSystem))
-	}
-
-	if len(rejectByNameFuncs) > 0 {
-		selectByNameParts = append(selectByNameParts, client_adapter.CombineRejectByNames(rejectByNameFuncs))
-	}
-
-	if req.OneFileSystem {
-		rejectByDevice, err := client_adapter.RejectByDevice(targets, fileSystem)
-		if err != nil {
-			return nil, nil, warnings, nil, err
-		}
-		rejectFuncs = append(rejectFuncs, rejectByDevice)
-	}
-
-	if strings.TrimSpace(req.ExcludeLargerThan) != "" {
-		maxSize, err := client_adapter.ParseBytes(strings.TrimSpace(req.ExcludeLargerThan))
-		if err != nil {
-			return nil, nil, warnings, nil, err
-		}
-		rejectBySize, err := client_adapter.RejectBySize(maxSize)
-		if err != nil {
-			return nil, nil, warnings, nil, err
-		}
-		rejectFuncs = append(rejectFuncs, rejectBySize)
-	}
-
-	for _, spec := range trimUniqueStrings(req.ExcludeIfPresent) {
-		rejectIfPresent, err := client_adapter.RejectIfPresent(spec, warnf)
-		if err != nil {
-			return nil, nil, warnings, nil, err
-		}
-		rejectFuncs = append(rejectFuncs, rejectIfPresent)
-	}
-
-	selectByName := combineBrowserSelectByNames(selectByNameParts)
-	selectByInfo := client_adapter.CombineRejects(rejectFuncs)
-	snapshotExcludes := buildBrowserSnapshotExcludes(req, excludePaths)
-	return selectByName, selectByInfo, warnings, snapshotExcludes, nil
 }
 
 func newBrowserUploadSession() *browserUploadSession {
@@ -1400,4 +1306,16 @@ func browserUploadJSValueString(value js.Value) string {
 		}
 	}
 	return "browser upload read failed"
+}
+
+func browserBackupFilterRequest(req backupRequest) resticops.BackupFilterRequest {
+	return resticops.BackupFilterRequest{
+		IncludePatterns:      req.IncludePatterns,
+		ExcludePatterns:      req.ExcludePatterns,
+		ExcludePaths:         req.ExcludePaths,
+		ExcludeIfPresent:     req.ExcludeIfPresent,
+		CaseInsensitiveMatch: req.CaseInsensitiveMatch,
+		OneFileSystem:        req.OneFileSystem,
+		ExcludeLargerThan:    req.ExcludeLargerThan,
+	}
 }

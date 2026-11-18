@@ -207,6 +207,13 @@ class _RepositorySettingsScreenState
             onTap: _unlockRepository,
           ),
           QuietRow(
+            title: 'Upgrade backup format',
+            subtitle:
+                'Use the standard restic format so the restic command-line '
+                'tool can open this backup.',
+            onTap: _upgradeRepositoryLayout,
+          ),
+          QuietRow(
             title: 'Health check',
             subtitle: _isCheckingHealth
                 ? 'Checking…'
@@ -623,6 +630,75 @@ class _RepositorySettingsScreenState
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(uiErrorMessage(error, fallback: 'Unlock failed.')),
+        ),
+      );
+    }
+  }
+
+  Future<void> _upgradeRepositoryLayout() async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final session = await ref
+          .read(selectedRepositorySessionFacadeProvider)
+          .connectRepository(_repository);
+      final status = await session.ffiRepository.repositoryLayout();
+      if (!mounted) return;
+      if (status['upgrade_available'] != true) {
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text('This backup already uses the standard format.'),
+          ),
+        );
+        return;
+      }
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Upgrade backup format?'),
+          content: const Text(
+            'Files are moved into the standard restic layout, so the restic '
+            'command-line tool can open this backup. Nothing is re-uploaded '
+            'where the storage provider supports moves.\n\n'
+            'Update Syncter on every device that uses this backup first: '
+            'older versions cannot open it after the upgrade. If the upgrade '
+            'is interrupted, run it again.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Upgrade'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+      final ffi = session.ffiRepository;
+      final result = await showDialog<Map<String, dynamic>>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => _LayoutUpgradeProgressDialog(
+          upgrade: ffi.upgradeRepositoryLayout(session.repository.password),
+          poll: ffi.upgradeRepositoryLayoutProgress,
+        ),
+      );
+      if (!mounted || result == null) return;
+      final moved = (result['moved'] as num?)?.toInt() ?? 0;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            'Backup upgraded to the standard format ($moved files moved).',
+          ),
+        ),
+      );
+    } on Object catch (error) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(uiErrorMessage(error, fallback: 'Upgrade failed.')),
         ),
       );
     }
@@ -1348,6 +1424,101 @@ class _UnlockDialogState extends State<_UnlockDialog> {
   }
 }
 
+class _LayoutUpgradeProgressDialog extends StatefulWidget {
+  const _LayoutUpgradeProgressDialog({
+    required this.upgrade,
+    required this.poll,
+  });
+
+  final Future<Map<String, dynamic>> upgrade;
+  final Future<Map<String, dynamic>> Function() poll;
+
+  @override
+  State<_LayoutUpgradeProgressDialog> createState() =>
+      _LayoutUpgradeProgressDialogState();
+}
+
+class _LayoutUpgradeProgressDialogState
+    extends State<_LayoutUpgradeProgressDialog> {
+  Timer? _timer;
+  bool _polling = false;
+  int _total = 0;
+  int _moved = 0;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(milliseconds: 500), (_) => _poll());
+    widget.upgrade
+        .then((result) {
+          if (mounted) Navigator.pop(context, result);
+        })
+        .catchError((Object error) {
+          _timer?.cancel();
+          if (mounted) setState(() => _error = error.toString());
+        });
+  }
+
+  Future<void> _poll() async {
+    if (_polling) return;
+    _polling = true;
+    try {
+      final progress = await widget.poll();
+      if (!mounted) return;
+      setState(() {
+        _total = (progress['total'] as num?)?.toInt() ?? _total;
+        _moved = (progress['moved'] as num?)?.toInt() ?? _moved;
+      });
+    } on Object {
+      // Best effort; the upgrade future reports real errors.
+    } finally {
+      _polling = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final double? fraction = _total > 0
+        ? (_moved / _total).clamp(0.0, 1.0).toDouble()
+        : null;
+    return AlertDialog(
+      title: const Text('Upgrading backup format'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: _error == null
+            ? [
+                LinearProgressIndicator(value: fraction),
+                const SizedBox(height: 16),
+                Text(
+                  _total > 0 ? '$_moved of $_total files moved' : 'Preparing…',
+                ),
+              ]
+            : [
+                Text('Upgrade stopped: $_error'),
+                const SizedBox(height: 8),
+                const Text('The backup stays readable. Run the upgrade again.'),
+              ],
+      ),
+      actions: _error == null
+          ? const []
+          : [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Close'),
+              ),
+            ],
+    );
+  }
+}
+
 class _CopyProgressDialog extends StatefulWidget {
   const _CopyProgressDialog({
     required this.copyFuture,
@@ -1368,6 +1539,7 @@ class _CopyProgressDialogState extends State<_CopyProgressDialog> {
   Map<String, dynamic> _stats = const {};
   String? _error;
   bool _cancelling = false;
+  bool _polling = false;
 
   @override
   void initState() {
@@ -1386,6 +1558,9 @@ class _CopyProgressDialogState extends State<_CopyProgressDialog> {
   }
 
   Future<void> _poll() async {
+    // Timer.periodic does not wait for the previous tick's future.
+    if (_polling) return;
+    _polling = true;
     try {
       final progress = await widget.poll();
       final stats = progress['stats'];
@@ -1394,6 +1569,8 @@ class _CopyProgressDialogState extends State<_CopyProgressDialog> {
       }
     } on Object {
       // Progress polling is best-effort; the copy future reports real errors.
+    } finally {
+      _polling = false;
     }
   }
 
@@ -1417,6 +1594,13 @@ class _CopyProgressDialogState extends State<_CopyProgressDialog> {
     final snapshots = _stats['snapshots'] ?? 0;
     final dataBlobs = _stats['data_blobs'] ?? 0;
     final treeBlobs = _stats['tree_blobs'] ?? 0;
+    final skipped = (_stats['skipped'] as num?)?.toInt() ?? 0;
+    final packsTotal = (_stats['packs_total'] as num?)?.toInt() ?? 0;
+    final packsCopied = (_stats['packs_copied'] as num?)?.toInt() ?? 0;
+    // Null (indeterminate) until the first snapshot's trees are scanned.
+    final double? fraction = packsTotal > 0
+        ? (packsCopied / packsTotal).clamp(0.0, 1.0).toDouble()
+        : null;
     return AlertDialog(
       title: const Text('Copying versions'),
       content: Column(
@@ -1424,11 +1608,12 @@ class _CopyProgressDialogState extends State<_CopyProgressDialog> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (_error == null) ...[
-            const LinearProgressIndicator(),
+            LinearProgressIndicator(value: fraction),
             const SizedBox(height: 16),
             Text('$snapshots versions'),
             Text('$dataBlobs data blobs'),
             Text('$treeBlobs tree blobs'),
+            if (skipped > 0) Text('$skipped already in destination'),
             const SizedBox(height: 12),
             const Text(
               'You can cancel, but the current pack may still finish.',

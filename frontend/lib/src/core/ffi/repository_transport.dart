@@ -255,6 +255,15 @@ abstract class _RepositoryTransport {
     bool confirm = false,
   });
 
+  /// `{layout: standard|legacy, upgrade_available: bool}`.
+  Future<Map<String, dynamic>> repositoryLayout();
+
+  /// Moves a legacy Syncter repository to the standard restic layout.
+  Future<Map<String, dynamic>> upgradeRepositoryLayout(String password);
+
+  /// `{active, total, moved}` while [upgradeRepositoryLayout] runs.
+  Future<Map<String, dynamic>> upgradeRepositoryLayoutProgress();
+
   Future<int> unlockRepository(
     String password, {
     bool removeAll = false,
@@ -561,6 +570,26 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
         ? await FFIBridge.checkAdvanced(password: password, readData: true)
         : await FFIBridge.check(password);
     _require(result, 'check');
+    return _resultDataMap(result);
+  }
+
+  @override
+  Future<Map<String, dynamic>> repositoryLayout() async {
+    final result = await FFIBridge.repositoryLayout();
+    _require(result, 'repositoryLayout');
+    return _resultDataMap(result);
+  }
+
+  @override
+  Future<Map<String, dynamic>> upgradeRepositoryLayout(String password) async {
+    final result = await FFIBridge.upgradeRepositoryLayout(password: password);
+    _require(result, 'upgradeRepositoryLayout');
+    return _resultDataMap(result);
+  }
+
+  @override
+  Future<Map<String, dynamic>> upgradeRepositoryLayoutProgress() async {
+    final result = await FFIBridge.upgradeRepositoryLayoutProgress();
     return _resultDataMap(result);
   }
 
@@ -1155,6 +1184,31 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
     );
     _require(result, 'check');
     return _resultDataMap(result);
+  }
+
+  @override
+  Future<Map<String, dynamic>> repositoryLayout() async {
+    final result = await _invoke(
+      'repositoryLayout',
+      payload: _payloadWithPath({}),
+    );
+    _require(result, 'repositoryLayout');
+    return _resultDataMap(result);
+  }
+
+  @override
+  Future<Map<String, dynamic>> upgradeRepositoryLayout(String password) async {
+    final result = await _invoke(
+      'upgradeRepositoryLayout',
+      payload: _payloadWithPath({'password': password, 'confirm': true}),
+    );
+    _require(result, 'upgradeRepositoryLayout');
+    return _resultDataMap(result);
+  }
+
+  @override
+  Future<Map<String, dynamic>> upgradeRepositoryLayoutProgress() async {
+    return const {'active': false, 'total': 0, 'moved': 0};
   }
 
   @override

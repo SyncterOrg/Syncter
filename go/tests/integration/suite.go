@@ -32,7 +32,7 @@ func (s *BackendTestSuite) connect(t *testing.T) *backend.RcloneBackend {
 
 func (s *BackendTestSuite) createRepo(t *testing.T) *backend.RcloneBackend {
 	be := s.connect(t)
-	if err := be.Adapter().CreateRepository(be.BasePath()); err != nil {
+	if err := be.Adapter().CreateRepository(context.Background(), be.BasePath()); err != nil {
 		be.Close()
 		t.Fatalf("CreateRepository failed: %v", err)
 	}
@@ -62,7 +62,7 @@ func (s *BackendTestSuite) Run(t *testing.T) {
 		be := s.createRepo(t)
 		adp := be.Adapter()
 		for _, dir := range []string{"data", "snapshot", "index", "lock", "key"} {
-			blobs, err := adp.ListBlobs(be.BasePath(), dir)
+			blobs, err := adp.ListBlobs(context.Background(), be.BasePath(), dir)
 			if err != nil {
 				t.Fatalf("listing initialized %q directory failed: %v", dir, err)
 			}
@@ -76,21 +76,21 @@ func (s *BackendTestSuite) Run(t *testing.T) {
 			data := []byte("Hello, Syncter integration test! This is blob data.")
 			blobName := helpers.SHA256Hex(data)
 
-			err := adp.SaveBlob(be.BasePath(), "data", blobName, newBytesReadCloser(data))
+			err := adp.SaveBlob(context.Background(), be.BasePath(), "data", blobName, newBytesReadCloser(data))
 			if err != nil {
 				t.Fatalf("SaveBlob failed: %v", err)
 			}
-			loaded, err := adp.GetBlob(be.BasePath(), "data", blobName)
+			loaded, err := adp.GetBlob(context.Background(), be.BasePath(), "data", blobName)
 			if err != nil {
 				t.Fatalf("GetBlob failed: %v", err)
 			}
 			if !bytes.Equal(loaded, data) {
 				t.Fatalf("loaded data mismatch: got %q, want %q", string(loaded), string(data))
 			}
-			if err := adp.DeleteBlob(be.BasePath(), "data", blobName); err != nil {
+			if err := adp.DeleteBlob(context.Background(), be.BasePath(), "data", blobName); err != nil {
 				t.Fatalf("DeleteBlob failed: %v", err)
 			}
-			_, err = adp.GetBlob(be.BasePath(), "data", blobName)
+			_, err = adp.GetBlob(context.Background(), be.BasePath(), "data", blobName)
 			if err == nil {
 				t.Fatal("expected error getting deleted blob")
 			}
@@ -105,11 +105,11 @@ func (s *BackendTestSuite) Run(t *testing.T) {
 				data[i] = byte(i % 256)
 			}
 			blobName := helpers.SHA256Hex(data)
-			if err := adp.SaveBlob(be.BasePath(), "data", blobName, newBytesReadCloser(data)); err != nil {
+			if err := adp.SaveBlob(context.Background(), be.BasePath(), "data", blobName, newBytesReadCloser(data)); err != nil {
 				t.Fatalf("SaveBlob failed: %v", err)
 			}
 
-			rc, err := adp.GetBlobRange(be.BasePath(), "data", blobName, 0, 100)
+			rc, err := adp.GetBlobRange(context.Background(), be.BasePath(), "data", blobName, 0, 100)
 			if err != nil {
 				t.Fatalf("GetBlobRange(0,100) failed: %v", err)
 			}
@@ -121,7 +121,7 @@ func (s *BackendTestSuite) Run(t *testing.T) {
 				t.Fatal("range [0,100] mismatch")
 			}
 
-			rc, err = adp.GetBlobRange(be.BasePath(), "data", blobName, 500, 200)
+			rc, err = adp.GetBlobRange(context.Background(), be.BasePath(), "data", blobName, 500, 200)
 			if err != nil {
 				t.Fatalf("GetBlobRange(500,200) failed: %v", err)
 			}
@@ -133,7 +133,7 @@ func (s *BackendTestSuite) Run(t *testing.T) {
 				t.Fatal("range [500,200] mismatch")
 			}
 
-			rc, err = adp.GetBlobRange(be.BasePath(), "data", blobName, int64(len(data)-50), 50)
+			rc, err = adp.GetBlobRange(context.Background(), be.BasePath(), "data", blobName, int64(len(data)-50), 50)
 			if err != nil {
 				t.Fatalf("GetBlobRange tail failed: %v", err)
 			}
@@ -145,7 +145,7 @@ func (s *BackendTestSuite) Run(t *testing.T) {
 				t.Fatal("tail range mismatch")
 			}
 
-			if err := adp.DeleteBlob(be.BasePath(), "data", blobName); err != nil {
+			if err := adp.DeleteBlob(context.Background(), be.BasePath(), "data", blobName); err != nil {
 				t.Fatalf("DeleteBlob after range reads failed: %v", err)
 			}
 		})
@@ -155,7 +155,7 @@ func (s *BackendTestSuite) Run(t *testing.T) {
 		s.withBackend(t, func(t *testing.T, be *backend.RcloneBackend) {
 			adp := be.Adapter()
 
-			names, err := adp.ListBlobs(be.BasePath(), "data")
+			names, err := adp.ListBlobs(context.Background(), be.BasePath(), "data")
 			if err != nil {
 				t.Fatalf("ListBlobs on empty dir failed: %v", err)
 			}
@@ -169,12 +169,12 @@ func (s *BackendTestSuite) Run(t *testing.T) {
 				"cccc-test": []byte("third blob"),
 			}
 			for name, data := range blobs {
-				if err := adp.SaveBlob(be.BasePath(), "data", name, newBytesReadCloser(data)); err != nil {
+				if err := adp.SaveBlob(context.Background(), be.BasePath(), "data", name, newBytesReadCloser(data)); err != nil {
 					t.Fatalf("SaveBlob(%q) failed: %v", name, err)
 				}
 			}
 
-			names, err = adp.ListBlobs(be.BasePath(), "data")
+			names, err = adp.ListBlobs(context.Background(), be.BasePath(), "data")
 			if err != nil {
 				t.Fatalf("ListBlobs failed: %v", err)
 			}
@@ -182,7 +182,7 @@ func (s *BackendTestSuite) Run(t *testing.T) {
 				t.Fatalf("expected 3 blobs, got %d: %v", len(names), names)
 			}
 
-			infos, err := adp.ListBlobsWithInfo(be.BasePath(), "data")
+			infos, err := adp.ListBlobsWithInfo(context.Background(), be.BasePath(), "data")
 			if err != nil {
 				t.Fatalf("ListBlobsWithInfo failed: %v", err)
 			}
@@ -191,7 +191,7 @@ func (s *BackendTestSuite) Run(t *testing.T) {
 			}
 
 			for name := range blobs {
-				if err := adp.DeleteBlob(be.BasePath(), "data", name); err != nil {
+				if err := adp.DeleteBlob(context.Background(), be.BasePath(), "data", name); err != nil {
 					t.Fatalf("DeleteBlob(%q) failed: %v", name, err)
 				}
 			}
@@ -201,17 +201,17 @@ func (s *BackendTestSuite) Run(t *testing.T) {
 	t.Run("EmptyBlobs", func(t *testing.T) {
 		s.withBackend(t, func(t *testing.T, be *backend.RcloneBackend) {
 			adp := be.Adapter()
-			if err := adp.SaveBlob(be.BasePath(), "data", "empty-blob", newBytesReadCloser([]byte{})); err != nil {
+			if err := adp.SaveBlob(context.Background(), be.BasePath(), "data", "empty-blob", newBytesReadCloser([]byte{})); err != nil {
 				t.Fatalf("SaveBlob(empty) failed: %v", err)
 			}
-			loaded, err := adp.GetBlob(be.BasePath(), "data", "empty-blob")
+			loaded, err := adp.GetBlob(context.Background(), be.BasePath(), "data", "empty-blob")
 			if err != nil {
 				t.Fatalf("GetBlob(empty) failed: %v", err)
 			}
 			if len(loaded) != 0 {
 				t.Fatalf("expected 0 bytes, got %d", len(loaded))
 			}
-			if err := adp.DeleteBlob(be.BasePath(), "data", "empty-blob"); err != nil {
+			if err := adp.DeleteBlob(context.Background(), be.BasePath(), "data", "empty-blob"); err != nil {
 				t.Fatalf("DeleteBlob(empty) failed: %v", err)
 			}
 		})
@@ -223,17 +223,17 @@ func (s *BackendTestSuite) Run(t *testing.T) {
 			names := []string{"\u4f60\u597d.txt", "\U0001f600_test", "caf\u00e9.txt"}
 			for _, name := range names {
 				data := []byte("content for " + name)
-				if err := adp.SaveBlob(be.BasePath(), "data", name, newBytesReadCloser(data)); err != nil {
+				if err := adp.SaveBlob(context.Background(), be.BasePath(), "data", name, newBytesReadCloser(data)); err != nil {
 					t.Fatalf("SaveBlob(%q) failed: %v", name, err)
 				}
-				loaded, err := adp.GetBlob(be.BasePath(), "data", name)
+				loaded, err := adp.GetBlob(context.Background(), be.BasePath(), "data", name)
 				if err != nil {
 					t.Fatalf("GetBlob(%q) failed: %v", name, err)
 				}
 				if !bytes.Equal(loaded, data) {
 					t.Fatalf("data mismatch for %q", name)
 				}
-				if err := adp.DeleteBlob(be.BasePath(), "data", name); err != nil {
+				if err := adp.DeleteBlob(context.Background(), be.BasePath(), "data", name); err != nil {
 					t.Fatalf("DeleteBlob(%q) failed: %v", name, err)
 				}
 			}
@@ -249,10 +249,10 @@ func (s *BackendTestSuite) Run(t *testing.T) {
 			size := 5 * 1024 * 1024
 			data := helpers.RandomData(42, size)
 			blobName := helpers.SHA256Hex(data)
-			if err := adp.SaveBlob(be.BasePath(), "data", blobName, newBytesReadCloser(data)); err != nil {
+			if err := adp.SaveBlob(context.Background(), be.BasePath(), "data", blobName, newBytesReadCloser(data)); err != nil {
 				t.Fatalf("SaveBlob(large) failed: %v", err)
 			}
-			loaded, err := adp.GetBlob(be.BasePath(), "data", blobName)
+			loaded, err := adp.GetBlob(context.Background(), be.BasePath(), "data", blobName)
 			if err != nil {
 				t.Fatalf("GetBlob(large) failed: %v", err)
 			}
@@ -262,7 +262,7 @@ func (s *BackendTestSuite) Run(t *testing.T) {
 			if helpers.SHA256Hex(loaded) != blobName {
 				t.Fatal("SHA256 mismatch on large blob")
 			}
-			if err := adp.DeleteBlob(be.BasePath(), "data", blobName); err != nil {
+			if err := adp.DeleteBlob(context.Background(), be.BasePath(), "data", blobName); err != nil {
 				t.Fatalf("DeleteBlob(large) failed: %v", err)
 			}
 		})
@@ -273,21 +273,21 @@ func (s *BackendTestSuite) Run(t *testing.T) {
 			adp := be.Adapter()
 			data := []byte("stat test data")
 			blobName := helpers.SHA256Hex(data)
-			_, err := adp.StatBlob(be.BasePath(), "data", blobName)
+			_, err := adp.StatBlob(context.Background(), be.BasePath(), "data", blobName)
 			if err == nil {
 				t.Fatal("expected error stat'ing non-existent blob")
 			}
-			if err := adp.SaveBlob(be.BasePath(), "data", blobName, newBytesReadCloser(data)); err != nil {
+			if err := adp.SaveBlob(context.Background(), be.BasePath(), "data", blobName, newBytesReadCloser(data)); err != nil {
 				t.Fatalf("SaveBlob(stat) failed: %v", err)
 			}
-			info, err := adp.StatBlob(be.BasePath(), "data", blobName)
+			info, err := adp.StatBlob(context.Background(), be.BasePath(), "data", blobName)
 			if err != nil {
 				t.Fatalf("StatBlob failed: %v", err)
 			}
 			if info.Size() != int64(len(data)) {
 				t.Fatalf("StatBlob size: want %d, got %d", len(data), info.Size())
 			}
-			if err := adp.DeleteBlob(be.BasePath(), "data", blobName); err != nil {
+			if err := adp.DeleteBlob(context.Background(), be.BasePath(), "data", blobName); err != nil {
 				t.Fatalf("DeleteBlob(stat) failed: %v", err)
 			}
 		})
@@ -296,17 +296,17 @@ func (s *BackendTestSuite) Run(t *testing.T) {
 	t.Run("DeleteIdempotent", func(t *testing.T) {
 		s.withBackend(t, func(t *testing.T, be *backend.RcloneBackend) {
 			adp := be.Adapter()
-			err := adp.DeleteBlob(be.BasePath(), "data", "nonexistent-blob-xyz")
+			err := adp.DeleteBlob(context.Background(), be.BasePath(), "data", "nonexistent-blob-xyz")
 			if err != nil {
 				t.Fatalf("DeleteBlob(non-existent) should be idempotent: %v", err)
 			}
-			if err := adp.SaveBlob(be.BasePath(), "data", "temp-blob", newBytesReadCloser([]byte("x"))); err != nil {
+			if err := adp.SaveBlob(context.Background(), be.BasePath(), "data", "temp-blob", newBytesReadCloser([]byte("x"))); err != nil {
 				t.Fatalf("SaveBlob(temp) failed: %v", err)
 			}
-			if err := adp.DeleteBlob(be.BasePath(), "data", "temp-blob"); err != nil {
+			if err := adp.DeleteBlob(context.Background(), be.BasePath(), "data", "temp-blob"); err != nil {
 				t.Fatalf("first DeleteBlob(temp) failed: %v", err)
 			}
-			err = adp.DeleteBlob(be.BasePath(), "data", "temp-blob")
+			err = adp.DeleteBlob(context.Background(), be.BasePath(), "data", "temp-blob")
 			if err != nil {
 				t.Fatalf("DeleteBlob(already-deleted) should be idempotent: %v", err)
 			}
@@ -318,7 +318,7 @@ func (s *BackendTestSuite) Run(t *testing.T) {
 			adp := be.Adapter()
 			data := []byte("stream test data content")
 			blobName := helpers.SHA256Hex(data)
-			if err := adp.SaveBlob(be.BasePath(), "data", blobName, newBytesReadCloser(data)); err != nil {
+			if err := adp.SaveBlob(context.Background(), be.BasePath(), "data", blobName, newBytesReadCloser(data)); err != nil {
 				t.Fatalf("SaveBlob(stream) failed: %v", err)
 			}
 			rc, err := be.GetBlobStream(context.Background(), "data", blobName)
@@ -335,7 +335,7 @@ func (s *BackendTestSuite) Run(t *testing.T) {
 			if err := rc.Close(); err != nil {
 				t.Fatalf("closing blob stream failed: %v", err)
 			}
-			if err := adp.DeleteBlob(be.BasePath(), "data", blobName); err != nil {
+			if err := adp.DeleteBlob(context.Background(), be.BasePath(), "data", blobName); err != nil {
 				t.Fatalf("DeleteBlob(stream) failed: %v", err)
 			}
 		})

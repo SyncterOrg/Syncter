@@ -805,8 +805,12 @@ func buildSyncRunContext(parent context.Context, req *syncStartRequest) (context
 func (r *rcloneSyncRunner) preflight(ctx context.Context, req *syncStartRequest, reporter syncReporter) ([]syncPairPlan, error) {
 	reporter.reportPhase("scanning")
 
+	// Totals for the progress bar come from rclone's accounting while the
+	// sync runs (files and bytes that actually need transferring), so the
+	// trees are listed here only when the mirror delete guard needs it.
+	// Listing every source just to count it doubled the provider requests,
+	// and counting unchanged files kept incremental syncs far from 100%.
 	var plans []syncPairPlan
-	var totalFiles, totalBytes uint64
 	var plannedDeletes int64
 
 	for _, source := range req.Sources {
@@ -826,14 +830,19 @@ func (r *rcloneSyncRunner) preflight(ctx context.Context, req *syncStartRequest,
 				return nil, newSyncError(syncCodeDestinationError, "destination %q: %v", destPath, err)
 			}
 
-			sourceFiles, sourceBytes, err := listSyncFiles(ctx, srcFs, false)
-			if err != nil {
+			// One non-recursive listing fails fast (with a clear code) when
+			// the source is missing, without walking the whole tree.
+			if _, err := srcFs.List(ctx, ""); err != nil {
 				return nil, newSyncError(syncCodeSourceListError, "list source %q: %v", source.Path, err)
 			}
-			totalFiles += uint64(len(sourceFiles))
-			totalBytes += sourceBytes
 
 			if req.Mode == syncModeMirror && req.MaxDelete > 0 {
+				// All-or-nothing guard: refuse before deleting anything,
+				// unlike rclone's --max-delete, which stops part way.
+				sourceFiles, _, err := listSyncFiles(ctx, srcFs, false)
+				if err != nil {
+					return nil, newSyncError(syncCodeSourceListError, "list source %q: %v", source.Path, err)
+				}
 				destinationFiles, _, err := listSyncFiles(ctx, dstFs, true)
 				if err != nil {
 					return nil, newSyncError(syncCodeDestinationListError, "list destination %q: %v", destPath, err)
@@ -851,7 +860,6 @@ func (r *rcloneSyncRunner) preflight(ctx context.Context, req *syncStartRequest,
 				srcFs:      srcFs,
 				dstFs:      dstFs,
 			})
-			reporter.reportTotals(totalFiles, totalBytes)
 		}
 	}
 	reporter.reportCurrentPath("")
@@ -1178,20 +1186,17 @@ func (r *rcloneSyncRunner) monitorAccounting(ctx context.Context, reporter syncR
 			return
 		case <-ticker.C:
 			stats := accounting.Stats(ctx)
-			transfers := stats.GetTransfers()
-			bytes := stats.GetBytes()
-			if transfers < 0 {
-				transfers = 0
-			}
-			if bytes < 0 {
-				bytes = 0
-			}
-			reporter.reportProgress(uint64(transfers), uint64(bytes))
-
 			params, err := stats.RemoteStats(false)
 			if err != nil {
 				continue
 			}
+			// totalTransfers/totalBytes cover the files rclone has decided
+			// to transfer so far; they grow while checkers walk the trees.
+			if total := nonNegative(params["totalTransfers"]); total > 0 {
+				reporter.reportTotals(total, nonNegative(params["totalBytes"]))
+			}
+			reporter.reportProgress(nonNegative(params["transfers"]), nonNegative(params["bytes"]))
+
 			transfersRaw, ok := params["transferring"].([]rc.Params)
 			if !ok || len(transfersRaw) == 0 {
 				reporter.reportCurrentPath("")
@@ -1202,6 +1207,20 @@ func (r *rcloneSyncRunner) monitorAccounting(ctx context.Context, reporter syncR
 			}
 		}
 	}
+}
+
+func nonNegative(value any) uint64 {
+	switch v := value.(type) {
+	case int64:
+		if v > 0 {
+			return uint64(v)
+		}
+	case int:
+		if v > 0 {
+			return uint64(v)
+		}
+	}
+	return 0
 }
 
 func syncFFIGuard(fn func() *C.char) (result *C.char) {

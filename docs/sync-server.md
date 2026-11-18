@@ -77,12 +77,13 @@ The current production deploy runs behind the Pangolin/Traefik reverse proxy on
 
 - **Host port:** `1916` (systemd unit `syncter-server`, user `syncter`)
 - **Binary:** `/usr/local/bin/syncter-server` (glibc-linked; built from
-  `go/cmd/server/Dockerfile.e2e` with a Debian-based `golang:1.25` build image —
+  `go/cmd/server/Dockerfile.e2e` with a Debian-based `golang:1.26` build image —
   the Alpine base produces a musl binary that fails with `status=203/EXEC` on the
   Ubuntu host)
 - **Env file:** `/etc/syncter/env` (root-only, `0600`); keys: `PORT`, `JWT_SECRET`,
   `DATA_ENCRYPTION_KEY`, plus the `GOOGLE_*` / `ONEDRIVE_*` / `DROPBOX_*` managed
-  OAuth credentials
+  OAuth credentials. The server refuses to start without `JWT_SECRET`; for local
+  development only, `SYNCTER_INSECURE_DEV_DEFAULTS=1` enables a built-in default.
 - **Working dir:** `/var/lib/syncter` (holds `sync.db`)
 - **Reverse proxy:** router blocks `syncter-redirect` (port 80 → 443) and
   `syncter-router` (port 443, letsencrypt) added to

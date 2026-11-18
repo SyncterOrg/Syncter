@@ -7,11 +7,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"strings"
 	stdsync "sync"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
 	"github.com/rclone/rclone/fs"
 	"github.com/rclone/rclone/fs/operations"
 	rclonesync "github.com/rclone/rclone/fs/sync"
@@ -185,7 +185,7 @@ func RcloneSync(inputJSON *C.char) *C.char {
 		mode = "copy"
 	}
 
-	fmt.Fprintf(os.Stderr, "[DEBUG RcloneSync] mode=%s src=%q dst=%q\n", mode, req.SourcePath, req.DestPath)
+	debuglog.Printf("[DEBUG RcloneSync] mode=%s src=%q dst=%q", mode, req.SourcePath, req.DestPath)
 	beginSyncProgress(mode)
 
 	var syncErr error
@@ -198,7 +198,7 @@ func RcloneSync(inputJSON *C.char) *C.char {
 	}
 
 	if syncErr != nil {
-		fmt.Fprintf(os.Stderr, "[DEBUG RcloneSync] %s ERROR: %v\n", mode, syncErr)
+		debuglog.Printf("[DEBUG RcloneSync] %s ERROR: %v", mode, syncErr)
 		finishSyncProgress("failed", nil)
 		return encodeResponse(false, nil, fmt.Sprintf("%s failed: %v", mode, syncErr), "SYNC_ERROR")
 	}
@@ -210,7 +210,7 @@ func RcloneSync(inputJSON *C.char) *C.char {
 
 	differs, _, checkErr := checkFilesystems(ctx, dstFs, srcFs)
 	if checkErr != nil {
-		fmt.Fprintf(os.Stderr, "[DEBUG RcloneSync] check warning: %v (differs=%d)\n", checkErr, differs)
+		debuglog.Printf("[DEBUG RcloneSync] check warning: %v (differs=%d)", checkErr, differs)
 	}
 
 	mutateSyncProgress(func(p *syncProgressState) {
@@ -243,7 +243,9 @@ func RcloneCopy(inputJSON *C.char) *C.char {
 
 func RcloneSyncToCopy(req syncRequest) *C.char {
 	inputJSON, _ := json.Marshal(req)
-	return RcloneSync(C.CString(string(inputJSON)))
+	cInput := C.CString(string(inputJSON))
+	defer FreeCString(cInput)
+	return RcloneSync(cInput)
 }
 
 type fileEntry struct {
@@ -281,7 +283,7 @@ func RcloneBisync(inputJSON *C.char) *C.char {
 		conflictResolve = "none"
 	}
 
-	fmt.Fprintf(os.Stderr, "[DEBUG RcloneBisync] path1=%q path2=%q conflict=%s\n",
+	debuglog.Printf("[DEBUG RcloneBisync] path1=%q path2=%q conflict=%s",
 		req.Path1, req.Path2, conflictResolve)
 
 	ctx := context.Background()
