@@ -61,7 +61,7 @@ func (s *BackendTestSuite) Run(t *testing.T) {
 	t.Run("InitRepository", func(t *testing.T) {
 		be := s.createRepo(t)
 		adp := be.Adapter()
-		for _, dir := range []string{"data", "snapshot", "index", "lock", "key"} {
+		for _, dir := range []string{"data", "snapshots", "index", "locks", "keys"} {
 			blobs, err := adp.ListBlobs(context.Background(), be.BasePath(), dir)
 			if err != nil {
 				t.Fatalf("listing initialized %q directory failed: %v", dir, err)
