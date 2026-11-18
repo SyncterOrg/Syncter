@@ -15,6 +15,7 @@ import '../../../core/widgets/accessible_modal.dart';
 import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/quiet_ui.dart';
 import '../../connections/presentation/connect_screen.dart';
+import '../../dashboard/application/repository_browser_controller.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../../../core/widgets/three_tab_shell.dart';
@@ -56,6 +57,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
   /// Hands completion back to the host when one is provided. Standalone
   /// pushes (reconnect flows) keep the old replacement behavior.
   void _completeSetup(NavigatorState navigator) {
+    ref.invalidate(repositoriesProvider);
     final onCompleted = widget.onCompleted;
     if (onCompleted != null) {
       onCompleted();

@@ -4,6 +4,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:syncter/main.dart' as app;
 import 'package:syncter/src/core/widgets/quiet_ui.dart';
+import 'package:syncter/src/features/dashboard/presentation/dashboard_screen.dart';
 
 import 'support/vault_bootstrap.dart';
 
@@ -41,34 +42,54 @@ void main() {
     await tester.tap(find.text('Create'));
     await tester.pump();
 
-    // Restic has to initialise the repository on disk.
+    // Wait for the new repository to load in Files.
     await _waitFor(
       tester,
-      find.text('Files'),
+      find.text('No files yet'),
       timeout: const Duration(minutes: 3),
     );
-    await _waitFor(tester, find.text('No backups yet'));
 
-    for (final destination in ['Files', 'Backup', 'Settings']) {
-      await tester.tap(find.text(destination).last);
-      await tester.pumpAndSettle(const Duration(seconds: 2));
-      expect(tester.takeException(), isNull);
-      if (destination == 'Settings') {
-        // The row shows the repository name (the last path segment) as its
-        // title and the full path as its subtitle.
-        await _waitFor(tester, find.text('verify-repo'));
-        await tester.tap(find.text('verify-repo').first);
-        await tester.pumpAndSettle();
-        expect(find.text('Rename'), findsOneWidget);
-        // Repository settings use QuietHeader's arrow, not a Material
-        // BackButton, so pageBack() would find nothing to tap.
-        await tester.tap(find.byType(QuietBackRow));
-        await tester.pumpAndSettle();
-        expect(find.text('Rename'), findsNothing);
-        expect(tester.takeException(), isNull);
-      }
-    }
+    await _openTab(tester, 'Settings');
+    expect(find.text('Appearance').hitTestable(), findsOneWidget);
+
+    await _openTab(tester, 'Backup');
+    final repositoryRow = find.text('verify-repo');
+    await tester.scrollUntilVisible(
+      repositoryRow,
+      200,
+      scrollable: find.descendant(
+        of: find.byType(DashboardScreen),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tester.tap(repositoryRow);
+    await _waitFor(tester, find.byTooltip('Backup settings'));
+    await tester.tap(find.byTooltip('Backup settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Rename'), findsOneWidget);
+
+    await tester.tap(find.byType(QuietBackRow).hitTestable());
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Backup settings'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await _openTab(tester, 'Files');
+    expect(find.text('No files yet').hitTestable(), findsOneWidget);
   }, timeout: const Timeout(Duration(minutes: 6)));
+}
+
+Future<void> _openTab(WidgetTester tester, String label) async {
+  final tab = find.byWidgetPredicate(
+    (widget) =>
+        widget is Semantics &&
+        widget.properties.button == true &&
+        widget.properties.label == label,
+    description: '$label tab',
+  );
+  await _waitFor(tester, tab);
+  await tester.tap(tab);
+  await tester.pumpAndSettle();
+  expect(tester.takeException(), isNull);
 }
 
 Future<void> _waitFor(
