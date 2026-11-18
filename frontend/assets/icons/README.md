@@ -20,7 +20,7 @@ classes for fills, which `flutter_svg` does not apply, so the fills are inlined.
 `ui/*.svg` are from [Lucide](https://lucide.dev) (`lucide-static` v1.61.0),
 licensed under the ISC License. They are tinted with `ColorFilter.mode(...,
 BlendMode.srcIn)` at use sites and cover chrome only: arrows, chevrons, folder,
-eye.
+eye, and the tab-bar icons folder-open, hard-drive-upload, and settings.
 
 ## Colour icons
 
