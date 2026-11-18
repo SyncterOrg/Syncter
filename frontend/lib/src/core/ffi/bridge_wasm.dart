@@ -5,6 +5,8 @@ import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
+import 'package:flutter/foundation.dart' show kDebugMode;
+
 import '../platform/browser_upload_registry.dart';
 
 @JS('globalThis')
@@ -23,9 +25,37 @@ class FFIBridge {
   static const _invokeTimeout = Duration(seconds: 45);
 
   static Map<String, dynamic> _unsupported(String operation) {
-    final message =
-        'Restic operations are not available in the web build. Use the desktop or mobile app for $operation.';
+    final message = 'Use the desktop or mobile app for $operation.';
     return {'success': false, 'error': message, 'code': _code};
+  }
+
+  static Future<Map<String, dynamic>> rcloneSync({
+    required String sourcePath,
+    required String destPath,
+    bool deleteAtDest = true,
+    bool copyEmptyDirs = false,
+  }) async => _unsupported('folder sync');
+
+  static Future<Map<String, dynamic>> rcloneCopy({
+    required String sourcePath,
+    required String destPath,
+    bool copyEmptyDirs = false,
+  }) async => _unsupported('folder sync');
+
+  static Future<Map<String, dynamic>> rcloneBisync({
+    required String path1,
+    required String path2,
+    String conflictResolve = 'newer',
+    bool dryRun = false,
+  }) async => _unsupported('two-way folder sync');
+
+  static Future<Map<String, dynamic>> rcloneCheckRemote({
+    required String sourcePath,
+    required String destPath,
+  }) async => _unsupported('folder sync checks');
+
+  static Map<String, dynamic> rcloneGetSyncProgress() {
+    return _unsupported('folder sync');
   }
 
   static Future<Map<String, dynamic>> _invoke(
@@ -151,6 +181,33 @@ class FFIBridge {
     bool sparse = false,
   }) async {
     return _unsupported('advanced restores');
+  }
+
+  /// Browser builds have no disk for restic's cache; only logging applies.
+  static Future<void> configure() async {
+    await _invoke('configure', {'debugLogging': kDebugMode});
+  }
+
+  static Future<Map<String, dynamic>> repositoryLayout() {
+    return _invoke('repositoryLayout');
+  }
+
+  static Future<Map<String, dynamic>> upgradeRepositoryLayout({
+    required String password,
+  }) {
+    return _invoke('upgradeRepositoryLayout', {
+      'password': password,
+      'confirm': true,
+    });
+  }
+
+  /// The Wasm upgrade runs to completion inside one call; there is no
+  /// separate progress to poll.
+  static Future<Map<String, dynamic>> upgradeRepositoryLayoutProgress() async {
+    return {
+      'success': true,
+      'data': {'active': false, 'total': 0, 'moved': 0},
+    };
   }
 
   static Future<Map<String, dynamic>> check(String password) {

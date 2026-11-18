@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/database/app_database.dart' hide SyncJob;
-import '../../../core/ffi/bridge.dart';
+import '../../../core/ffi/bridge_platform.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../domain/sync_types.dart';
 import '../data/sync_policy_service.dart';

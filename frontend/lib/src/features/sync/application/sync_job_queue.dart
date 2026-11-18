@@ -11,6 +11,15 @@ import '../data/sync_engine.dart';
 import '../data/sync_policy_service.dart';
 import '../domain/sync_types.dart';
 
+/// Delay before retry attempt [retryCount] of a failed sync job: 1, 2, 4 …
+/// minutes, capped at 30. Retrying immediately would hammer a provider or
+/// network that just failed.
+Duration syncJobRetryDelay(int retryCount) {
+  if (retryCount <= 0) return Duration.zero;
+  final minutes = 1 << (retryCount - 1).clamp(0, 5);
+  return Duration(minutes: minutes > 30 ? 30 : minutes);
+}
+
 final syncJobQueueProvider = Provider<_SyncJobQueue>((ref) {
   final queue = _SyncJobQueue(
     database: ref.watch(db.appDatabaseProvider),
@@ -30,6 +39,7 @@ class _SyncJobQueue {
 
   Timer? _evaluationTimer;
   bool _disposed = false;
+  bool _evaluating = false;
   int _activeJobs = 0;
 
   static const _maxConcurrentJobs = 2;
@@ -48,9 +58,22 @@ class _SyncJobQueue {
     _evaluationTimer?.cancel();
     _evaluationTimer = Timer.periodic(
       const Duration(seconds: 60),
-      (_) => evaluateAllPolicies(),
+      (_) => unawaited(evaluateAllPolicies()),
     );
-    evaluateAllPolicies();
+    unawaited(_recoverOrphanedJobs().then((_) => evaluateAllPolicies()));
+  }
+
+  /// Jobs are claimed ('active') only by this process, so any 'active' job at
+  /// startup was orphaned by a previous run that crashed or was killed.
+  /// Re-queue it; otherwise it would block its repository forever.
+  Future<void> _recoverOrphanedJobs() async {
+    try {
+      await (_database.update(_database.syncJobs)
+            ..where((t) => t.status.equals('active')))
+          .write(const db.SyncJobsCompanion(status: drift.Value('queued')));
+    } catch (e, st) {
+      debugPrint('[SyncJobQueue] orphaned job recovery failed: $e\n$st');
+    }
   }
 
   void stopPeriodicEvaluation() {
@@ -64,7 +87,10 @@ class _SyncJobQueue {
   }
 
   Future<void> evaluateAllPolicies() async {
-    if (_disposed) return;
+    // Evaluation awaits job execution, which can outlast the 60 s timer;
+    // overlapping evaluations would race on enqueue and job selection.
+    if (_disposed || _evaluating) return;
+    _evaluating = true;
     try {
       final repos = await _syncPolicyService.getRepositoriesWithScheduledSync();
       for (final entry in repos) {
@@ -93,6 +119,8 @@ class _SyncJobQueue {
       await _processNextJob();
     } catch (e, st) {
       debugPrint('[SyncJobQueue] evaluateAllPolicies error: $e\n$st');
+    } finally {
+      _evaluating = false;
     }
   }
 
@@ -121,7 +149,26 @@ class _SyncJobQueue {
     if (_disposed || _activeJobs >= _maxConcurrentJobs) return;
     final job = await _getNextQueuedJob();
     if (job == null) return;
+    // Claim the job atomically before running it. Previously a running job
+    // stayed 'queued', so the next timer tick or a manual trigger picked the
+    // same job again and ran a second, concurrent sync of the same pair.
+    if (!await _claimJob(job.id)) return;
     await _executeJob(job);
+  }
+
+  /// Moves a job from 'queued' to 'active'. Returns false if another caller
+  /// claimed it first.
+  Future<bool> _claimJob(String id) async {
+    final claimed =
+        await (_database.update(
+          _database.syncJobs,
+        )..where((t) => t.id.equals(id) & t.status.equals('queued'))).write(
+          db.SyncJobsCompanion(
+            status: const drift.Value('active'),
+            startedAt: drift.Value(DateTime.now().millisecondsSinceEpoch),
+          ),
+        );
+    return claimed == 1;
   }
 
   Future<void> _executeJob(SyncJob job) async {
@@ -208,9 +255,22 @@ class _SyncJobQueue {
                   mode: drift.OrderingMode.asc,
                 ),
               ])
-              ..limit(1))
+              ..limit(50))
             .get();
-    return rows.isEmpty ? null : _toDomain(rows.first);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    for (final row in rows) {
+      // A failed job is re-queued with finishedAt set to the failure time;
+      // it becomes eligible once its backoff has elapsed (the periodic
+      // evaluation picks it up then).
+      final failedAt = row.finishedAt;
+      if (row.retryCount > 0 &&
+          failedAt != null &&
+          now < failedAt + syncJobRetryDelay(row.retryCount).inMilliseconds) {
+        continue;
+      }
+      return _toDomain(row);
+    }
+    return null;
   }
 
   Future<SyncJob?> _getLastJob(String repositoryId) async {
@@ -282,10 +342,11 @@ class _SyncJobQueue {
       ),
     );
     if (!isDead) {
+      // _executeJob picks up the next queued job (possibly this retry) once
+      // it has released its slot; starting it here would nest executions.
       await (_database.update(_database.syncJobs)
             ..where((t) => t.id.equals(id)))
           .write(const db.SyncJobsCompanion(status: drift.Value('queued')));
-      await _processNextJob();
     }
   }
 

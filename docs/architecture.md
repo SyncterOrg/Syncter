@@ -61,6 +61,35 @@ The adapter currently exposes operations for:
 - prune and check
 - diff, forget, rewrite, and extract
 - remote registration for OAuth-backed backends
+- repository layout status and upgrade
+
+Repository operations (open, prune, forget, check, rewrite, stats, backup
+filters, the snapshot tree walk, error codes) live once in
+[`go/internal/resticops`](../go/internal/resticops). The FFI library, the Wasm
+module and the sync server's embedded local repositories only decode requests
+and encode responses around it. Each operation takes the same repository lock
+the restic CLI takes (exclusive for prune, forget and check; non-exclusive for
+backup, rewrite and copy).
+
+### Repository format
+
+New repositories use restic's standard layout (`config`, `keys/`, `locks/`,
+`snapshots/`, `index/`, `data/<2 hex>/<id>`), so the restic CLI can open them
+with an exported key. Repositories created by earlier Syncter versions use a
+legacy layout (`key/`, `lock/`, `snapshot/`, flat `data/<id>`).
+[`go/internal/backend`](../go/internal/backend) detects the layout from one
+root listing, keeps writing the legacy layout for legacy repositories so older
+app versions on other devices keep working, and reads both layouts whenever
+both may hold files. **Settings → Upgrade backup format** moves a legacy
+repository to the standard layout under an exclusive lock (server-side moves
+where the provider supports them; safe to re-run after an interruption).
+Older Syncter versions cannot open a repository after the upgrade.
+
+Backend access is wrapped like the restic CLI does: connection limiting plus
+bounded retries (2 minutes) for transient errors. Native builds enable restic's
+local cache in the app cache directory, so index, snapshot and tree data are
+not downloaded on every open. Diagnostic logging is off unless
+`SyncterConfigure` enables it (debug builds) or `SYNCTER_DEBUG=1` is set.
 
 ## 3. Sync server
 

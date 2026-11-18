@@ -4,15 +4,15 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"sync"
 	"syscall/js"
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/backend"
+	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
+	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/restic/restic/pkg/client_adapter"
 	"golang.org/x/sync/singleflight"
 )
@@ -28,7 +28,7 @@ var (
 	cachedKeyHint         string
 	repoStateMu           sync.RWMutex
 
-	errRepositoryNotInitialized = errors.New("repository not initialized")
+	errRepositoryNotInitialized = resticops.ErrRepositoryNotInitialized
 )
 
 type snapshotCacheKey struct {
@@ -218,30 +218,11 @@ func treeLoadSingleflightKey(generation uint64, treeID client_adapter.ID) string
 }
 
 func debugElapsed(start time.Time, label string, format string, args ...interface{}) {
-	detail := ""
-	if format != "" {
-		detail = fmt.Sprintf(" "+format, args...)
-	}
-	fmt.Fprintf(
-		os.Stderr,
-		"[DEBUG %s] elapsed=%dms%s\n",
-		label,
-		time.Since(start).Milliseconds(),
-		detail,
-	)
+	debuglog.Elapsed(start, label, format, args...)
 }
 
 func isRemoteAuthExpiredError(err error) bool {
-	if err == nil {
-		return false
-	}
-
-	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "invalid_grant") ||
-		strings.Contains(msg, "token expired") ||
-		strings.Contains(msg, "couldn't fetch token") ||
-		strings.Contains(msg, "could not fetch token") ||
-		strings.Contains(msg, "config reconnect")
+	return resticops.IsRemoteAuthExpired(err)
 }
 
 func remoteAuthExpiredMessage(remoteName string) string {
@@ -256,42 +237,7 @@ func remoteAuthExpiredMessage(remoteName string) string {
 }
 
 func resticErrorMetadata(err error, preferredCode string) (string, int) {
-	switch {
-	case err == nil:
-		return preferredCode, client_adapter.ResticExitSuccess
-	case isRemoteAuthExpiredError(err):
-		return "REMOTE_AUTH_EXPIRED", client_adapter.ResticExitFailure
-	case errors.Is(err, errRepositoryNotInitialized):
-		if preferredCode == "" {
-			preferredCode = "NOT_INITIALIZED"
-		}
-		return preferredCode, client_adapter.ResticExitRepositoryDoesNotExist
-	case client_adapter.IsNoRepository(err):
-		if preferredCode == "" {
-			preferredCode = "REPOSITORY_DOES_NOT_EXIST"
-		}
-		return preferredCode, client_adapter.ResticExitRepositoryDoesNotExist
-	case client_adapter.IsAlreadyLocked(err):
-		if preferredCode == "" {
-			preferredCode = "REPOSITORY_LOCKED"
-		}
-		return preferredCode, client_adapter.ResticExitRepositoryLocked
-	case client_adapter.IsNoKeyFound(err):
-		if preferredCode == "" || preferredCode == "AUTH_ERROR" || preferredCode == "REPO_ERROR" {
-			preferredCode = "WRONG_PASSWORD"
-		}
-		return preferredCode, client_adapter.ResticExitWrongPassword
-	case client_adapter.IsCanceled(err):
-		if preferredCode == "" {
-			preferredCode = "INTERRUPTED"
-		}
-		return preferredCode, client_adapter.ResticExitInterrupted
-	default:
-		if preferredCode == "" {
-			preferredCode = "COMMAND_FAILED"
-		}
-		return preferredCode, client_adapter.ResticExitFailure
-	}
+	return resticops.ErrorMetadata(err, preferredCode)
 }
 
 func encodeResticErrorJSON(err error, errMsg, code string) string {

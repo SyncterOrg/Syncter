@@ -4,6 +4,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:workmanager/workmanager.dart';
 
 import '../../../core/database/app_database.dart';
+import '../../../core/ffi/bridge_platform.dart';
 import '../../../core/vault/background_vault_store.dart';
 import '../../../core/vault/vault_service.dart';
 import '../../../core/vault/vault_store_platform.dart';
@@ -24,6 +25,7 @@ void folderSyncBackgroundDispatcher() {
   Workmanager().executeTask((task, inputData) async {
     if (task != folderSyncMetadataTask) return true;
     WidgetsFlutterBinding.ensureInitialized();
+    await FFIBridge.configure();
     final db = AppDatabase();
     try {
       final vault = VaultService(

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'src/app.dart';
+import 'src/core/ffi/bridge_platform.dart';
 import 'src/core/observers/riverpod_observer.dart';
 import 'src/core/vault/vault_providers.dart';
 import 'src/core/vault/background_vault_store.dart';
@@ -51,6 +52,7 @@ Future<void> main() async {
     });
   }
 
+  await FFIBridge.configure();
   await initializeFolderSyncBackground();
 
   final store = await openVaultStore();

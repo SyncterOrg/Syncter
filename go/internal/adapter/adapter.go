@@ -3,55 +3,66 @@ package adapter
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/rclone"
-	"github.com/hashicorp/golang-lru/v2/expirable"
 	"github.com/rclone/rclone/fs"
 	"github.com/rclone/rclone/fs/hash"
+	"github.com/rclone/rclone/fs/operations"
+	"github.com/rclone/rclone/fs/walk"
 )
 
-var (
-	// globalDirCache stores directory listings.
-	// Key is the backend identity plus the full path. Value is the list of fileInfos.
-	// We use expirable LRU to ensure stale data eventually leaves.
-	globalDirCache *expirable.LRU[string, []*fileInfo]
-	cacheOnce      sync.Once
-)
-
-func getDirCache() *expirable.LRU[string, []*fileInfo] {
-	cacheOnce.Do(func() {
-		// 1000 directories, each entry expires in 10 minutes
-		globalDirCache = expirable.NewLRU[string, []*fileInfo](1000, nil, 10*time.Minute)
-	})
-	return globalDirCache
-}
-
+// RESTAdapter maps restic's REST-style backend operations (GET/POST/DELETE on
+// /{type}/{name}) onto an rclone filesystem.
+//
+// Every method takes the caller's context, so cancelling an operation (or
+// losing a repository lock) aborts in-flight transfers. Listings are never
+// cached: restic's correctness (prune, lock conflict detection, incremental
+// index loads) depends on seeing files written by other devices.
 type RESTAdapter struct {
 	rfs *rclone.RcloneFS
-	ctx context.Context
+
+	// knownDirs holds directories known to exist, so SaveBlob does not spend
+	// a Mkdir round trip on every upload.
+	knownDirs sync.Map
 }
 
 // NewRESTAdapter creates a REST protocol adapter over rclone fs
 func NewRESTAdapter(rfs *rclone.RcloneFS) *RESTAdapter {
-	return &RESTAdapter{
-		rfs: rfs,
-		ctx: rfs.Context(),
+	return &RESTAdapter{rfs: rfs}
+}
+
+// IsNotFound reports whether err means that the object or directory does not
+// exist. rclone backends return the fs.ErrorObjectNotFound/ErrorDirNotFound
+// sentinels; the string checks cover backends that surface provider errors.
+func IsNotFound(err error) bool {
+	if err == nil {
+		return false
 	}
+	if errors.Is(err, fs.ErrorObjectNotFound) || errors.Is(err, fs.ErrorDirNotFound) {
+		return true
+	}
+	s := err.Error()
+	return strings.Contains(s, "not found") || strings.Contains(s, "no such")
 }
 
-func (a *RESTAdapter) dirCacheKey(listPath string) string {
-	return fmt.Sprintf("%s|%s", a.rfs.FullPath(), path.Clean(listPath))
-}
-
-func (a *RESTAdapter) invalidateDirCache(listPath string) {
-	getDirCache().Remove(a.dirCacheKey(listPath))
+// op returns the context for one operation (the caller's cancellation plus
+// the filesystem's rclone configuration). It fails fast when ctx is already
+// done, because not every rclone backend checks the context (local disk I/O
+// does not).
+func (a *RESTAdapter) op(ctx context.Context) (context.Context, error) {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+	}
+	return a.rfs.OpContext(ctx), nil
 }
 
 // ============================================================================
@@ -60,307 +71,332 @@ func (a *RESTAdapter) invalidateDirCache(listPath string) {
 
 // GetConfig retrieves the repository configuration blob
 // Maps to: GET /config
-func (a *RESTAdapter) GetConfig(basePath string) ([]byte, error) {
-	return a.GetBlob(basePath, "config", "")
+func (a *RESTAdapter) GetConfig(ctx context.Context, basePath string) ([]byte, error) {
+	return a.GetBlob(ctx, basePath, "config", "")
 }
 
 // SaveConfig saves the repository configuration
 // Maps to: POST /config?create=true
-func (a *RESTAdapter) SaveConfig(basePath string, configData []byte) error {
-	return a.SaveBlob(basePath, "config", "",
-		io.NopCloser(bytes.NewReader(configData)))
+func (a *RESTAdapter) SaveConfig(ctx context.Context, basePath string, configData []byte) error {
+	return a.SaveBlob(ctx, basePath, "config", "", bytes.NewReader(configData))
 }
 
 // GetBlob retrieves a complete blob
 // Maps to: GET /{type}/{name}
-func (a *RESTAdapter) GetBlob(basePath, blobType, name string) ([]byte, error) {
-	blobPath := path.Join(basePath, blobType, name)
-	fmt.Fprintf(os.Stderr, "[DEBUG GetBlob] blobPath=%q\n", blobPath)
-
-	// Get object from rclone fs
-	obj, err := a.rfs.NewObject(a.ctx, blobPath)
+func (a *RESTAdapter) GetBlob(ctx context.Context, basePath, blobType, name string) ([]byte, error) {
+	rc, err := a.OpenBlob(ctx, basePath, blobType, name)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "[DEBUG GetBlob] NewObject ERROR: %v\n", err)
-		if strings.Contains(err.Error(), "not found") ||
-			strings.Contains(err.Error(), "no such") {
-			return nil, fmt.Errorf("blob not found: %w", err)
-		}
-		return nil, fmt.Errorf("failed to get blob %s: %w", blobPath, err)
+		return nil, err
 	}
+	defer rc.Close()
 
-	// Open and read
-	reader, err := obj.Open(a.ctx)
+	data, err := io.ReadAll(rc)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "[DEBUG GetBlob] Open ERROR: %v\n", err)
-		return nil, fmt.Errorf("failed to open blob %s: %w", blobPath, err)
+		return nil, fmt.Errorf("failed to read blob %s: %w", path.Join(basePath, blobType, name), err)
 	}
-	defer reader.Close()
-
-	data, err := io.ReadAll(reader)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "[DEBUG GetBlob] ReadAll ERROR: %v\n", err)
-		return nil, fmt.Errorf("failed to read blob %s: %w", blobPath, err)
-	}
-	fmt.Fprintf(os.Stderr, "[DEBUG GetBlob] OK: blobPath=%q bytes=%d\n", blobPath, len(data))
-
 	return data, nil
 }
 
 // OpenBlob opens a blob for reading as a stream
 // Maps to: GET /{type}/{name}
-func (a *RESTAdapter) OpenBlob(basePath, blobType, name string) (io.ReadCloser, error) {
-	blobPath := path.Join(basePath, blobType, name)
-	fmt.Fprintf(os.Stderr, "[DEBUG OpenBlob] blobPath=%q\n", blobPath)
+func (a *RESTAdapter) OpenBlob(ctx context.Context, basePath, blobType, name string) (io.ReadCloser, error) {
+	return a.GetBlobRange(ctx, basePath, blobType, name, 0, 0)
+}
 
-	obj, err := a.rfs.NewObject(a.ctx, blobPath)
+// GetBlobRange opens length bytes of a blob starting at offset. As in
+// restic's backend.Load, length <= 0 reads to the end of the blob.
+// Maps to: GET /{type}/{name} with Range header
+func (a *RESTAdapter) GetBlobRange(ctx context.Context, basePath, blobType, name string, offset, length int64) (io.ReadCloser, error) {
+	blobPath := path.Join(basePath, blobType, name)
+	ctx, err := a.op(ctx)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "[DEBUG OpenBlob] NewObject ERROR: %v\n", err)
-		if strings.Contains(err.Error(), "not found") ||
-			strings.Contains(err.Error(), "no such") {
-			return nil, fmt.Errorf("blob not found: %s", blobPath)
+		return nil, err
+	}
+
+	obj, err := a.rfs.NewObject(ctx, blobPath)
+	if err != nil {
+		if IsNotFound(err) {
+			return nil, fmt.Errorf("blob not found: %s: %w", blobPath, err)
 		}
 		return nil, fmt.Errorf("failed to get blob %s: %w", blobPath, err)
 	}
-	fmt.Fprintf(os.Stderr, "[DEBUG OpenBlob] OK: %q size=%d\n", blobPath, obj.Size())
 
-	return obj.Open(a.ctx)
-}
-
-// GetBlobRange retrieves a partial blob (with byte range)
-// Maps to: GET /{type}/{name} with Range header
-func (a *RESTAdapter) GetBlobRange(basePath, blobType, name string,
-	offset, length int64) (io.ReadCloser, error) {
-
-	blobPath := path.Join(basePath, blobType, name)
-	fmt.Fprintf(os.Stderr, "[DEBUG GetBlobRange] blobPath=%q offset=%d length=%d\n", blobPath, offset, length)
-
-	obj, err := a.rfs.NewObject(a.ctx, blobPath)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "[DEBUG GetBlobRange] NewObject ERROR: %v\n", err)
-		return nil, fmt.Errorf("blob not found: %w", err)
-	}
-
-	// Try range-aware open if backend supports it
-	reader, err := obj.Open(a.ctx, &fs.RangeOption{
-		Start: offset,
-		End:   offset + length - 1,
-	})
-
-	if err != nil {
-		// Fallback: open full and skip to offset
-		reader, err = obj.Open(a.ctx)
-		if err != nil {
-			return nil, fmt.Errorf("failed to open blob: %w", err)
+	// rclone requires every backend to honour RangeOption. There is
+	// deliberately no "download everything and skip" fallback: it hid real
+	// errors and turned a transient failure into a full pack download.
+	var opts []fs.OpenOption
+	if offset > 0 || length > 0 {
+		end := int64(-1) // to EOF
+		if length > 0 {
+			end = offset + length - 1
 		}
-
-		// Skip to offset
-		_, err = io.CopyN(io.Discard, reader, offset)
-		if err != nil && err != io.EOF {
-			reader.Close()
-			return nil, fmt.Errorf("failed to seek to offset: %w", err)
-		}
-
-		// Wrap in simple limited reader
-		return &limitedReader{
-			reader: reader,
-			limit:  length,
-		}, nil
+		opts = append(opts, &fs.RangeOption{Start: offset, End: end})
 	}
-
-	return reader, nil
+	rc, err := obj.Open(ctx, opts...)
+	if err != nil {
+		return nil, fmt.Errorf("failed to open blob %s: %w", blobPath, err)
+	}
+	if length > 0 {
+		return &limitedReadCloser{Reader: io.LimitReader(rc, length), Closer: rc}, nil
+	}
+	return rc, nil
 }
 
 // SaveBlob saves a blob to rclone filesystem
 // Maps to: POST /{type}/{name}?create=true
-func (a *RESTAdapter) SaveBlob(basePath, blobType, name string,
-	data io.Reader) error {
-
+func (a *RESTAdapter) SaveBlob(ctx context.Context, basePath, blobType, name string, data io.Reader) error {
 	blobPath := path.Join(basePath, blobType, name)
-	fmt.Fprintf(os.Stderr, "[DEBUG SaveBlob] basePath=%q type=%q name=%q blobPath=%q\n", basePath, blobType, name, blobPath)
-
-	// Ensure directory exists
-	dirPath := path.Dir(blobPath)
-	if err := a.rfs.Mkdir(a.ctx, dirPath); err != nil {
-		// Ignore "exists" errors
-		if !strings.Contains(err.Error(), "exists") {
-			// Just log, don't fail, rclone might handle auto-creation
-			// return fmt.Errorf("failed to create directory %s: %w", dirPath, err)
-		}
+	ctx, err := a.op(ctx)
+	if err != nil {
+		return err
 	}
+	a.ensureDir(ctx, path.Dir(blobPath))
 
-	// Wrap data for size detection (required by fs.Put)
-	// In strict rclone usage, we need an ObjectInfo.
-	// For streaming uploads without size, we might need a Rcat equivalent or pass nil if allowed.
-	// We'll use a simple wrapper that returns -1 for unknown size if needed,
-	// or try to cast if it's a bytes.Reader.
-
-	var size int64 = -1
-	if bReader, ok := data.(*bytes.Reader); ok {
-		size = int64(bReader.Len())
+	// Pass the real size when it is known: some rclone backends reject
+	// unknown-size uploads, and others pick slower streaming code paths.
+	// restic hands us a backend.RewindReader, which reports its Length.
+	size := int64(-1)
+	switch r := data.(type) {
+	case interface{ Length() int64 }:
+		size = r.Length()
+	case *bytes.Reader:
+		size = int64(r.Len())
 	}
-	fmt.Fprintf(os.Stderr, "[DEBUG SaveBlob] size=%d (known=%v)\n", size, size >= 0)
 
 	srcInfo := &fileInfo{
-		// Use the full path relative to FS root (not just the base name).
-		// path.Join("/", "key", "abc") = "/key/abc"; strip leading slash so
-		// rclone's Put stores the file at <root>/key/abc, not at <root>/abc.
+		// Use the full path relative to the FS root (not just the base name).
+		// path.Join("/", "key", "abc") = "/key/abc"; strip the leading slash
+		// so rclone stores the file at <root>/key/abc, not at <root>/abc.
 		name:    strings.TrimPrefix(blobPath, "/"),
 		size:    size,
 		modTime: time.Now(),
 	}
-	fmt.Fprintf(os.Stderr, "[DEBUG SaveBlob] srcInfo.Remote()=%q size=%d\n", srcInfo.Remote(), size)
-
-	// Put object (this uploads to cloud provider)
-	_, err := a.rfs.Put(a.ctx, data, srcInfo)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "[DEBUG SaveBlob] Put ERROR: %v\n", err)
+	if _, err = a.rfs.Put(ctx, data, srcInfo); err != nil {
 		return fmt.Errorf("failed to save blob %s: %w", blobPath, err)
 	}
-	a.invalidateDirCache(path.Join(basePath, blobType))
-	fmt.Fprintf(os.Stderr, "[DEBUG SaveBlob] OK: %q\n", blobPath)
-
 	return nil
 }
 
-// DeleteBlob removes a blob from rclone filesystem
-// Maps to: DELETE /{type}/{name}
-func (a *RESTAdapter) DeleteBlob(basePath, blobType, name string) error {
-	blobPath := path.Join(basePath, blobType, name)
-	fmt.Fprintf(os.Stderr, "[DEBUG DeleteBlob] blobPath=%q\n", blobPath)
+// ensureDir creates dir once per adapter. Errors are deliberately ignored:
+// most backends create parent directories on Put, and Put reports real
+// failures.
+func (a *RESTAdapter) ensureDir(ctx context.Context, dir string) {
+	if dir == "" || dir == "." || dir == "/" {
+		return
+	}
+	if _, ok := a.knownDirs.Load(dir); ok {
+		return
+	}
+	if err := a.rfs.Mkdir(ctx, dir); err == nil || strings.Contains(err.Error(), "exists") {
+		a.knownDirs.Store(dir, struct{}{})
+	}
+}
 
-	obj, err := a.rfs.NewObject(a.ctx, blobPath)
+// DeleteBlob removes a blob from rclone filesystem. Deleting a blob that does
+// not exist succeeds; any other failure is returned so callers (for example
+// lock release or prune) do not assume a file is gone when it is not.
+// Maps to: DELETE /{type}/{name}
+func (a *RESTAdapter) DeleteBlob(ctx context.Context, basePath, blobType, name string) error {
+	blobPath := path.Join(basePath, blobType, name)
+	ctx, err := a.op(ctx)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "[DEBUG DeleteBlob] not found, skipping: %v\n", err)
-		// Blob already doesn't exist - no error
-		return nil
+		return err
 	}
 
-	if err := obj.Remove(a.ctx); err != nil {
-		// If already deleted, that's fine
-		if strings.Contains(err.Error(), "not found") {
-			fmt.Fprintf(os.Stderr, "[DEBUG DeleteBlob] already gone: %q\n", blobPath)
+	obj, err := a.rfs.NewObject(ctx, blobPath)
+	if err != nil {
+		if IsNotFound(err) {
 			return nil
 		}
-		fmt.Fprintf(os.Stderr, "[DEBUG DeleteBlob] Remove ERROR: %v\n", err)
 		return fmt.Errorf("failed to delete blob %s: %w", blobPath, err)
 	}
-	a.invalidateDirCache(path.Join(basePath, blobType))
-	fmt.Fprintf(os.Stderr, "[DEBUG DeleteBlob] OK: %q\n", blobPath)
-
+	if err := obj.Remove(ctx); err != nil && !IsNotFound(err) {
+		return fmt.Errorf("failed to delete blob %s: %w", blobPath, err)
+	}
 	return nil
 }
 
-// StatBlob returns information about a blob
-func (a *RESTAdapter) StatBlob(basePath, blobType, name string) (*fileInfo, error) {
+// StatBlob returns information about a blob. Only name and size are filled
+// in: reading the modification time costs an extra request per object on
+// some backends (e.g. S3), and restic does not use it.
+func (a *RESTAdapter) StatBlob(ctx context.Context, basePath, blobType, name string) (*fileInfo, error) {
 	blobPath := path.Join(basePath, blobType, name)
-	fmt.Fprintf(os.Stderr, "[DEBUG StatBlob] blobPath=%q\n", blobPath)
-	obj, err := a.rfs.NewObject(a.ctx, blobPath)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "[DEBUG StatBlob] ERROR: %v\n", err)
-		return nil, fmt.Errorf("stat failed: %w", err)
-	}
-	fmt.Fprintf(os.Stderr, "[DEBUG StatBlob] OK: remote=%q size=%d\n", obj.Remote(), obj.Size())
-	return &fileInfo{
-		name:    obj.Remote(),
-		size:    obj.Size(),
-		modTime: obj.ModTime(a.ctx),
-	}, nil
-}
-
-// ListBlobsWithInfo lists all blobs with metadata.
-func (a *RESTAdapter) ListBlobsWithInfo(basePath, blobType string) ([]*fileInfo, error) {
-	listPath := path.Join(basePath, blobType)
-	cacheKey := a.dirCacheKey(listPath)
-	fmt.Fprintf(os.Stderr, "[DEBUG ListBlobsWithInfo] listPath=%q\n", listPath)
-
-	// 1. Check Cache
-	cache := getDirCache()
-	if cached, ok := cache.Get(cacheKey); ok {
-		fmt.Fprintf(os.Stderr, "[DEBUG ListBlobsWithInfo] CACHE HIT: %q (%d entries)\n", listPath, len(cached))
-		return cached, nil
-	}
-
-	var blobs []*fileInfo
-
-	// 2. Perform List
-	lister, err := a.rfs.List(a.ctx, listPath)
-	if err != nil {
-		// Treat a missing directory as empty — not an error.
-		if strings.Contains(err.Error(), "not found") ||
-			strings.Contains(err.Error(), "no such") ||
-			strings.Contains(err.Error(), "directory not found") {
-			fmt.Fprintf(os.Stderr, "[DEBUG ListBlobsWithInfo] dir not found, returning empty: %v\n", err)
-			return blobs, nil
-		}
-		fmt.Fprintf(os.Stderr, "[DEBUG ListBlobsWithInfo] List ERROR: %v\n", err)
-		return nil, fmt.Errorf("failed to list blobs in %s: %w", listPath, err)
-	}
-
-	for _, entry := range lister {
-		if obj, ok := entry.(fs.Object); ok {
-			blobs = append(blobs, &fileInfo{
-				name:    path.Base(obj.Remote()),
-				size:    obj.Size(),
-				modTime: obj.ModTime(a.ctx),
-			})
-		}
-	}
-
-	// 3. Memory Cap Check (Estimate ~200 bytes per fileInfo)
-	memCapMB := rclone.BrowseCacheMemoryCap()
-	estimatedBytes := int64(len(blobs)) * 200
-	if memCapMB > 0 && estimatedBytes > int64(memCapMB)*1024*1024 {
-		fmt.Fprintf(os.Stderr, "[WARNING ListBlobsWithInfo] Memory limit exceeded (%d > %dMB). Skipping cache for %s\n",
-			estimatedBytes, memCapMB, listPath)
-	} else {
-		// Cache it
-		cache.Add(cacheKey, blobs)
-	}
-
-	fmt.Fprintf(os.Stderr, "[DEBUG ListBlobsWithInfo] OK: listPath=%q count=%d\n", listPath, len(blobs))
-	return blobs, nil
-}
-
-// ListBlobs lists all blobs in a directory (names only)
-func (a *RESTAdapter) ListBlobs(basePath, blobType string) ([]string, error) {
-	infos, err := a.ListBlobsWithInfo(basePath, blobType)
+	ctx, err := a.op(ctx)
 	if err != nil {
 		return nil, err
 	}
-	var names []string
+	obj, err := a.rfs.NewObject(ctx, blobPath)
+	if err != nil {
+		return nil, fmt.Errorf("stat failed: %w", err)
+	}
+	return &fileInfo{name: obj.Remote(), size: obj.Size()}, nil
+}
+
+// ListBlobsWithInfo lists all blobs (names and sizes) in a directory. A
+// missing directory is reported as empty.
+func (a *RESTAdapter) ListBlobsWithInfo(ctx context.Context, basePath, blobType string) ([]*fileInfo, error) {
+	listPath := path.Join(basePath, blobType)
+	ctx, err := a.op(ctx)
+	if err != nil {
+		return nil, err
+	}
+	entries, err := a.rfs.List(ctx, listPath)
+	if err != nil {
+		if IsNotFound(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("failed to list blobs in %s: %w", listPath, err)
+	}
+
+	blobs := make([]*fileInfo, 0, len(entries))
+	for _, entry := range entries {
+		if obj, ok := entry.(fs.Object); ok {
+			// Do not call obj.ModTime: it costs a HEAD request per object on
+			// some backends, and restic only needs name and size.
+			blobs = append(blobs, &fileInfo{name: path.Base(obj.Remote()), size: obj.Size()})
+		}
+	}
+	return blobs, nil
+}
+
+// ListBlobsRecursive lists every object below dir at any depth (names and
+// sizes). It uses the backend's recursive listing (one paginated request on
+// S3, B2, GCS, Drive, ...) where available and walks directories otherwise.
+// A missing directory is reported as empty.
+func (a *RESTAdapter) ListBlobsRecursive(ctx context.Context, basePath, dir string) ([]*fileInfo, error) {
+	listPath := path.Join(basePath, dir)
+	ctx, err := a.op(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var (
+		mu    sync.Mutex
+		blobs []*fileInfo
+	)
+	err = walk.ListR(ctx, a.rfs.Fs, listPath, true, -1, walk.ListObjects, func(entries fs.DirEntries) error {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, entry := range entries {
+			if obj, ok := entry.(fs.Object); ok {
+				blobs = append(blobs, &fileInfo{name: path.Base(obj.Remote()), size: obj.Size()})
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		if IsNotFound(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("failed to list blobs below %s: %w", listPath, err)
+	}
+	return blobs, nil
+}
+
+// ListEntries returns the names of the files and directories directly inside
+// dir. A missing directory is reported as empty.
+func (a *RESTAdapter) ListEntries(ctx context.Context, basePath, dir string) (files, dirs []string, err error) {
+	ctx, err = a.op(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	entries, err := a.rfs.List(ctx, path.Join(basePath, dir))
+	if err != nil {
+		if IsNotFound(err) {
+			return nil, nil, nil
+		}
+		return nil, nil, err
+	}
+	for _, entry := range entries {
+		name := path.Base(entry.Remote())
+		switch entry.(type) {
+		case fs.Directory:
+			dirs = append(dirs, name)
+		case fs.Object:
+			files = append(files, name)
+		}
+	}
+	return files, dirs, nil
+}
+
+// MoveBlob moves a blob, server-side where the backend supports it and by
+// copy+delete otherwise. A missing source counts as already moved, which
+// makes interrupted migrations resumable.
+func (a *RESTAdapter) MoveBlob(ctx context.Context, basePath, srcDir, srcName, dstDir, dstName string) error {
+	srcPath := path.Join(basePath, srcDir, srcName)
+	dstPath := strings.TrimPrefix(path.Join(basePath, dstDir, dstName), "/")
+	ctx, err := a.op(ctx)
+	if err != nil {
+		return err
+	}
+	src, err := a.rfs.NewObject(ctx, srcPath)
+	if err != nil {
+		if IsNotFound(err) {
+			return nil
+		}
+		return fmt.Errorf("move %s: %w", srcPath, err)
+	}
+	a.ensureDir(ctx, path.Dir(dstPath))
+	dst, err := a.rfs.NewObject(ctx, dstPath)
+	if err != nil {
+		if !IsNotFound(err) {
+			return fmt.Errorf("move %s: %w", srcPath, err)
+		}
+		dst = nil
+	}
+	if _, err := operations.Move(ctx, a.rfs.Fs, dst, dstPath, src); err != nil {
+		return fmt.Errorf("move %s to %s: %w", srcPath, dstPath, err)
+	}
+	return nil
+}
+
+// RemoveDir removes an empty directory. Missing directories and backends
+// without real directories are not an error.
+func (a *RESTAdapter) RemoveDir(ctx context.Context, basePath, dir string) error {
+	ctx, err := a.op(ctx)
+	if err != nil {
+		return err
+	}
+	if err := a.rfs.Rmdir(ctx, path.Join(basePath, dir)); err != nil && !IsNotFound(err) {
+		return err
+	}
+	a.knownDirs.Delete(path.Join(basePath, dir))
+	return nil
+}
+
+// ListBlobs lists all blobs in a directory (names only)
+func (a *RESTAdapter) ListBlobs(ctx context.Context, basePath, blobType string) ([]string, error) {
+	infos, err := a.ListBlobsWithInfo(ctx, basePath, blobType)
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(infos))
 	for _, info := range infos {
 		names = append(names, info.name)
 	}
 	return names, nil
 }
 
-// CreateRepository initializes repository directory structure.
-// Directory names MUST match FileType.String() (singular) since all backend
-// operations derive the path from t.String(): "key", "lock", "snapshot", etc.
-func (a *RESTAdapter) CreateRepository(basePath string) error {
+// CreateRepository creates the directories of restic's standard repository
+// layout. restic itself does not need them (Save creates directories on
+// demand); this exists for tooling and tests.
+func (a *RESTAdapter) CreateRepository(ctx context.Context, basePath string) error {
 	dirs := []string{
-		path.Join(basePath, "data"),     // PackFile
-		path.Join(basePath, "snapshot"), // SnapshotFile
-		path.Join(basePath, "index"),    // IndexFile
-		path.Join(basePath, "lock"),     // LockFile
-		path.Join(basePath, "key"),      // KeyFile
+		path.Join(basePath, "data"),
+		path.Join(basePath, "snapshots"),
+		path.Join(basePath, "index"),
+		path.Join(basePath, "locks"),
+		path.Join(basePath, "keys"),
 	}
-	fmt.Fprintf(os.Stderr, "[DEBUG CreateRepository] basePath=%q dirs=%v\n", basePath, dirs)
-
+	ctx, err := a.op(ctx)
+	if err != nil {
+		return err
+	}
 	for _, dir := range dirs {
-		if err := a.rfs.Mkdir(a.ctx, dir); err != nil {
-			if !strings.Contains(err.Error(), "exists") {
-				fmt.Fprintf(os.Stderr, "[DEBUG CreateRepository] mkdir %q ERROR: %v\n", dir, err)
-				return fmt.Errorf("failed to create directory %s: %w", dir, err)
-			}
-			fmt.Fprintf(os.Stderr, "[DEBUG CreateRepository] mkdir %q already exists\n", dir)
-		} else {
-			fmt.Fprintf(os.Stderr, "[DEBUG CreateRepository] mkdir %q OK\n", dir)
+		if err := a.rfs.Mkdir(ctx, dir); err != nil && !strings.Contains(err.Error(), "exists") {
+			return fmt.Errorf("failed to create directory %s: %w", dir, err)
 		}
-		a.invalidateDirCache(dir)
+		a.knownDirs.Store(dir, struct{}{})
 	}
-
-	fmt.Fprintf(os.Stderr, "[DEBUG CreateRepository] all dirs ready\n")
 	return nil
 }
 
@@ -368,29 +404,13 @@ func (a *RESTAdapter) CreateRepository(basePath string) error {
 // HELPER TYPES
 // ============================================================================
 
-// limitedReader wraps a reader to limit bytes read
-type limitedReader struct {
-	reader io.ReadCloser
-	limit  int64
+type limitedReadCloser struct {
+	io.Reader
+	io.Closer
 }
 
-func (lr *limitedReader) Read(p []byte) (int, error) {
-	if lr.limit <= 0 {
-		return 0, io.EOF
-	}
-
-	if int64(len(p)) > lr.limit {
-		p = p[:lr.limit]
-	}
-
-	n, err := lr.reader.Read(p)
-	lr.limit -= int64(n)
-	return n, err
-}
-
-func (lr *limitedReader) Close() error {
-	return lr.reader.Close()
-}
+// BlobInfo is the name and size of a listed blob.
+type BlobInfo = *fileInfo
 
 // fileInfo implements fs.ObjectInfo for uploading
 type fileInfo struct {

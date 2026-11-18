@@ -3,9 +3,9 @@ package rclone
 import (
 	"context"
 	"fmt"
-	"os"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
 	"github.com/rclone/rclone/fs"
 )
 
@@ -35,7 +35,7 @@ func NewRcloneFS(ctx context.Context, remoteName, path string) (*RcloneFS, error
 		fsPath = remoteName + ":" + path
 	}
 
-	fmt.Fprintf(os.Stderr, "[DEBUG NewRcloneFS] remoteName=%q path=%q fsPath=%q\n", remoteName, path, fsPath)
+	debuglog.Printf("[DEBUG NewRcloneFS] remoteName=%q path=%q fsPath=%q", remoteName, path, fsPath)
 
 	// Keep directory traversal optimized without exposing legacy tuning names.
 	newCtx, ci := fs.AddConfig(ctx)
@@ -44,12 +44,12 @@ func NewRcloneFS(ctx context.Context, remoteName, path string) (*RcloneFS, error
 
 	fsInstance, err := fs.NewFs(ctx, fsPath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "[DEBUG NewRcloneFS] fs.NewFs ERROR: %v\n", err)
+		debuglog.Printf("[DEBUG NewRcloneFS] fs.NewFs ERROR: %v", err)
 		return nil, fmt.Errorf("failed to create fs from remote %s:%s: %w",
 			remoteName, path, err)
 	}
-	fmt.Fprintf(os.Stderr, "[DEBUG NewRcloneFS] fs.NewFs OK: %s\n", fsInstance.String())
-	fmt.Fprintf(os.Stderr, "[DEBUG NewRcloneFS] elapsed=%dms remoteName=%q path=%q\n", time.Since(startedAt).Milliseconds(), remoteName, path)
+	debuglog.Printf("[DEBUG NewRcloneFS] fs.NewFs OK: %s", fsInstance.String())
+	debuglog.Printf("[DEBUG NewRcloneFS] elapsed=%dms remoteName=%q path=%q", time.Since(startedAt).Milliseconds(), remoteName, path)
 
 	// Step 3: Wrap and return
 	return &RcloneFS{
@@ -63,6 +63,16 @@ func NewRcloneFS(ctx context.Context, remoteName, path string) (*RcloneFS, error
 // Context returns the context associated with this FS
 func (rfs *RcloneFS) Context() context.Context {
 	return rfs.ctx
+}
+
+// OpContext returns a context that is cancelled with ctx but carries this
+// filesystem's rclone configuration (set up via fs.AddConfig in NewRcloneFS).
+// Use it for every operation so callers can cancel transfers.
+func (rfs *RcloneFS) OpContext(ctx context.Context) context.Context {
+	if ctx == nil {
+		return rfs.ctx
+	}
+	return fs.CopyConfig(ctx, rfs.ctx)
 }
 
 // FullPath returns the full remote path

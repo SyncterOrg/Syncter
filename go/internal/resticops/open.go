@@ -1,0 +1,106 @@
+package resticops
+
+import (
+	"context"
+	"fmt"
+	"sync/atomic"
+
+	"github.com/SyncterOrg/Syncter/go/internal/backend"
+	"github.com/restic/restic/pkg/client_adapter"
+)
+
+// cacheDir is where restic's local cache lives; empty disables it.
+var cacheDir atomic.Pointer[string]
+
+// SetCacheDir enables restic's local cache under dir for repositories opened
+// afterwards (an empty dir disables it). The cache keeps index and snapshot
+// files plus the packs holding directory trees on local disk, so opening a
+// repository and browsing snapshots does not download them again.
+func SetCacheDir(dir string) {
+	cacheDir.Store(&dir)
+}
+
+func currentCacheDir() string {
+	if dir := cacheDir.Load(); dir != nil {
+		return *dir
+	}
+	return ""
+}
+
+// OpenOptions configures OpenRepository.
+type OpenOptions struct {
+	Repository client_adapter.Options
+	// KeyHint is the ID of the key that unlocked this repository last time.
+	// Trying it first skips listing and trying every key.
+	KeyHint string
+	// Logf receives non-fatal diagnostics (may be nil).
+	Logf func(format string, args ...any)
+}
+
+// OpenRepository unlocks the repository on be and loads its index. Backend
+// access is wrapped with retries, and restic's local cache is used for
+// remote repositories when SetCacheDir was called.
+func OpenRepository(ctx context.Context, be *backend.RcloneBackend, password string, opts OpenOptions) (*client_adapter.Repository, error) {
+	logf := opts.Logf
+	if logf == nil {
+		logf = func(string, ...any) {}
+	}
+
+	repo, err := client_adapter.NewRepository(be.ForRepository(), opts.Repository)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create repo: %w", err)
+	}
+
+	unlocked := false
+	if opts.KeyHint != "" {
+		if err := repo.SearchKey(ctx, password, 1, opts.KeyHint); err == nil {
+			unlocked = true
+		} else {
+			logf("key hint did not unlock the repository, trying all keys: %v", err)
+		}
+	}
+	if !unlocked {
+		keyCount := 0
+		if err := be.List(ctx, client_adapter.KeyFile, func(client_adapter.FileInfo) error {
+			keyCount++
+			return nil
+		}); err != nil {
+			return nil, fmt.Errorf("failed to inspect repository keys: %w", err)
+		}
+		if keyCount == 0 {
+			return nil, fmt.Errorf("%w: no key files found — run Setup → Create first", ErrRepositoryNotInitialized)
+		}
+		if err := repo.SearchKey(ctx, password, 10, ""); err != nil {
+			return nil, fmt.Errorf("invalid password: %w", err)
+		}
+	}
+
+	UseCache(repo, be, logf)
+
+	if err := repo.LoadIndex(ctx, nil); err != nil {
+		return nil, fmt.Errorf("failed to load index: %w", err)
+	}
+	return repo, nil
+}
+
+// UseCache enables restic's local cache (see SetCacheDir) for an unlocked
+// repository whose index is not loaded yet. Local repositories skip it: they
+// are as fast as the cache itself.
+func UseCache(repo *client_adapter.Repository, be *backend.RcloneBackend, logf func(format string, args ...any)) {
+	dir := currentCacheDir()
+	if dir == "" || be.IsLocal() {
+		return
+	}
+	if logf == nil {
+		logf = func(string, ...any) {}
+	}
+	if err := client_adapter.UseRepositoryCache(repo, dir, logf); err != nil {
+		logf("repository cache disabled: %v", err)
+	}
+}
+
+// InitRepository creates a new repository on be (in the standard restic
+// layout for new locations).
+func InitRepository(ctx context.Context, be *backend.RcloneBackend, password string) (*client_adapter.Repository, error) {
+	return client_adapter.InitRepository(ctx, be.ForRepository(), password)
+}

@@ -3,11 +3,11 @@
 package main
 
 import (
-	"errors"
 	"sync"
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/backend"
+	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
@@ -22,8 +22,9 @@ var (
 	cachedKeyHint         string
 	repoStateMu           sync.RWMutex
 
-	errRepositoryNotInitialized = errors.New("repository not initialized")
+	errRepositoryNotInitialized = resticops.ErrRepositoryNotInitialized
 
+	backupMu         sync.Mutex
 	backupProgressMu sync.RWMutex
 	backupProgress   = newIdleBackupProgress()
 )

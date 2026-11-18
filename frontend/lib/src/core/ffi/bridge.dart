@@ -3,8 +3,10 @@ import 'dart:ffi';
 import 'dart:io';
 
 import 'package:ffi/ffi.dart';
-import 'package:flutter/foundation.dart' show compute, debugPrint, kDebugMode;
+import 'package:flutter/foundation.dart'
+    show compute, debugPrint, kDebugMode, visibleForTesting;
 import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
 // ── Debug logger ─────────────────────────────────────────────────────────────
 void _ffiLog(String message) {
@@ -274,8 +276,39 @@ typedef RcloneExportSnapshotArchiveDart = Pointer<Utf8> Function(
   Pointer<Utf8> inputJSON,
 );
 
+typedef _FreeCStringNative = Void Function(Pointer<Utf8>);
+typedef _FreeCString = void Function(Pointer<Utf8>);
+
+// Resolved lazily per isolate (compute() isolates have their own globals).
+_FreeCString? _freeCString;
+bool _freeCStringResolved = false;
+
+/// Releases a response string returned by the Go FFI. Every exported function
+/// returns a `C.CString` (C heap); without this each call leaked its JSON
+/// response. The string must be freed by Go's allocator, not `malloc.free`.
+/// A native library built before `FreeCString` existed keeps the old (leaky)
+/// behaviour instead of failing.
+void _releaseFfiString(Pointer<Utf8> ptr) {
+  if (ptr == nullptr) return;
+  if (!_freeCStringResolved) {
+    _freeCStringResolved = true;
+    try {
+      _freeCString = loadLibrary()
+          .lookup<NativeFunction<_FreeCStringNative>>('FreeCString')
+          .asFunction<_FreeCString>();
+    } on ArgumentError {
+      _freeCString = null;
+    }
+  }
+  _freeCString?.call(ptr);
+}
+
 Map<String, dynamic> _decodeJsonResponse(Pointer<Utf8> resultPtr) {
-  return jsonDecode(resultPtr.toDartString()) as Map<String, dynamic>;
+  try {
+    return jsonDecode(resultPtr.toDartString()) as Map<String, dynamic>;
+  } finally {
+    _releaseFfiString(resultPtr);
+  }
 }
 
 Map<String, dynamic> _runAdvancedBackupInBackground(String inputJson) {
@@ -285,10 +318,41 @@ Map<String, dynamic> _runAdvancedBackupInBackground(String inputJson) {
       .asFunction<RcloneBackupAdvanced>();
   final inputPtr = inputJson.toNativeUtf8();
   try {
-    return _decodeJsonResponse(backup(inputPtr));
+    final response = _decodeJsonResponse(backup(inputPtr));
+    final data = response['data'];
+    if (data is Map<String, dynamic>) {
+      encodeTreeByPathForStorage(data);
+    }
+    return response;
   } finally {
     malloc.free(inputPtr);
   }
+}
+
+/// Replaces `tree_by_path` (path → {tree_id, entries}) with
+/// `tree_by_path_json` (path → [tree_id, entries JSON]), encoding each
+/// distinct tree once. Run inside the background isolate so the UI isolate
+/// receives plain strings instead of converting and re-encoding a possibly
+/// huge directory map after every backup.
+@visibleForTesting
+void encodeTreeByPathForStorage(Map<String, dynamic> data) {
+  final raw = data.remove('tree_by_path');
+  if (raw is! Map) return;
+  final encodedByTree = <String, String>{};
+  final out = <String, List<String>>{};
+  for (final entry in raw.entries) {
+    final path = entry.key;
+    final directory = entry.value;
+    if (path is! String || directory is! Map) continue;
+    final treeId = (directory['tree_id'] as String?)?.trim() ?? '';
+    if (treeId.isEmpty) continue;
+    final json = encodedByTree.putIfAbsent(
+      treeId,
+      () => jsonEncode(directory['entries'] ?? const []),
+    );
+    out[path] = [treeId, json];
+  }
+  data['tree_by_path_json'] = out;
 }
 
 Map<String, dynamic> _runRestoreInBackground(Map<String, String> args) {
@@ -560,6 +624,13 @@ Map<String, dynamic> _runCopyProgressInBackground(String _) {
       .lookup<NativeFunction<Pointer<Utf8> Function()>>('ResticCopyProgress')
       .asFunction<Pointer<Utf8> Function()>();
   return _decodeJsonResponse(progress());
+}
+
+Map<String, dynamic> _runNoArgFunction(String functionName) {
+  final fn = loadLibrary()
+      .lookup<NativeFunction<Pointer<Utf8> Function()>>(functionName)
+      .asFunction<Pointer<Utf8> Function()>();
+  return _decodeJsonResponse(fn());
 }
 
 Map<String, dynamic> _runJsonFunctionInBackground(Map<String, String> args) {
@@ -886,9 +957,7 @@ class FFIBridge {
     final remotePtr = remote.toNativeUtf8();
     final pathPtr = path.toNativeUtf8();
     try {
-      final resultPtr = _rcloneConnect(remotePtr, pathPtr);
-      final jsonStr = resultPtr.toDartString();
-      final result = jsonDecode(jsonStr) as Map<String, dynamic>;
+      final result = _decodeJsonResponse(_rcloneConnect(remotePtr, pathPtr));
       _ffiLogResult('RcloneConnect', result, stopwatch);
       return result;
     } catch (e, st) {
@@ -1106,6 +1175,52 @@ class FFIBridge {
     }
   }
 
+  /// Applies process-wide native settings: restic's local cache directory
+  /// (index, snapshot and tree data then stay on disk instead of being
+  /// downloaded on every repository open) and diagnostic logging, which is
+  /// only enabled in debug builds because it writes repository locations to
+  /// the system log. Call once per process before connecting.
+  static Future<void> configure() async {
+    try {
+      final cacheRoot = await getApplicationCacheDirectory();
+      final result = _callSyncFFI(
+        'SyncterConfigure',
+        jsonEncode({
+          'cache_dir': p.join(cacheRoot.path, 'restic'),
+          'debug_logging': kDebugMode,
+        }),
+      );
+      if (result['success'] != true) {
+        _ffiLog('SyncterConfigure failed: ${result['error']}');
+      }
+    } catch (e, st) {
+      _ffiLogError('SyncterConfigure', e, st);
+    }
+  }
+
+  /// Reports the connected repository's on-disk layout:
+  /// `{layout: standard|legacy, upgrade_available: bool}`. Lists the
+  /// repository root, so it runs off the UI isolate.
+  static Future<Map<String, dynamic>> repositoryLayout() {
+    return compute(_runNoArgFunction, 'ResticRepositoryLayout');
+  }
+
+  /// Moves a legacy Syncter repository to the standard restic layout so the
+  /// restic CLI can open it. Poll [upgradeRepositoryLayoutProgress] meanwhile.
+  static Future<Map<String, dynamic>> upgradeRepositoryLayout({
+    required String password,
+  }) {
+    return _callJsonFunctionAsync('ResticUpgradeRepositoryLayout', {
+      'password': password,
+      'confirm': true,
+    });
+  }
+
+  /// Cheap progress poll (`{active, total, moved}`) for a running upgrade.
+  static Future<Map<String, dynamic>> upgradeRepositoryLayoutProgress() async {
+    return _runNoArgFunction('ResticUpgradeRepositoryLayoutProgress');
+  }
+
   static Future<Map<String, dynamic>> check(String password) async {
     final stopwatch = Stopwatch()..start();
     _ffiLogCall('ResticCheck', {'password': '***'});
@@ -1215,12 +1330,14 @@ class FFIBridge {
     });
   }
 
-  static Future<Map<String, dynamic>> cancelCopy() {
-    return compute(_runCancelCopyInBackground, '');
+  // Cancel and progress only take a short mutex on the Go side, so call them
+  // directly like getBackupProgress instead of spawning an isolate per poll.
+  static Future<Map<String, dynamic>> cancelCopy() async {
+    return _runCancelCopyInBackground('');
   }
 
-  static Future<Map<String, dynamic>> copyProgress() {
-    return compute(_runCopyProgressInBackground, '');
+  static Future<Map<String, dynamic>> copyProgress() async {
+    return _runCopyProgressInBackground('');
   }
 
   static Future<Map<String, dynamic>> checkAdvanced({

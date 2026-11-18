@@ -1121,37 +1121,63 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     return DateTime.tryParse(raw) ?? DateTime.fromMillisecondsSinceEpoch(0);
   }
 
+  // Memo for _sortedEntries. Entry lists are replaced, never mutated in place,
+  // so identity plus sort option identifies a result. Without this, every
+  // rebuild (selection taps, search keystrokes) re-sorted the whole folder.
+  List<Map<String, dynamic>>? _sortMemoInput;
+  SnapshotBrowserSortOption? _sortMemoOption;
+  List<Map<String, dynamic>> _sortMemoResult = const [];
+
   List<Map<String, dynamic>> _sortedEntries(
     List<Map<String, dynamic>> entries,
   ) {
-    final sorted = List<Map<String, dynamic>>.from(entries);
-    sorted.sort((a, b) {
-      final aDir = (a['type'] as String? ?? '') == 'dir';
-      final bDir = (b['type'] as String? ?? '') == 'dir';
-      if (aDir != bDir) return aDir ? -1 : 1;
+    final option = _sortOption;
+    if (identical(entries, _sortMemoInput) && option == _sortMemoOption) {
+      return _sortMemoResult;
+    }
 
-      final an = (a['name'] as String? ?? '').toLowerCase();
-      final bn = (b['name'] as String? ?? '').toLowerCase();
-      final sizeCompare = _entrySize(a).compareTo(_entrySize(b));
-      final aTime = _entryModified(a);
-      final bTime = _entryModified(b);
-
-      switch (_sortOption) {
+    // Compute each sort key once per entry (not once per comparison), and
+    // only the keys the active option needs: parsing mtimes inside the
+    // comparator cost two DateTime.tryParse calls per comparison.
+    final needsTime =
+        option == SnapshotBrowserSortOption.newest ||
+        option == SnapshotBrowserSortOption.oldest;
+    final needsSize =
+        option == SnapshotBrowserSortOption.sizeAsc ||
+        option == SnapshotBrowserSortOption.sizeDesc;
+    final keyed = [
+      for (final entry in entries)
+        (
+          entry: entry,
+          isDir: (entry['type'] as String? ?? '') == 'dir',
+          name: (entry['name'] as String? ?? '').toLowerCase(),
+          size: needsSize ? _entrySize(entry) : 0,
+          time: needsTime ? _entryModified(entry) : null,
+        ),
+    ];
+    keyed.sort((a, b) {
+      if (a.isDir != b.isDir) return a.isDir ? -1 : 1;
+      switch (option) {
         case SnapshotBrowserSortOption.nameAsc:
-          return an.compareTo(bn);
+          return a.name.compareTo(b.name);
         case SnapshotBrowserSortOption.nameDesc:
-          return bn.compareTo(an);
+          return b.name.compareTo(a.name);
         case SnapshotBrowserSortOption.newest:
-          return bTime.compareTo(aTime);
+          return b.time!.compareTo(a.time!);
         case SnapshotBrowserSortOption.oldest:
-          return aTime.compareTo(bTime);
+          return a.time!.compareTo(b.time!);
         case SnapshotBrowserSortOption.sizeAsc:
-          return sizeCompare != 0 ? sizeCompare : an.compareTo(bn);
+          final bySize = a.size.compareTo(b.size);
+          return bySize != 0 ? bySize : a.name.compareTo(b.name);
         case SnapshotBrowserSortOption.sizeDesc:
-          return sizeCompare != 0 ? -sizeCompare : an.compareTo(bn);
+          final bySize = b.size.compareTo(a.size);
+          return bySize != 0 ? bySize : a.name.compareTo(b.name);
       }
     });
-    return sorted;
+
+    _sortMemoInput = entries;
+    _sortMemoOption = option;
+    return _sortMemoResult = [for (final item in keyed) item.entry];
   }
 
   String _sortLabel(SnapshotBrowserSortOption option) {
@@ -2774,9 +2800,6 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final extractProgress = ref.watch(extractProgressControllerProvider);
-    final extractTransferSpeed = ref.watch(extractTransferSpeedProvider);
-
     // Gather current entries for "select all"
     final currentEntries = _getLoadedEntries(_cacheKey(_currentPath));
     final hasSelectableFiles =
@@ -2800,8 +2823,15 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         maxWidth: widget.consumerMode ? 880 : 1040,
         vertical: 40,
         scrollable: false,
+        // Only the selection bar shows extract progress, which updates every
+        // 300 ms; watch it here so the folder listing does not rebuild.
         bottom: _selectMode && _selectedPaths.isNotEmpty
-            ? _buildSelectionBar(extractProgress, extractTransferSpeed)
+            ? Consumer(
+                builder: (context, ref, _) => _buildSelectionBar(
+                  ref.watch(extractProgressControllerProvider),
+                  ref.watch(extractTransferSpeedProvider),
+                ),
+              )
             : null,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

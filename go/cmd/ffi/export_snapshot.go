@@ -7,9 +7,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
@@ -20,9 +20,9 @@ import (
 //export RcloneListSnapshots
 func RcloneListSnapshots() *C.char {
 	startedAt := time.Now()
-	fmt.Fprintf(os.Stderr, "[DEBUG RcloneListSnapshots] has_backend=%v\n", currentRcloneBackend != nil)
+	debuglog.Printf("[DEBUG RcloneListSnapshots] has_backend=%v", currentRcloneBackend != nil)
 	if currentRcloneBackend == nil {
-		fmt.Fprintf(os.Stderr, "[DEBUG RcloneListSnapshots] ERROR: no backend connected\n")
+		debuglog.Printf("[DEBUG RcloneListSnapshots] ERROR: no backend connected")
 		return encodeResponse(false, nil,
 			"no backend connected", "NOT_CONNECTED")
 	}
@@ -30,11 +30,11 @@ func RcloneListSnapshots() *C.char {
 	ctx := context.Background()
 	snapshots, err := currentRcloneBackend.ListSnapshots(ctx)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "[DEBUG RcloneListSnapshots] ListSnapshots ERROR: %v\n", err)
+		debuglog.Printf("[DEBUG RcloneListSnapshots] ListSnapshots ERROR: %v", err)
 		return encodeResticError(err,
 			fmt.Sprintf("failed to list snapshots: %v", err), "LIST_ERROR")
 	}
-	fmt.Fprintf(os.Stderr, "[DEBUG RcloneListSnapshots] OK: count=%d\n", len(snapshots))
+	debuglog.Printf("[DEBUG RcloneListSnapshots] OK: count=%d", len(snapshots))
 	debugElapsed(startedAt, "RcloneListSnapshots", "count=%d", len(snapshots))
 
 	return encodeResponse(true, snapshots, "", "")
@@ -47,7 +47,7 @@ func RclonePrepareRepository(password *C.char) *C.char {
 	ctx := context.Background()
 
 	if _, err := initRepo(ctx, pwd); err != nil {
-		fmt.Fprintf(os.Stderr, "[DEBUG RclonePrepareRepository] initRepo ERROR: %v\n", err)
+		debuglog.Printf("[DEBUG RclonePrepareRepository] initRepo ERROR: %v", err)
 		return encodeResticError(err, fmt.Sprintf("failed to open repo: %v", err), "REPO_ERROR")
 	}
 
@@ -60,9 +60,9 @@ func RcloneGetSnapshot(snapshotID *C.char, password *C.char) *C.char {
 	startedAt := time.Now()
 	id := C.GoString(snapshotID)
 	pwd := C.GoString(password)
-	fmt.Fprintf(os.Stderr, "[DEBUG RcloneGetSnapshot] id=%q has_backend=%v\n", id, currentRcloneBackend != nil)
+	debuglog.Printf("[DEBUG RcloneGetSnapshot] id=%q has_backend=%v", id, currentRcloneBackend != nil)
 	if currentRcloneBackend == nil {
-		fmt.Fprintf(os.Stderr, "[DEBUG RcloneGetSnapshot] ERROR: no backend connected\n")
+		debuglog.Printf("[DEBUG RcloneGetSnapshot] ERROR: no backend connected")
 		return encodeResponse(false, nil,
 			"no backend connected", "NOT_CONNECTED")
 	}
@@ -71,7 +71,7 @@ func RcloneGetSnapshot(snapshotID *C.char, password *C.char) *C.char {
 	initRepoStartedAt := time.Now()
 	repo, err := initRepo(ctx, pwd)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "[DEBUG RcloneGetSnapshot] initRepo ERROR: %v\n", err)
+		debuglog.Printf("[DEBUG RcloneGetSnapshot] initRepo ERROR: %v", err)
 		return encodeResticError(err,
 			fmt.Sprintf("failed to open repo: %v", err), "REPO_ERROR")
 	}
@@ -79,18 +79,18 @@ func RcloneGetSnapshot(snapshotID *C.char, password *C.char) *C.char {
 
 	parsedID, err := client_adapter.ParseID(id)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "[DEBUG RcloneGetSnapshot] ParseID ERROR: %v\n", err)
+		debuglog.Printf("[DEBUG RcloneGetSnapshot] ParseID ERROR: %v", err)
 		return encodeResponse(false, nil,
 			fmt.Sprintf("invalid snapshot ID: %v", err), "INVALID_ID")
 	}
 
 	sn, err := getOrLoadSnapshot(ctx, repo, id, parsedID)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "[DEBUG RcloneGetSnapshot] LoadSnapshot ERROR: %v\n", err)
+		debuglog.Printf("[DEBUG RcloneGetSnapshot] LoadSnapshot ERROR: %v", err)
 		return encodeResponse(false, nil,
 			fmt.Sprintf("failed to load snapshot: %v", err), "LOAD_ERROR")
 	}
-	fmt.Fprintf(os.Stderr, "[DEBUG RcloneGetSnapshot] OK: id=%q time=%v\n", id, sn.Time)
+	debuglog.Printf("[DEBUG RcloneGetSnapshot] OK: id=%q time=%v", id, sn.Time)
 	debugElapsed(startedAt, "RcloneGetSnapshot", "snapshot=%q", id)
 
 	return encodeResponse(true, snapshotSummaryData(id, sn), "", "")
@@ -110,13 +110,13 @@ func RcloneGetSnapshotSummariesBatch(inputJSON *C.char) *C.char {
 	ctx := context.Background()
 	repo, err := initRepo(ctx, request.Password)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "[DEBUG RcloneGetSnapshotSummariesBatch] initRepo ERROR: %v\n", err)
+		debuglog.Printf("[DEBUG RcloneGetSnapshotSummariesBatch] initRepo ERROR: %v", err)
 		return encodeResticError(err, fmt.Sprintf("failed to open repo: %v", err), "REPO_ERROR")
 	}
 
 	summaries, err := loadSnapshotSummaries(ctx, repo, request.SnapshotIDs)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "[DEBUG RcloneGetSnapshotSummariesBatch] load ERROR: %v\n", err)
+		debuglog.Printf("[DEBUG RcloneGetSnapshotSummariesBatch] load ERROR: %v", err)
 		return encodeResponse(false, nil, fmt.Sprintf("failed to load snapshots: %v", err), "LOAD_ERROR")
 	}
 

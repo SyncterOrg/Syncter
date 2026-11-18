@@ -42,7 +42,17 @@ class StoredDirectoryEntries {
   final String treeId;
   final List<Map<String, dynamic>> entries;
 
-  const StoredDirectoryEntries({required this.treeId, required this.entries});
+  /// Entries already encoded as JSON (for example in a background isolate);
+  /// takes precedence over [entries].
+  final String? entriesJson;
+
+  const StoredDirectoryEntries({
+    required this.treeId,
+    this.entries = const [],
+    this.entriesJson,
+  });
+
+  String get encodedEntries => entriesJson ?? jsonEncode(entries);
 }
 
 class RepositoryMetadataStore {
@@ -359,6 +369,9 @@ class RepositoryMetadataStore {
     }
 
     final now = DateTime.now().millisecondsSinceEpoch;
+    // Trees are immutable and shared by identical directories (and across
+    // snapshots): insert and encode each tree once per batch.
+    final writtenTrees = <String>{};
     await _database.batch((batch) {
       for (final entry in entriesByPath.entries) {
         final normalizedTreeId = entry.value.treeId.trim();
@@ -366,16 +379,18 @@ class RepositoryMetadataStore {
           continue;
         }
 
-        batch.insert(
-          _database.snapshotDirectoryTrees,
-          SnapshotDirectoryTreesCompanion.insert(
-            repositoryId: repositoryId,
-            treeId: normalizedTreeId,
-            entriesJson: jsonEncode(entry.value.entries),
-            lastFetchedAt: now,
-          ),
-          mode: drift.InsertMode.insertOrIgnore,
-        );
+        if (writtenTrees.add(normalizedTreeId)) {
+          batch.insert(
+            _database.snapshotDirectoryTrees,
+            SnapshotDirectoryTreesCompanion.insert(
+              repositoryId: repositoryId,
+              treeId: normalizedTreeId,
+              entriesJson: entry.value.encodedEntries,
+              lastFetchedAt: now,
+            ),
+            mode: drift.InsertMode.insertOrIgnore,
+          );
+        }
 
         batch.insert(
           _database.snapshotDirectoryRecords,

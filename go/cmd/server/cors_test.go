@@ -1,8 +1,11 @@
 package main
 
 import (
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -45,5 +48,26 @@ func TestAPICORSMiddlewareLeavesNonAPIRoutesUntouched(t *testing.T) {
 
 	if got := response.Header().Get("Content-Type"); got != "text/html" {
 		t.Fatalf("Content-Type = %q, want text/html", got)
+	}
+}
+
+func TestAPIRequestBodiesAreCapped(t *testing.T) {
+	server := &SyncServer{}
+	var readErr error
+	handler := server.apiCORSMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, readErr = io.Copy(io.Discard, r.Body)
+	}))
+
+	big := strings.NewReader(strings.Repeat("x", maxAPIRequestBodyBytes+1))
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/api/v1/sync", big))
+	var maxErr *http.MaxBytesError
+	if !errors.As(readErr, &maxErr) {
+		t.Fatalf("oversized API body: err = %v, want MaxBytesError", readErr)
+	}
+
+	upload := strings.NewReader(strings.Repeat("x", maxAPIRequestBodyBytes+1))
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPut, "/api/v1/shares/abc/content", upload))
+	if readErr != nil {
+		t.Fatalf("share upload was capped: %v", readErr)
 	}
 }

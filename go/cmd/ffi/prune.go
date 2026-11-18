@@ -7,14 +7,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"math"
-	"strconv"
-	"strings"
 
-	"github.com/restic/restic/pkg/client_adapter"
+	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 )
-
-const defaultPruneUnusedPercent = 5.0
 
 type pruneRequest struct {
 	Password            string `json:"password"`
@@ -26,33 +21,15 @@ type pruneRequest struct {
 	SmallPackBytes      uint64 `json:"small_pack_bytes"`
 }
 
-// parsePrunePercent accepts a bare number or a percentage string (for example
-// "5" or "5%"). An empty value falls back to the historical 5% default.
-func parsePrunePercent(raw string) (float64, error) {
-	value := strings.TrimSpace(raw)
-	if value == "" {
-		return defaultPruneUnusedPercent, nil
+func (r pruneRequest) toOps() resticops.PruneRequest {
+	return resticops.PruneRequest{
+		UnusedPercent:       r.UnusedPercent,
+		DryRun:              r.DryRun,
+		RepackCacheableOnly: r.RepackCacheableOnly,
+		RepackUncompressed:  r.RepackUncompressed,
+		MaxRepackBytes:      r.MaxRepackBytes,
+		SmallPackBytes:      r.SmallPackBytes,
 	}
-	value = strings.TrimSpace(strings.TrimSuffix(value, "%"))
-	percent, err := strconv.ParseFloat(value, 64)
-	if err != nil ||
-		math.IsNaN(percent) ||
-		math.IsInf(percent, 0) ||
-		percent < 0 ||
-		percent > 100 {
-		return 0, fmt.Errorf("invalid unused percent %q: expected a number between 0 and 100", raw)
-	}
-	return percent, nil
-}
-
-func validatePruneRequest(req pruneRequest) error {
-	if _, err := parsePrunePercent(req.UnusedPercent); err != nil {
-		return err
-	}
-	if req.RepackCacheableOnly && req.RepackUncompressed {
-		return fmt.Errorf("repack_cacheable_only and repack_uncompressed are mutually exclusive")
-	}
-	return nil
 }
 
 //export ResticPrune
@@ -76,79 +53,23 @@ func ResticPruneAdvanced(inputJSON *C.char) *C.char {
 }
 
 func runPrune(req pruneRequest) *C.char {
-	if err := validatePruneRequest(req); err != nil {
-		code := "INVALID_PERCENT"
-		if strings.Contains(err.Error(), "mutually exclusive") {
-			code = "INVALID_OPTIONS"
-		}
-		return encodeResponse(false, nil, err.Error(), code)
+	ops := req.toOps()
+	// Validate before opening the repository.
+	if err := ops.Validate(); err != nil {
+		return encodeResponse(false, nil, err.Error(), resticops.Code(err, "INVALID_OPTIONS"))
 	}
-	pVal, _ := parsePrunePercent(req.UnusedPercent)
 
 	ctx := context.Background()
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {
 		return encodeResticError(err, fmt.Sprintf("Failed to open repository: %v", err), "REPO_OPEN_ERROR")
 	}
+	beginResticOperation()
+	defer endResticOperation()
 
-	maxRepack := req.MaxRepackBytes
-	if maxRepack == 0 {
-		maxRepack = math.MaxUint64
-	}
-	opts := client_adapter.PruneOptions{
-		DryRun:              req.DryRun,
-		MaxRepackBytes:      maxRepack,
-		SmallPackBytes:      req.SmallPackBytes,
-		RepackCacheableOnly: req.RepackCacheableOnly,
-		RepackUncompressed:  req.RepackUncompressed,
-		MaxUnusedBytes: func(used uint64) uint64 {
-			return uint64(float64(used) * pVal / 100.0)
-		},
-	}
-
-	printer := client_adapter.NewNoopPrinter()
-	plan, err := client_adapter.PlanPrune(ctx, opts, repo, func(ctx context.Context, repo client_adapter.RepositoryInterface, usedBlobs client_adapter.FindBlobSet) error {
-		var snapshots []client_adapter.ID
-		if err := repo.List(ctx, client_adapter.ResticFileType(client_adapter.SnapshotFile), func(id client_adapter.ID, size int64) error {
-			snapshots = append(snapshots, id)
-			return nil
-		}); err != nil {
-			return err
-		}
-
-		var treeIDs []client_adapter.ID
-		for _, snapID := range snapshots {
-			sn, err := client_adapter.LoadSnapshot(ctx, repo, snapID)
-			if err != nil {
-				return err
-			}
-			if sn.Tree != nil {
-				treeIDs = append(treeIDs, *sn.Tree)
-			}
-		}
-
-		tempBlobs := make(client_adapter.BlobSet)
-		if err := client_adapter.FindUsedBlobs(ctx, repo, treeIDs, tempBlobs, nil); err != nil {
-			return err
-		}
-		for id := range tempBlobs {
-			usedBlobs.Insert(id)
-		}
-		return nil
-	}, printer)
+	result, err := resticops.Prune(ctx, repo, ops)
 	if err != nil {
-		return encodeResticError(err, fmt.Sprintf("Prune plan failed: %v", err), "PRUNE_PLAN_ERROR")
+		return encodeResticError(err, err.Error(), resticops.Code(err, "PRUNE_EXEC_ERROR"))
 	}
-
-	if err := plan.Execute(ctx, printer); err != nil {
-		return encodeResticError(err, fmt.Sprintf("Prune execute failed: %v", err), "PRUNE_EXEC_ERROR")
-	}
-
-	return encodeResponse(true, map[string]interface{}{
-		"dry_run":               req.DryRun,
-		"unused_percent":        pVal,
-		"repack_cacheable_only": req.RepackCacheableOnly,
-		"repack_uncompressed":   req.RepackUncompressed,
-		"small_pack_bytes":      req.SmallPackBytes,
-	}, "", "")
+	return encodeResponse(true, result, "", "")
 }
