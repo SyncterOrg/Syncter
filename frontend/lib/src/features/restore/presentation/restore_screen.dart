@@ -639,12 +639,13 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
       isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,
-      builder: (_) => _RestoreConfirmationSheet(
+      builder: (_) => RestoreConfirmationSheet(
         repository: repository,
         snapshot: snapshot,
         baseDestination: baseDestination,
         isDirectBrowser: isDirectBrowser,
         createdAt: createdAt,
+        deleteNotInVersion: _deleteNotInVersion,
       ),
     );
   }
@@ -1427,27 +1428,30 @@ class _RestoreConfirmation {
   const _RestoreConfirmation({required this.destinationPath, this.subpath});
 }
 
-class _RestoreConfirmationSheet extends StatefulWidget {
+@visibleForTesting
+class RestoreConfirmationSheet extends StatefulWidget {
   final RepositoryConfig repository;
   final SnapshotSummary snapshot;
   final String baseDestination;
   final bool isDirectBrowser;
   final DateTime createdAt;
+  final bool deleteNotInVersion;
 
-  const _RestoreConfirmationSheet({
+  const RestoreConfirmationSheet({
     required this.repository,
     required this.snapshot,
     required this.baseDestination,
     required this.isDirectBrowser,
     required this.createdAt,
+    required this.deleteNotInVersion,
   });
 
   @override
-  State<_RestoreConfirmationSheet> createState() =>
+  State<RestoreConfirmationSheet> createState() =>
       _RestoreConfirmationSheetState();
 }
 
-class _RestoreConfirmationSheetState extends State<_RestoreConfirmationSheet> {
+class _RestoreConfirmationSheetState extends State<RestoreConfirmationSheet> {
   bool _useNewSubfolder = true;
 
   String get _subfolderName =>
@@ -1502,6 +1506,13 @@ class _RestoreConfirmationSheetState extends State<_RestoreConfirmationSheet> {
             ),
             const SizedBox(height: 16),
             Text(warningText, style: context.quietBodySm),
+            if (widget.deleteNotInVersion) ...[
+              const SizedBox(height: 12),
+              Text(
+                'Files in $_finalDestination that are not in this version will be permanently deleted.',
+                style: context.quietBodySm.copyWith(color: colorScheme.error),
+              ),
+            ],
             const SizedBox(height: 16),
             QuietRow(
               title: 'Recover into a new subfolder',
@@ -1534,7 +1545,11 @@ class _RestoreConfirmationSheetState extends State<_RestoreConfirmationSheet> {
                     foregroundColor: colorScheme.onError,
                     minimumSize: const Size(0, 48),
                   ),
-                  child: const Text('Recover anyway'),
+                  child: Text(
+                    widget.deleteNotInVersion
+                        ? 'Recover and delete'
+                        : 'Recover anyway',
+                  ),
                 ),
               ],
             ),

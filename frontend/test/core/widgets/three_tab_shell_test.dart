@@ -1,0 +1,101 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:syncter/src/core/widgets/app_destination.dart';
+import 'package:syncter/src/core/widgets/three_tab_shell.dart';
+
+const _tabs = <Widget>[
+  Center(child: Text('files-root')),
+  Center(child: Text('backup-root')),
+  Center(child: Text('settings-root')),
+];
+
+Future<void> _pumpShell(WidgetTester tester, {int tab = 1}) async {
+  tester.view.physicalSize = const Size(400, 800);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    ProviderScope(
+      child: Consumer(
+        builder: (context, ref, _) {
+          ref.read(threeTabIndexProvider).value = tab;
+          return const MaterialApp(home: ThreeTabShell(debugTabs: _tabs));
+        },
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+Future<void> _pushBackupPages(WidgetTester tester, int count) async {
+  for (var i = 1; i <= count; i++) {
+    backupNavigatorKey.currentState!.push(
+      MaterialPageRoute<void>(
+        builder: (_) => Scaffold(body: Text('backup-page-$i')),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+}
+
+void main() {
+  test('palette "Go to Backups" destination maps to the Backup tab', () {
+    expect(threeTabIndexFor(AppDestination.dashboard), 1);
+    expect(threeTabIndexFor(AppDestination.backup), 1);
+    expect(threeTabIndexFor(AppDestination.restore), 1);
+    expect(threeTabIndexFor(AppDestination.browse), 0);
+    expect(threeTabIndexFor(AppDestination.settings), 2);
+  });
+
+  testWidgets('re-tapping the active Backup tab pops its stack to root', (
+    tester,
+  ) async {
+    await _pumpShell(tester);
+    await _pushBackupPages(tester, 2);
+    expect(find.text('backup-page-2'), findsOneWidget);
+
+    await tester.tap(find.bySemanticsLabel('Backup'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('backup-page-1'), findsNothing);
+    expect(find.text('backup-page-2'), findsNothing);
+    expect(find.text('backup-root'), findsOneWidget);
+    expect(backupNavigatorKey.currentState!.canPop(), isFalse);
+  });
+
+  testWidgets('one system back press pops exactly one Backup page', (
+    tester,
+  ) async {
+    await _pumpShell(tester);
+    await _pushBackupPages(tester, 2);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    expect(find.text('backup-page-2'), findsNothing);
+    expect(find.text('backup-page-1'), findsOneWidget);
+  });
+
+  testWidgets('returning from a pushed flow reuses the mounted shell', (
+    tester,
+  ) async {
+    await _pumpShell(tester, tab: 2);
+    final rootNavigator = tester.state<NavigatorState>(
+      find.byType(Navigator).first,
+    );
+    rootNavigator.push(
+      MaterialPageRoute<void>(
+        builder: (_) => const Scaffold(body: Text('sign-in')),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    returnToThreeTabShell(rootNavigator);
+    await tester.pumpAndSettle();
+
+    expect(find.text('sign-in'), findsNothing);
+    expect(find.byType(ThreeTabShell), findsOneWidget);
+    expect(find.text('settings-root'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+}

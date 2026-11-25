@@ -133,9 +133,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   void _openDashboard() {
     if (_navigated || !mounted) return;
     _navigated = true;
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute<void>(builder: (_) => const ThreeTabShell()),
-    );
+    returnToThreeTabShell(Navigator.of(context));
   }
 
   Future<void> _openPasswordReset() async {

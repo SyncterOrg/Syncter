@@ -55,7 +55,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
   bool _startedReconnect = false;
 
   /// Hands completion back to the host when one is provided. Standalone
-  /// pushes (reconnect flows) keep the old replacement behavior.
+  /// pushes (reconnect flows) return to the shell.
   void _completeSetup(NavigatorState navigator) {
     ref.invalidate(repositoriesProvider);
     final onCompleted = widget.onCompleted;
@@ -63,9 +63,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
       onCompleted();
       return;
     }
-    navigator.pushReplacement(
-      MaterialPageRoute(builder: (_) => const ThreeTabShell()),
-    );
+    returnToThreeTabShell(navigator);
   }
 
   @override
@@ -945,9 +943,7 @@ class _ManualFormState extends State<_ManualForm> {
       if (onCompleted != null) {
         await onCompleted();
       } else if (mounted) {
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const ThreeTabShell()),
-        );
+        returnToThreeTabShell(Navigator.of(context));
       }
     } catch (e) {
       debugPrint('[SetupScreen] manual setup failed: $e');

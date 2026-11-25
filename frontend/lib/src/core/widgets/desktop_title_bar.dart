@@ -111,17 +111,17 @@ class _MacTitleBarLayout extends StatelessWidget {
         // Traffic-light buttons — hit areas provide their own padding.
         _MacDot(
           label: 'Close window',
-          color: _trafficLightRed(context),
+          color: _trafficLightRed,
           onPressed: () => windowManager.close(),
         ),
         _MacDot(
           label: 'Minimize window',
-          color: _trafficLightOrange(context),
+          color: _trafficLightOrange,
           onPressed: () => windowManager.minimize(),
         ),
         _MacDot(
           label: isMaximized ? 'Restore window' : 'Maximize window',
-          color: _trafficLightGreen(context),
+          color: _trafficLightGreen,
           onPressed: onToggleMaximize,
         ),
         // Branding — drag-to-move.
@@ -288,23 +288,15 @@ class _DragBranding extends StatelessWidget {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Traffic-light color helpers — monochrome: white on dark canvas,
-// black-muted on light canvas.
+// Traffic-light color helpers — macOS system colours. Window controls are
+// platform chrome, so close, minimize and zoom must stay distinguishable.
 // ═══════════════════════════════════════════════════════════════════════════════
 
-Color _trafficLightRed(BuildContext context) {
-  // Pure accent (white / black) so it reads on either canvas.
-  return Theme.of(context).colorScheme.primary;
-}
+const _trafficLightRed = Color(0xFFFF5F57);
 
-Color _trafficLightOrange(BuildContext context) {
-  // ink-muted: #9A9A9A on dark, #5A5A5A on light.
-  return Theme.of(context).colorScheme.onSurfaceVariant;
-}
+const _trafficLightOrange = Color(0xFFFEBC2E);
 
-Color _trafficLightGreen(BuildContext context) {
-  return Theme.of(context).colorScheme.primary;
-}
+const _trafficLightGreen = Color(0xFF28C840);
 
 /// A quiet text hint showing "⌘P" (macOS) or "Ctrl+P" (other desktop) for the
 /// command-palette shortcut.

@@ -608,23 +608,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     ref.read(extractProgressControllerProvider.notifier).startPolling();
 
     // Show a loader dialog while extracting.
-    final dialogCompleter = Completer<void>();
-    if (mounted) {
-      showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => _ExtractingDialog(fileName: name),
-      ).then((_) {
-        if (!dialogCompleter.isCompleted) dialogCompleter.complete();
-      });
-    }
-
-    void dismissDialog() {
-      if (mounted && Navigator.of(context).canPop()) {
-        Navigator.of(context).pop();
-      }
-      if (!dialogCompleter.isCompleted) dialogCompleter.complete();
-    }
+    final dismissDialog = showExtractingDialog(context, name);
 
     try {
       await _ensureConnected();
@@ -1585,23 +1569,38 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
+              // Room for the ⋯ button, which sits outside the merged row
+              // semantics so screen readers can reach it.
               if (!_selectMode)
-                _entryMenuButton(entry, fullPath, compact: true)
-              else if (!isFile)
+                const SizedBox(width: 52)
+              else if (!isFile) ...[
+                const SizedBox(width: 8),
                 QuietGlyph(
                   'chevron-right',
                   size: 15,
                   color: context.quietFaint,
                 ),
+              ],
             ],
           ),
         ),
       ),
     );
 
-    return MergeSemantics(
+    final row = MergeSemantics(
       child: Semantics(checked: isFile ? isSelected : null, child: tile),
+    );
+    if (_selectMode) return row;
+    return Stack(
+      children: [
+        row,
+        Positioned(
+          top: 0,
+          bottom: 0,
+          right: 0,
+          child: Center(child: _entryMenuButton(entry, fullPath, compact: true)),
+        ),
+      ],
     );
   }
 
@@ -2174,19 +2173,17 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     String fullPath, {
     bool compact = false,
   }) {
-    return SizedBox(
-      width: compact ? 36 : 30,
-      height: compact ? 36 : 30,
-      child: IconButton(
-        padding: EdgeInsets.zero,
-        visualDensity: VisualDensity.compact,
-        tooltip: 'File options',
-        onPressed: () => _showEntryActions(entry, fullPath),
-        icon: Icon(
-          Icons.more_horiz_rounded,
-          size: compact ? 18 : 16,
-          color: context.quietMuted,
-        ),
+    final name = entry['name'] as String? ?? '';
+    // 48 px hit box (WCAG 2.5.8); the glyph keeps its small visual size.
+    return IconButton(
+      constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+      padding: EdgeInsets.zero,
+      tooltip: name.isEmpty ? 'More actions' : 'More actions for $name',
+      onPressed: () => _showEntryActions(entry, fullPath),
+      icon: Icon(
+        Icons.more_horiz_rounded,
+        size: compact ? 18 : 16,
+        color: context.quietMuted,
       ),
     );
   }
@@ -2302,22 +2299,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     }
     setState(() => _extracting.add(fullPath));
     ref.read(extractProgressControllerProvider.notifier).startPolling();
-    final dialogCompleter = Completer<void>();
-    if (mounted) {
-      showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => _ExtractingDialog(fileName: name),
-      ).then((_) {
-        if (!dialogCompleter.isCompleted) dialogCompleter.complete();
-      });
-    }
-    void dismiss() {
-      if (mounted && Navigator.of(context).canPop()) {
-        Navigator.of(context).pop();
-      }
-      if (!dialogCompleter.isCompleted) dialogCompleter.complete();
-    }
+    final dismiss = showExtractingDialog(context, name);
 
     try {
       await _ensureConnected();
@@ -2376,22 +2358,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     }
     setState(() => _extracting.add(fullPath));
     ref.read(extractProgressControllerProvider.notifier).startPolling();
-    final dialogCompleter = Completer<void>();
-    if (mounted) {
-      showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => _ExtractingDialog(fileName: '$name.zip'),
-      ).then((_) {
-        if (!dialogCompleter.isCompleted) dialogCompleter.complete();
-      });
-    }
-    void dismiss() {
-      if (mounted && Navigator.of(context).canPop()) {
-        Navigator.of(context).pop();
-      }
-      if (!dialogCompleter.isCompleted) dialogCompleter.complete();
-    }
+    final dismiss = showExtractingDialog(context, '$name.zip');
 
     try {
       await _ensureConnected();
@@ -2472,8 +2439,8 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                     _buildPreviewBox(entry, height: previewHeight),
                     if (!_selectMode)
                       Positioned(
-                        top: 6,
-                        right: 6,
+                        top: 0,
+                        right: 0,
                         child: _entryMenuButton(entry, _fullPath(name)),
                       ),
                   ],
@@ -3152,6 +3119,30 @@ class _PathSegment extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Shows the blocking "Extracting" dialog and returns a callback that
+/// closes it. Calling the callback more than once is safe.
+///
+/// The dialog lives on the root navigator, so it is popped through that
+/// navigator: inside the Backup tab's nested navigator,
+/// `Navigator.of(context)` would pop the page behind the dialog instead.
+@visibleForTesting
+VoidCallback showExtractingDialog(BuildContext context, String fileName) {
+  if (!context.mounted) return () {};
+  final navigator = Navigator.of(context, rootNavigator: true);
+  var open = true;
+  showDialog<void>(
+    context: context,
+    useRootNavigator: true,
+    barrierDismissible: false,
+    builder: (_) => _ExtractingDialog(fileName: fileName),
+  ).then((_) => open = false);
+  return () {
+    if (!open) return;
+    open = false;
+    if (navigator.mounted) navigator.pop();
+  };
 }
 
 class _ExtractingDialog extends ConsumerWidget {

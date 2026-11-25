@@ -253,7 +253,7 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
       ),
       PaletteCommand(
         id: 'open-settings',
-        label: 'Open Settings',
+        label: 'Open settings',
         category: 'Navigate',
         icon: Icons.settings_rounded,
         keywords: ['settings', 'preferences', 'config'],
@@ -274,7 +274,7 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
       ),
       PaletteCommand(
         id: 'sync-now',
-        label: 'Sync Now',
+        label: 'Sync now',
         category: 'Sync',
         icon: Icons.sync_rounded,
         keywords: ['sync', 'push', 'pull', 'mirror'],
@@ -283,7 +283,7 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
       if (signedIn)
         PaletteCommand(
           id: 'logout',
-          label: 'Log Out',
+          label: 'Sign out',
           category: 'Account',
           icon: Icons.logout_rounded,
           keywords: ['logout', 'sign out', 'disconnect'],
@@ -291,7 +291,7 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
         ),
       PaletteCommand(
         id: 'dark-mode',
-        label: 'Switch to Dark Mode',
+        label: 'Switch to dark mode',
         category: 'Appearance',
         icon: Icons.dark_mode_rounded,
         keywords: ['dark', 'theme', 'mode', 'appearance'],
@@ -299,7 +299,7 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
       ),
       PaletteCommand(
         id: 'light-mode',
-        label: 'Switch to Light Mode',
+        label: 'Switch to light mode',
         category: 'Appearance',
         icon: Icons.light_mode_rounded,
         keywords: ['light', 'theme', 'mode', 'appearance'],
@@ -334,7 +334,7 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
       ),
       PaletteCommand(
         id: 'conflicts',
-        label: 'Review Sync Conflicts',
+        label: 'Review sync conflicts',
         category: 'Sync',
         icon: Icons.rule_folder_rounded,
         keywords: ['conflict', 'merge', 'review', 'sync'],
@@ -365,23 +365,26 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
   void _openDestination(AppDestination destination) {
     final context = _navigatorContext;
     if (context == null) return;
-    final tab = switch (destination) {
-      AppDestination.dashboard || AppDestination.browse => 0,
-      AppDestination.backup || AppDestination.restore => 1,
-      AppDestination.settings => 2,
-    };
+    final tab = threeTabIndexFor(destination);
     ref.read(threeTabIndexProvider).value = tab;
     Navigator.of(context).popUntil((route) => route.isFirst);
+    if (tab == 1) _popBackupToRoot();
     if (destination == AppDestination.backup ||
         destination == AppDestination.restore) {
       _pushBackupDestination(destination);
     }
   }
 
+  /// Palette jumps start from the Backup root so the stack never piles up.
+  void _popBackupToRoot() {
+    backupNavigatorKey.currentState?.popUntil((route) => route.isFirst);
+  }
+
   void _pushBackupDestination(AppDestination destination) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final repository = ref.read(selectedRepositoryProvider).value;
       if (repository == null) return;
+      _popBackupToRoot();
       backupNavigatorKey.currentState?.push(
         MaterialPageRoute<void>(
           builder: (_) => destination == AppDestination.backup
@@ -400,6 +403,7 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final repository = ref.read(selectedRepositoryProvider).value;
       if (repository == null) return;
+      _popBackupToRoot();
       backupNavigatorKey.currentState?.push(
         MaterialPageRoute<void>(
           builder: (_) => ActivityScreen(repository: repository),
@@ -414,6 +418,7 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
     ref.read(threeTabIndexProvider).value = 1;
     Navigator.of(context).popUntil((route) => route.isFirst);
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _popBackupToRoot();
       backupNavigatorKey.currentState?.push(
         MaterialPageRoute<void>(builder: (_) => screen),
       );
@@ -433,6 +438,7 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
     ref.read(threeTabIndexProvider).value = 1;
     Navigator.of(context).popUntil((route) => route.isFirst);
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _popBackupToRoot();
       backupNavigatorKey.currentState?.push(
         MaterialPageRoute<void>(
           builder: (_) => RepositorySettingsScreen(repository: repository),

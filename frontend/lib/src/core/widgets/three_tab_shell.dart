@@ -1,16 +1,40 @@
-import 'dart:ui';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../features/dashboard/presentation/dashboard_screen.dart';
 import '../../features/settings/presentation/settings_screen.dart';
 import '../../features/snapshot_browser/presentation/files_screen.dart';
+import 'app_destination.dart';
 import 'app_icons.dart';
 import 'quiet_ui.dart';
 
 /// Shared tab selection, also used by the command palette.
 final backupNavigatorKey = GlobalKey<NavigatorState>();
+
+/// Ends a pushed flow (sign-in, reconnect) on the shell. Pops back to the
+/// shell when one is already mounted, so two shells never share
+/// [backupNavigatorKey]; otherwise (first run) replaces the route with one.
+void returnToThreeTabShell(NavigatorState navigator) {
+  if (backupNavigatorKey.currentState != null) {
+    navigator.popUntil((route) => route.isFirst);
+    return;
+  }
+  navigator.pushReplacement(
+    MaterialPageRoute<void>(builder: (_) => const ThreeTabShell()),
+  );
+}
+
+/// The shell tab each palette/shortcut destination lives on.
+int threeTabIndexFor(AppDestination destination) => switch (destination) {
+  AppDestination.browse => 0,
+  AppDestination.dashboard ||
+  AppDestination.backup ||
+  AppDestination.restore => 1,
+  AppDestination.settings => 2,
+};
 
 final threeTabIndexProvider = Provider<ValueNotifier<int>>((ref) {
   final notifier = ValueNotifier<int>(0);
@@ -20,7 +44,10 @@ final threeTabIndexProvider = Provider<ValueNotifier<int>>((ref) {
 
 /// The three destinations that remain after the Files-first simplification.
 class ThreeTabShell extends ConsumerWidget {
-  const ThreeTabShell({super.key});
+  const ThreeTabShell({super.key, @visibleForTesting this.debugTabs});
+
+  /// Test seam: replaces the Files, Backup-root and Settings pages.
+  final List<Widget>? debugTabs;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -28,14 +55,23 @@ class ThreeTabShell extends ConsumerWidget {
     return ValueListenableBuilder<int>(
       valueListenable: selected,
       builder: (context, index, _) {
+        void onSelected(int next) {
+          // Re-tapping the active Backup tab returns its stack to the root.
+          if (next == index && next == 1) {
+            backupNavigatorKey.currentState?.popUntil((r) => r.isFirst);
+          }
+          selected.value = next;
+        }
+
+        final tabs = debugTabs;
         final pages = <Widget>[
-          const FilesScreen(),
+          tabs?[0] ?? const FilesScreen(),
           NavigatorPopHandler<void>(
             enabled: index == 1,
             onPopWithResult: (_) => backupNavigatorKey.currentState?.maybePop(),
-            child: const _BackupTabStack(),
+            child: _BackupTabStack(root: tabs?[1]),
           ),
-          const SettingsScreen(rootTab: true),
+          tabs?[2] ?? const SettingsScreen(rootTab: true),
         ];
         final body = IndexedStack(index: index, children: pages);
 
@@ -44,37 +80,23 @@ class ThreeTabShell extends ConsumerWidget {
             backgroundColor: context.quietCanvas,
             body: Row(
               children: [
-                _DesktopRail(
-                  selected: index,
-                  onSelected: (next) => selected.value = next,
-                ),
+                _DesktopRail(selected: index, onSelected: onSelected),
                 Expanded(child: body),
               ],
             ),
           );
         }
 
-        final backupCanPop =
-            index == 1 && (backupNavigatorKey.currentState?.canPop() ?? false);
+        // NavigatorPopHandler alone owns Backup back handling; a second
+        // PopScope here made one back press pop two pages.
         return Scaffold(
           backgroundColor: context.quietCanvas,
           extendBody: true,
-          body: PopScope(
-            canPop: !backupCanPop,
-            onPopInvokedWithResult: (didPop, _) {
-              if (!didPop && index == 1) {
-                backupNavigatorKey.currentState?.maybePop();
-              }
-            },
-            child: body,
-          ),
+          body: body,
           bottomNavigationBar: SafeArea(
             top: false,
             minimum: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-            child: _GlassBar(
-              selected: index,
-              onSelected: (next) => selected.value = next,
-            ),
+            child: _GlassBar(selected: index, onSelected: onSelected),
           ),
         );
       },
@@ -93,59 +115,64 @@ class _GlassBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final animate = !MediaQuery.disableAnimationsOf(context);
+    // Frosted N-1F glass from theme tokens, so light and dark both read.
     return ClipRRect(
       borderRadius: BorderRadius.circular(33),
       child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
-        child: Container(
-          height: 64,
-          decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: 0.42),
+        child: Material(
+          color: context.quietCanvas.withValues(alpha: 0.72),
+          shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(33),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+            side: BorderSide(color: context.quietHair),
           ),
-          child: Row(
-            children: [
-              for (var i = 0; i < 3; i++)
-                Expanded(
-                  child: Semantics(
-                    button: true,
-                    selected: selected == i,
-                    label: _labels[i],
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(28),
-                      onTap: () => onSelected(i),
-                      child: Center(
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 180),
-                          width: 58,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            color: selected == i
-                                ? Colors.white.withValues(alpha: 0.08)
-                                : Colors.transparent,
-                            borderRadius: BorderRadius.circular(20),
-                            border: selected == i
-                                ? Border.all(
-                                    color: Colors.white.withValues(alpha: 0.12),
-                                  )
-                                : null,
-                          ),
-                          child: Center(
-                            child: QuietGlyph(
-                              _icons[i],
-                              size: 19,
+          child: SizedBox(
+            height: 64,
+            child: Row(
+              children: [
+                for (var i = 0; i < 3; i++)
+                  Expanded(
+                    child: Semantics(
+                      button: true,
+                      selected: selected == i,
+                      label: _labels[i],
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(28),
+                        onTap: () => onSelected(i),
+                        child: Center(
+                          child: AnimatedContainer(
+                            duration: animate
+                                ? const Duration(milliseconds: 160)
+                                : Duration.zero,
+                            curve: Curves.easeOutCubic,
+                            width: 58,
+                            height: 40,
+                            decoration: BoxDecoration(
                               color: selected == i
-                                  ? context.quietInk
-                                  : context.quietMuted,
+                                  ? context.quietInk.withValues(alpha: 0.08)
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(20),
+                              border: selected == i
+                                  ? Border.all(color: context.quietHair)
+                                  : null,
+                            ),
+                            child: Center(
+                              child: QuietGlyph(
+                                _icons[i],
+                                size: 19,
+                                color: selected == i
+                                    ? context.quietInk
+                                    : context.quietMuted,
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -175,33 +202,43 @@ class _DesktopRail extends StatelessWidget {
         child: Column(
           children: [
             const SizedBox(height: 14),
-            QuietGlyph('folder-open', size: 18, color: context.quietFaint),
+            ExcludeSemantics(
+              child: SvgPicture.asset(
+                'assets/brand/syncter-logo.svg',
+                width: 18,
+                height: 18,
+              ),
+            ),
             const SizedBox(height: 28),
             for (var i = 0; i < 3; i++)
               Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
+                padding: const EdgeInsets.symmetric(vertical: 6),
                 child: Semantics(
                   button: true,
                   selected: selected == i,
                   label: _labels[i],
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(18),
-                    onTap: () => onSelected(i),
-                    child: Container(
-                      width: 44,
-                      height: 38,
-                      decoration: BoxDecoration(
-                        color: selected == i
-                            ? Colors.white.withValues(alpha: 0.08)
-                            : Colors.transparent,
-                        borderRadius: BorderRadius.circular(19),
-                      ),
-                      child: QuietGlyph(
-                        _icons[i],
-                        size: 20,
-                        color: selected == i
-                            ? context.quietInk
-                            : context.quietMuted,
+                  child: Tooltip(
+                    message: _labels[i],
+                    excludeFromSemantics: true,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(22),
+                      onTap: () => onSelected(i),
+                      child: Container(
+                        width: 48,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: selected == i
+                              ? context.quietInk.withValues(alpha: 0.08)
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(22),
+                        ),
+                        child: QuietGlyph(
+                          _icons[i],
+                          size: 20,
+                          color: selected == i
+                              ? context.quietInk
+                              : context.quietMuted,
+                        ),
                       ),
                     ),
                   ),
@@ -215,7 +252,9 @@ class _DesktopRail extends StatelessWidget {
 }
 
 class _BackupTabStack extends StatelessWidget {
-  const _BackupTabStack();
+  const _BackupTabStack({this.root});
+
+  final Widget? root;
 
   @override
   Widget build(BuildContext context) {
@@ -223,7 +262,7 @@ class _BackupTabStack extends StatelessWidget {
       key: backupNavigatorKey,
       onGenerateRoute: (_) => MaterialPageRoute<void>(
         settings: const RouteSettings(name: 'backup-home'),
-        builder: (_) => const DashboardScreen(embedded: true),
+        builder: (_) => root ?? const DashboardScreen(embedded: true),
       ),
     );
   }

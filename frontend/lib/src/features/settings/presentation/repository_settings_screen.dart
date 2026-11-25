@@ -1014,7 +1014,7 @@ class _RepositorySettingsScreenState
       builder: (dialogContext) {
         final colorScheme = Theme.of(dialogContext).colorScheme;
         return AlertDialog(
-          title: const Text('Remove Backup'),
+          title: const Text('Remove backup'),
           content: Text(deleteMessage),
           actions: [
             TextButton(

@@ -24,7 +24,6 @@ class SyncHomeScreen extends StatelessWidget {
             onBack: () => Navigator.of(context).maybePop(),
           ),
           const SizedBox(height: 36),
-          const QuietSectionLabel('Sync'),
           QuietRow(
             title: 'Sync policy',
             subtitle: 'Mode, direction, schedule and retention',

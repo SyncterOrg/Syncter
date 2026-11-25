@@ -164,11 +164,14 @@ class QuietHeader extends StatelessWidget {
           ),
           const SizedBox(height: 36),
         ],
-        Text(
-          title,
-          style: compactTitle
-              ? ink.quietDisplay.copyWith(fontSize: 26)
-              : ink.quietDisplay,
+        Semantics(
+          header: true,
+          child: Text(
+            title,
+            style: compactTitle
+                ? ink.quietDisplay.copyWith(fontSize: 26)
+                : ink.quietDisplay,
+          ),
         ),
         if (subtitle != null) ...[
           const SizedBox(height: 10),
@@ -186,12 +189,34 @@ class QuietBackRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    // 48 px target (WCAG 2.5.8); the faint 16 px glyph stays right-aligned.
+    return Semantics(
+      button: true,
+      label: 'Back',
       onTap: onBack,
-      borderRadius: BorderRadius.circular(8),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
-        child: QuietGlyph('arrow-left', size: 16, color: context.quietFaint),
+      excludeSemantics: true,
+      child: Tooltip(
+        message: 'Back',
+        excludeFromSemantics: true,
+        child: InkWell(
+          onTap: onBack,
+          borderRadius: BorderRadius.circular(8),
+          child: SizedBox(
+            width: 48,
+            height: 48,
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: Padding(
+                padding: const EdgeInsets.only(right: 2),
+                child: QuietGlyph(
+                  'arrow-left',
+                  size: 16,
+                  color: context.quietFaint,
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -205,11 +230,14 @@ class QuietSectionLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: 4),
-    child: Text(
-      text,
-      style: context.quietLabel.copyWith(
-        fontSize: 12,
-        color: context.quietFaint,
+    child: Semantics(
+      header: true,
+      child: Text(
+        text,
+        style: context.quietLabel.copyWith(
+          fontSize: 12,
+          color: context.quietFaint,
+        ),
       ),
     ),
   );
