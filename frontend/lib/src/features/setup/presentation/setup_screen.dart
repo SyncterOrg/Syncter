@@ -146,7 +146,9 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
         return;
       }
       _handledOAuthCompletion = true;
-      final navigator = Navigator.of(context, rootNavigator: true);
+      // Stay on the navigator this screen was pushed into: setup runs either
+      // full-screen or inside a tab.
+      final navigator = Navigator.of(context);
 
       Future.delayed(
         reduceMotion ? Duration.zero : const Duration(milliseconds: 700),

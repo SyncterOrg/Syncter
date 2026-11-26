@@ -187,8 +187,9 @@ class ActivityScreen extends ConsumerWidget {
                                         builder: (_) => SnapshotBrowserScreen(
                                           snapshotID: item.snapshotId!,
                                           password: repository.password,
-                                          snapshotLabel: _shortId(
-                                            item.snapshotId!,
+                                          snapshotLabel: formatVersionTime(
+                                            context,
+                                            item.time,
                                           ),
                                           repository: repository,
                                         ),
@@ -211,8 +212,6 @@ class ActivityScreen extends ConsumerWidget {
       ),
     );
   }
-
-  static String _shortId(String id) => id.length >= 8 ? id.substring(0, 8) : id;
 }
 
 class _ActivityRow extends StatelessWidget {

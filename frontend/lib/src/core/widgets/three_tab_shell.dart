@@ -13,6 +13,18 @@ import 'quiet_ui.dart';
 
 /// Shared tab selection, also used by the command palette.
 final backupNavigatorKey = GlobalKey<NavigatorState>();
+final filesNavigatorKey = GlobalKey<NavigatorState>();
+final settingsNavigatorKey = GlobalKey<NavigatorState>();
+
+/// Index-aligned with the shell tabs: Files, Backup, Settings.
+final tabNavigatorKeys = [
+  filesNavigatorKey,
+  backupNavigatorKey,
+  settingsNavigatorKey,
+];
+
+/// Keeps the tab body alive as it moves between the wide and narrow layouts.
+final _shellBodyKey = GlobalKey(debugLabel: 'ThreeTabShell.body');
 
 /// Ends a pushed flow (sign-in, reconnect) on the shell. Pops back to the
 /// shell when one is already mounted, so two shells never share
@@ -56,24 +68,39 @@ class ThreeTabShell extends ConsumerWidget {
       valueListenable: selected,
       builder: (context, index, _) {
         void onSelected(int next) {
-          // Re-tapping the active Backup tab returns its stack to the root.
-          if (next == index && next == 1) {
-            backupNavigatorKey.currentState?.popUntil((r) => r.isFirst);
+          // Re-tapping the active tab returns its stack to the root.
+          if (next == index) {
+            tabNavigatorKeys[next].currentState?.popUntil((r) => r.isFirst);
           }
           selected.value = next;
         }
 
         final tabs = debugTabs;
-        final pages = <Widget>[
+        final roots = <Widget>[
           tabs?[0] ?? const FilesScreen(),
-          NavigatorPopHandler<void>(
-            enabled: index == 1,
-            onPopWithResult: (_) => backupNavigatorKey.currentState?.maybePop(),
-            child: _BackupTabStack(root: tabs?[1]),
-          ),
+          tabs?[1] ?? const DashboardScreen(embedded: true),
           tabs?[2] ?? const SettingsScreen(rootTab: true),
         ];
-        final body = IndexedStack(index: index, children: pages);
+        final pages = <Widget>[
+          for (var i = 0; i < tabNavigatorKeys.length; i++)
+            NavigatorPopHandler<void>(
+              enabled: index == i,
+              onPopWithResult: (_) {
+                // NavigatorPopHandler still fires for inactive tabs; only the
+                // visible stack may consume a back press.
+                if (index == i) tabNavigatorKeys[i].currentState?.maybePop();
+              },
+              child: _TabStack(
+                navigatorKey: tabNavigatorKeys[i],
+                root: roots[i],
+              ),
+            ),
+        ];
+        final body = IndexedStack(
+          key: _shellBodyKey,
+          index: index,
+          children: pages,
+        );
 
         if (MediaQuery.sizeOf(context).width >= 760) {
           return Scaffold(
@@ -87,7 +114,7 @@ class ThreeTabShell extends ConsumerWidget {
           );
         }
 
-        // NavigatorPopHandler alone owns Backup back handling; a second
+        // NavigatorPopHandler alone owns tab back handling; a second
         // PopScope here made one back press pop two pages.
         return Scaffold(
           backgroundColor: context.quietCanvas,
@@ -138,7 +165,7 @@ class _GlassBar extends StatelessWidget {
                       selected: selected == i,
                       label: _labels[i],
                       child: InkWell(
-                        borderRadius: BorderRadius.circular(28),
+                        borderRadius: BorderRadius.circular(26),
                         onTap: () => onSelected(i),
                         child: Center(
                           child: AnimatedContainer(
@@ -146,25 +173,42 @@ class _GlassBar extends StatelessWidget {
                                 ? const Duration(milliseconds: 160)
                                 : Duration.zero,
                             curve: Curves.easeOutCubic,
-                            width: 58,
-                            height: 40,
+                            width: 64,
+                            height: 52,
                             decoration: BoxDecoration(
                               color: selected == i
                                   ? context.quietInk.withValues(alpha: 0.08)
                                   : Colors.transparent,
-                              borderRadius: BorderRadius.circular(20),
+                              borderRadius: BorderRadius.circular(26),
                               border: selected == i
                                   ? Border.all(color: context.quietHair)
                                   : null,
                             ),
-                            child: Center(
-                              child: QuietGlyph(
-                                _icons[i],
-                                size: 19,
-                                color: selected == i
-                                    ? context.quietInk
-                                    : context.quietMuted,
-                              ),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                QuietGlyph(
+                                  _icons[i],
+                                  size: 19,
+                                  color: selected == i
+                                      ? context.quietInk
+                                      : context.quietMuted,
+                                ),
+                                const SizedBox(height: 3),
+                                ExcludeSemantics(
+                                  child: Text(
+                                    _labels[i],
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: context.quietHint.copyWith(
+                                      fontWeight: FontWeight.w500,
+                                      color: selected == i
+                                          ? context.quietInk
+                                          : context.quietMuted,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
@@ -251,18 +295,19 @@ class _DesktopRail extends StatelessWidget {
   }
 }
 
-class _BackupTabStack extends StatelessWidget {
-  const _BackupTabStack({this.root});
+class _TabStack extends StatelessWidget {
+  const _TabStack({required this.navigatorKey, required this.root});
 
-  final Widget? root;
+  final GlobalKey<NavigatorState> navigatorKey;
+  final Widget root;
 
   @override
   Widget build(BuildContext context) {
     return Navigator(
-      key: backupNavigatorKey,
+      key: navigatorKey,
       onGenerateRoute: (_) => MaterialPageRoute<void>(
-        settings: const RouteSettings(name: 'backup-home'),
-        builder: (_) => root ?? const DashboardScreen(embedded: true),
+        settings: const RouteSettings(name: 'tab-home'),
+        builder: (_) => root,
       ),
     );
   }

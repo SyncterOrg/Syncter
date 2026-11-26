@@ -71,3 +71,42 @@ class QuietGlyph extends StatelessWidget {
     ),
   );
 }
+
+/// Lucide glyph that drops in for [Icon]: size, colour and opacity come from
+/// the ambient [IconTheme] (so IconButton disabled/hover states still apply)
+/// unless given explicitly.
+class QuietIcon extends StatelessWidget {
+  const QuietIcon(
+    this.name, {
+    super.key,
+    this.size,
+    this.color,
+    this.semanticLabel,
+  });
+
+  final String name;
+  final double? size;
+  final Color? color;
+  final String? semanticLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = IconTheme.of(context);
+    final side = size ?? theme.size ?? 24;
+    final base =
+        color ?? theme.color ?? Theme.of(context).colorScheme.onSurface;
+    final tint = base.withValues(alpha: base.a * (theme.opacity ?? 1));
+    final glyph = SvgPicture.asset(
+      'assets/icons/ui/$name.svg',
+      width: side,
+      height: side,
+      colorFilter: ColorFilter.mode(tint, BlendMode.srcIn),
+    );
+    return semanticLabel == null
+        ? ExcludeSemantics(child: glyph)
+        : Semantics(
+            label: semanticLabel,
+            child: ExcludeSemantics(child: glyph),
+          );
+  }
+}

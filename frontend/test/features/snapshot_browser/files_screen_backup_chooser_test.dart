@@ -104,7 +104,7 @@ void main() {
     expect(find.text('Files'), findsOneWidget);
     expect(find.text('MacBook Pro · Latest version'), findsOneWidget);
 
-    await tester.tap(find.text('Change version'));
+    await tester.tap(find.text('Change version or backup'));
     await tester.pumpAndSettle();
 
     expect(find.text('Choose a backup or version'), findsOneWidget);

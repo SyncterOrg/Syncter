@@ -456,16 +456,13 @@ class _SnapshotGroupRow extends StatelessWidget {
 
   void _openLatestSnapshot(BuildContext context) {
     final latest = group.latest;
-    final shortId = latest.id.length >= 8
-        ? latest.id.substring(0, 8)
-        : latest.id;
 
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => SnapshotBrowserScreen(
           snapshotID: latest.id,
           password: repository.password,
-          snapshotLabel: shortId,
+          snapshotLabel: formatVersionTime(context, latest.time),
           repository: repository,
         ),
       ),

@@ -50,7 +50,8 @@ class _RepositoryCreateScreenState
         }
         if (_handledCompletion) return;
         _handledCompletion = true;
-        final navigator = Navigator.of(context, rootNavigator: true);
+        // Pop the navigator this flow runs in (root or a shell tab).
+        final navigator = Navigator.of(context);
 
         Future.delayed(
           reduceMotion ? Duration.zero : const Duration(milliseconds: 700),

@@ -240,7 +240,7 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
         icon: Icons.add_circle_outline_rounded,
         keywords: ['add', 'new', 'create', 'backup'],
         onInvoke: () =>
-            _afterPaletteDismiss(() => _pushScreen(const ConnectScreen())),
+            _afterPaletteDismiss(() => _pushInBackup(const ConnectScreen())),
       ),
       PaletteCommand(
         id: 'refresh-dashboard',
@@ -368,7 +368,8 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
     final tab = threeTabIndexFor(destination);
     ref.read(threeTabIndexProvider).value = tab;
     Navigator.of(context).popUntil((route) => route.isFirst);
-    if (tab == 1) _popBackupToRoot();
+    // Landing on a tab always starts from that tab's root.
+    tabNavigatorKeys[tab].currentState?.popUntil((route) => route.isFirst);
     if (destination == AppDestination.backup ||
         destination == AppDestination.restore) {
       _pushBackupDestination(destination);
@@ -445,10 +446,6 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
         ),
       );
     });
-  }
-
-  void _pushScreen(Widget screen) {
-    _navigator?.push(MaterialPageRoute<void>(builder: (_) => screen));
   }
 
   void _refreshRepositories() {

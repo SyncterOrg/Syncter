@@ -50,13 +50,21 @@ Color _previewTint(BuildContext context, Color dark) =>
     ? dark
     : Color.alphaBlend(dark.withValues(alpha: 0.08), context.quietCanvas);
 
+/// Formats [time] as a medium date and short time, e.g. "Thu, Nov 20, 9:14 AM".
+String formatVersionTime(BuildContext context, DateTime time) {
+  final localizations = MaterialLocalizations.of(context);
+  return '${localizations.formatMediumDate(time)}, '
+      '${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(time))}';
+}
+
 /// Browses the contents of a single restic snapshot stored in an rclone
 /// backend.  The tree is navigated lazily — each directory is fetched on
 /// demand via [FFIRepository.listDir].
 class SnapshotBrowserScreen extends ConsumerStatefulWidget {
   final String snapshotID;
   final String password;
-  final String snapshotLabel; // short human-readable id for the header
+  // human-readable version label (date) for the header
+  final String snapshotLabel;
   final RepositoryConfig repository;
 
   /// Root Files destination: title/subtitle are consumer-facing, the back
@@ -65,6 +73,9 @@ class SnapshotBrowserScreen extends ConsumerStatefulWidget {
   final bool consumerMode;
   final String? headerSubtitle;
   final VoidCallback? onChangeVersion;
+
+  /// Label of the header link that opens the version (and backup) chooser.
+  final String changeVersionLabel;
 
   const SnapshotBrowserScreen({
     super.key,
@@ -75,6 +86,7 @@ class SnapshotBrowserScreen extends ConsumerStatefulWidget {
     this.consumerMode = false,
     this.headerSubtitle,
     this.onChangeVersion,
+    this.changeVersionLabel = 'Change version',
   });
 
   @override
@@ -1201,7 +1213,10 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
           ),
         ),
         if (widget.onChangeVersion != null)
-          QuietLink(label: 'Change version', onTap: widget.onChangeVersion),
+          QuietLink(
+            label: widget.changeVersionLabel,
+            onTap: widget.onChangeVersion,
+          ),
         const SizedBox(width: 4),
         IconButton(
           tooltip: 'View, sort and filter',
@@ -2224,7 +2239,6 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                   builder: (_) => RestoreScreen(
                     repository: widget.repository,
                     initialSnapshotId: widget.snapshotID,
-                    initialIncludePaths: [fullPath],
                   ),
                 ),
               );
@@ -2793,7 +2807,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
               _buildConsumerHeader(context)
             else
               QuietHeader(
-                title: 'Version ${widget.snapshotLabel}',
+                title: widget.snapshotLabel,
                 subtitle: _repository.name,
                 compactTitle: true,
                 onBack: _selectMode

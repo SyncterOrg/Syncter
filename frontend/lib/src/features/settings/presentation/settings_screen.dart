@@ -247,7 +247,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               action: QuietLink(
                 label: 'New backup',
                 onTap: () async {
-                  await Navigator.of(context).push(
+                  // Account and setup flows cover the shell, so they push
+                  // above it rather than inside the Settings tab.
+                  await Navigator.of(context, rootNavigator: true).push(
                     MaterialPageRoute<void>(
                       builder: (_) => const ConnectScreen(),
                     ),
@@ -353,7 +355,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           title: 'Sign in or create an account',
           subtitle: 'Sync your settings and backup locations across devices.',
           onTap: () {
-            Navigator.of(context).push(
+            // Signing in is a full-screen flow; keep it above the tab bar.
+            Navigator.of(context, rootNavigator: true).push(
               MaterialPageRoute(builder: (context) => const LoginScreen()),
             );
           },

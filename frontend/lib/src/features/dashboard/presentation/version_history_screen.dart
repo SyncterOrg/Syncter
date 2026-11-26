@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/quiet_ui.dart';
 import '../domain/repository_config.dart';
@@ -67,9 +66,10 @@ class VersionHistoryScreen extends StatelessWidget {
                     itemBuilder: (context, index) {
                       final snapshot = versions[index];
                       final hasOlder = index + 1 < versions.length;
-                      final shortId = snapshot.id.length >= 8
-                          ? snapshot.id.substring(0, 8)
-                          : snapshot.id;
+                      final versionLabel = formatVersionTime(
+                        context,
+                        snapshot.time,
+                      );
 
                       return _VersionRow(
                         snapshot: snapshot,
@@ -81,7 +81,7 @@ class VersionHistoryScreen extends StatelessWidget {
                               builder: (_) => SnapshotBrowserScreen(
                                 snapshotID: snapshot.id,
                                 password: repository.password,
-                                snapshotLabel: shortId,
+                                snapshotLabel: versionLabel,
                                 repository: repository,
                               ),
                             ),
@@ -128,9 +128,7 @@ class _VersionRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final shortId = snapshot.id.length >= 8
-        ? snapshot.id.substring(0, 8)
-        : snapshot.id;
+    final versionLabel = formatVersionTime(context, snapshot.time);
     final details = <String>[_formatTime(snapshot.time)];
     if (snapshot.tags.isNotEmpty) {
       details.add(snapshot.tags.join(' · '));
@@ -160,13 +158,11 @@ class _VersionRow extends StatelessWidget {
                     Row(
                       children: [
                         Text(
-                          shortId,
-                          style: context.codeTextStyle(
-                            context.quietBodySm.copyWith(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w600,
-                              color: context.quietInk,
-                            ),
+                          versionLabel,
+                          style: context.quietBodySm.copyWith(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: context.quietInk,
                           ),
                         ),
                         if (isLatest) ...[

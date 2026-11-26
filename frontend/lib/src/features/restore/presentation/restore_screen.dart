@@ -30,14 +30,8 @@ enum _RestoreAction { restore, downloadZip, exportZip }
 class RestoreScreen extends ConsumerStatefulWidget {
   final RepositoryConfig? repository;
   final String? initialSnapshotId;
-  final List<String> initialIncludePaths;
 
-  const RestoreScreen({
-    super.key,
-    this.repository,
-    this.initialSnapshotId,
-    this.initialIncludePaths = const [],
-  });
+  const RestoreScreen({super.key, this.repository, this.initialSnapshotId});
 
   @override
   ConsumerState<RestoreScreen> createState() => _RestoreScreenState();
@@ -334,12 +328,16 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
     }
 
     if (!mounted) return;
+    final snapshot = _selectedSnapshot;
+    final snapshotLabel = snapshot != null
+        ? formatVersionTime(context, snapshot.time)
+        : _snapshotLabel(_selectedSnapshotId!);
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => SnapshotBrowserScreen(
           snapshotID: _selectedSnapshotId!,
           password: _passwordController.text,
-          snapshotLabel: _snapshotLabel(_selectedSnapshotId!),
+          snapshotLabel: snapshotLabel,
           repository: repository,
         ),
       ),
@@ -995,7 +993,6 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
   }) {
     final meta = <String>[
       if (isLatest) 'Latest',
-      _shortSnapshotId(snapshot.id),
       _formatRelative(snapshot.time),
       ...snapshot.tags,
     ];
@@ -1371,7 +1368,6 @@ class _RestorePointPickerSheet extends StatelessWidget {
                   final isSelected = snapshot.id == selectedId;
                   final meta = <String>[
                     if (isLatest) 'Latest',
-                    _shortSnapshotId(snapshot.id),
                     _formatRelative(snapshot.time),
                     ...snapshot.tags,
                   ];
@@ -1532,7 +1528,7 @@ class _RestoreConfirmationSheetState extends State<RestoreConfirmationSheet> {
             ),
             const SizedBox(height: 12),
             Text(
-              '${widget.repository.name} · ${_formatRestorePointDateTime(snapshot.time)} · ${_shortSnapshotId(snapshot.id)}',
+              '${widget.repository.name} · ${_formatRestorePointDateTime(snapshot.time)}',
               style: context.quietBodySm,
             ),
             const SizedBox(height: 4),
@@ -1701,12 +1697,6 @@ String _repositoryLocationLabel(RepositoryConfig repository) {
       ? repository.remoteName.trim()
       : repository.type;
   return path.isEmpty ? remote : '$remote:$path';
-}
-
-String _shortSnapshotId(String snapshotId) {
-  final trimmed = snapshotId.trim();
-  if (trimmed.length <= 8) return trimmed;
-  return trimmed.substring(0, 8);
 }
 
 String _formatRestorePointDateTime(DateTime time) {

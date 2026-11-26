@@ -155,7 +155,9 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
       _lastAttempt = null;
 
       final connectionId = next.value?.resultConnectionId;
-      final navigator = Navigator.of(context, rootNavigator: true);
+      // Stay on the navigator this screen was pushed into: setup runs either
+      // full-screen or inside the Backup or Files tab.
+      final navigator = Navigator.of(context);
 
       Future.delayed(
         reduceMotion ? Duration.zero : const Duration(milliseconds: 700),

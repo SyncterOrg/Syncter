@@ -119,21 +119,23 @@ class _FilesForRepositoryState extends ConsumerState<_FilesForRepository> {
         final isLatest = selected.id == snapshots.first.id;
         final label = isLatest
             ? 'Latest version'
-            : _versionLabel(context, selected.time);
+            : formatVersionTime(context, selected.time);
+        final repositories =
+            repositoriesAsync.value ?? const <RepositoryConfig>[];
 
         return SnapshotBrowserScreen(
           key: ValueKey(selected.id),
           snapshotID: selected.id,
           password: widget.repository.password,
-          snapshotLabel: _shortId(selected.id),
+          snapshotLabel: formatVersionTime(context, selected.time),
           repository: widget.repository,
           consumerMode: true,
           headerSubtitle: '${widget.repository.name} · $label',
-          onChangeVersion: () => _chooseVersion(
-            snapshots,
-            selected.id,
-            repositoriesAsync.value ?? const <RepositoryConfig>[],
-          ),
+          changeVersionLabel: repositories.length > 1
+              ? 'Change version or backup'
+              : 'Change version',
+          onChangeVersion: () =>
+              _chooseVersion(snapshots, selected.id, repositories),
         );
       },
     );
@@ -198,7 +200,7 @@ class _FilesForRepositoryState extends ConsumerState<_FilesForRepository> {
                       QuietRow(
                         title: index == 0
                             ? 'Latest version'
-                            : _versionLabel(
+                            : formatVersionTime(
                                 sheetContext,
                                 snapshots[index].time,
                               ),
@@ -306,14 +308,6 @@ class _FilesMessage extends StatelessWidget {
       ),
     );
   }
-}
-
-String _shortId(String id) => id.length >= 8 ? id.substring(0, 8) : id;
-
-String _versionLabel(BuildContext context, DateTime time) {
-  final localizations = MaterialLocalizations.of(context);
-  return '${localizations.formatMediumDate(time)}, '
-      '${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(time))}';
 }
 
 String _dateLabel(DateTime time) {

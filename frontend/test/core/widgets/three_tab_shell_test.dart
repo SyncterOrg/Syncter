@@ -38,6 +38,15 @@ Future<void> _pushBackupPages(WidgetTester tester, int count) async {
   }
 }
 
+Future<void> _pushFilesPage(WidgetTester tester) async {
+  filesNavigatorKey.currentState!.push(
+    MaterialPageRoute<void>(
+      builder: (_) => const Scaffold(body: Text('files-page')),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
 void main() {
   test('palette "Go to Backups" destination maps to the Backup tab', () {
     expect(threeTabIndexFor(AppDestination.dashboard), 1);
@@ -97,5 +106,54 @@ void main() {
     expect(find.byType(ThreeTabShell), findsOneWidget);
     expect(find.text('settings-root'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a pushed Files page keeps the tab bar visible', (tester) async {
+    await _pumpShell(tester);
+    await _pushFilesPage(tester);
+
+    expect(find.text('Files'), findsOneWidget);
+    expect(find.bySemanticsLabel('Files'), findsOneWidget);
+  });
+
+  testWidgets('re-tapping the active Files tab pops its stack to root', (
+    tester,
+  ) async {
+    await _pumpShell(tester, tab: 0);
+    await _pushFilesPage(tester);
+    expect(filesNavigatorKey.currentState!.canPop(), isTrue);
+
+    await tester.tap(find.bySemanticsLabel('Files'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('files-page'), findsNothing);
+    expect(filesNavigatorKey.currentState!.canPop(), isFalse);
+  });
+
+  testWidgets('system back leaves a hidden Files stack untouched', (
+    tester,
+  ) async {
+    await _pumpShell(tester);
+    await _pushFilesPage(tester);
+
+    await tester.tap(find.bySemanticsLabel('Settings'));
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    expect(filesNavigatorKey.currentState!.canPop(), isTrue);
+  });
+
+  testWidgets('the Files stack survives a resize across 760 px', (
+    tester,
+  ) async {
+    await _pumpShell(tester);
+    await _pushFilesPage(tester);
+    expect(filesNavigatorKey.currentState!.canPop(), isTrue);
+
+    tester.view.physicalSize = const Size(1000, 800);
+    await tester.pumpAndSettle();
+
+    expect(filesNavigatorKey.currentState!.canPop(), isTrue);
   });
 }
