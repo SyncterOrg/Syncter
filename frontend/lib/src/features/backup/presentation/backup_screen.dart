@@ -1211,7 +1211,6 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                   : '${repository.name} · ${_repositoryLocationLabel(repository)}',
               onBack: () => Navigator.of(context).maybePop(),
               actions: [
-                const Spacer(),
                 if (jobs.isNotEmpty)
                   IconButton(
                     tooltip: 'Backup queue',

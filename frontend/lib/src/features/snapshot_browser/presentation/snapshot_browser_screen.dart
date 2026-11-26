@@ -27,8 +27,6 @@ import '../../setup/presentation/setup_screen.dart';
 import '../../sharing/presentation/share_file_screen.dart';
 import 'thumbnail_loader.dart';
 
-const _surface = Color(0xFF0D0D0D);
-
 enum FilesLayout { mosaic, list, gallery, columns }
 
 enum SnapshotBrowserSortOption {
@@ -46,6 +44,11 @@ void _snapshotBrowserLog(String message) {
   if (!kDebugMode) return;
   debugPrint('[SnapshotBrowser] $message');
 }
+
+Color _previewTint(BuildContext context, Color dark) =>
+    Theme.of(context).brightness == Brightness.dark
+    ? dark
+    : Color.alphaBlend(dark.withValues(alpha: 0.08), context.quietCanvas);
 
 /// Browses the contents of a single restic snapshot stored in an rclone
 /// backend.  The tree is navigated lazily — each directory is fetched on
@@ -641,7 +644,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
               content: Text(
                 uiErrorMessage(
                   Exception(errorMessage),
-                  fallback: 'The file was extracted, but this device could not open it.',
+                  fallback: 'The file was downloaded, but this device could not open it.',
                 ),
               ),
               action: SnackBarAction(
@@ -664,7 +667,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
           content: Text(
             uiErrorMessage(
               error,
-              fallback: 'Could not extract that file. Check the connection and try again.',
+              fallback: 'Could not download that file. Check the connection and try again.',
             ),
           ),
           action: SnackBarAction(
@@ -1229,7 +1232,6 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                 label.toUpperCase(),
                 style: context.quietHint.copyWith(
                   fontFamily: 'JetBrains Mono',
-                  fontSize: 9,
                   letterSpacing: 0.9,
                 ),
               ),
@@ -1243,8 +1245,8 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
               return InkWell(
                 onTap: onTap,
                 borderRadius: BorderRadius.circular(12),
-                child: SizedBox(
-                  height: 42,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48),
                   child: Row(
                     children: [
                       Expanded(
@@ -1598,7 +1600,9 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
           top: 0,
           bottom: 0,
           right: 0,
-          child: Center(child: _entryMenuButton(entry, fullPath, compact: true)),
+          child: Center(
+            child: _entryMenuButton(entry, fullPath, compact: true),
+          ),
         ),
       ],
     );
@@ -1896,52 +1900,35 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         builder: (context, snapshot) {
           final bytes = snapshot.data;
           if (bytes == null) return _typePreview(entry, tiny: tiny);
-          return ColorFiltered(
-            colorFilter: const ColorFilter.matrix(<double>[
-              0.2126,
-              0.7152,
-              0.0722,
-              0,
-              0,
-              0.2126,
-              0.7152,
-              0.0722,
-              0,
-              0,
-              0.2126,
-              0.7152,
-              0.0722,
-              0,
-              0,
-              0,
-              0,
-              0,
-              1,
-              0,
-            ]),
-            child: Image.memory(
-              bytes,
-              fit: BoxFit.cover,
-              width: double.infinity,
-              height: height,
-              gaplessPlayback: true,
-              errorBuilder: (_, _, _) => _typePreview(entry, tiny: tiny),
-            ),
+          return Image.memory(
+            bytes,
+            fit: BoxFit.cover,
+            width: double.infinity,
+            height: height,
+            gaplessPlayback: true,
+            errorBuilder: (_, _, _) => _typePreview(entry, tiny: tiny),
           );
         },
       );
     }
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(tiny ? 10 : 0),
-      child: SizedBox(
-        height: height,
-        width: double.infinity,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            fallback,
-            if (!tiny) Positioned(left: 10, top: 10, child: _typeBadge(entry)),
-          ],
+    final typeLabel = (entry['type'] as String? ?? '') == 'dir'
+        ? 'Folder'
+        : (_extensionOf(entry).isEmpty ? 'File' : '${_typeLabel(entry)} file');
+    return Semantics(
+      label: typeLabel,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(tiny ? 10 : 0),
+        child: SizedBox(
+          height: height,
+          width: double.infinity,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              fallback,
+              if (!tiny)
+                Positioned(left: 10, top: 10, child: _typeBadge(entry)),
+            ],
+          ),
         ),
       ),
     );
@@ -1961,28 +1948,16 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         child: Icon(
           Icons.folder_rounded,
           size: small ? 11 : 16,
-          color: Colors.white,
+          color: context.quietMuted,
         ),
       );
     }
     return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: small ? 3.5 : 6,
-        vertical: small ? 2.5 : 4,
-      ),
+      width: size,
+      height: size,
       decoration: BoxDecoration(
         color: _typeColor(entry),
         borderRadius: BorderRadius.circular(small ? 4 : 6),
-      ),
-      child: Text(
-        _typeLabel(entry),
-        style: TextStyle(
-          color: Colors.white,
-          fontFamily: 'JetBrains Mono',
-          fontSize: small ? 5.2 : 7,
-          fontWeight: FontWeight.w700,
-          height: 1,
-        ),
       ),
     );
   }
@@ -1992,12 +1967,12 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     final ext = _extensionOf(entry);
     if (isDir) {
       return ColoredBox(
-        color: const Color(0xFF151515),
+        color: _previewTint(context, const Color(0xFF151515)),
         child: Center(
           child: Icon(
             Icons.folder_rounded,
             size: tiny ? 22 : 42,
-            color: const Color(0xFFB8B4AB),
+            color: context.quietMuted,
           ),
         ),
       );
@@ -2031,23 +2006,23 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     }
     if (_isImageEntry(entry)) {
       return ColoredBox(
-        color: const Color(0xFF202020),
+        color: _previewTint(context, const Color(0xFF202020)),
         child: Center(
           child: Icon(
             Icons.image_rounded,
             size: tiny ? 22 : 42,
-            color: const Color(0xFFB8B4AB),
+            color: context.quietMuted,
           ),
         ),
       );
     }
     return ColoredBox(
-      color: const Color(0xFF181818),
+      color: _previewTint(context, const Color(0xFF181818)),
       child: Center(
         child: Icon(
           Icons.insert_drive_file_rounded,
           size: tiny ? 22 : 42,
-          color: const Color(0xFF8A94A6),
+          color: context.quietMuted,
         ),
       ),
     );
@@ -2077,16 +2052,19 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
 
   Widget _videoPreview({required bool tiny}) {
     return Container(
-      color: const Color(0xFF181322),
+      color: _previewTint(context, const Color(0xFF181322)),
       child: Stack(
         fit: StackFit.expand,
         children: [
-          const DecoratedBox(
+          DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
-                colors: [Color(0xFF22172F), Color(0xFF0E0D14)],
+                colors: [
+                  _previewTint(context, const Color(0xFF22172F)),
+                  _previewTint(context, const Color(0xFF0E0D14)),
+                ],
               ),
             ),
           ),
@@ -2101,7 +2079,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
               child: Icon(
                 Icons.play_arrow_rounded,
                 size: tiny ? 14 : 26,
-                color: Colors.white,
+                color: context.quietMuted,
               ),
             ),
           ),
@@ -2112,7 +2090,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
 
   Widget _audioPreview({required bool tiny}) {
     return Container(
-      color: const Color(0xFF1C1510),
+      color: _previewTint(context, const Color(0xFF1C1510)),
       padding: EdgeInsets.symmetric(horizontal: tiny ? 6 : 16),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
@@ -2122,7 +2100,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
               child: Container(
                 height: (tiny ? 8 : 30) + (i % 4) * (tiny ? 3 : 12),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFB8B4AB).withValues(alpha: 0.85),
+                  color: context.quietFaint,
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
@@ -2136,12 +2114,12 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
 
   Widget _archivePreview({required bool tiny}) {
     return Container(
-      color: const Color(0xFF141C1A),
+      color: _previewTint(context, const Color(0xFF141C1A)),
       child: Center(
         child: Icon(
           Icons.folder_zip_rounded,
           size: tiny ? 22 : 42,
-          color: const Color(0xFFB8B4AB),
+          color: context.quietMuted,
         ),
       ),
     );
@@ -2149,7 +2127,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
 
   Widget _codePreview({required bool tiny}) {
     return Container(
-      color: const Color(0xFF10140F),
+      color: _previewTint(context, const Color(0xFF10140F)),
       padding: EdgeInsets.all(tiny ? 7 : 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -2230,19 +2208,24 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                 _openFile(name, fullPath, entry);
               }
             }),
-            _actionRow(isDir ? 'Share folder' : 'Share', () {
-              Navigator.pop(sheetContext);
-              if (isDir) {
-                _shareFolder(name, fullPath, entry);
-              } else {
-                _shareFile(name, fullPath, entry);
-              }
-            }),
+            if (!kIsWeb)
+              _actionRow(isDir ? 'Share folder' : 'Share', () {
+                Navigator.pop(sheetContext);
+                if (isDir) {
+                  _shareFolder(name, fullPath, entry);
+                } else {
+                  _shareFile(name, fullPath, entry);
+                }
+              }),
             _actionRow('Recover this version', () {
               Navigator.pop(sheetContext);
               Navigator.of(context).push(
                 MaterialPageRoute<void>(
-                  builder: (_) => RestoreScreen(repository: widget.repository),
+                  builder: (_) => RestoreScreen(
+                    repository: widget.repository,
+                    initialSnapshotId: widget.snapshotID,
+                    initialIncludePaths: [fullPath],
+                  ),
                 ),
               );
             }),
@@ -2293,7 +2276,9 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
   ) async {
     if (kIsWeb) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Sharing files is native-only.')),
+        const SnackBar(
+          content: Text('Sharing works in the desktop and mobile apps.'),
+        ),
       );
       return;
     }
@@ -2352,7 +2337,9 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
   ) async {
     if (kIsWeb) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Folder sharing is native-only.')),
+        const SnackBar(
+          content: Text('Sharing works in the desktop and mobile apps.'),
+        ),
       );
       return;
     }
@@ -2424,7 +2411,10 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         child: Container(
           height: height,
           decoration: BoxDecoration(
-            color: _surface,
+            color: Color.alphaBlend(
+              context.quietInk.withValues(alpha: 0.04),
+              context.quietCanvas,
+            ),
             border: Border.all(color: context.quietHair),
             borderRadius: BorderRadius.circular(14),
           ),
@@ -2455,16 +2445,14 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                       name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: context.quietTitleSm.copyWith(
-                        fontSize: hero ? 12 : 10.5,
-                      ),
+                      style: context.quietTitleSm.copyWith(fontSize: 12.5),
                     ),
                     const SizedBox(height: 2),
                     Text(
                       _entrySubtitle(entry),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: context.quietHint.copyWith(fontSize: 8.5),
+                      style: context.quietHint,
                     ),
                   ],
                 ),
@@ -2586,9 +2574,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                                 _entrySubtitle(entry),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: context.quietHint.copyWith(
-                                  fontSize: 8.5,
-                                ),
+                                style: context.quietHint,
                               ),
                             ],
                           ),
@@ -3164,7 +3150,7 @@ class _ExtractingDialog extends ConsumerWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('Extracting', style: context.quietTitle.copyWith(fontSize: 18)),
+          Text('Downloading', style: context.quietTitle.copyWith(fontSize: 18)),
           const SizedBox(height: 8),
           Text(
             fileName,
@@ -3177,7 +3163,7 @@ class _ExtractingDialog extends ConsumerWidget {
             value: progressValue,
             minHeight: 4,
             borderRadius: BorderRadius.circular(2),
-            semanticsLabel: 'Extracting file',
+            semanticsLabel: 'Downloading file',
           ),
           const SizedBox(height: 10),
           Text(

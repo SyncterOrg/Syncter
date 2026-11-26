@@ -11,6 +11,9 @@ extension QuietTheme on BuildContext {
   Color get quietInk => _cs.onSurface;
   Color get quietMuted => _cs.onSurface.withValues(alpha: 0.60);
   Color get quietFaint => _cs.onSurface.withValues(alpha: 0.38);
+
+  /// Text tier for hints and section labels: 55% ink passes WCAG AA (4.5:1) in both themes.
+  Color get quietSubtle => _cs.onSurface.withValues(alpha: 0.55);
   Color get quietHair => _cs.onSurface.withValues(alpha: 0.09);
   Color get quietCanvas => _cs.surface;
 
@@ -69,7 +72,7 @@ extension QuietTheme on BuildContext {
     fontSize: 11.5,
     height: 1.35,
     fontWeight: FontWeight.w400,
-    color: quietFaint,
+    color: quietSubtle,
   );
 
   TextStyle get quietLinkStyle => TextStyle(
@@ -99,32 +102,39 @@ class QuietPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final wide = MediaQuery.sizeOf(context).width > 700;
-    Widget content = Padding(
-      padding: EdgeInsets.symmetric(
-        horizontal: wide ? 0 : 24,
-        vertical: wide ? vertical : 32,
-      ),
-      child: child,
-    );
-
-    if (scrollable) {
-      content = SingleChildScrollView(child: content);
-    }
-
     return Scaffold(
       backgroundColor: context.quietCanvas,
       body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: maxWidth),
-            child: Column(
-              children: [
-                Expanded(child: content),
-                if (bottom != null) bottom!,
-              ],
-            ),
-          ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            // Real available width (the window minus the desktop rail): below
+            // maxWidth + 48 the centred column would touch the edges, so keep
+            // the compact gutter instead.
+            final wide = constraints.maxWidth >= maxWidth + 48;
+            Widget content = Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: wide ? 0 : 24,
+                vertical: wide ? vertical : 32,
+              ),
+              child: child,
+            );
+
+            if (scrollable) {
+              content = SingleChildScrollView(child: content);
+            }
+
+            return Center(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: maxWidth),
+                child: Column(
+                  children: [
+                    Expanded(child: content),
+                    if (bottom != null) bottom!,
+                  ],
+                ),
+              ),
+            );
+          },
         ),
       ),
     );
@@ -154,29 +164,43 @@ class QuietHeader extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (onBack != null || actions.isNotEmpty) ...[
+        if (onBack != null) ...[
           Row(
             children: [
-              if (actions.isNotEmpty) ...actions,
               const Spacer(),
-              if (onBack != null) QuietBackRow(onBack: onBack!),
+              QuietBackRow(onBack: onBack!),
             ],
           ),
           const SizedBox(height: 36),
         ],
-        Semantics(
-          header: true,
-          child: Text(
-            title,
-            style: compactTitle
-                ? ink.quietDisplay.copyWith(fontSize: 26)
-                : ink.quietDisplay,
-          ),
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Semantics(
+                    header: true,
+                    child: Text(
+                      title,
+                      style: compactTitle
+                          ? ink.quietDisplay.copyWith(fontSize: 26)
+                          : ink.quietDisplay,
+                    ),
+                  ),
+                  if (subtitle != null) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      subtitle!,
+                      style: ink.quietBodySm.copyWith(fontSize: 14),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            ...actions,
+          ],
         ),
-        if (subtitle != null) ...[
-          const SizedBox(height: 10),
-          Text(subtitle!, style: ink.quietBodySm.copyWith(fontSize: 14)),
-        ],
       ],
     );
   }
@@ -236,7 +260,7 @@ class QuietSectionLabel extends StatelessWidget {
         text,
         style: context.quietLabel.copyWith(
           fontSize: 12,
-          color: context.quietFaint,
+          color: context.quietSubtle,
         ),
       ),
     ),
@@ -339,7 +363,7 @@ class QuietDoor extends StatelessWidget {
           onTap: effective,
           borderRadius: BorderRadius.circular(16),
           child: Container(
-            height: 200,
+            constraints: const BoxConstraints(minHeight: 200),
             padding: const EdgeInsets.all(24),
             decoration: BoxDecoration(
               border: Border.all(color: ink.quietHair),

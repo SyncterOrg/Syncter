@@ -193,17 +193,19 @@ class _RepositorySettingsScreenState
           ),
           QuietRow(
             title: 'Repair damaged versions',
-            subtitle: 'Remove missing blobs and unreadable directories.',
+            subtitle: 'Remove missing stored data and unreadable directories.',
             onTap: _repairSnapshots,
           ),
           QuietRow(
             title: 'Repair index',
-            subtitle: 'Rebuild the pack index when it is missing or damaged.',
+            subtitle: 'Rebuild the index when it is missing or damaged.',
             onTap: _repairIndex,
           ),
           QuietRow(
             title: 'Unlock backup',
-            subtitle: 'Remove stale locks, or forcefully remove all locks.',
+            subtitle:
+                'Remove leftover locks from interrupted runs, or forcefully '
+                'remove all locks.',
             onTap: _unlockRepository,
           ),
           QuietRow(
@@ -238,7 +240,7 @@ class _RepositorySettingsScreenState
           ),
           QuietRow(
             title: 'Deep health check',
-            subtitle: 'Read every data blob. This can take a long time.',
+            subtitle: 'Read all stored data. This can take a long time.',
             trailingChevron: false,
             trailing: _isCheckingHealth
                 ? null
@@ -251,7 +253,7 @@ class _RepositorySettingsScreenState
           QuietRow(
             title: 'Clean up old versions',
             subtitle: _isPruning
-                ? 'Pruning…'
+                ? 'Cleaning up…'
                 : (_pruneResult ?? 'Reclaim unused space.'),
             trailingChevron: false,
             trailing: _isPruning
@@ -522,7 +524,12 @@ class _RepositorySettingsScreenState
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            uiErrorMessage(error, fallback: 'Could not start WebDAV.'),
+            uiErrorMessage(
+              error,
+              fallback:
+                  'Could not start WebDAV. Try again, or restart '
+                  'Syncter.',
+            ),
           ),
         ),
       );
@@ -715,7 +722,12 @@ class _RepositorySettingsScreenState
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            uiErrorMessage(error, fallback: 'Could not load connections.'),
+            uiErrorMessage(
+              error,
+              fallback:
+                  'Could not load connections. Try '
+                  'again.',
+            ),
           ),
         ),
       );
@@ -853,7 +865,12 @@ class _RepositorySettingsScreenState
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            uiErrorMessage(error, fallback: 'Could not add the key.'),
+            uiErrorMessage(
+              error,
+              fallback:
+                  'Could not add the key. Check it '
+                  'and try again.',
+            ),
           ),
         ),
       );
@@ -896,7 +913,10 @@ class _RepositorySettingsScreenState
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            uiErrorMessage(error, fallback: 'Could not remove the key.'),
+            uiErrorMessage(
+              error,
+              fallback: 'Could not remove the key. Try again.',
+            ),
           ),
         ),
       );
@@ -998,7 +1018,7 @@ class _RepositorySettingsScreenState
         _isPruning = false;
         _pruneResult = uiErrorMessage(
           error,
-          fallback: 'Pruning could not finish. Please try again.',
+          fallback: 'Could not finish the cleanup. Please try again.',
         );
       });
     }
@@ -1013,43 +1033,75 @@ class _RepositorySettingsScreenState
       context: context,
       builder: (dialogContext) {
         final colorScheme = Theme.of(dialogContext).colorScheme;
-        return AlertDialog(
-          title: const Text('Remove backup'),
-          content: Text(deleteMessage),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: colorScheme.error),
-              onPressed: () async {
-                await ref
-                    .read(repositoryConfigServiceProvider)
-                    .removeRepository(_repository.id);
-                ref.invalidate(repositoriesProvider);
-                final syncPreferences = await ref
-                    .read(syncPreferencesServiceProvider)
-                    .getSettings();
-                if (syncPreferences.syncOnConfigurationChange) {
-                  try {
-                    await ref
-                        .read(mirroredRepositorySyncServiceProvider)
-                        .pushLocalRepositories();
-                  } catch (_) {
-                    // Ignore backend sync failures during local removal.
-                  }
-                }
-                if (dialogContext.mounted) Navigator.pop(dialogContext);
-                if (!context.mounted) return;
-                // Keep AppRoot mounted. Its repository listener shows the
-                // first-run screen when no backups remain; the root route and
-                // background services stay alive either way.
-                Navigator.of(context).popUntil((route) => route.isFirst);
-              },
-              child: const Text('Remove'),
-            ),
-          ],
+        var removing = false;
+        return StatefulBuilder(
+          builder: (builderContext, setDialogState) {
+            return AlertDialog(
+              title: const Text('Remove backup'),
+              content: Text(deleteMessage),
+              actions: [
+                TextButton(
+                  onPressed: removing
+                      ? null
+                      : () => Navigator.pop(dialogContext),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: colorScheme.error,
+                  ),
+                  onPressed: removing
+                      ? null
+                      : () async {
+                          if (removing) return;
+                          setDialogState(() => removing = true);
+                          try {
+                            await ref
+                                .read(repositoryConfigServiceProvider)
+                                .removeRepository(_repository.id);
+                            ref.invalidate(repositoriesProvider);
+                            final syncPreferences = await ref
+                                .read(syncPreferencesServiceProvider)
+                                .getSettings();
+                            if (syncPreferences.syncOnConfigurationChange) {
+                              try {
+                                await ref
+                                    .read(mirroredRepositorySyncServiceProvider)
+                                    .pushLocalRepositories();
+                              } catch (_) {
+                                // Ignore backend sync failures during local removal.
+                              }
+                            }
+                          } finally {
+                            if (dialogContext.mounted) {
+                              setDialogState(() => removing = false);
+                            }
+                          }
+                          if (dialogContext.mounted) {
+                            Navigator.pop(dialogContext);
+                          }
+                          if (!context.mounted) return;
+                          // Keep AppRoot mounted. Its repository listener shows
+                          // the first-run screen when no backups remain; the
+                          // root route and background services stay alive
+                          // either way.
+                          Navigator.of(context)
+                              .popUntil((route) => route.isFirst);
+                        },
+                  child: removing
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            semanticsLabel: 'Removing backup',
+                          ),
+                        )
+                      : const Text('Remove'),
+                ),
+              ],
+            );
+          },
         );
       },
     );
@@ -1239,9 +1291,9 @@ class _RepairSnapshotsDialogState extends State<_RepairSnapshotsDialog> {
         mainAxisSize: MainAxisSize.min,
         children: [
           const Text(
-            'Creates replacement versions with missing blobs and unreadable '
-            'directories removed. This can cause data loss. Copy the backup '
-            'first and run a dry run.',
+            'Creates replacement versions with missing stored data and '
+            'unreadable directories removed. This can cause data loss. Copy '
+            'the backup first and run a dry run.',
           ),
           SwitchListTile.adaptive(
             contentPadding: EdgeInsets.zero,
@@ -1314,14 +1366,15 @@ class _RepairDialogState extends State<_RepairDialog> {
         mainAxisSize: MainAxisSize.min,
         children: [
           const Text(
-            'Rebuilds the index from pack files. This can take a long time on '
-            'large backups and should not run during a backup.',
+            'Rebuilds the index from the stored data. This can take a long '
+            'time on large backups and should not run during a backup.',
           ),
           SwitchListTile.adaptive(
             contentPadding: EdgeInsets.zero,
-            title: const Text('Read all pack files'),
+            title: const Text('Read all stored data'),
             subtitle: const Text(
-              'Slower, but recovers packs that are missing from the current index.',
+              'Slower, but recovers data that is missing from the current '
+              'index.',
             ),
             value: _readAllPacks,
             onChanged: (value) => setState(() => _readAllPacks = value),
@@ -1379,8 +1432,8 @@ class _UnlockDialogState extends State<_UnlockDialog> {
         mainAxisSize: MainAxisSize.min,
         children: [
           const Text(
-            'Stale locks are left behind by interrupted operations. Removing '
-            'all locks can interrupt another device that is still working.',
+            'Interrupted runs leave leftover locks behind. Removing all locks '
+            'can interrupt another device that is still working.',
           ),
           SwitchListTile.adaptive(
             contentPadding: EdgeInsets.zero,
@@ -1611,12 +1664,12 @@ class _CopyProgressDialogState extends State<_CopyProgressDialog> {
             LinearProgressIndicator(value: fraction),
             const SizedBox(height: 16),
             Text('$snapshots versions'),
-            Text('$dataBlobs data blobs'),
-            Text('$treeBlobs tree blobs'),
+            Text('$dataBlobs data blocks'),
+            Text('$treeBlobs structure blocks'),
             if (skipped > 0) Text('$skipped already in destination'),
             const SizedBox(height: 12),
             const Text(
-              'You can cancel, but the current pack may still finish.',
+              'You can cancel, but the current copy may still finish.',
             ),
           ] else ...[
             Text('Copy failed: $_error'),
@@ -1935,7 +1988,7 @@ class _PruneDialogState extends State<_PruneDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'Removes unused data and repacks packs that waste space. '
+              'Removes unused data and reorganises stored data to free space. '
               'This does not remove versions.',
             ),
             const SizedBox(height: 16),
@@ -1959,14 +2012,14 @@ class _PruneDialogState extends State<_PruneDialog> {
               contentPadding: EdgeInsets.zero,
               title: const Text('Dry run'),
               subtitle: const Text(
-                'Show what would be repacked, remove nothing.',
+                'Show what would be reorganised, remove nothing.',
               ),
               value: _dryRun,
               onChanged: (value) => setState(() => _dryRun = value),
             ),
             SwitchListTile.adaptive(
               contentPadding: EdgeInsets.zero,
-              title: const Text('Repack cacheable packs only'),
+              title: const Text('Reorganise cacheable stored data only'),
               value: _repackCacheableOnly,
               onChanged: (value) => setState(() {
                 _repackCacheableOnly = value;
@@ -1975,7 +2028,7 @@ class _PruneDialogState extends State<_PruneDialog> {
             ),
             SwitchListTile.adaptive(
               contentPadding: EdgeInsets.zero,
-              title: const Text('Repack uncompressed packs'),
+              title: const Text('Reorganise uncompressed stored data'),
               value: _repackUncompressed,
               onChanged: (value) => setState(() {
                 _repackUncompressed = value;

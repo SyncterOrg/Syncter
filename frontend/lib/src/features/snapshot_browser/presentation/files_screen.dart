@@ -5,6 +5,7 @@ import '../../../core/widgets/quiet_ui.dart';
 import '../../backup/presentation/backup_screen.dart';
 import '../../connections/presentation/connect_screen.dart';
 import '../../dashboard/application/repository_browser_controller.dart';
+import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../../dashboard/domain/snapshot_summary.dart';
 import 'snapshot_browser_screen.dart';
@@ -50,14 +51,17 @@ class FilesScreen extends ConsumerWidget {
             ),
           );
         }
-        return _FilesForRepository(repository: repository);
+        return _FilesForRepository(
+          key: ValueKey(repository.id),
+          repository: repository,
+        );
       },
     );
   }
 }
 
 class _FilesForRepository extends ConsumerStatefulWidget {
-  const _FilesForRepository({required this.repository});
+  const _FilesForRepository({super.key, required this.repository});
 
   final RepositoryConfig repository;
 
@@ -74,6 +78,7 @@ class _FilesForRepositoryState extends ConsumerState<_FilesForRepository> {
     final snapshotsAsync = ref.watch(
       repositorySnapshotsProvider(widget.repository),
     );
+    final repositoriesAsync = ref.watch(repositoriesProvider);
 
     return snapshotsAsync.when(
       loading: () => const _FilesLoading(),
@@ -114,7 +119,7 @@ class _FilesForRepositoryState extends ConsumerState<_FilesForRepository> {
         final isLatest = selected.id == snapshots.first.id;
         final label = isLatest
             ? 'Latest version'
-            : 'Version ${_shortId(selected.id)}';
+            : _versionLabel(context, selected.time);
 
         return SnapshotBrowserScreen(
           key: ValueKey(selected.id),
@@ -124,7 +129,11 @@ class _FilesForRepositoryState extends ConsumerState<_FilesForRepository> {
           repository: widget.repository,
           consumerMode: true,
           headerSubtitle: '${widget.repository.name} · $label',
-          onChangeVersion: () => _chooseVersion(snapshots, selected.id),
+          onChangeVersion: () => _chooseVersion(
+            snapshots,
+            selected.id,
+            repositoriesAsync.value ?? const <RepositoryConfig>[],
+          ),
         );
       },
     );
@@ -133,50 +142,101 @@ class _FilesForRepositoryState extends ConsumerState<_FilesForRepository> {
   Future<void> _chooseVersion(
     List<SnapshotSummary> snapshots,
     String selectedId,
+    List<RepositoryConfig> repositories,
   ) async {
-    final chosen = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      backgroundColor: context.quietCanvas,
-      builder: (sheetContext) {
-        return SafeArea(
-          child: SizedBox(
-            height: MediaQuery.sizeOf(sheetContext).height * 0.6,
-            child: ListView(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 4, 24, 12),
-                  child: Text(
-                    'Choose a version',
-                    style: sheetContext.quietTitle.copyWith(fontSize: 18),
-                  ),
+    final chosen =
+        await showModalBottomSheet<
+          ({String? snapshotId, String? repositoryId})
+        >(
+          context: context,
+          showDragHandle: true,
+          backgroundColor: context.quietCanvas,
+          builder: (sheetContext) {
+            return SafeArea(
+              child: SizedBox(
+                height: MediaQuery.sizeOf(sheetContext).height * 0.6,
+                child: ListView(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(24, 4, 24, 12),
+                      child: Text(
+                        repositories.length > 1
+                            ? 'Choose a backup or version'
+                            : 'Choose a version',
+                        style: sheetContext.quietTitle.copyWith(fontSize: 18),
+                      ),
+                    ),
+                    if (repositories.length > 1) ...[
+                      const Padding(
+                        padding: EdgeInsets.fromLTRB(24, 8, 24, 4),
+                        child: QuietSectionLabel('Backup'),
+                      ),
+                      for (final repository in repositories)
+                        QuietRow(
+                          title: repository.name,
+                          subtitle: repository.id == widget.repository.id
+                              ? 'Current'
+                              : null,
+                          trailing: repository.id == widget.repository.id
+                              ? Icon(
+                                  Icons.check_rounded,
+                                  size: 18,
+                                  color: sheetContext.quietInk,
+                                )
+                              : null,
+                          onTap: () => Navigator.of(sheetContext).pop((
+                            snapshotId: null,
+                            repositoryId: repository.id,
+                          )),
+                        ),
+                      const Padding(
+                        padding: EdgeInsets.fromLTRB(24, 20, 24, 4),
+                        child: QuietSectionLabel('Version'),
+                      ),
+                    ],
+                    for (var index = 0; index < snapshots.length; index++)
+                      QuietRow(
+                        title: index == 0
+                            ? 'Latest version'
+                            : _versionLabel(
+                                sheetContext,
+                                snapshots[index].time,
+                              ),
+                        subtitle: index == 0
+                            ? _dateLabel(snapshots[index].time)
+                            : null,
+                        trailing: snapshots[index].id == selectedId
+                            ? Icon(
+                                Icons.check_rounded,
+                                size: 18,
+                                color: sheetContext.quietInk,
+                              )
+                            : null,
+                        onTap: () => Navigator.of(sheetContext).pop((
+                          snapshotId: snapshots[index].id,
+                          repositoryId: null,
+                        )),
+                      ),
+                  ],
                 ),
-                for (var index = 0; index < snapshots.length; index++)
-                  QuietRow(
-                    title: index == 0
-                        ? 'Latest version'
-                        : _dateLabel(snapshots[index].time),
-                    subtitle: index == 0
-                        ? _dateLabel(snapshots[index].time)
-                        : 'Version ${_shortId(snapshots[index].id)}',
-                    trailing: snapshots[index].id == selectedId
-                        ? Icon(
-                            Icons.check_rounded,
-                            size: 18,
-                            color: sheetContext.quietInk,
-                          )
-                        : null,
-                    onTap: () =>
-                        Navigator.of(sheetContext).pop(snapshots[index].id),
-                  ),
-              ],
-            ),
-          ),
+              ),
+            );
+          },
         );
-      },
-    );
     if (chosen == null || !mounted) return;
-    setState(() => _selectedSnapshotId = chosen);
+    if (chosen.repositoryId != null) {
+      await _selectBackup(chosen.repositoryId!);
+      return;
+    }
+    if (chosen.snapshotId == null) return;
+    setState(() => _selectedSnapshotId = chosen.snapshotId);
+  }
+
+  Future<void> _selectBackup(String id) async {
+    if (id == widget.repository.id) return;
+    final service = ref.read(repositoryConfigServiceProvider);
+    ref.read(selectedRepositoryIdProvider.notifier).set(id);
+    await service.setSelectedRepositoryId(id);
   }
 }
 
@@ -249,6 +309,12 @@ class _FilesMessage extends StatelessWidget {
 }
 
 String _shortId(String id) => id.length >= 8 ? id.substring(0, 8) : id;
+
+String _versionLabel(BuildContext context, DateTime time) {
+  final localizations = MaterialLocalizations.of(context);
+  return '${localizations.formatMediumDate(time)}, '
+      '${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(time))}';
+}
 
 String _dateLabel(DateTime time) {
   const months = [

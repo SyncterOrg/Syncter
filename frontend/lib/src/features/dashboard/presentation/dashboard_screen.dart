@@ -72,8 +72,13 @@ class DashboardScreen extends ConsumerWidget {
         : ref.watch(recentFilesProvider(selected));
     final subtitle = repositories.isEmpty
         ? null
-        : '${repositories.length} '
-              '${repositories.length == 1 ? 'backup' : 'backups'}';
+        : _headerSubtitle(
+            repositories,
+            statsAsync,
+            selectedIsAvailable:
+                selected != null &&
+                RepositoryCapabilities.describe(selected).isAvailable,
+          );
 
     void openAddBackup() {
       Navigator.of(context)
@@ -263,7 +268,7 @@ class _ActivityRail extends ConsumerWidget {
               ? context.quietFaint
               : latest.bad
               ? Theme.of(context).colorScheme.error
-              : const Color(0xFF8FD3B6),
+              : context.quietInk,
         ),
         const SizedBox(width: 8),
         Expanded(
@@ -428,7 +433,7 @@ class _BackupStatusCard extends StatelessWidget {
     final statusColor = !availability.isAvailable || failed
         ? Theme.of(context).colorScheme.error
         : hasVersions
-        ? const Color(0xFF8FD3B6)
+        ? context.quietInk
         : context.quietFaint;
 
     return Container(
@@ -533,7 +538,9 @@ class _RecentFilesSection extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         if (showSkeleton)
-          const SizedBox(height: 100, child: _RecentFilesSkeleton())
+          // Matches the card height, sized for the 12.5 / 11.5 px card text
+          // when the file name wraps to two lines.
+          const SizedBox(height: 112, child: _RecentFilesSkeleton())
         else
           LayoutBuilder(
             builder: (context, constraints) {
@@ -541,7 +548,7 @@ class _RecentFilesSection extends StatelessWidget {
                   ? (constraints.maxWidth - 24) / 3
                   : 108.0;
               return SizedBox(
-                height: 100,
+                height: 112,
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
                   itemCount: files.length,
@@ -612,14 +619,14 @@ class _RecentFileCard extends StatelessWidget {
                 file.name,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: context.quietTitleSm.copyWith(fontSize: 10.5),
+                style: context.quietLabel,
               ),
               const SizedBox(height: 3),
               Text(
                 _recentMeta(file),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: context.quietHint.copyWith(fontSize: 8.5),
+                style: context.quietHint,
               ),
             ],
           ),
@@ -706,6 +713,33 @@ String _rowSubtitle(
     loading: () => '$kind · Checking status…',
     error: (_, _) => '$kind · Status unavailable',
   );
+}
+
+/// One plain status sentence for the Backup home header, built only from
+/// data this screen already watches: repository availability and the selected
+/// backup's stats.
+String _headerSubtitle(
+  List<RepositoryConfig> repositories,
+  AsyncValue<DashboardStats>? statsAsync, {
+  required bool selectedIsAvailable,
+}) {
+  var attention = repositories
+      .where(
+        (repository) =>
+            !RepositoryCapabilities.describe(repository).isAvailable,
+      )
+      .length;
+  if (selectedIsAvailable && (statsAsync?.hasError ?? false)) attention++;
+  if (attention > 0) {
+    return '$attention ${attention == 1 ? 'backup needs' : 'backups need'} '
+        'attention';
+  }
+  final stats = statsAsync?.value;
+  if (stats == null) return 'Checking backups…';
+  final days = stats.daysSinceLastBackup;
+  if (days < 0) return 'No versions yet';
+  return 'All backups up to date · last backup '
+      '${_lastBackupLabel(days).toLowerCase()}';
 }
 
 String _statsSummary(DashboardStats stats) {

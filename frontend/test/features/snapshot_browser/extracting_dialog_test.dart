@@ -41,14 +41,14 @@ void main() {
       await tester.tap(find.text('Browser page'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('Extracting'), findsOneWidget);
+      expect(find.text('Downloading'), findsOneWidget);
 
       dismiss();
       dismiss(); // A second call must not pop the page underneath.
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
-      expect(find.text('Extracting'), findsNothing);
+      expect(find.text('Downloading'), findsNothing);
       expect(find.text('Browser page'), findsOneWidget);
     },
   );

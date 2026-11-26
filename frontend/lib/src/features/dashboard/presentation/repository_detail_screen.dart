@@ -70,9 +70,6 @@ class RepositoryDetailScreen extends ConsumerWidget {
               subtitle: '${_backupKind(repository)} · ${repository.path}',
               onBack: () => Navigator.of(context).maybePop(),
               actions: [
-                // QuietHeader packs actions next to the back row when both are
-                // present; the spacer keeps them at the trailing edge.
-                const Spacer(),
                 IconButton(
                   tooltip: 'Backup settings',
                   onPressed: () => Navigator.of(context).push(
@@ -280,7 +277,7 @@ class _SnapshotToolbar extends StatelessWidget {
             const Expanded(child: QuietSectionLabel('Versions')),
             if (compact) ...[
               IconButton(
-                tooltip: onRestore == null ? 'Restore unavailable' : 'Restore',
+                tooltip: onRestore == null ? 'Recover unavailable' : 'Recover',
                 onPressed: onRestore,
                 icon: const Icon(Icons.restore_rounded),
               ),

@@ -29,8 +29,15 @@ enum _RestoreAction { restore, downloadZip, exportZip }
 
 class RestoreScreen extends ConsumerStatefulWidget {
   final RepositoryConfig? repository;
+  final String? initialSnapshotId;
+  final List<String> initialIncludePaths;
 
-  const RestoreScreen({super.key, this.repository});
+  const RestoreScreen({
+    super.key,
+    this.repository,
+    this.initialSnapshotId,
+    this.initialIncludePaths = const [],
+  });
 
   @override
   ConsumerState<RestoreScreen> createState() => _RestoreScreenState();
@@ -53,6 +60,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
   String? _browserRestoreDirectoryToken;
   String? _browserRestoreDirectoryLabel;
   _RestoreAction? _activeAction;
+  bool _initialSnapshotApplied = false;
 
   Object? _operationError;
   String? _operationErrorMessage;
@@ -806,6 +814,36 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
     });
   }
 
+  void _applyInitialSnapshot(List<SnapshotSummary> snapshots) {
+    final wanted = widget.initialSnapshotId;
+    if (_initialSnapshotApplied || wanted == null || wanted.isEmpty) return;
+    if (snapshots.isEmpty) return;
+    _initialSnapshotApplied = true;
+
+    SnapshotSummary? chosen;
+    for (final snapshot in snapshots) {
+      if (snapshot.id == wanted) {
+        chosen = snapshot;
+        break;
+      }
+    }
+    if (chosen == null) {
+      for (final snapshot in snapshots) {
+        if (snapshot.id.startsWith(wanted) || wanted.startsWith(snapshot.id)) {
+          chosen = snapshot;
+          break;
+        }
+      }
+    }
+    final chosenSnapshot = chosen;
+    if (chosenSnapshot == null) return;
+    _selectedSnapshotId = chosenSnapshot.id;
+    _selectedSnapshot = chosenSnapshot;
+    _operationError = null;
+    _operationErrorMessage = null;
+    _retryAction = null;
+  }
+
   @override
   void dispose() {
     final token = _browserRestoreDirectoryToken;
@@ -880,8 +918,8 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
       );
     }
 
-    final selected = _selectedSnapshot;
     final latestSnapshots = snapshotsAsync?.asData?.value;
+    final selected = _selectedSnapshot;
     final latestId = latestSnapshots != null && latestSnapshots.isNotEmpty
         ? latestSnapshots.first.id
         : null;
@@ -1162,6 +1200,8 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
     final snapshotsAsync = repository == null
         ? null
         : ref.watch(repositorySnapshotsProvider(repository));
+    final snapshots = snapshotsAsync?.asData?.value;
+    if (snapshots != null) _applyInitialSnapshot(snapshots);
     final downloadOnly = _usesBrowserDownloadMode && !_usesDirectRestoreMode;
     final archiveName = _selectedSnapshotId == null
         ? 'version.zip'
@@ -1179,7 +1219,6 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
               subtitle: repository?.name ?? 'Choose a backup first',
               onBack: () => Navigator.of(context).maybePop(),
               actions: [
-                const Spacer(),
                 QuietLink(
                   label: repository == null ? 'Choose a backup' : 'Change',
                   onTap: isLoading ? null : _changeRepository,

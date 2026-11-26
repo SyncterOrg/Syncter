@@ -131,28 +131,28 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 : () => Navigator.of(context).maybePop(),
           ),
           const SizedBox(height: 44),
-          if (!widget.rootTab) ...[
-            const QuietSectionLabel('Backup & storage'),
+          QuietSectionLabel(
+            widget.rootTab ? 'Backup defaults' : 'Backup & storage',
+          ),
+          if (!widget.rootTab)
             ..._buildRepositoryRows(
               context,
               repositoriesAsync,
               selectedRepositoryId,
             ),
-            _SettingsRow(
-              title: 'Default backup compression',
-              subtitle:
-                  '${backupCompressionLabel(compression)} for new backups.',
-              onTap: () => _showGlobalCompressionDialog(context, ref),
+          _SettingsRow(
+            title: 'Default backup compression',
+            subtitle: '${backupCompressionLabel(compression)} for new backups.',
+            onTap: () => _showGlobalCompressionDialog(context, ref),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: QuietLink(
+              label: _showAdvanced ? 'Hide advanced' : 'Advanced',
+              onTap: () => setState(() => _showAdvanced = !_showAdvanced),
             ),
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: QuietLink(
-                label: _showAdvanced ? 'Hide advanced' : 'Advanced',
-                onTap: () => setState(() => _showAdvanced = !_showAdvanced),
-              ),
-            ),
-            if (_showAdvanced) ..._buildBrowseCacheRows(context, defaultsAsync),
-          ],
+          ),
+          if (_showAdvanced) ..._buildBrowseCacheRows(context, defaultsAsync),
           const SizedBox(height: 40),
           const QuietSectionLabel('Appearance'),
           ..._buildThemeRows(context, appearance),
@@ -179,19 +179,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
             ),
           ),
-          if (!widget.rootTab) ...[
-            const SizedBox(height: 8),
-            const QuietSectionLabel('When Syncter syncs'),
-            if (!hasAccount)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Text(
-                  'Saved now. These settings apply after you sign in.',
-                  style: context.quietBodySm,
-                ),
+          const SizedBox(height: 40),
+          const QuietSectionLabel('When Syncter syncs'),
+          if (!hasAccount)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                'Saved now. These settings apply after you sign in.',
+                style: context.quietBodySm,
               ),
-            ..._buildSyncRows(context, hasAccount: hasAccount),
-          ],
+            ),
+          ..._buildSyncRows(context, hasAccount: hasAccount),
           const SizedBox(height: 40),
           const QuietSectionLabel('About & help'),
           _SettingsRow(
@@ -563,6 +561,32 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> _signOut(BuildContext context) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          scrollable: true,
+          title: const Text('Sign out?'),
+          content: Text(
+            'Backups on this device keep working. Settings stop syncing until '
+            'you sign in again.',
+            style: context.quietBodySm,
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Sign out'),
+            ),
+          ],
+        );
+      },
+    );
+    if (!context.mounted) return;
+    if (confirmed != true) return;
     await ref.read(authControllerProvider.notifier).logout();
     if (!context.mounted) return;
     ScaffoldMessenger.of(context)
@@ -1073,10 +1097,7 @@ class _SettingsRow extends StatelessWidget {
                 ),
                 if (subtitle != null) ...[
                   const SizedBox(height: 3),
-                  Text(
-                    subtitle!,
-                    style: context.quietBodySm.copyWith(fontSize: 9.5),
-                  ),
+                  Text(subtitle!, style: context.quietBodySm),
                 ],
               ],
             ),

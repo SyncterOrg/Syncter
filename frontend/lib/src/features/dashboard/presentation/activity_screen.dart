@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/widgets/quiet_ui.dart';
+import '../../backup/presentation/backup_screen.dart';
 import '../../snapshot_browser/presentation/snapshot_browser_screen.dart';
 import '../../sync/application/sync_job_queue.dart';
 import '../../sync/domain/sync_types.dart';
@@ -153,10 +154,22 @@ class ActivityScreen extends ConsumerWidget {
                 ),
               ),
               data: (items) => items.isEmpty
-                  ? const QuietEmptyState(
+                  ? QuietEmptyState(
                       title: 'No activity yet',
                       body:
                           'Back up this device or run a sync to start the log.',
+                      action: SizedBox(
+                        width: 216,
+                        child: QuietPrimaryButton(
+                          label: 'Back up now',
+                          onPressed: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) =>
+                                  BackupScreen(repository: repository),
+                            ),
+                          ),
+                        ),
+                      ),
                     )
                   : ListView.builder(
                       padding: const EdgeInsets.only(bottom: 32),

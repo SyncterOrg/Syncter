@@ -48,7 +48,12 @@ class SharingService {
       '/api/v1/shares/key',
       body: jsonEncode({'public_key': publicKey}),
     );
-    if (response.statusCode != 200) _fail(response, 'Could not publish key');
+    if (response.statusCode != 200) {
+      _fail(
+        response,
+        'Could not publish key. Check your connection and try again.',
+      );
+    }
   }
 
   Future<String> fetchRecipientKey(String email) async {
@@ -173,7 +178,12 @@ class SharingService {
             : expiresAt.millisecondsSinceEpoch ~/ 1000,
       }),
     );
-    if (response.statusCode != 201) _fail(response, 'Could not create share');
+    if (response.statusCode != 201) {
+      _fail(
+        response,
+        'Could not create share. Check your connection and try again.',
+      );
+    }
     return (jsonDecode(response.body) as Map<String, dynamic>)['id'] as String;
   }
 
@@ -183,12 +193,22 @@ class SharingService {
       '/api/v1/shares/$id/content',
       bodyBytes: bytes,
     );
-    if (response.statusCode != 200) _fail(response, 'Could not upload share');
+    if (response.statusCode != 200) {
+      _fail(
+        response,
+        'Could not upload share. Check your connection and try again.',
+      );
+    }
   }
 
   Future<List<Map<String, dynamic>>> listShares() async {
     final response = await _request('GET', '/api/v1/shares');
-    if (response.statusCode != 200) _fail(response, 'Could not list shares');
+    if (response.statusCode != 200) {
+      _fail(
+        response,
+        'Could not list shares. Check your connection and try again.',
+      );
+    }
     return ((jsonDecode(response.body) as Map<String, dynamic>)['shares']
             as List)
         .cast<Map<String, dynamic>>();
@@ -196,7 +216,12 @@ class SharingService {
 
   Future<List<int>> downloadShare(String id) async {
     final response = await _request('GET', '/api/v1/shares/$id/download');
-    if (response.statusCode != 200) _fail(response, 'Could not download share');
+    if (response.statusCode != 200) {
+      _fail(
+        response,
+        'Could not download share. Check your connection and try again.',
+      );
+    }
     return response.bodyBytes;
   }
 
@@ -215,7 +240,12 @@ class SharingService {
     final response = await http.get(
       Uri.parse('${sync.serverUrl}/api/v1/shares/$id/download'),
     );
-    if (response.statusCode != 200) _fail(response, 'Could not download share');
+    if (response.statusCode != 200) {
+      _fail(
+        response,
+        'Could not download share. Check your connection and try again.',
+      );
+    }
     final payload = utf8.decode(response.bodyBytes);
     final clear = await decryptBytes(payload, base64Url.decode(key));
     final name = uri.queryParameters['name'] ?? 'shared-file';
@@ -224,7 +254,12 @@ class SharingService {
 
   Future<void> revokeShare(String id) async {
     final response = await _request('DELETE', '/api/v1/shares/$id');
-    if (response.statusCode != 200) _fail(response, 'Could not revoke share');
+    if (response.statusCode != 200) {
+      _fail(
+        response,
+        'Could not revoke share. Check your connection and try again.',
+      );
+    }
   }
 
   Future<http.Response> _request(

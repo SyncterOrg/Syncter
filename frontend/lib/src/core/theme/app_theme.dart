@@ -27,10 +27,8 @@ class AppTypographyProfile {
         ? ThemeData.dark(useMaterial3: true).textTheme
         : ThemeData.light(useMaterial3: true).textTheme;
 
-    // Dark mode compensation: light type on dark reads thinner and brighter.
-    // DESIGN.md allows 500/600 for body copy; keep the existing dark lift.
-    final isDark = brightness == Brightness.dark;
-    final bodyWeight = isDark ? FontWeight.w600 : FontWeight.w500;
+    // DESIGN.md v3 body weight is 400 for body copy in both themes.
+    final bodyWeight = FontWeight.w400;
 
     // The branding profile is a legacy opt-in variant. The default preset
     // (syncterMono) always takes the 700-weight, negative-tracking branch.

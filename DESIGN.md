@@ -37,7 +37,8 @@ Monochrome canvas and ink, exactly as v2:
 | `surface` | `#0A0A0A` | `#FAFAFA` | Rare grouped surface |
 | `ink` | `#F5F5F5` | `#0A0A0A` | Primary text |
 | `ink-muted` | 60% of ink | 60% of ink | Secondary text |
-| `ink-faint` | 38% of ink | 38% of ink | Tertiary text / chrome |
+| `ink-subtle` (`quietSubtle`) | 55% of ink | 55% of ink | Hint text and section labels; AA in both themes |
+| `ink-faint` (`quietFaint`) | 38% of ink | 38% of ink | Icons and chrome only — never text |
 | `hairline` | 9% of ink | 9% of ink | Row separators, field and card borders |
 | `danger` | `#C55454` | `#B94545` | Destructive only |
 
@@ -76,7 +77,8 @@ One face for interface (`Inter`), one for the wordmark (`JetBrains Mono`).
 
 Rules:
 
-- Body text is **regular (400)**. Do not set whole paragraphs to 600.
+- Body text is **regular (400)** in both themes; the theme body weight is 400.
+  Do not set whole paragraphs to 600.
 - No uppercase eyebrows. The only tracked uppercase is the wordmark.
 - Maximum three type sizes visible on a simple screen.
 
@@ -116,9 +118,9 @@ no icon tile.
 ### First run — two doors
 
 Two equal choices on desktop, stacked on compact. Card: 1px hairline border,
-radius 16, padding 24, height 200. Colour icon 40, 20 gap, title 18, one-line
-description 13, 20 gap, action label 13/600 + Lucide arrow 14. No badges, no
-meta, no extra CTA inside the card.
+radius 16, padding 24, min height 200. Colour icon 40, 20 gap, title 18,
+one-line description 13, 20 gap, action label 13/600 + Lucide arrow 14. No
+badges, no meta, no extra CTA inside the card.
 
 A single quiet link below: `Connect an existing backup` (13/500, 78% ink).
 

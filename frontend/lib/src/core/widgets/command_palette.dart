@@ -210,7 +210,7 @@ class _CommandPaletteState extends State<CommandPalette> {
                                       fontFamily: 'Inter',
                                       fontSize: 15,
                                       height: 1.3,
-                                      color: context.quietFaint,
+                                      color: context.quietSubtle,
                                     ),
                                   ),
                                 ),
@@ -276,7 +276,7 @@ class _CommandPaletteState extends State<CommandPalette> {
                                               style: context.quietLabel
                                                   .copyWith(
                                                     fontSize: 12,
-                                                    color: context.quietFaint,
+                                                    color: context.quietSubtle,
                                                   ),
                                             ),
                                           ),
