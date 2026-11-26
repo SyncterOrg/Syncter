@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/utils/user_facing_errors.dart';
+import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/quiet_ui.dart';
 import '../application/sync_job_queue.dart';
 import '../domain/sync_types.dart';
@@ -82,12 +83,12 @@ class _SyncJobRow extends StatelessWidget {
     return QuietRow(
       title: '${_modeLabel(job.syncMode)} · ${_triggerLabel(job.triggerType)}',
       subtitle: detail,
-      leading: Icon(
+      leading: QuietIcon(
         job.status == SyncJobStatus.failed || job.status == SyncJobStatus.dead
-            ? Icons.error_outline_rounded
+            ? 'circle-alert'
             : job.status == SyncJobStatus.done
-            ? Icons.check_circle_outline_rounded
-            : Icons.sync_rounded,
+            ? 'circle-check'
+            : 'refresh-ccw',
         size: 20,
         color:
             job.status == SyncJobStatus.failed ||

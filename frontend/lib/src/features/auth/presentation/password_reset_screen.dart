@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/quiet_ui.dart';
 import '../application/auth_controller.dart';
 import '../data/sync_client_service.dart';
@@ -272,10 +273,8 @@ class _PasswordResetScreenState extends ConsumerState<PasswordResetScreen> {
               decoration: InputDecoration(
                 suffixIcon: IconButton(
                   tooltip: _obscurePassword ? 'Show password' : 'Hide password',
-                  icon: Icon(
-                    _obscurePassword
-                        ? Icons.visibility_outlined
-                        : Icons.visibility_off_outlined,
+                  icon: QuietIcon(
+                    _obscurePassword ? 'eye' : 'eye-off',
                     size: 18,
                   ),
                   onPressed: () =>

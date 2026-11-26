@@ -334,7 +334,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             title: _themeModeLabel(mode),
             trailingChevron: false,
             trailing: appearance.themeMode == mode
-                ? Icon(Icons.check_rounded, size: 16, color: context.quietInk)
+                ? QuietIcon('check', size: 16, color: context.quietInk)
                 : null,
             onTap: () => ref
                 .read(appearanceSettingsControllerProvider.notifier)
@@ -1045,7 +1045,7 @@ class _DialogChoiceRow extends StatelessWidget {
               ),
               if (selected) ...[
                 const SizedBox(width: 12),
-                Icon(Icons.check_rounded, size: 16, color: context.quietInk),
+                QuietIcon('check', size: 16, color: context.quietInk),
               ],
             ],
           ),

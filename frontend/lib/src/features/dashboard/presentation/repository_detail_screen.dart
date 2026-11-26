@@ -78,12 +78,12 @@ class RepositoryDetailScreen extends ConsumerWidget {
                           RepositorySettingsScreen(repository: repository),
                     ),
                   ),
-                  icon: const Icon(Icons.tune_rounded),
+                  icon: const QuietIcon('sliders-horizontal'),
                 ),
                 IconButton(
                   tooltip: 'Refresh',
                   onPressed: () => _refresh(ref),
-                  icon: const Icon(Icons.refresh_rounded),
+                  icon: const QuietIcon('refresh-cw'),
                 ),
               ],
             ),
@@ -279,12 +279,12 @@ class _SnapshotToolbar extends StatelessWidget {
               IconButton(
                 tooltip: onRestore == null ? 'Recover unavailable' : 'Recover',
                 onPressed: onRestore,
-                icon: const Icon(Icons.restore_rounded),
+                icon: const QuietIcon('rotate-ccw'),
               ),
               IconButton.filled(
                 tooltip: onBackup == null ? 'Backup unavailable' : 'Back up',
                 onPressed: onBackup,
-                icon: const Icon(Icons.backup_rounded),
+                icon: const QuietIcon('hard-drive-upload'),
               ),
             ] else ...[
               TextButton(onPressed: onRestore, child: const Text('Recover')),
@@ -353,7 +353,7 @@ class _SnapshotExplorerState extends State<_SnapshotExplorer> {
           onChanged: (_) => setState(() {}),
           decoration: const InputDecoration(
             isDense: true,
-            prefixIcon: Icon(Icons.search_rounded, size: 18),
+            prefixIcon: QuietIcon('search', size: 18),
             hintText: 'Filter path, host or tag',
           ),
         ),
@@ -579,7 +579,7 @@ class _SnapshotActionsButtonState extends State<_SnapshotActionsButton> {
             child: Text('Version history'),
           ),
         ],
-        icon: const Icon(Icons.more_vert_rounded),
+        icon: const QuietIcon('ellipsis-vertical'),
       ),
     );
   }

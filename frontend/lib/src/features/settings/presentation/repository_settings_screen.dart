@@ -9,6 +9,7 @@ import '../../../core/ffi/repository.dart';
 import '../../../core/ffi/selected_repository_session.dart';
 import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/utils/user_facing_errors.dart';
+import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/quiet_ui.dart';
 import '../../dashboard/application/repository_browser_controller.dart';
 import '../../dashboard/data/repository_config_service.dart';
@@ -2169,7 +2170,7 @@ class _DialogChoiceRow extends StatelessWidget {
               ),
               if (selected) ...[
                 const SizedBox(width: 12),
-                Icon(Icons.check_rounded, size: 16, color: context.quietInk),
+                QuietIcon('check', size: 16, color: context.quietInk),
               ],
             ],
           ),

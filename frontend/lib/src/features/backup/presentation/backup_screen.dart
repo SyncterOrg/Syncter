@@ -899,7 +899,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                           )
                           .toList();
                     },
-                    icon: const Icon(Icons.arrow_drop_down_rounded),
+                    icon: const QuietIcon('chevron-down'),
                   ),
                 ),
               ),
@@ -1218,7 +1218,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                     icon: Badge.count(
                       count: attentionCount,
                       isLabelVisible: attentionCount > 0,
-                      child: const Icon(Icons.queue_rounded, size: 20),
+                      child: const QuietIcon('list-ordered', size: 20),
                     ),
                   ),
               ],
@@ -1252,7 +1252,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
               ErrorView(
                 title: 'Choose a backup first',
                 message: 'Choose where this backup should go. Syncter writes to the backup named above, never silently to the last-used one.',
-                icon: Icons.storage_rounded,
+                glyph: 'database',
                 tone: ErrorViewTone.warning,
                 actionLabel: 'Choose a backup',
                 onAction: _changeRepository,

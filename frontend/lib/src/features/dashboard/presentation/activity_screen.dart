@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/database/app_database.dart';
+import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/quiet_ui.dart';
 import '../../backup/presentation/backup_screen.dart';
 import '../../snapshot_browser/presentation/snapshot_browser_screen.dart';
@@ -226,16 +227,16 @@ class _ActivityRow extends StatelessWidget {
     final date =
         '${local.year}-${local.month.toString().padLeft(2, '0')}-${local.day.toString().padLeft(2, '0')} '
         '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
-    final icon = switch (item.kind) {
-      ActivityKind.backup => Icons.cloud_done_outlined,
-      ActivityKind.recovery => Icons.restore_rounded,
-      ActivityKind.sync => Icons.sync_rounded,
-      ActivityKind.folderSync => Icons.folder_copy_rounded,
+    final glyph = switch (item.kind) {
+      ActivityKind.backup => 'cloud-check',
+      ActivityKind.recovery => 'rotate-ccw',
+      ActivityKind.sync => 'refresh-ccw',
+      ActivityKind.folderSync => 'folders',
     };
     return QuietRow(
       title: item.title,
       subtitle: '${item.detail} · $date',
-      leading: Icon(icon, size: 19),
+      leading: QuietIcon(glyph, size: 19),
       onTap: onTap,
     );
   }

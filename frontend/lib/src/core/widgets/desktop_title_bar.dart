@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'app_icons.dart';
 import 'quiet_ui.dart';
 
 /// Height of the custom desktop title bar (compact 38px).
@@ -156,17 +157,17 @@ class _WinTitleBarLayout extends StatelessWidget {
         // Window buttons.
         _WinButton(
           label: 'Minimize window',
-          icon: Icons.minimize,
+          glyph: 'minus',
           onPressed: () => windowManager.minimize(),
         ),
         _WinButton(
           label: isMaximized ? 'Restore window' : 'Maximize window',
-          icon: isMaximized ? Icons.filter_none : Icons.crop_square,
+          glyph: isMaximized ? 'copy' : 'square',
           onPressed: onToggleMaximize,
         ),
         _WinButton(
           label: 'Close window',
-          icon: Icons.close,
+          glyph: 'x',
           onPressed: () => windowManager.close(),
           isClose: true,
         ),
@@ -222,13 +223,13 @@ class _MacDot extends StatelessWidget {
 class _WinButton extends StatelessWidget {
   const _WinButton({
     required this.label,
-    required this.icon,
+    required this.glyph,
     required this.onPressed,
     this.isClose = false,
   });
 
   final String label;
-  final IconData icon;
+  final String glyph;
   final VoidCallback onPressed;
   final bool isClose;
 
@@ -251,8 +252,8 @@ class _WinButton extends StatelessWidget {
                 ? colorScheme.error.withValues(alpha: 0.16)
                 : colorScheme.onSurface.withValues(alpha: 0.06),
             child: Center(
-              child: Icon(
-                icon,
+              child: QuietIcon(
+                glyph,
                 size: 16,
                 color: isClose
                     ? colorScheme.onSurface

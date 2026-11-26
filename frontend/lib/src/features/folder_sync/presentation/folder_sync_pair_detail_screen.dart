@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/utils/user_facing_errors.dart';
+import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/quiet_ui.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../application/folder_sync_runner.dart';
@@ -240,13 +241,13 @@ class _FolderSyncPairDetailScreenState
               if (running)
                 FilledButton.icon(
                   onPressed: _busy ? null : _cancel,
-                  icon: const Icon(Icons.stop_rounded, size: 18),
+                  icon: const QuietIcon('square', size: 18),
                   label: const Text('Cancel'),
                 )
               else
                 FilledButton.icon(
                   onPressed: _busy ? null : () => _run(),
-                  icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                  icon: const QuietIcon('play', size: 18),
                   label: const Text('Run now'),
                 ),
               const SizedBox(width: 12),

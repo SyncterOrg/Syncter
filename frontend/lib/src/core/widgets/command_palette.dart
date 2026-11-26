@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'app_icons.dart';
 import 'quiet_ui.dart';
 
 /// A command that can be executed from the palette.
@@ -9,7 +10,7 @@ class PaletteCommand {
   final String id;
   final String label;
   final String category;
-  final IconData icon;
+  final String glyph;
   final List<String> keywords;
   final VoidCallback onInvoke;
   final String? shortcut;
@@ -18,7 +19,7 @@ class PaletteCommand {
     required this.id,
     required this.label,
     required this.category,
-    required this.icon,
+    required this.glyph,
     this.keywords = const [],
     required this.onInvoke,
     this.shortcut,
@@ -185,8 +186,8 @@ class _CommandPaletteState extends State<CommandPalette> {
                           padding: const EdgeInsets.fromLTRB(16, 15, 16, 11),
                           child: Row(
                             children: [
-                              Icon(
-                                Icons.search_rounded,
+                              QuietIcon(
+                                'search',
                                 size: 16,
                                 color: context.quietFaint,
                               ),
@@ -317,8 +318,8 @@ class _CommandPaletteState extends State<CommandPalette> {
                                                       ),
                                                   child: Row(
                                                     children: [
-                                                      Icon(
-                                                        cmd.icon,
+                                                      QuietIcon(
+                                                        cmd.glyph,
                                                         size: 16,
                                                         color: selected
                                                             ? context.quietInk

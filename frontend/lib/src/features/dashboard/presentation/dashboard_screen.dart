@@ -257,12 +257,12 @@ class _ActivityRail extends ConsumerWidget {
         : '${latest.title} · ${_relativeDate(latest.time)}';
     return Row(
       children: [
-        Icon(
+        QuietIcon(
           latest == null
-              ? Icons.history_rounded
+              ? 'history'
               : latest.bad
-              ? Icons.error_outline_rounded
-              : Icons.check_circle,
+              ? 'circle-alert'
+              : 'circle-check',
           size: 14,
           color: latest == null
               ? context.quietFaint
@@ -338,11 +338,7 @@ class _HomeGreeting extends StatelessWidget {
                 color: context.quietInk,
                 shape: BoxShape.circle,
               ),
-              child: Icon(
-                Icons.person_outline_rounded,
-                size: 20,
-                color: context.quietCanvas,
-              ),
+              child: QuietIcon('user', size: 20, color: context.quietCanvas),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -359,7 +355,7 @@ class _HomeGreeting extends StatelessWidget {
               key: AppTestKeys.addRepository,
               tooltip: 'New backup',
               onPressed: onAddBackup,
-              icon: const Icon(Icons.add_rounded, size: 22),
+              icon: const QuietIcon('plus', size: 22),
             ),
           ],
         ),
@@ -587,7 +583,9 @@ class _RecentFileCard extends StatelessWidget {
             builder: (_) => SnapshotBrowserScreen(
               snapshotID: file.snapshotId,
               password: repository.password,
-              snapshotLabel: _shortId(file.snapshotId),
+              snapshotLabel: file.snapshotTime == null
+                  ? _shortId(file.snapshotId)
+                  : formatVersionTime(context, file.snapshotTime!),
               repository: repository,
             ),
           ),
@@ -608,7 +606,7 @@ class _RecentFileCard extends StatelessWidget {
                   color: context.quietInk.withValues(alpha: 0.06),
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: Icon(
+                child: QuietIcon(
                   _fileIcon(file.name),
                   size: 17,
                   color: context.quietMuted,
@@ -771,15 +769,15 @@ String _recentMeta(RecentFile file) {
   return '$size · $when';
 }
 
-IconData _fileIcon(String name) {
+String _fileIcon(String name) {
   final ext = name.contains('.')
       ? name.substring(name.lastIndexOf('.') + 1).toLowerCase()
       : '';
   if (const {'png', 'jpg', 'jpeg', 'gif', 'webp', 'heic'}.contains(ext)) {
-    return Icons.image_outlined;
+    return 'image';
   }
   if (const {'zip', 'tar', 'gz', 'bz2', 'xz', '7z', 'rar'}.contains(ext)) {
-    return Icons.folder_zip_outlined;
+    return 'folder-archive';
   }
   if (const {
     'txt',
@@ -792,9 +790,9 @@ IconData _fileIcon(String name) {
     'xml',
     'pdf',
   }.contains(ext)) {
-    return Icons.description_outlined;
+    return 'file-text';
   }
-  return Icons.insert_drive_file_outlined;
+  return 'file';
 }
 
 String? _resolveRepositorySelection(

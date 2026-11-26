@@ -9,6 +9,7 @@ class RecentFile {
     required this.snapshotId,
     required this.sizeBytes,
     this.modifiedAt,
+    this.snapshotTime,
   });
 
   final String name;
@@ -16,4 +17,5 @@ class RecentFile {
   final String snapshotId;
   final int sizeBytes;
   final DateTime? modifiedAt;
+  final DateTime? snapshotTime;
 }

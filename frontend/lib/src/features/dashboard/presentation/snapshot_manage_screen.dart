@@ -5,7 +5,9 @@ import '../../../core/ffi/repository.dart';
 import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/user_facing_errors.dart';
+import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/quiet_ui.dart';
+import '../../snapshot_browser/presentation/snapshot_browser_screen.dart';
 import '../application/repository_browser_controller.dart';
 import '../data/repository_metadata_cache_service.dart';
 import '../domain/repository_config.dart';
@@ -332,18 +334,16 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
     setState(() => _busy = true);
     try {
       final ffi = ref.read(ffiRepositoryProvider);
-      final result = await ffi.rewriteSnapshot(
+      await ffi.rewriteSnapshot(
         snapshotId: snapshot.id,
         excludePaths: paths,
         password: _password,
       );
       await _invalidateRepositoryStats();
       if (!mounted) return;
-      final newId = result['new_snapshot_id'] as String? ?? '?';
-      final shortId = newId.length >= 8 ? newId.substring(0, 8) : newId;
       ref.invalidate(repositorySnapshotsProvider(widget.repository));
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Rewritten → $shortId')));
+          .showSnackBar(const SnackBar(content: Text('Version rewritten')));
     } on Exception catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -531,10 +531,6 @@ class _ManageVersionRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final shortId = version.id.length >= 8
-        ? version.id.substring(0, 8)
-        : version.id;
-
     return Container(
       decoration: BoxDecoration(
         border: Border(
@@ -551,7 +547,7 @@ class _ManageVersionRow extends StatelessWidget {
         contentPadding: EdgeInsets.zero,
         visualDensity: VisualDensity.compact,
         title: Text(
-          shortId,
+          formatVersionTime(context, version.time),
           style: context.codeTextStyle(
             context.quietBodySm.copyWith(
               fontSize: 13.5,
@@ -566,7 +562,7 @@ class _ManageVersionRow extends StatelessWidget {
         ),
         secondary: IconButton(
           tooltip: 'Rewrite (exclude paths)',
-          icon: Icon(Icons.edit_outlined, size: 18, color: context.quietMuted),
+          icon: QuietIcon('pencil', size: 18, color: context.quietMuted),
           onPressed: enabled ? onRewrite : null,
         ),
       ),

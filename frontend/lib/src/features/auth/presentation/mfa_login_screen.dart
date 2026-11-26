@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/quiet_ui.dart';
 import '../application/auth_controller.dart';
 import '../data/sync_client_service.dart';
@@ -329,7 +330,7 @@ class _MethodRow extends StatelessWidget {
               ),
               if (selected) ...[
                 const SizedBox(width: 12),
-                Icon(Icons.check_rounded, size: 16, color: context.quietInk),
+                QuietIcon('check', size: 16, color: context.quietInk),
               ],
             ],
           ),

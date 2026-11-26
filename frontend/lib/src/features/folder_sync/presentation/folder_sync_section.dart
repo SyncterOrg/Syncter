@@ -303,8 +303,8 @@ class _PairRow extends StatelessWidget {
       title: pair.name,
       subtitle:
           '$source → $destination\n${pair.mode.label} · ${_statusLabel(pair)}',
-      leading: Icon(
-        Icons.sync_alt_rounded,
+      leading: QuietIcon(
+        'arrow-left-right',
         size: 18,
         color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.55),
       ),
@@ -314,10 +314,7 @@ class _PairRow extends StatelessWidget {
           IconButton(
             tooltip: running ? 'Cancel' : 'Run now',
             onPressed: running ? onCancel : onRun,
-            icon: Icon(
-              running ? Icons.stop_rounded : Icons.play_arrow_rounded,
-              size: 20,
-            ),
+            icon: QuietIcon(running ? 'square' : 'play', size: 20),
           ),
           const QuietGlyph('chevron-right', size: 15),
         ],

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
 import '../utils/user_facing_errors.dart';
+import 'app_icons.dart';
 
 /// Visual weight for an [ErrorView].
 enum ErrorViewTone {
@@ -31,7 +32,7 @@ class ErrorView extends StatefulWidget {
   final bool showDetails;
   final String? actionLabel;
   final VoidCallback? onAction;
-  final IconData? icon;
+  final String? glyph;
   final bool compact;
   final ErrorViewTone tone;
 
@@ -46,7 +47,7 @@ class ErrorView extends StatefulWidget {
     this.showDetails = true,
     this.actionLabel,
     this.onAction,
-    this.icon,
+    this.glyph,
     this.compact = false,
     this.tone = ErrorViewTone.error,
   });
@@ -58,7 +59,7 @@ class ErrorView extends StatefulWidget {
     this.message,
     this.actionLabel,
     this.onAction,
-    this.icon = Icons.history_toggle_off_rounded,
+    this.glyph = 'history',
     this.compact = false,
   }) : error = null,
        onRetry = null,
@@ -106,25 +107,25 @@ class _ErrorViewState extends State<ErrorView> {
     final (
       Color accent,
       Color surface,
-      IconData fallbackIcon,
+      String fallbackGlyph,
     ) = switch (widget.tone) {
       ErrorViewTone.error => (
         colorScheme.error,
         tokens.dangerSurface,
-        Icons.error_outline_rounded,
+        'circle-alert',
       ),
       ErrorViewTone.warning => (
         tokens.warning,
         tokens.warningSurface,
-        Icons.warning_amber_rounded,
+        'triangle-alert',
       ),
       ErrorViewTone.neutral => (
         colorScheme.primary,
         colorScheme.surfaceContainerHigh,
-        Icons.info_outline_rounded,
+        'info',
       ),
     };
-    final icon = widget.icon ?? fallbackIcon;
+    final glyph = widget.glyph ?? fallbackGlyph;
     final padding = widget.compact ? 12.0 : 16.0;
     final detailsText = _detailsText;
     final canShowDetails = widget.showDetails && detailsText.isNotEmpty;
@@ -147,7 +148,11 @@ class _ErrorViewState extends State<ErrorView> {
               color: accent.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(10),
             ),
-            child: Icon(icon, size: widget.compact ? 16 : 19, color: accent),
+            child: QuietIcon(
+              glyph,
+              size: widget.compact ? 16 : 19,
+              color: accent,
+            ),
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -188,7 +193,7 @@ class _ErrorViewState extends State<ErrorView> {
                       if (widget.onRetry != null)
                         FilledButton.tonalIcon(
                           onPressed: widget.onRetry,
-                          icon: const Icon(Icons.refresh_rounded, size: 18),
+                          icon: const QuietIcon('refresh-cw', size: 18),
                           label: Text(widget.retryLabel),
                           style: FilledButton.styleFrom(
                             minimumSize: const Size(0, 48),
@@ -214,10 +219,8 @@ class _ErrorViewState extends State<ErrorView> {
                     child: TextButton.icon(
                       onPressed: () =>
                           setState(() => _showDetails = !_showDetails),
-                      icon: Icon(
-                        _showDetails
-                            ? Icons.expand_less_rounded
-                            : Icons.expand_more_rounded,
+                      icon: QuietIcon(
+                        _showDetails ? 'chevron-up' : 'chevron-down',
                         size: 18,
                       ),
                       label: Text(_showDetails ? 'Hide details' : 'Details'),

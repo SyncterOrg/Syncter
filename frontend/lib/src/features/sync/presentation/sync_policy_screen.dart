@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/accessible_modal.dart';
+import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/quiet_ui.dart';
 import '../application/sync_job_queue.dart';
 import '../data/sync_policy_service.dart';
@@ -550,7 +551,7 @@ class _QuietChoiceRow extends StatelessWidget {
               ),
               if (selected) ...[
                 const SizedBox(width: 12),
-                Icon(Icons.check_rounded, size: 16, color: context.quietInk),
+                QuietIcon('check', size: 16, color: context.quietInk),
               ],
             ],
           ),

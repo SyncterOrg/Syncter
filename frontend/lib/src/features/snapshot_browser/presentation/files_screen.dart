@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/quiet_ui.dart';
 import '../../backup/presentation/backup_screen.dart';
 import '../../connections/presentation/connect_screen.dart';
@@ -180,8 +181,8 @@ class _FilesForRepositoryState extends ConsumerState<_FilesForRepository> {
                               ? 'Current'
                               : null,
                           trailing: repository.id == widget.repository.id
-                              ? Icon(
-                                  Icons.check_rounded,
+                              ? QuietIcon(
+                                  'check',
                                   size: 18,
                                   color: sheetContext.quietInk,
                                 )
@@ -208,8 +209,8 @@ class _FilesForRepositoryState extends ConsumerState<_FilesForRepository> {
                             ? _dateLabel(snapshots[index].time)
                             : null,
                         trailing: snapshots[index].id == selectedId
-                            ? Icon(
-                                Icons.check_rounded,
+                            ? QuietIcon(
+                                'check',
                                 size: 18,
                                 color: sheetContext.quietInk,
                               )

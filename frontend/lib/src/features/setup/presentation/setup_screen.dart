@@ -1099,7 +1099,7 @@ class _OAuthOverlay extends ConsumerWidget {
   ) {
     return Column(
       children: [
-        Icon(Icons.check_circle_rounded, color: appTheme.success, size: 64),
+        QuietIcon('circle-check', color: appTheme.success, size: 64),
         const SizedBox(height: 16),
         Text(
           'Connected!',
@@ -1130,7 +1130,7 @@ class _OAuthOverlay extends ConsumerWidget {
   ) {
     return Column(
       children: [
-        Icon(Icons.error_outline_rounded, color: cs.error, size: 64),
+        QuietIcon('circle-alert', color: cs.error, size: 64),
         const SizedBox(height: 16),
         Text(
           status.title.isEmpty ? 'Something went wrong' : status.title,
@@ -1150,7 +1150,7 @@ class _OAuthOverlay extends ConsumerWidget {
         const SizedBox(height: 24),
         FilledButton.icon(
           onPressed: () => ref.read(oAuthControllerProvider.notifier).cancel(),
-          icon: const Icon(Icons.refresh_rounded),
+          icon: const QuietIcon('refresh-cw'),
           label: const Text('Try Again'),
         ),
       ],
@@ -1179,17 +1179,17 @@ class _StageTimeline extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(
-                  index + 1 < status.currentStage
-                      ? Icons.check_circle_rounded
-                      : index + 1 == status.currentStage
-                      ? Icons.radio_button_checked_rounded
-                      : Icons.radio_button_unchecked_rounded,
-                  size: 18,
-                  color: index + 1 <= status.currentStage
-                      ? cs.primary
-                      : cs.onSurface.withValues(alpha: 0.25),
-                ),
+                index + 1 < status.currentStage
+                    ? QuietIcon('circle-check', size: 18, color: cs.primary)
+                    : Icon(
+                        index + 1 == status.currentStage
+                            ? Icons.radio_button_checked_rounded
+                            : Icons.radio_button_unchecked_rounded,
+                        size: 18,
+                        color: index + 1 <= status.currentStage
+                            ? cs.primary
+                            : cs.onSurface.withValues(alpha: 0.25),
+                      ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
@@ -1253,7 +1253,7 @@ class _BucketPicker extends ConsumerWidget {
 
     return Column(
       children: [
-        const Icon(Icons.storage_rounded, size: 48),
+        const QuietIcon('database', size: 48),
         const SizedBox(height: 16),
         Text(
           'Select R2 Bucket',
@@ -1272,7 +1272,7 @@ class _BucketPicker extends ConsumerWidget {
           (b) => Card(
             margin: const EdgeInsets.symmetric(vertical: 4),
             child: ListTile(
-              leading: const Icon(Icons.folder_rounded),
+              leading: const QuietIcon('folder'),
               title: Text(b.bucketName),
               subtitle: Text(b.accountId, style: const TextStyle(fontSize: 11)),
               onTap: () => controller.selectBucket(b.bucketName),
@@ -1322,7 +1322,7 @@ class _FolderPickerState extends ConsumerState<_FolderPicker> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Icon(Icons.folder_open_rounded, size: 48),
+        const QuietIcon('folder-open', size: 48),
         const SizedBox(height: 16),
         const Text(
           'Choose a folder',
@@ -1352,11 +1352,7 @@ class _FolderPickerState extends ConsumerState<_FolderPicker> {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(
-                Icons.create_new_folder_outlined,
-                size: 15,
-                color: cs.primary,
-              ),
+              QuietIcon('folder-plus', size: 15, color: cs.primary),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -1382,7 +1378,7 @@ class _FolderPickerState extends ConsumerState<_FolderPicker> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Icons.error_outline_rounded, size: 16, color: cs.error),
+                QuietIcon('circle-alert', size: 16, color: cs.error),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -1406,7 +1402,7 @@ class _FolderPickerState extends ConsumerState<_FolderPicker> {
             labelText: 'Create a new parent folder',
             hintText: 'e.g. Backups',
             helperText: 'A new folder will be created on the cloud, then your encrypted backup will be placed inside it.',
-            prefixIcon: const Icon(Icons.create_new_folder_outlined),
+            prefixIcon: const QuietIcon('folder-plus'),
             suffixIcon: TextButton(
               onPressed: isBusy
                   ? null
@@ -1453,7 +1449,7 @@ class _FolderPickerState extends ConsumerState<_FolderPicker> {
               Card(
                 margin: const EdgeInsets.symmetric(vertical: 4),
                 child: ListTile(
-                  leading: const Icon(Icons.cloud_rounded),
+                  leading: const QuietIcon('cloud'),
                   title: const Text('Root (top level)'),
                   subtitle: const Text(
                     'Create the backup folder at the top level of your storage',
@@ -1494,7 +1490,7 @@ class _FolderPickerState extends ConsumerState<_FolderPicker> {
                             (f) => Card(
                               margin: const EdgeInsets.symmetric(vertical: 3),
                               child: ListTile(
-                                leading: const Icon(Icons.folder_rounded),
+                                leading: const QuietIcon('folder'),
                                 title: Text(f.name),
                                 onTap: () => controller.selectFolder(f.path),
                               ),

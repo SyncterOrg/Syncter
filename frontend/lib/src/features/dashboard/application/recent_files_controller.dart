@@ -15,7 +15,10 @@ part 'recent_files_controller.g.dart';
 /// visible. Failures are allowed to bubble so the home screen can omit the
 /// section without blocking the primary backup status.
 @riverpod
-Future<List<RecentFile>> recentFiles(Ref ref, RepositoryConfig repository) async {
+Future<List<RecentFile>> recentFiles(
+  Ref ref,
+  RepositoryConfig repository,
+) async {
   final snapshots = await ref.watch(
     repositorySnapshotsProvider(repository).future,
   );
@@ -44,6 +47,7 @@ Future<List<RecentFile>> recentFiles(Ref ref, RepositoryConfig repository) async
         snapshotId: snapshot.id,
         sizeBytes: (entry['size'] as num?)?.toInt() ?? 0,
         modifiedAt: mod is String ? DateTime.tryParse(mod) : null,
+        snapshotTime: snapshot.time,
       ),
     );
   }

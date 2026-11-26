@@ -801,7 +801,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                   Navigator.of(dialogContext).pop();
                   unawaited(_startReconnectFlow());
                 },
-                icon: const Icon(Icons.link_rounded),
+                icon: const QuietIcon('link'),
                 label: Text(reconnectLabel),
               ),
             ],
@@ -1059,11 +1059,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                   ),
                   IconButton(
                     tooltip: 'Close',
-                    icon: Icon(
-                      Icons.close_rounded,
-                      size: 18,
-                      color: context.quietMuted,
-                    ),
+                    icon: QuietIcon('x', size: 18, color: context.quietMuted),
                     onPressed: () => Navigator.of(dialogContext).maybePop(),
                   ),
                 ],
@@ -1221,7 +1217,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         IconButton(
           tooltip: 'View, sort and filter',
           onPressed: _showFilesMenu,
-          icon: const Icon(Icons.more_horiz_rounded),
+          icon: const QuietIcon('ellipsis'),
           visualDensity: VisualDensity.compact,
         ),
       ],
@@ -1277,11 +1273,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                       if (note != null) Text(note, style: context.quietHint),
                       if (selected) ...[
                         const SizedBox(width: 8),
-                        Icon(
-                          Icons.check_rounded,
-                          size: 18,
-                          color: context.quietInk,
-                        ),
+                        QuietIcon('check', size: 18, color: context.quietInk),
                       ],
                     ],
                   ),
@@ -1395,11 +1387,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         decoration: InputDecoration(
           hintText: 'Search this folder',
           hintStyle: context.quietHint,
-          prefixIcon: Icon(
-            Icons.search_rounded,
-            size: 18,
-            color: context.quietFaint,
-          ),
+          prefixIcon: QuietIcon('search', size: 18, color: context.quietFaint),
           suffixIcon: _searchQuery.isEmpty
               ? null
               : IconButton(
@@ -1408,11 +1396,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                     _searchController.clear();
                     setState(() => _searchQuery = '');
                   },
-                  icon: Icon(
-                    Icons.close_rounded,
-                    size: 17,
-                    color: context.quietMuted,
-                  ),
+                  icon: QuietIcon('x', size: 17, color: context.quietMuted),
                 ),
           filled: true,
           fillColor: context.quietInk.withValues(alpha: 0.04),
@@ -1673,7 +1657,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                                   semanticsLabel: 'Reconnecting account',
                                 ),
                               )
-                            : const Icon(Icons.link_rounded, size: 18),
+                            : const QuietIcon('link', size: 18),
                         label: Text(
                           _reconnectingAuth
                               ? 'Reconnecting...'
@@ -1960,8 +1944,8 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
           color: const Color(0xFFE0A33A).withValues(alpha: 0.92),
           borderRadius: BorderRadius.circular(radius),
         ),
-        child: Icon(
-          Icons.folder_rounded,
+        child: QuietIcon(
+          'folder',
           size: small ? 11 : 16,
           color: context.quietMuted,
         ),
@@ -1984,8 +1968,8 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       return ColoredBox(
         color: _previewTint(context, const Color(0xFF151515)),
         child: Center(
-          child: Icon(
-            Icons.folder_rounded,
+          child: QuietIcon(
+            'folder',
             size: tiny ? 22 : 42,
             color: context.quietMuted,
           ),
@@ -2023,8 +2007,8 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       return ColoredBox(
         color: _previewTint(context, const Color(0xFF202020)),
         child: Center(
-          child: Icon(
-            Icons.image_rounded,
+          child: QuietIcon(
+            'image',
             size: tiny ? 22 : 42,
             color: context.quietMuted,
           ),
@@ -2034,8 +2018,8 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     return ColoredBox(
       color: _previewTint(context, const Color(0xFF181818)),
       child: Center(
-        child: Icon(
-          Icons.insert_drive_file_rounded,
+        child: QuietIcon(
+          'file',
           size: tiny ? 22 : 42,
           color: context.quietMuted,
         ),
@@ -2091,8 +2075,8 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                 color: Color(0x99000000),
                 shape: BoxShape.circle,
               ),
-              child: Icon(
-                Icons.play_arrow_rounded,
+              child: QuietIcon(
+                'play',
                 size: tiny ? 14 : 26,
                 color: context.quietMuted,
               ),
@@ -2131,8 +2115,8 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     return Container(
       color: _previewTint(context, const Color(0xFF141C1A)),
       child: Center(
-        child: Icon(
-          Icons.folder_zip_rounded,
+        child: QuietIcon(
+          'folder-archive',
           size: tiny ? 22 : 42,
           color: context.quietMuted,
         ),
@@ -2173,8 +2157,8 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       padding: EdgeInsets.zero,
       tooltip: name.isEmpty ? 'More actions' : 'More actions for $name',
       onPressed: () => _showEntryActions(entry, fullPath),
-      icon: Icon(
-        Icons.more_horiz_rounded,
+      icon: QuietIcon(
+        'ellipsis',
         size: compact ? 18 : 16,
         color: context.quietMuted,
       ),
@@ -2832,7 +2816,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                         IconButton(
                           tooltip: 'View, sort and filter',
                           onPressed: _showFilesMenu,
-                          icon: const Icon(Icons.more_horiz_rounded),
+                          icon: const QuietIcon('ellipsis'),
                           visualDensity: VisualDensity.compact,
                         ),
                       ],

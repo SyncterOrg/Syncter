@@ -14,6 +14,7 @@ import 'core/theme/appearance_settings.dart';
 import 'core/vault/vault_providers.dart';
 import 'features/recovery/data/recovery_providers.dart';
 import 'core/widgets/app_destination.dart';
+import 'core/widgets/app_icons.dart';
 import 'core/widgets/three_tab_shell.dart';
 import 'core/widgets/command_palette.dart';
 import 'core/widgets/desktop_title_bar.dart';
@@ -227,7 +228,7 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
         id: 'new-backup',
         label: 'Back up now',
         category: 'Backups',
-        icon: Icons.backup_rounded,
+        glyph: 'hard-drive-upload',
         keywords: ['backup', 'snapshot', 'create'],
         shortcut: 'Ctrl+N',
         onInvoke: () =>
@@ -237,7 +238,7 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
         id: 'add-repository',
         label: 'New backup',
         category: 'Backups',
-        icon: Icons.add_circle_outline_rounded,
+        glyph: 'circle-plus',
         keywords: ['add', 'new', 'create', 'backup'],
         onInvoke: () =>
             _afterPaletteDismiss(() => _pushInBackup(const ConnectScreen())),
@@ -246,7 +247,7 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
         id: 'refresh-dashboard',
         label: 'Refresh backups',
         category: 'Backups',
-        icon: Icons.refresh_rounded,
+        glyph: 'refresh-cw',
         keywords: ['refresh', 'reload', 'sync'],
         shortcut: 'Ctrl+R',
         onInvoke: _refreshRepositories,
@@ -255,7 +256,7 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
         id: 'open-settings',
         label: 'Open settings',
         category: 'Navigate',
-        icon: Icons.settings_rounded,
+        glyph: 'settings',
         keywords: ['settings', 'preferences', 'config'],
         shortcut: 'Ctrl+,',
         onInvoke: () => _afterPaletteDismiss(
@@ -266,7 +267,7 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
         id: 'go-dashboard',
         label: 'Go to Backups',
         category: 'Navigate',
-        icon: Icons.dashboard_rounded,
+        glyph: 'layout-dashboard',
         keywords: ['home', 'backups', 'dashboard'],
         onInvoke: () => _afterPaletteDismiss(
           () => _openDestination(AppDestination.dashboard),
@@ -276,7 +277,7 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
         id: 'sync-now',
         label: 'Sync now',
         category: 'Sync',
-        icon: Icons.sync_rounded,
+        glyph: 'refresh-ccw',
         keywords: ['sync', 'push', 'pull', 'mirror'],
         onInvoke: () => unawaited(_syncNow()),
       ),
@@ -285,7 +286,7 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
           id: 'logout',
           label: 'Sign out',
           category: 'Account',
-          icon: Icons.logout_rounded,
+          glyph: 'log-out',
           keywords: ['logout', 'sign out', 'disconnect'],
           onInvoke: () => unawaited(_logOut()),
         ),
@@ -293,7 +294,7 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
         id: 'dark-mode',
         label: 'Switch to dark mode',
         category: 'Appearance',
-        icon: Icons.dark_mode_rounded,
+        glyph: 'moon',
         keywords: ['dark', 'theme', 'mode', 'appearance'],
         onInvoke: () => unawaited(_setThemeMode(ThemeMode.dark)),
       ),
@@ -301,7 +302,7 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
         id: 'light-mode',
         label: 'Switch to light mode',
         category: 'Appearance',
-        icon: Icons.light_mode_rounded,
+        glyph: 'sun',
         keywords: ['light', 'theme', 'mode', 'appearance'],
         onInvoke: () => unawaited(_setThemeMode(ThemeMode.light)),
       ),
@@ -309,7 +310,7 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
         id: 'restore',
         label: 'Recover files',
         category: 'Backups',
-        icon: Icons.restore_rounded,
+        glyph: 'rotate-ccw',
         keywords: ['restore', 'recover', 'extract'],
         onInvoke: () => _afterPaletteDismiss(
           () => _openDestination(AppDestination.restore),
@@ -319,7 +320,7 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
         id: 'browse-snapshots',
         label: 'Browse files',
         category: 'Backups',
-        icon: Icons.folder_open_rounded,
+        glyph: 'folder-open',
         keywords: ['browse', 'version', 'files', 'explore'],
         onInvoke: () =>
             _afterPaletteDismiss(() => _openDestination(AppDestination.browse)),
@@ -328,7 +329,7 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
         id: 'queue-panel',
         label: 'View backup activity',
         category: 'Backups',
-        icon: Icons.queue_rounded,
+        glyph: 'list-ordered',
         keywords: ['queue', 'jobs', 'running', 'pending'],
         onInvoke: () => _afterPaletteDismiss(_openActivity),
       ),
@@ -336,7 +337,7 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
         id: 'conflicts',
         label: 'Review sync conflicts',
         category: 'Sync',
-        icon: Icons.rule_folder_rounded,
+        glyph: 'folder-cog',
         keywords: ['conflict', 'merge', 'review', 'sync'],
         onInvoke: () => _afterPaletteDismiss(
           () => _pushInBackup(const SyncConflictsScreen()),
@@ -346,7 +347,7 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
         id: 'prune',
         label: 'Clean up old versions',
         category: 'Backups',
-        icon: Icons.cleaning_services_rounded,
+        glyph: 'brush-cleaning',
         keywords: ['cleanup', 'clean', 'old versions', 'remove'],
         onInvoke: () => _afterPaletteDismiss(_openRepositorySettings),
       ),
@@ -1022,8 +1023,8 @@ class _StartupLoadingView extends StatelessWidget {
                       color: colorScheme.primary.withValues(alpha: 0.10),
                       borderRadius: BorderRadius.circular(16),
                     ),
-                    child: Icon(
-                      Icons.sync_rounded,
+                    child: QuietIcon(
+                      'refresh-ccw',
                       color: colorScheme.primary,
                       size: 28,
                     ),

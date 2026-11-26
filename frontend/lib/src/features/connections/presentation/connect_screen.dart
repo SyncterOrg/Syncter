@@ -945,7 +945,7 @@ class _ConnectOverlay extends StatelessWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.cloud_off_rounded, size: 44, color: cs.error),
+                    QuietIcon('cloud-off', size: 44, color: cs.error),
                     const SizedBox(height: 16),
                     Text(
                       title,
@@ -984,13 +984,16 @@ class _ConnectOverlay extends StatelessWidget {
                           if (onRetry != null)
                             FilledButton.icon(
                               onPressed: onRetry,
-                              icon: const Icon(Icons.refresh_rounded, size: 18),
+                              icon: const QuietIcon('refresh-cw', size: 18),
                               label: const Text('Try again'),
                             ),
                           if (onUseThisDevice != null)
                             OutlinedButton.icon(
                               onPressed: onUseThisDevice,
-                              icon: const Icon(Icons.devices_rounded, size: 18),
+                              icon: const QuietIcon(
+                                'monitor-smartphone',
+                                size: 18,
+                              ),
                               label: const Text('Use this device instead'),
                             ),
                         ],
@@ -1059,7 +1062,7 @@ class _ConnectOverlay extends StatelessWidget {
                     child: CircularProgressIndicator(),
                   )
                 else ...[
-                  Icon(_stepIcon(step), size: 48, color: cs.primary),
+                  QuietIcon(_stepGlyph(step), size: 48, color: cs.primary),
                   const SizedBox(height: 16),
                   Text(
                     'Step ${status.currentStage}/${status.totalStages}',
@@ -1104,10 +1107,7 @@ class _ConnectOverlay extends StatelessWidget {
                                 onPressed: onSelectBucket == null
                                     ? null
                                     : () => onSelectBucket!(bucket.bucketName),
-                                icon: const Icon(
-                                  Icons.storage_rounded,
-                                  size: 18,
-                                ),
+                                icon: const QuietIcon('database', size: 18),
                                 label: Text(
                                   bucket.bucketName,
                                   overflow: TextOverflow.ellipsis,
@@ -1147,22 +1147,22 @@ class _ConnectOverlay extends StatelessWidget {
     );
   }
 
-  IconData _stepIcon(ConnectStep step) {
+  String _stepGlyph(ConnectStep step) {
     switch (step) {
       case ConnectStep.exchangingToken:
-        return Icons.swap_horiz_rounded;
+        return 'arrow-left-right';
       case ConnectStep.fetchingCloudMetadata:
-        return Icons.search_rounded;
+        return 'search';
       case ConnectStep.creatingRemoteConfig:
-        return Icons.settings_rounded;
+        return 'settings';
       case ConnectStep.selectBucket:
-        return Icons.storage_rounded;
+        return 'database';
       case ConnectStep.savingConnection:
-        return Icons.save_rounded;
+        return 'save';
       case ConnectStep.done:
-        return Icons.check_circle_rounded;
+        return 'circle-check';
       default:
-        return Icons.link_rounded;
+        return 'link';
     }
   }
 }

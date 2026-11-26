@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/vault/vault_providers.dart';
+import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/quiet_ui.dart';
 import '../../auth/data/sync_client_service.dart';
 import '../../auth/presentation/login_screen.dart';
@@ -159,7 +160,7 @@ class _CloudRecoveryScreenState extends ConsumerState<CloudRecoveryScreen> {
           subtitle:
               'Waiting period: ${_status?.delayHours ?? _delay} hours. '
               'Sign in and use “Forgot password” to start recovery.',
-          leading: const Icon(Icons.verified_user_outlined, size: 20),
+          leading: const QuietIcon('shield-check', size: 20),
         ),
         const SizedBox(height: 12),
         const Text(

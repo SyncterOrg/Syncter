@@ -5,6 +5,7 @@ import 'package:syncter/src/features/dashboard/application/snapshot_version_cont
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/quiet_ui.dart';
+import '../../snapshot_browser/presentation/snapshot_browser_screen.dart';
 import '../domain/diff_result.dart';
 import '../domain/repository_config.dart';
 import '../domain/snapshot_summary.dart';
@@ -23,8 +24,6 @@ class SnapshotDiffScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final shortOld = _shortId(snapshotOld.id);
-    final shortNew = _shortId(snapshotNew.id);
     final diffAsync = ref.watch(
       snapshotDiffProvider(
         snapshotId1: snapshotOld.id,
@@ -42,7 +41,10 @@ class SnapshotDiffScreen extends ConsumerWidget {
         children: [
           QuietHeader(
             title: 'Compare versions',
-            subtitle: '$shortOld → $shortNew · ${repository.name}',
+            subtitle:
+                '${formatVersionTime(context, snapshotOld.time)} → '
+                '${formatVersionTime(context, snapshotNew.time)} · '
+                '${repository.name}',
             compactTitle: true,
             onBack: () => Navigator.of(context).maybePop(),
           ),
@@ -66,8 +68,6 @@ class SnapshotDiffScreen extends ConsumerWidget {
       ),
     );
   }
-
-  static String _shortId(String id) => id.length >= 8 ? id.substring(0, 8) : id;
 }
 
 class _DiffContent extends StatelessWidget {

@@ -200,6 +200,10 @@ class _GlassBar extends StatelessWidget {
                                     _labels[i],
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
+                                    // The 52 px capsule fits up to 1.3x text;
+                                    // the full label stays in Semantics.
+                                    textScaler: MediaQuery.textScalerOf(context)
+                                        .clamp(maxScaleFactor: 1.3),
                                     style: context.quietHint.copyWith(
                                       fontWeight: FontWeight.w500,
                                       color: selected == i
