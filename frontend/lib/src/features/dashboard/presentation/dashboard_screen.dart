@@ -70,7 +70,10 @@ class DashboardScreen extends ConsumerWidget {
     final recentAsync = selected == null
         ? null
         : ref.watch(recentFilesProvider(selected));
-    final subtitle = repositories.isEmpty
+    // A failed load must not read as "No backups yet".
+    final subtitle = repositoriesAsync.hasError
+        ? "Couldn't check backups"
+        : repositories.isEmpty
         ? null
         : _headerSubtitle(
             repositories,

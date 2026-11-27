@@ -116,6 +116,32 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a failed backup list does not read as no backups', (
+    tester,
+  ) async {
+    final container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [
+        repositoriesProvider.overrideWith((ref) async {
+          throw Exception('service unreachable');
+        }),
+        storedSelectedRepositoryIdProvider.overrideWith((ref) async => null),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await _pump(
+      tester,
+      container: container,
+      child: const DashboardScreen(embedded: true),
+    );
+
+    expect(find.text("Couldn't check backups"), findsOneWidget);
+    expect(find.text("Couldn't load backups"), findsOneWidget);
+    expect(find.text('No backups yet'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('empty activity offers a back up now action', (tester) async {
     final container = ProviderContainer(
       overrides: [
