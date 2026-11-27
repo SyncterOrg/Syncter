@@ -136,7 +136,8 @@ class BackupQueueJob {
       return 'No changes detected. Version creation was skipped.';
     }
     if (snapshotId?.isNotEmpty == true) {
-      return 'Version ${snapshotId!.substring(0, snapshotId!.length >= 8 ? 8 : snapshotId!.length)}';
+      // Versions are named by date elsewhere; a hex id means nothing here.
+      return 'New version saved.';
     }
     return status.label;
   }
