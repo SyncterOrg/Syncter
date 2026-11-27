@@ -26,7 +26,7 @@ void folderSyncBackgroundDispatcher() {
     if (task != folderSyncMetadataTask) return true;
     WidgetsFlutterBinding.ensureInitialized();
     await FFIBridge.configure();
-    final db = AppDatabase();
+    final db = acquireAppDatabase();
     try {
       final vault = VaultService(
         store: await openVaultStore(),
@@ -62,7 +62,7 @@ void folderSyncBackgroundDispatcher() {
       await FolderSyncScheduler(pairs: pairs, runner: runner).runDue();
       return true;
     } finally {
-      await db.close();
+      await releaseAppDatabase();
       await _scheduleNextFolderSync();
     }
   });

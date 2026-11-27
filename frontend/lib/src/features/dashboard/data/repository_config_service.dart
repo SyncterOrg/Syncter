@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:drift/drift.dart' as drift;
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -347,13 +349,27 @@ class RepositoryConfigService {
   }
 
   Future<void> _migrateLegacyStorage() async {
+    // A locked or missing OS keyring (common on Linux without a desktop
+    // session) cannot be read. Skip the migration for this launch rather than
+    // fail startup; nothing is deleted, so the next launch tries again.
+    final String? jsonStr;
+    final String? legacySelected;
+    try {
+      jsonStr =
+          await _storage.read(key: _key) ??
+          await _storage.read(key: _legacyKey);
+      legacySelected = await _storage.read(key: _selectedRepositoryKey);
+    } on PlatformException catch (error) {
+      debugPrint(
+        '[RepositoryConfigService] legacy storage unavailable: ${error.code}',
+      );
+      return;
+    }
+
     final existingRepositories = await (_database.select(
       _database.repositories,
     )..limit(1)).get();
     if (existingRepositories.isEmpty) {
-      final jsonStr =
-          await _storage.read(key: _key) ??
-          await _storage.read(key: _legacyKey);
       if (jsonStr != null && jsonStr.trim().isNotEmpty) {
         List<RepositoryConfig>? normalized;
         try {
@@ -378,7 +394,6 @@ class RepositoryConfigService {
 
     final existingSelected = await _readPreference(_selectedRepositoryKey);
     if (existingSelected == null || existingSelected.trim().isEmpty) {
-      final legacySelected = await _storage.read(key: _selectedRepositoryKey);
       if (legacySelected != null && legacySelected.trim().isNotEmpty) {
         await _writePreference(_selectedRepositoryKey, legacySelected.trim());
         await _storage.delete(key: _selectedRepositoryKey);

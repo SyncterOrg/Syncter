@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 // ignore: depend_on_referenced_packages
@@ -211,6 +212,15 @@ void main() {
     expect(storage.values, isEmpty);
   });
 
+  test('a locked keyring skips the legacy migration without failing', () async {
+    storage.values['syncter_repositories'] = '[]';
+    storage.locked = true;
+
+    expect(await service.getRepositories(), isEmpty);
+    // The legacy copy stays for the next launch to migrate.
+    expect(storage.values, contains('syncter_repositories'));
+  });
+
   test('removing a repository also removes its vault key', () async {
     const repository = RepositoryConfig(
       id: 'repo-remove',
@@ -247,6 +257,9 @@ class _TestPathProvider extends PathProviderPlatform {
 class _MemorySecureStorage extends FlutterSecureStorage {
   final Map<String, String> values = {};
 
+  /// Mimics libsecret with a locked keyring.
+  bool locked = false;
+
   @override
   Future<String?> read({
     required String key,
@@ -256,7 +269,10 @@ class _MemorySecureStorage extends FlutterSecureStorage {
     WebOptions? webOptions,
     AppleOptions? mOptions,
     WindowsOptions? wOptions,
-  }) async => values[key];
+  }) async {
+    if (locked) throw PlatformException(code: 'KeyringLocked');
+    return values[key];
+  }
 
   @override
   Future<void> write({

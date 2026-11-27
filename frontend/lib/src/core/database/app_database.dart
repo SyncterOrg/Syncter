@@ -398,8 +398,34 @@ QueryExecutor _openConnection() {
   return openAppDatabaseConnection();
 }
 
+AppDatabase? _sharedDatabase;
+int _sharedDatabaseUsers = 0;
+
+/// Returns this isolate's shared database, opening it on first use.
+///
+/// On iOS the folder-sync background task runs in the UI isolate. Two
+/// [AppDatabase] instances there would race on the same SQLite file, so the
+/// UI provider and the task share one connection. Pair every call with
+/// [releaseAppDatabase].
+AppDatabase acquireAppDatabase() {
+  _sharedDatabaseUsers++;
+  return _sharedDatabase ??= AppDatabase();
+}
+
+/// Releases a database from [acquireAppDatabase]; the last user closes it.
+Future<void> releaseAppDatabase() async {
+  if (_sharedDatabaseUsers > 1) {
+    _sharedDatabaseUsers--;
+    return;
+  }
+  final database = _sharedDatabase;
+  _sharedDatabase = null;
+  _sharedDatabaseUsers = 0;
+  await database?.close();
+}
+
 final appDatabaseProvider = Provider<AppDatabase>((ref) {
-  final database = AppDatabase();
-  ref.onDispose(database.close);
+  final database = acquireAppDatabase();
+  ref.onDispose(releaseAppDatabase);
   return database;
 });

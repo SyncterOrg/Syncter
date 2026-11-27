@@ -87,6 +87,9 @@ void main() {
     tester,
   ) async {
     final container = ProviderContainer(
+      // The stats provider fails on purpose; Riverpod's automatic retry would
+      // leave a pending timer behind when the test ends.
+      retry: (_, _) => null,
       overrides: [
         repositoriesProvider.overrideWith((ref) async => const [repository]),
         storedSelectedRepositoryIdProvider.overrideWith(
