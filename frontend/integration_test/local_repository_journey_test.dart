@@ -28,19 +28,31 @@ void main() {
     await tester.pump();
     await ensureIntegrationVault(tester);
 
-    await _waitFor(tester, find.text('Set up your first backup.'));
-    await tester.tap(find.text('Set up'));
-    await tester.pumpAndSettle(const Duration(milliseconds: 600));
+    // A rerun on the same device finds verify-repo already set up.
+    final firstRun = find.text('Set up your first backup.');
+    await _waitFor(
+      tester,
+      find.byWidgetPredicate(
+        (w) =>
+            w is Text &&
+            (w.data == 'No files yet' || w.data == 'Set up your first backup.'),
+        description: 'Files or first-run setup',
+      ),
+    );
+    if (firstRun.evaluate().isNotEmpty) {
+      await tester.tap(find.text('Set up'));
+      await tester.pumpAndSettle(const Duration(milliseconds: 600));
 
-    await _waitFor(tester, find.text('Create backup location'));
+      await _waitFor(tester, find.text('Create backup location'));
 
-    final fields = find.byType(TextField);
-    expect(fields, findsOneWidget);
-    await tester.enterText(fields.first, repoPath);
-    await tester.pump();
+      final fields = find.byType(TextField);
+      expect(fields, findsOneWidget);
+      await tester.enterText(fields.first, repoPath);
+      await tester.pump();
 
-    await tester.tap(find.text('Create'));
-    await tester.pump();
+      await tester.tap(find.text('Create'));
+      await tester.pump();
+    }
 
     // Wait for the new repository to load in Files.
     await _waitFor(
@@ -62,6 +74,10 @@ void main() {
         matching: find.byType(Scrollable),
       ),
     );
+    // The list builds rows past its viewport (cache extent), so "found" is not
+    // "on screen" on short phones; scroll the row fully into view.
+    await tester.ensureVisible(repositoryRow);
+    await tester.pumpAndSettle();
     await tester.tap(repositoryRow);
     await _waitFor(tester, find.byTooltip('Backup settings'));
     await tester.tap(find.byTooltip('Backup settings'));
@@ -75,6 +91,16 @@ void main() {
 
     await _openTab(tester, 'Files');
     expect(find.text('No files yet').hitTestable(), findsOneWidget);
+
+    // The Backup detail page survived the tab switch. One system back press
+    // returns to the Backup home. (Back on a tab root exits the app on
+    // Android, so this journey never presses it there.)
+    await _openTab(tester, 'Backup');
+    expect(find.byTooltip('Backup settings').hitTestable(), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Backup settings'), findsNothing);
+    expect(find.byType(DashboardScreen).hitTestable(), findsOneWidget);
   }, timeout: const Timeout(Duration(minutes: 6)));
 }
 
