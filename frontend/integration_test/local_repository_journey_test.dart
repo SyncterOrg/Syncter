@@ -61,6 +61,10 @@ void main() {
         timeout: const Duration(minutes: 3),
       );
       expect(find.textContaining('Step 2 of 3'), findsOneWidget);
+      // The actions appear once the saved plan has loaded.
+      await _waitFor(tester, find.text('Skip for now'));
+      await tester.ensureVisible(find.text('Skip for now'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Skip for now'));
       await tester.pumpAndSettle();
       await _waitFor(tester, find.text('Add location'));
