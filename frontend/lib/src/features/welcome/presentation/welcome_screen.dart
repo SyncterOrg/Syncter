@@ -46,7 +46,7 @@ class WelcomeScreen extends ConsumerWidget {
         : support.unavailableReason ?? 'Not available on this platform.';
     final deviceDoor = QuietDoor(
       icon: const RoleIcon(QuietRole.device, size: 40),
-      title: 'This Mac',
+      title: _thisDeviceLabel(),
       description: 'A folder on this device.',
       action: 'Set up',
       enabled: support.isAvailable,
@@ -79,7 +79,7 @@ class WelcomeScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 10),
           Text(
-            'Choose where it lives.',
+            'Step 1 of 3 · Choose where your backups are kept.',
             style: context.quietBodySm.copyWith(fontSize: 14),
           ),
           const SizedBox(height: 40),
@@ -104,3 +104,11 @@ class WelcomeScreen extends ConsumerWidget {
     );
   }
 }
+
+/// "This Mac", "This PC", "This phone" … for the on-device door.
+String _thisDeviceLabel() => switch (defaultTargetPlatform) {
+  TargetPlatform.macOS => 'This Mac',
+  TargetPlatform.iOS => 'This device',
+  TargetPlatform.android => 'This phone',
+  _ => 'This computer',
+};

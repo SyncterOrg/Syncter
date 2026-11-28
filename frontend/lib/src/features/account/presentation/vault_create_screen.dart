@@ -106,7 +106,7 @@ class _VaultCreateScreenState extends ConsumerState<VaultCreateScreen> {
         children: [
           const QuietWordmark(),
           const SizedBox(height: 52),
-          Text('Create your account password', style: context.quietDisplay),
+          Text('Create your Syncter password', style: context.quietDisplay),
           const SizedBox(height: 10),
           Text(
             'One password unlocks all your backups on this device.',

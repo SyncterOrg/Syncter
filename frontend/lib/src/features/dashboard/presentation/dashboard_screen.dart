@@ -7,10 +7,15 @@ import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/app_test_keys.dart';
 import '../../../core/widgets/quiet_ui.dart';
+import '../../backup/application/backup_plan_provider.dart';
+import '../../backup/domain/backup_plan.dart';
+import '../../backup/presentation/backup_plan_screen.dart';
+import '../../backup/presentation/backup_queue_panel.dart';
 import '../../backup/presentation/backup_screen.dart';
 import '../../connections/presentation/connect_screen.dart';
-import '../../folder_sync/presentation/folder_sync_screen.dart';
 import '../../restore/presentation/restore_screen.dart';
+import '../../sync/application/sync_job_queue.dart';
+import '../../sync/domain/sync_types.dart';
 import '../../sync/presentation/sync_home_screen.dart';
 import '../../snapshot_browser/presentation/files_screen.dart';
 import '../../snapshot_browser/presentation/snapshot_browser_screen.dart';
@@ -110,7 +115,9 @@ class DashboardScreen extends ConsumerWidget {
               QuietHeader(
                 title: 'Backup',
                 subtitle: subtitle ?? 'No backups yet',
-                actions: [QuietLink(label: 'New backup', onTap: openAddBackup)],
+                actions: [
+                  QuietLink(label: 'Add location', onTap: openAddBackup),
+                ],
               )
             else
               _HomeGreeting(
@@ -153,50 +160,13 @@ class DashboardScreen extends ConsumerWidget {
                   statsAsync: statsAsync,
                   onRetry: refresh,
                 ),
-              if (selected != null) const SizedBox(height: 12),
-              if (selected != null)
-                QuietPrimaryButton(
-                  label: 'Back up now',
-                  onPressed:
-                      RepositoryCapabilities.describe(selected).isAvailable
-                      ? () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => BackupScreen(repository: selected),
-                          ),
-                        )
-                      : null,
-                ),
-              if (embedded && selected != null) ...[
-                const SizedBox(height: 22),
-                const QuietSectionLabel('Recover'),
-                QuietRow(
-                  title: 'Recover files',
-                  subtitle: 'Choose a version and a destination',
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => RestoreScreen(repository: selected),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 22),
-                const QuietSectionLabel('Sync & folders'),
-                QuietRow(
-                  title: 'Folder sync',
-                  subtitle: 'Mirror a working folder to your storage',
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => FolderSyncScreen(repository: selected),
-                    ),
-                  ),
-                ),
-                QuietRow(
-                  title: 'Sync',
-                  subtitle: 'Policy, conflicts and sync activity',
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => SyncHomeScreen(repository: selected),
-                    ),
-                  ),
+              if (selected != null) ...[
+                const SizedBox(height: 12),
+                _BackupActions(
+                  repository: selected,
+                  hasVersions:
+                      (statsAsync?.asData?.value.totalSnapshots ?? 0) > 0,
+                  embedded: embedded,
                 ),
               ],
               if (!embedded && selected != null && recentAsync != null) ...[
@@ -452,7 +422,9 @@ class _BackupStatusCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Backup status',
+                      repository.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: context.quietTitle.copyWith(fontSize: 13.5),
                     ),
                     const SizedBox(height: 10),
@@ -498,13 +470,14 @@ class _BackupStatusCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 14),
-          Text(
-            size > 0
-                ? '${TransferFormatters.formatBytes(size)} protected'
-                : 'Space used is unavailable',
-            style: context.quietHint,
-          ),
+          // An unknown size says nothing useful, so it is left out.
+          if (size > 0) ...[
+            const SizedBox(height: 14),
+            Text(
+              '${TransferFormatters.formatBytes(size)} protected',
+              style: context.quietHint,
+            ),
+          ],
         ],
       ),
     );
@@ -968,6 +941,99 @@ class _SkeletonBar extends StatelessWidget {
         color: context.quietHair,
         borderRadius: BorderRadius.circular(4),
       ),
+    );
+  }
+}
+
+/// "Back up now", the plan, and the per-location rows on the Backup tab.
+///
+/// With a plan, "Back up now" backs up its folders in one tap. Without one,
+/// it asks what to back up first. Recover only appears once a version exists.
+class _BackupActions extends ConsumerWidget {
+  const _BackupActions({
+    required this.repository,
+    required this.hasVersions,
+    required this.embedded,
+  });
+
+  final RepositoryConfig repository;
+  final bool hasVersions;
+  final bool embedded;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final policy = ref.watch(backupPolicyProvider(repository.id)).asData?.value;
+    final hasPlan = policy != null && hasBackupPlan(policy);
+    final available = RepositoryCapabilities.describe(repository).isAvailable;
+
+    void push(Widget screen) =>
+        Navigator.of(context)
+            .push(MaterialPageRoute<void>(builder: (_) => screen));
+
+    Future<void> backUpNow() async {
+      if (!hasPlan) {
+        push(BackupPlanScreen(repository: repository, backUpWhenSaved: true));
+        return;
+      }
+      final messenger = ScaffoldMessenger.of(context);
+      final queue = ref.read(syncJobQueueProvider);
+      await queue.triggerManualJob(
+        repositoryId: repository.id,
+        mode: SyncMode.backup,
+      );
+      final latest = (await queue.getJobHistory(limit: 1)).firstOrNull;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            latest?.errorMessage == null
+                ? 'Backup started.'
+                : "The backup didn't start. Check the backup plan.",
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        QuietPrimaryButton(
+          label: hasPlan || hasVersions
+              ? 'Back up now'
+              : 'Choose what to back up',
+          onPressed: available ? backUpNow : null,
+        ),
+        BackupQueuePanel(compact: true, repositoryId: repository.id),
+        if (embedded) ...[
+          const SizedBox(height: 22),
+          const QuietSectionLabel('This backup'),
+          QuietRow(
+            title: 'Backup plan',
+            subtitle: policy == null
+                ? null
+                : backupPlanSummary(policy) ??
+                      'Choose what to back up and how often',
+            onTap: () => push(BackupPlanScreen(repository: repository)),
+          ),
+          QuietRow(
+            title: 'One-time backup',
+            subtitle: 'Pick folders and options for a single run',
+            onTap: available
+                ? () => push(BackupScreen(repository: repository))
+                : null,
+          ),
+          if (hasVersions)
+            QuietRow(
+              title: 'Recover files',
+              subtitle: 'Choose a version and a destination',
+              onTap: () => push(RestoreScreen(repository: repository)),
+            ),
+          QuietRow(
+            title: 'Sync',
+            subtitle: 'Folder sync, conflicts and activity',
+            onTap: () => push(SyncHomeScreen(repository: repository)),
+          ),
+        ],
+      ],
     );
   }
 }

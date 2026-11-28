@@ -56,7 +56,8 @@ void main() {
       );
 
       expect(find.text('Backups'), findsOneWidget);
-      expect(find.text(repository.name), findsOneWidget);
+      // The status card names the selected location; the list names it too.
+      expect(find.text(repository.name), findsNWidgets(2));
       expect(find.textContaining('2 versions'), findsOneWidget);
       expect(find.text('Active'), findsNothing);
       expect(find.text('Selected'), findsNothing);

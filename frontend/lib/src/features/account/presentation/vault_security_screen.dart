@@ -229,7 +229,7 @@ class _VaultSecurityScreenState extends ConsumerState<VaultSecurityScreen> {
       builder: (dialogContext) => AlertDialog(
         title: const Text('Remove recovery code?'),
         content: const Text(
-          'After this, only your account password can unlock your backups. '
+          'After this, only your Syncter password can unlock your backups. '
           "Syncter can't reset it.",
         ),
         actions: [
@@ -312,7 +312,7 @@ class _VaultSecurityScreenState extends ConsumerState<VaultSecurityScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           QuietHeader(
-            title: 'Account password',
+            title: 'Syncter password',
             subtitle: 'One password protects every backup on this device.',
             onBack: canPop ? () => Navigator.of(context).maybePop() : null,
           ),

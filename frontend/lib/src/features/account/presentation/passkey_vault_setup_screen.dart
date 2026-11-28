@@ -72,7 +72,7 @@ class _PasskeyVaultSetupScreenState
           PasskeyUnsupported(:final message) => message,
           _ =>
             'The passkey could not be created. This device needs a configured '
-                'passkey domain, or you can use an account password instead.',
+                'passkey domain, or you can use a Syncter password instead.',
         };
       });
     } finally {
@@ -94,7 +94,7 @@ class _PasskeyVaultSetupScreenState
           const SizedBox(height: 10),
           Text(
             'Your device creates a passkey and derives an encryption key that '
-            'never leaves this vault. There is no account password to type.',
+            'never leaves this vault. There is no Syncter password to type.',
             style: context.quietBodySm.copyWith(fontSize: 14),
           ),
           const SizedBox(height: 28),
@@ -123,7 +123,7 @@ class _PasskeyVaultSetupScreenState
           ),
           const SizedBox(height: 12),
           QuietLink(
-            label: 'Use an account password instead',
+            label: 'Use a Syncter password instead',
             onTap: _busy ? null : () => Navigator.of(context).pop(),
           ),
           const SizedBox(height: 20),

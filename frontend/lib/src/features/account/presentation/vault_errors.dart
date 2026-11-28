@@ -4,12 +4,12 @@ import '../../../core/vault/vault_models.dart';
 /// [VaultException] never reaches the widget tree.
 String vaultCreateErrorCopy(Object error) {
   if (error is! VaultException) {
-    return 'Your account password could not be created. Try again.';
+    return 'Your Syncter password could not be created. Try again.';
   }
   return switch (error.code) {
-    'vault_exists' => 'An account password already exists on this device.',
+    'vault_exists' => 'A Syncter password already exists on this device.',
     'password_too_short' => 'Use at least 12 characters.',
-    _ => 'Your account password could not be created. Try again.',
+    _ => 'Your Syncter password could not be created. Try again.',
   };
 }
 
@@ -26,7 +26,7 @@ String vaultUnlockErrorCopy(Object error, {required bool recovery}) {
       'That recovery code is not valid. Check it and try again.',
     'recovery_not_configured' =>
       'No recovery code is set up for this vault. Use your password instead.',
-    'vault_uninitialized' => 'No account password is set up on this device.',
+    'vault_uninitialized' => 'No Syncter password is set up on this device.',
     'vault_corrupt' =>
       'The encrypted vault could not be read. Try again or restore it from a '
           'backup.',

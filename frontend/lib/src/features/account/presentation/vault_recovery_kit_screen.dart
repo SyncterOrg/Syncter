@@ -64,7 +64,7 @@ class _VaultRecoveryKitScreenState
             Text('Save your recovery code', style: context.quietDisplay),
             const SizedBox(height: 10),
             Text(
-              'This is the only way back if you forget your account password. '
+              'This is the only way back if you forget your Syncter password. '
               "Syncter can't reset it.",
               style: context.quietBodySm.copyWith(fontSize: 14),
             ),

@@ -251,7 +251,7 @@ class VaultService {
     final record = _requireUnlocked();
     if (record.passkeyOnly) {
       throw const VaultException(
-        'This vault uses only a passkey. Set an account password or recovery '
+        'This vault uses only a passkey. Set a Syncter password or recovery '
         'code before removing the passkey.',
         code: 'passkey_only',
       );
@@ -473,7 +473,7 @@ class VaultService {
   void _validatePassword(String password) {
     if (password.trim().length < 12) {
       throw const VaultException(
-        'Use at least 12 characters for your account password.',
+        'Use at least 12 characters for your Syncter password.',
         code: 'password_too_short',
       );
     }

@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/quiet_ui.dart';
-import '../../backup/presentation/backup_screen.dart';
+import '../../../core/widgets/three_tab_shell.dart';
 import '../../connections/presentation/connect_screen.dart';
 import '../../dashboard/application/repository_browser_controller.dart';
 import '../../dashboard/data/repository_config_service.dart';
@@ -38,11 +38,11 @@ class FilesScreen extends ConsumerWidget {
           return _FilesMessage(
             title: 'Files',
             emptyTitle: 'No backups yet',
-            emptyBody: 'Create your first backup to see files here.',
+            emptyBody: 'Set up a backup to see your files here.',
             action: SizedBox(
               width: 216,
               child: QuietPrimaryButton(
-                label: 'New backup',
+                label: 'Set up a backup',
                 onPressed: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
                     builder: (_) => const ConnectScreen(),
@@ -98,16 +98,13 @@ class _FilesForRepositoryState extends ConsumerState<_FilesForRepository> {
           return _FilesMessage(
             title: 'Files',
             emptyTitle: 'No files yet',
-            emptyBody: 'Back up this device to see its files here.',
+            emptyBody: 'Your files show up here after the first backup.',
             action: SizedBox(
               width: 216,
               child: QuietPrimaryButton(
-                label: 'Back up now',
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => BackupScreen(repository: widget.repository),
-                  ),
-                ),
+                label: 'Go to Backup',
+                // The Backup tab knows whether to ask what to back up first.
+                onPressed: () => ref.read(threeTabIndexProvider).value = 1,
               ),
             ),
           );

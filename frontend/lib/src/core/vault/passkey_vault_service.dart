@@ -87,7 +87,7 @@ class PasskeyVaultService {
     if (prf is! Map || prf['enabled'] != true) {
       throw const PasskeyUnsupported(
         'This passkey does not support PRF, which is required to encrypt '
-        'the vault. Use an account password instead.',
+        'the vault. Use a Syncter password instead.',
       );
     }
 
@@ -152,7 +152,7 @@ class PasskeyVaultService {
     final first = results is Map ? results['first'] : null;
     if (first is! String || first.isEmpty) {
       throw const PasskeyUnsupported(
-        'This passkey did not return a PRF secret. Use your account password '
+        'This passkey did not return a PRF secret. Use your Syncter password '
         'or recovery code.',
       );
     }

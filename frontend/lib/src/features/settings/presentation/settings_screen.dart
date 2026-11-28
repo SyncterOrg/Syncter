@@ -35,7 +35,6 @@ class SettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
-  bool _showAdvanced = false;
   bool _showHowItWorks = false;
   bool _showPrivacy = false;
 
@@ -131,39 +130,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 : () => Navigator.of(context).maybePop(),
           ),
           const SizedBox(height: 44),
-          QuietSectionLabel(
-            widget.rootTab ? 'Backup defaults' : 'Backup & storage',
-          ),
-          if (!widget.rootTab)
+          if (!widget.rootTab) ...[
+            const QuietSectionLabel('Backup & storage'),
             ..._buildRepositoryRows(
               context,
               repositoriesAsync,
               selectedRepositoryId,
             ),
-          _SettingsRow(
-            title: 'Default backup compression',
-            subtitle: '${backupCompressionLabel(compression)} for new backups.',
-            onTap: () => _showGlobalCompressionDialog(context, ref),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: QuietLink(
-              label: _showAdvanced ? 'Hide advanced' : 'Advanced',
-              onTap: () => setState(() => _showAdvanced = !_showAdvanced),
-            ),
-          ),
-          if (_showAdvanced) ..._buildBrowseCacheRows(context, defaultsAsync),
-          const SizedBox(height: 40),
+            const SizedBox(height: 40),
+          ],
           const QuietSectionLabel('Appearance'),
           ..._buildThemeRows(context, appearance),
           const SizedBox(height: 40),
-          const QuietSectionLabel('Account & sync'),
-          ..._buildAccountRows(context, user?.email, serverUrlAsync),
-          const SizedBox(height: 40),
-          const QuietSectionLabel('Vault & recovery'),
+          const QuietSectionLabel('Password & recovery'),
           _SettingsRow(
-            title: 'Vault security',
-            subtitle: 'Account password, recovery code, lock now',
+            title: 'Syncter password',
+            subtitle: 'Change it, get a recovery code, or lock now',
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
                 builder: (_) => const VaultSecurityScreen(),
@@ -180,16 +162,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
           ),
           const SizedBox(height: 40),
-          const QuietSectionLabel('When Syncter syncs'),
-          if (!hasAccount)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text(
-                'Saved now. These settings apply after you sign in.',
-                style: context.quietBodySm,
-              ),
-            ),
-          ..._buildSyncRows(context, hasAccount: hasAccount),
+          const QuietSectionLabel('Sync across devices'),
+          ..._buildAccountRows(context, user?.email, serverUrlAsync),
+          // Sync timing only matters once signed in.
+          if (hasAccount) ...[
+            const SizedBox(height: 40),
+            const QuietSectionLabel('When Syncter syncs'),
+            ..._buildSyncRows(context, hasAccount: hasAccount),
+          ],
+          const SizedBox(height: 40),
+          const QuietSectionLabel('Advanced'),
+          _SettingsRow(
+            title: 'Default backup compression',
+            subtitle: '${backupCompressionLabel(compression)} for new backups.',
+            onTap: () => _showGlobalCompressionDialog(context, ref),
+          ),
+          ..._buildBrowseCacheRows(context, defaultsAsync),
           const SizedBox(height: 40),
           const QuietSectionLabel('About & help'),
           _SettingsRow(
@@ -352,8 +340,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     if (email == null) {
       return [
         _SettingsRow(
-          title: 'Sign in or create an account',
-          subtitle: 'Sync your settings and backup locations across devices.',
+          title: 'Sign in to sync',
+          subtitle:
+              'Optional. Keeps settings and backup locations the same on '
+              'all your devices. Separate from your Syncter password.',
           onTap: () {
             // Signing in is a full-screen flow; keep it above the tab bar.
             Navigator.of(context, rootNavigator: true).push(

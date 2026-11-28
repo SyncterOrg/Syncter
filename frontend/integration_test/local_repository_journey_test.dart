@@ -28,15 +28,16 @@ void main() {
     await tester.pump();
     await ensureIntegrationVault(tester);
 
-    // A rerun on the same device finds verify-repo already set up.
+    // A rerun on the same device finds verify-repo already set up and opens
+    // on the Backup tab (no versions yet).
     final firstRun = find.text('Set up your first backup.');
     await _waitFor(
       tester,
       find.byWidgetPredicate(
         (w) =>
             w is Text &&
-            (w.data == 'No files yet' || w.data == 'Set up your first backup.'),
-        description: 'Files or first-run setup',
+            (w.data == 'Add location' || w.data == 'Set up your first backup.'),
+        description: 'Backup tab or first-run setup',
       ),
     );
     if (firstRun.evaluate().isNotEmpty) {
@@ -52,20 +53,30 @@ void main() {
 
       await tester.tap(find.text('Create'));
       await tester.pump();
+
+      // Steps 2 and 3 (what, how often) follow; this journey skips them.
+      await _waitFor(
+        tester,
+        find.text('What should we back up?'),
+        timeout: const Duration(minutes: 3),
+      );
+      expect(find.textContaining('Step 2 of 3'), findsOneWidget);
+      await tester.tap(find.text('Skip for now'));
+      await tester.pumpAndSettle();
+      await _waitFor(tester, find.text('Add location'));
     }
 
-    // Wait for the new repository to load in Files.
-    await _waitFor(
-      tester,
-      find.text('No files yet'),
-      timeout: const Duration(minutes: 3),
-    );
+    // Before the first backup, Files points back to the Backup tab.
+    await _openTab(tester, 'Files');
+    await _waitFor(tester, find.text('No files yet'));
+    expect(find.text('Go to Backup'), findsOneWidget);
 
     await _openTab(tester, 'Settings');
     expect(find.text('Appearance').hitTestable(), findsOneWidget);
 
     await _openTab(tester, 'Backup');
-    final repositoryRow = find.text('verify-repo');
+    // The status card also names the location; the list row is the last one.
+    final repositoryRow = find.text('verify-repo').last;
     await tester.scrollUntilVisible(
       repositoryRow,
       200,

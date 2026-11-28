@@ -323,7 +323,7 @@ class _CloudRecoveryFlowScreenState
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Text(
-          'Choose a new account password. Your backups will be rewrapped '
+          'Choose a new Syncter password. Your backups will be rewrapped '
           'with it.',
           style: TextStyle(height: 1.45),
         ),
@@ -331,7 +331,7 @@ class _CloudRecoveryFlowScreenState
         TextField(
           controller: _password,
           obscureText: true,
-          decoration: const InputDecoration(labelText: 'New account password'),
+          decoration: const InputDecoration(labelText: 'New Syncter password'),
         ),
         const SizedBox(height: 12),
         TextField(

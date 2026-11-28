@@ -8,6 +8,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/ffi/repository.dart';
 import '../../../core/platform/folder_access.dart';
+import '../../sync/data/sync_policy_service.dart';
+import '../domain/backup_plan.dart';
 import '../../../core/ffi/selected_repository_session.dart';
 import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/platform/browser_upload_picker.dart';
@@ -134,7 +136,23 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     } catch (_) {
       // Compression defaults are optional; keep the current value on failure.
     }
+    await _prefillPlanFolders(repository);
     await _loadTagSuggestions(repository.password);
+  }
+
+  /// Starts from the location's saved plan so a one-time run needs no picking.
+  Future<void> _prefillPlanFolders(RepositoryConfig repository) async {
+    if (_usesBrowserUploadMode || _sources.isNotEmpty) return;
+    try {
+      final policy = await ref
+          .read(syncPolicyServiceProvider)
+          .getPolicy(repository.id);
+      if (mounted && _sources.isEmpty && hasBackupPlan(policy)) {
+        setState(() => _sources.addAll(policy.syncSources));
+      }
+    } catch (_) {
+      // The plan is a convenience; an empty list still works.
+    }
   }
 
   Future<void> _changeRepository() async {
@@ -702,7 +720,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
 
   Widget _buildTargetRow(bool isLoading, RepositoryConfig? repository) {
     return QuietRow(
-      title: 'Backup target',
+      title: 'Backing up to',
       subtitle: repository == null ? 'Choose a backup first' : repository.name,
       trailing: QuietLink(
         label: repository == null ? 'Choose' : 'Change',
@@ -939,7 +957,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
         _PatternEditor(
           controller: _includePatternController,
           label: 'Include patterns',
-          hintText: '/home/user/projects/** or !**/*.tmp',
+          hintText: 'Projects/** or !**/*.tmp',
           values: _includePatterns,
           enabled: !isLoading,
           validator: (value) => _validatePendingAddField(
@@ -959,7 +977,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
         _PatternEditor(
           controller: _excludePatternController,
           label: 'Exclude patterns',
-          hintText: '**/*.log or /home/user/cache/**',
+          hintText: '**/*.log or **/cache/**',
           values: _excludePatterns,
           enabled: !isLoading,
           validator: (value) => _validatePendingAddField(
@@ -1013,7 +1031,11 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
           ),
         ),
         if (_showAdvanced) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: 16),
+          _buildTagsSection(isLoading),
+          const SizedBox(height: 32),
+          _buildFiltersSection(isLoading),
+          const SizedBox(height: 24),
           _QuietGroup(
             children: [
               _QuietSwitchRow(
@@ -1128,45 +1150,52 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
               label: 'Sources',
               value: _sourceCountLabel(_selectedSourceCount),
             ),
-            _QuietSummaryRow(
-              label: 'Destination',
-              value: repository == null
-                  ? 'No destination selected'
-                  : _repositoryLocationLabel(repository),
-            ),
             if (tagSummary.isNotEmpty)
               _QuietSummaryRow(label: 'Tags', value: tagSummary),
           ],
         ),
-        const SizedBox(height: 24),
-        QuietFieldLabel('Backup password'),
-        const SizedBox(height: 8),
-        TextFormField(
-          controller: _passwordController,
-          obscureText: _obscurePassword,
-          enabled: !isLoading,
-          validator: (value) =>
-              _validateRequiredValue(value, 'Backup password'),
-          onChanged: (value) {
-            if (_availableTags.isEmpty && value.trim().isNotEmpty) {
-              _loadTagSuggestions(value);
-            }
-          },
-          decoration: InputDecoration(
-            suffixIcon: IconButton(
-              tooltip: _obscurePassword ? 'Show password' : 'Hide password',
-              icon: QuietGlyph('eye', size: 18, color: context.quietMuted),
-              onPressed: () =>
-                  setState(() => _obscurePassword = !_obscurePassword),
+        // The vault already holds this location's password; only ask when it
+        // is missing.
+        if (repository == null || repository.password.isEmpty) ...[
+          const SizedBox(height: 24),
+          QuietFieldLabel('Backup password'),
+          const SizedBox(height: 8),
+          TextFormField(
+            controller: _passwordController,
+            obscureText: _obscurePassword,
+            enabled: !isLoading,
+            validator: (value) =>
+                _validateRequiredValue(value, 'Backup password'),
+            onChanged: (value) {
+              if (_availableTags.isEmpty && value.trim().isNotEmpty) {
+                _loadTagSuggestions(value);
+              }
+            },
+            decoration: InputDecoration(
+              suffixIcon: IconButton(
+                tooltip: _obscurePassword ? 'Show password' : 'Hide password',
+                icon: QuietGlyph('eye', size: 18, color: context.quietMuted),
+                onPressed: () =>
+                    setState(() => _obscurePassword = !_obscurePassword),
+              ),
             ),
           ),
-        ),
+        ],
         const SizedBox(height: 24),
         QuietPrimaryButton(
           label: 'Run backup',
           busy: _submitting,
-          onPressed: isLoading ? null : _submit,
+          onPressed: isLoading || _selectedSourceCount == 0 ? null : _submit,
         ),
+        if (_selectedSourceCount == 0) ...[
+          const SizedBox(height: 10),
+          Text(
+            _usesBrowserUploadMode
+                ? 'Add at least one file to back up.'
+                : 'Add at least one folder to back up.',
+            style: context.quietHint,
+          ),
+        ],
       ],
     );
   }
@@ -1212,7 +1241,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
               title: 'Back up',
               subtitle: repository == null
                   ? 'Choose a backup first'
-                  : '${repository.name} · ${_repositoryLocationLabel(repository)}',
+                  : 'One-time backup to ${repository.name}',
               onBack: () => Navigator.of(context).maybePop(),
               actions: [
                 if (jobs.isNotEmpty)
@@ -1265,11 +1294,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
             ],
             const SizedBox(height: 32),
             _buildSourcesSection(isLoading),
-            const SizedBox(height: 32),
-            _buildTagsSection(isLoading),
-            const SizedBox(height: 32),
-            _buildFiltersSection(isLoading),
             const SizedBox(height: 24),
+            // Tags, patterns and restic switches are for people who ask for
+            // them; most backups only need folders.
             _buildAdvancedSection(isLoading),
             const SizedBox(height: 32),
             _buildReviewSection(isLoading, repository),

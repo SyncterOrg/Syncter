@@ -130,7 +130,7 @@ void main() {
         expect(find.textContaining('only way back'), findsOneWidget);
         expect(
           find.text(
-            'This is the only way back if you forget your account password. '
+            'This is the only way back if you forget your Syncter password. '
             "Syncter can't reset it.",
           ),
           findsOneWidget,

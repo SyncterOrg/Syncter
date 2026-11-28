@@ -68,10 +68,16 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.text('Backup defaults'), findsOneWidget);
     expect(find.text('Backup & storage'), findsNothing);
-    expect(find.text('Default backup compression'), findsOneWidget);
-    expect(find.text('When Syncter syncs'), findsOneWidget);
+    expect(find.text('Sign in to sync'), findsOneWidget);
+    // Sync timing is hidden until signed in.
+    expect(find.text('When Syncter syncs'), findsNothing);
+    // Compression is an advanced setting, below the everyday ones.
+    expect(find.text('Advanced'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Default backup compression')).dy,
+      greaterThan(tester.getTopLeft(find.text('Appearance')).dy),
+    );
     expect(tester.takeException(), isNull);
   });
 }

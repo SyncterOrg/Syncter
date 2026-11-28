@@ -118,7 +118,7 @@ class _VaultUnlockScreenState extends ConsumerState<VaultUnlockScreen> {
           Text(
             _recoveryMode
                 ? 'Enter the recovery code you saved.'
-                : 'Enter your account password.',
+                : 'Enter your Syncter password.',
             style: context.quietBodySm.copyWith(fontSize: 14),
           ),
           const SizedBox(height: 36),

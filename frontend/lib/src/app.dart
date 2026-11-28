@@ -33,7 +33,9 @@ import 'features/folder_sync/data/folder_sync_metadata_sync_service.dart';
 import 'features/sharing/data/sharing_service.dart';
 import 'features/connections/application/connect_controller.dart';
 import 'features/connections/presentation/connect_screen.dart';
+import 'features/backup/presentation/backup_plan_screen.dart';
 import 'features/dashboard/application/repository_browser_controller.dart';
+import 'features/dashboard/data/repository_metadata_cache_service.dart';
 import 'features/dashboard/data/repository_config_service.dart';
 import 'features/dashboard/domain/repository_config.dart';
 import 'features/settings/data/backup_defaults_service.dart';
@@ -603,6 +605,10 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
   static const _startupTimeout = Duration(seconds: 20);
 
   bool? _hasRepos;
+  // First-run setup: once the first location exists, steps 2 and 3 (what to
+  // back up, how often) follow before the main tabs.
+  bool _sawNoRepos = false;
+  bool _offerBackupPlan = false;
   bool _starting = true;
   bool _startupInFlight = false;
   Object? _startupError;
@@ -633,7 +639,7 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
       if (repositories == null) return;
       final hasRepos = repositories.isNotEmpty;
       if (_hasRepos != hasRepos && mounted) {
-        setState(() => _hasRepos = hasRepos);
+        setState(() => _setHasRepos(hasRepos));
       }
     });
     _authSubscription = ref.listenManual(authControllerProvider, (
@@ -947,11 +953,43 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
     final hasRepos = await ref
         .read(repositoryConfigServiceProvider)
         .hasRepositories();
+    if (hasRepos) await _chooseLandingTab();
     if (mounted) {
-      setState(() {
-        _hasRepos = hasRepos;
-      });
+      setState(() => _setHasRepos(hasRepos));
     }
+  }
+
+  void _setHasRepos(bool hasRepos) {
+    if (!hasRepos) _sawNoRepos = true;
+    if (hasRepos && _sawNoRepos) {
+      _sawNoRepos = false;
+      _offerBackupPlan = !kIsWeb;
+    }
+    _hasRepos = hasRepos;
+  }
+
+  /// Opens on Backup until the selected location has a version, then Files.
+  /// Uses the cached snapshot list so startup never waits on storage.
+  Future<void> _chooseLandingTab() async {
+    try {
+      final selected = await ref
+          .read(repositoryConfigServiceProvider)
+          .getSelectedRepository();
+      final cached = selected == null
+          ? null
+          : await ref
+                .read(repositoryMetadataStoreProvider)
+                .getRepositorySnapshotData(selected.id);
+      final hasVersions = (cached?.stats.totalSnapshots ?? 0) > 0;
+      ref.read(threeTabIndexProvider).value = hasVersions ? 0 : 1;
+    } on Object catch (error) {
+      debugPrint('[AppRoot] landing tab check skipped: $error');
+    }
+  }
+
+  void _finishBackupPlan() {
+    ref.read(threeTabIndexProvider).value = 1;
+    setState(() => _offerBackupPlan = false);
   }
 
   @override
@@ -999,7 +1037,33 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
       return WelcomeScreen(onCompleted: _retryStartup);
     }
 
+    if (_offerBackupPlan) {
+      return _FirstBackupPlan(onDone: _finishBackupPlan);
+    }
+
     return const ThreeTabShell();
+  }
+}
+
+/// Steps 2 and 3 of first-run setup for the location just created.
+class _FirstBackupPlan extends ConsumerWidget {
+  const _FirstBackupPlan({required this.onDone});
+
+  final VoidCallback onDone;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final repository = ref.watch(selectedRepositoryProvider).asData?.value;
+    if (repository == null) return const _StartupLoadingView();
+    return Navigator(
+      onGenerateRoute: (_) => MaterialPageRoute<void>(
+        builder: (_) => BackupPlanScreen(
+          repository: repository,
+          firstRun: true,
+          onDone: onDone,
+        ),
+      ),
+    );
   }
 }
 
