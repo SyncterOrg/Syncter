@@ -1,0 +1,53 @@
+# api.syncter.com on the Pangolin/Traefik host.
+#
+# CI copies this file to /opt/syncter-api on the host and loads the image it
+# built (see deploy/api/deploy.sh). /opt/syncter-api/.env holds the server
+# secrets (JWT_SECRET, DATA_ENCRYPTION_KEY, managed OAuth credentials) and is
+# never committed. Traefik reaches the container by name on the `pangolin`
+# network; no host port is published.
+
+name: syncter-api
+
+services:
+  api:
+    image: syncter-api:${SYNCTER_API_TAG:?SYNCTER_API_TAG is required}
+    container_name: syncter-api
+    restart: unless-stopped
+    init: true
+    env_file:
+      - .env
+    environment:
+      # Deployment invariants; these override anything in .env.
+      PORT: "8080"
+      DB_PATH: /data/sync.db
+      HOME: /data
+      TMPDIR: /tmp
+    # Owner of /var/lib/syncter on the host (the former systemd user).
+    user: "${SYNCTER_UID:-999}:${SYNCTER_GID:-987}"
+    volumes:
+      - /var/lib/syncter:/data
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    networks:
+      - pangolin
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/syncter-server", "healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+networks:
+  pangolin:
+    external: true

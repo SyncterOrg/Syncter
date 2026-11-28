@@ -72,23 +72,54 @@ This allows the browser client to operate against machine-local repositories on 
 
 ## Production deployment (api.syncter.com)
 
-The current production deploy runs behind the Pangolin/Traefik reverse proxy on
-`192.0.2.1`:
+The API runs as a Docker Compose service on the Pangolin/Traefik host
+`ubuntu@192.0.2.12` (public `192.0.2.1`, arm64):
 
-- **Host port:** `1916` (systemd unit `syncter-server`, user `syncter`)
-- **Binary:** `/usr/local/bin/syncter-server` (glibc-linked; built from
-  `go/cmd/server/Dockerfile.e2e` with a Debian-based `golang:1.26` build image —
-  the Alpine base produces a musl binary that fails with `status=203/EXEC` on the
-  Ubuntu host)
-- **Env file:** `/etc/syncter/env` (root-only, `0600`); keys: `PORT`, `JWT_SECRET`,
-  `DATA_ENCRYPTION_KEY`, plus the `GOOGLE_*` / `ONEDRIVE_*` / `DROPBOX_*` managed
-  OAuth credentials. The server refuses to start without `JWT_SECRET`; for local
-  development only, `SYNCTER_INSECURE_DEV_DEFAULTS=1` enables a built-in default.
-- **Working dir:** `/var/lib/syncter` (holds `sync.db`)
-- **Reverse proxy:** router blocks `syncter-redirect` (port 80 → 443) and
-  `syncter-router` (port 443, letsencrypt) added to
-  `~/pangolin/config/traefik/dynamic_config.yml`, with service
-  `syncter-service → http://172.25.0.1:1916`
+- **Image:** `deploy/api/Dockerfile`, multi-stage. The build stage cross-compiles
+  the CGO binary for arm64 on the amd64 CI runner (no QEMU); the runtime stage is
+  `gcr.io/distroless/base-debian12` with only `/usr/local/bin/syncter-server`.
+  The embedded Flutter web client is built into `go/cmd/server/embedded_web`
+  before the image build.
+- **Compose:** `deploy/api/docker-compose.yml`, copied to `/opt/syncter-api` on
+  the host. Container `syncter-api` joins the external `pangolin` network; no
+  host port is published.
+- **Secrets:** `/opt/syncter-api/.env` (owner `ubuntu`, `0600`, never in git);
+  keys: `JWT_SECRET`, `DATA_ENCRYPTION_KEY`, plus the `GOOGLE_*` / `ONEDRIVE_*` /
+  `DROPBOX_*` managed OAuth credentials. The server refuses to start without
+  `JWT_SECRET`; for local development only, `SYNCTER_INSECURE_DEV_DEFAULTS=1`
+  enables a built-in default.
+- **Data:** `/var/lib/syncter` (holds `sync.db`) is bind-mounted at `/data`; the
+  container runs as the host's `syncter` user (`999:987`).
+- **Health:** `syncter-server healthcheck` probes `/api/v1/health` (distroless
+  has no wget/curl). `docker compose up --wait` fails the deploy if it never
+  turns healthy.
+- **Reverse proxy:** `~/pangolin/config/traefik/dynamic_config.yml` routers
+  `syncter-redirect` (80 → 443) and `syncter-router` (443, Let's Encrypt
+  HTTP-01), service `syncter-service → http://syncter-api:8080`.
+- **DNS:** `deploy/api/dns.sh` upserts the `api.syncter.com` A record with the
+  Cloudflare `cf` CLI. It stays DNS-only so the HTTP-01 challenge reaches
+  Traefik.
+
+### Auto-deploy
+
+Every green push to `main` runs the last steps of `.github/workflows/self-hosted.yml`
+on the self-hosted runner: build the embedded web client, `docker buildx build
+--platform linux/arm64`, then `deploy/api/deploy.sh <sha>`, which streams the
+image over SSH (`docker save | docker load`), copies the compose file, and runs
+`docker compose up -d --wait`. The host keeps the running image and one previous
+tag.
+
+Roll back by hand on the host:
+
+```bash
+cd /opt/syncter-api
+docker images syncter-api            # pick the previous tag
+SYNCTER_API_TAG=<tag> docker compose up -d --wait
+```
+
+The former systemd unit `syncter-server` (port 1916) is disabled but left
+installed; `sync.db.pre-docker-*` in `/var/lib/syncter` is the database copy
+taken at the cut-over.
 
 ### Production OAuth callback URLs
 
@@ -117,16 +148,10 @@ in production:
    embedded variant), so no `SYNC_SERVER_URL` dart-define is needed. Passing
    `--dart-define=SYNC_SERVER_URL=https://api.syncter.com` is also fine.
 2. **Local CanvasKit** — Flutter's default CDN canvaskit (`gstatic.com`) is
-   blocked/slow in some environments and the app hangs on a spinner. Build with
-   `--dart-define=FLUTTER_WEB_CANVASKIT_URL=https://api.syncter.com/canvaskit/`
-   AND patch the generated `flutter_bootstrap.js` to pass it via the loader
-   config, because the engine reads it from `load({config: {canvasKitBaseUrl}})`:
-   ```js
-   _flutter.loader.load({
-     config: { canvasKitBaseUrl: "https://api.syncter.com/canvaskit/" },
-     serviceWorkerSettings: { ... }
-   });
-   ```
+   blocked/slow in some environments and the app hangs on a spinner. The
+   committed template `frontend/web/flutter_bootstrap.js` passes
+   `canvasKitBaseUrl: "canvaskit/"` to the loader, so every web build loads
+   CanvasKit from its own origin; no manual patch is needed.
 3. **Official drift worker** — `frontend/web/drift_worker.dart.js` must be the
    prebuilt `drift_worker.js` from the matching drift release
    (`github.com/simolus3/drift/releases/download/drift-2.31.0/drift_worker.js`).

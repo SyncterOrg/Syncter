@@ -141,6 +141,11 @@ type RateLimiter struct {
 // ============================================================================
 
 func main() {
+	// Distroless images have no wget/curl; Docker probes health through the binary.
+	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
+		os.Exit(runHealthcheck())
+	}
+
 	// Initialize database
 	dbPath := strings.TrimSpace(os.Getenv("DB_PATH"))
 	if dbPath == "" {
@@ -343,4 +348,23 @@ func (s *SyncServer) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 
 		next(w, r.WithContext(ctx))
 	}
+}
+
+// runHealthcheck asks the local server for its health endpoint and returns the
+// process exit code: 0 when healthy, 1 otherwise.
+func runHealthcheck() int {
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8080"
+	}
+	client := &http.Client{Timeout: 3 * time.Second}
+	resp, err := client.Get("http://127.0.0.1:" + port + "/api/v1/health")
+	if err != nil {
+		return 1
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return 1
+	}
+	return 0
 }

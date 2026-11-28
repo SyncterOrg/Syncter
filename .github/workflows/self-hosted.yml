@@ -10,7 +10,8 @@ on:
 
 concurrency:
   group: self-hosted-ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Never cancel a main run: it may be halfway through deploying the API.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
@@ -149,6 +150,25 @@ jobs:
           path: frontend/build/app/outputs/flutter-apk/*.apk
           if-no-files-found: error
           retention-days: 14
+
+      # Deploy api.syncter.com (ubuntu@192.0.2.12, arm64) after every green
+      # push to main. See docs/sync-server.md "Production deployment".
+      - name: Build embedded web client
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: ./build_variants.sh web-embedded
+
+      - name: Build API image (linux/arm64)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          docker buildx build --platform linux/arm64 \
+            -f deploy/api/Dockerfile \
+            -t "syncter-api:${GITHUB_SHA::12}" --load .
+
+      - name: Deploy api.syncter.com
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          deploy/api/deploy.sh "${GITHUB_SHA::12}"
+          docker image rm "syncter-api:${GITHUB_SHA::12}" || true
 
       - name: Stop Android emulator
         if: always()

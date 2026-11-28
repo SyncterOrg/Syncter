@@ -1,0 +1,15 @@
+# The image only needs the Go module (with the embedded web build) and the
+# restic fork. Keeps any local .env, databases and the frontend tree out of the
+# build context.
+*
+!go/
+!go/**
+!restic-fork/
+!restic-fork/**
+go/*.so
+go/*.h
+go/*.dylib
+go/*.db
+go/coverage*
+go/tests/integration/testdata
+restic-fork/.git
