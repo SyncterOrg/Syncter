@@ -240,7 +240,7 @@ class _DesktopRail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 72,
+      width: 60,
       decoration: BoxDecoration(
         color: context.quietCanvas,
         border: Border(right: BorderSide(color: context.quietHair)),
@@ -257,10 +257,10 @@ class _DesktopRail extends StatelessWidget {
                 height: 18,
               ),
             ),
-            const SizedBox(height: 28),
+            const SizedBox(height: 20),
             for (var i = 0; i < 3; i++)
               Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
+                padding: const EdgeInsets.symmetric(vertical: 4),
                 child: Semantics(
                   button: true,
                   selected: selected == i,
@@ -269,20 +269,22 @@ class _DesktopRail extends StatelessWidget {
                     message: _labels[i],
                     excludeFromSemantics: true,
                     child: InkWell(
-                      borderRadius: BorderRadius.circular(22),
+                      borderRadius: BorderRadius.circular(10),
                       onTap: () => onSelected(i),
                       child: Container(
-                        width: 48,
-                        height: 44,
+                        width: 44,
+                        height: 36,
+                        // Without alignment the tight box stretches the SVG.
+                        alignment: Alignment.center,
                         decoration: BoxDecoration(
                           color: selected == i
                               ? context.quietInk.withValues(alpha: 0.08)
                               : Colors.transparent,
-                          borderRadius: BorderRadius.circular(22),
+                          borderRadius: BorderRadius.circular(10),
                         ),
                         child: QuietGlyph(
                           _icons[i],
-                          size: 20,
+                          size: 18,
                           color: selected == i
                               ? context.quietInk
                               : context.quietMuted,

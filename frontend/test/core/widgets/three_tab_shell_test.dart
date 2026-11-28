@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/widgets/app_destination.dart';
+import 'package:syncter/src/core/widgets/app_icons.dart';
 import 'package:syncter/src/core/widgets/three_tab_shell.dart';
 
 const _tabs = <Widget>[
@@ -10,8 +11,12 @@ const _tabs = <Widget>[
   Center(child: Text('settings-root')),
 ];
 
-Future<void> _pumpShell(WidgetTester tester, {int tab = 1}) async {
-  tester.view.physicalSize = const Size(400, 800);
+Future<void> _pumpShell(
+  WidgetTester tester, {
+  int tab = 1,
+  Size size = const Size(400, 800),
+}) async {
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
@@ -54,6 +59,16 @@ void main() {
     expect(threeTabIndexFor(AppDestination.restore), 1);
     expect(threeTabIndexFor(AppDestination.browse), 0);
     expect(threeTabIndexFor(AppDestination.settings), 2);
+  });
+
+  testWidgets('desktop rail icons keep their 18 px size', (tester) async {
+    await _pumpShell(tester, size: const Size(1280, 800));
+
+    final glyphs = find.byType(QuietGlyph);
+    expect(glyphs, findsNWidgets(3));
+    for (final glyph in glyphs.evaluate()) {
+      expect(tester.getSize(find.byWidget(glyph.widget)), const Size(18, 18));
+    }
   });
 
   testWidgets('re-tapping the active Backup tab pops its stack to root', (

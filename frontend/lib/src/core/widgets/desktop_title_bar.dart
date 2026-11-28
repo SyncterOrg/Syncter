@@ -109,7 +109,8 @@ class _MacTitleBarLayout extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        // Traffic-light buttons — hit areas provide their own padding.
+        // Native spacing: 12 px dots, 8 px gaps, first dot ~14 px from the edge.
+        const SizedBox(width: 10),
         _MacDot(
           label: 'Close window',
           color: _trafficLightRed,
@@ -201,7 +202,7 @@ class _MacDot extends StatelessWidget {
         message: label,
         excludeFromSemantics: true,
         child: SizedBox(
-          width: 44,
+          width: 20,
           height: kDesktopTitleBarHeight,
           child: InkWell(
             onTap: onPressed,
