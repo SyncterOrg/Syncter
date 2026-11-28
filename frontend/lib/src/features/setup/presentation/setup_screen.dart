@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../../core/ffi/repository.dart';
 import '../../../core/ffi/selected_repository_session.dart';
+import '../../../core/platform/folder_access.dart';
 import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/vault/vault_providers.dart';
@@ -825,6 +826,7 @@ class _ManualFormState extends State<_ManualForm> {
     );
     if (dir != null && mounted) {
       setState(() => _pathCtrl.text = dir);
+      unawaited(widget.ref.read(folderAccessServiceProvider).remember(dir));
     }
   }
 

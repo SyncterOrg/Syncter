@@ -8,6 +8,7 @@ import 'package:window_manager/window_manager.dart';
 
 import 'core/notifications/local_notification_service.dart';
 import 'core/platform/browser_url.dart';
+import 'core/platform/folder_access.dart';
 import 'core/platform_detection.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/appearance_settings.dart';
@@ -27,6 +28,7 @@ import 'features/backup/presentation/backup_screen.dart';
 import 'features/dashboard/presentation/activity_screen.dart';
 import 'features/restore/presentation/restore_screen.dart';
 import 'features/folder_sync/application/folder_sync_scheduler.dart';
+import 'features/sync/application/sync_job_queue.dart';
 import 'features/folder_sync/data/folder_sync_metadata_sync_service.dart';
 import 'features/sharing/data/sharing_service.dart';
 import 'features/connections/application/connect_controller.dart';
@@ -696,6 +698,7 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
         return;
       }
       ref.read(folderSyncSchedulerProvider).start();
+      ref.read(syncJobQueueProvider).startPeriodicEvaluation();
       unawaited(ref.read(folderSyncSchedulerProvider).runDue());
       unawaited(_runSyncOnResumeIfNeeded());
     }
@@ -748,6 +751,12 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
 
   Future<void> _runStartup() async {
     ref.read(backupQueueControllerProvider.notifier);
+    try {
+      // Reopen sandboxed folders before anything reads backup sources.
+      await ref.read(folderAccessServiceProvider).restoreAll();
+    } on Object catch (error) {
+      debugPrint('[AppRoot] folder access restore skipped: $error');
+    }
     if (kIsWeb && Uri.base.queryParameters.containsKey('token')) {
       try {
         await ref

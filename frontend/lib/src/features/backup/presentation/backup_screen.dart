@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
@@ -5,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/ffi/repository.dart';
+import '../../../core/platform/folder_access.dart';
 import '../../../core/ffi/selected_repository_session.dart';
 import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/platform/browser_upload_picker.dart';
@@ -282,6 +285,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     if (dir != null && mounted) {
       setState(() => _showSourceRequirement = false);
       _addUniqueValue(_sources, dir);
+      unawaited(ref.read(folderAccessServiceProvider).remember(dir));
     }
   }
 

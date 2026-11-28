@@ -6,7 +6,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/database/app_database.dart' as db;
+import '../../../core/ffi/repository.dart';
+import '../../backup/application/backup_queue_controller.dart';
 import '../../dashboard/data/repository_config_service.dart';
+import '../../dashboard/domain/repository_config.dart';
 import '../data/sync_engine.dart';
 import '../data/sync_policy_service.dart';
 import '../domain/sync_types.dart';
@@ -20,12 +23,40 @@ Duration syncJobRetryDelay(int retryCount) {
   return Duration(minutes: minutes > 30 ? 30 : minutes);
 }
 
+/// How often a scheduled policy runs. Only the cron macros the app writes are
+/// understood; any other expression keeps the old 15-minute floor.
+Duration scheduleInterval(String? cronExpression) =>
+    switch (cronExpression?.trim()) {
+      '@hourly' => const Duration(hours: 1),
+      '@daily' => const Duration(days: 1),
+      '@weekly' => const Duration(days: 7),
+      _ => const Duration(minutes: 15),
+    };
+
+/// Runs one backup of [policy]'s folders into [repository].
+typedef ScheduledBackupRunner =
+    Future<void> Function(RepositoryConfig repository, SyncPolicy policy);
+
 final syncJobQueueProvider = Provider<_SyncJobQueue>((ref) {
   final queue = _SyncJobQueue(
     database: ref.watch(db.appDatabaseProvider),
     syncPolicyService: ref.watch(syncPolicyServiceProvider),
     syncEngine: ref.watch(syncEngineProvider),
     repositoryConfigService: ref.watch(repositoryConfigServiceProvider),
+    // Scheduled backups go through the same queue as "Back up now", so they
+    // show progress and notifications.
+    runBackup: (repository, policy) async {
+      await ref
+          .read(backupQueueControllerProvider.notifier)
+          .enqueue(
+            BackupRequest(
+              sources: policy.syncSources,
+              password: repository.password,
+              skipIfUnchanged: true,
+            ),
+            repository: repository,
+          );
+    },
   );
   ref.onDispose(queue.dispose);
   return queue;
@@ -36,6 +67,7 @@ class _SyncJobQueue {
   final SyncPolicyService _syncPolicyService;
   final SyncEngine _syncEngine;
   final RepositoryConfigService _repositoryConfigService;
+  final ScheduledBackupRunner? _runBackup;
 
   Timer? _evaluationTimer;
   bool _disposed = false;
@@ -49,10 +81,12 @@ class _SyncJobQueue {
     required SyncPolicyService syncPolicyService,
     required SyncEngine syncEngine,
     required RepositoryConfigService repositoryConfigService,
+    ScheduledBackupRunner? runBackup,
   }) : _database = database,
        _syncPolicyService = syncPolicyService,
        _syncEngine = syncEngine,
-       _repositoryConfigService = repositoryConfigService;
+       _repositoryConfigService = repositoryConfigService,
+       _runBackup = runBackup;
 
   void startPeriodicEvaluation() {
     _evaluationTimer?.cancel();
@@ -100,13 +134,20 @@ class _SyncJobQueue {
             policy.trigger != SyncTrigger.onAppOpen) {
           continue;
         }
+        // shortcut: only backup schedules run on their own. One-way and
+        // two-way schedules never ran before and stay manual until that path
+        // is reviewed.
+        if (policy.mode != SyncMode.backup || policy.syncSources.isEmpty) {
+          continue;
+        }
         if (_syncPolicyService.shouldSkipForBattery(policy)) continue;
         if (_syncPolicyService.shouldSkipForNetwork(policy)) continue;
         if (await _isJobActiveForRepository(entry.$1)) continue;
         if (policy.trigger == SyncTrigger.scheduled) {
           final lastJob = await _getLastJob(entry.$1);
           if (lastJob != null &&
-              DateTime.now().difference(lastJob.createdAt).inMinutes < 15) {
+              DateTime.now().difference(lastJob.createdAt) <
+                  scheduleInterval(policy.cronExpression)) {
             continue;
           }
         }
@@ -183,6 +224,14 @@ class _SyncJobQueue {
       SyncResult result;
       switch (job.syncMode) {
         case SyncMode.backup:
+          final runBackup = _runBackup;
+          if (repo == null || runBackup == null) {
+            throw StateError('This backup location is no longer available.');
+          }
+          if (policy.syncSources.isEmpty) {
+            throw StateError('Choose folders to back up first.');
+          }
+          await runBackup(repo, policy);
           result = const SyncResult(mode: SyncMode.backup, success: true);
           break;
         case SyncMode.oneWay:

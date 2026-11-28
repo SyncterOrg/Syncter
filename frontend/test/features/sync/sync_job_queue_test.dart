@@ -5,10 +5,13 @@ import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/database/app_database.dart';
+import 'package:syncter/src/core/ffi/repository.dart';
+import 'package:syncter/src/features/backup/application/backup_queue_controller.dart';
 import 'package:syncter/src/features/dashboard/data/repository_config_service.dart';
 import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
 import 'package:syncter/src/features/sync/application/sync_job_queue.dart';
 import 'package:syncter/src/features/sync/data/sync_engine.dart';
+import 'package:syncter/src/features/sync/data/sync_policy_service.dart';
 import 'package:syncter/src/features/sync/domain/sync_types.dart';
 
 class _BlockingSyncEngine implements SyncEngine {
@@ -39,6 +42,32 @@ class _NoRepositories implements RepositoryConfigService {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _OneRepository implements RepositoryConfigService {
+  @override
+  Future<List<RepositoryConfig>> getRepositories() async => const [
+    RepositoryConfig(id: 'repo-1', name: 'Home', path: '/r', password: 'pw'),
+  ];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _RecordingBackupQueue extends BackupQueueController {
+  final requests = <BackupRequest>[];
+
+  @override
+  BackupQueueState build() => const BackupQueueState();
+
+  @override
+  Future<String> enqueue(
+    BackupRequest request, {
+    required RepositoryConfig repository,
+  }) async {
+    requests.add(request);
+    return 'job-${requests.length}';
+  }
 }
 
 Future<void> _until(bool Function() condition) async {
@@ -150,5 +179,63 @@ void main() {
     );
     await queue.evaluateAllPolicies();
     expect(engine.runs, 2, reason: 'retried once the backoff elapsed');
+  });
+
+  test('schedule intervals follow the cron macros the app writes', () {
+    expect(scheduleInterval('@hourly'), const Duration(hours: 1));
+    expect(scheduleInterval('@daily'), const Duration(days: 1));
+    expect(scheduleInterval('@weekly'), const Duration(days: 7));
+    expect(scheduleInterval(null), const Duration(minutes: 15));
+    expect(scheduleInterval('0 3 * * *'), const Duration(minutes: 15));
+  });
+
+  test('a daily backup schedule backs up its folders once a day', () async {
+    final backups = _RecordingBackupQueue();
+    final scheduled = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(database),
+        syncEngineProvider.overrideWithValue(engine),
+        repositoryConfigServiceProvider.overrideWithValue(_OneRepository()),
+        backupQueueControllerProvider.overrideWith(() => backups),
+      ],
+    );
+    addTearDown(scheduled.dispose);
+    await scheduled
+        .read(syncPolicyServiceProvider)
+        .savePolicy(
+          'repo-1',
+          const SyncPolicy(
+            trigger: SyncTrigger.scheduled,
+            cronExpression: '@daily',
+            syncSources: ['/Users/me/Documents'],
+          ),
+        );
+    final queue = scheduled.read(syncJobQueueProvider);
+
+    await queue.evaluateAllPolicies();
+    expect(backups.requests, hasLength(1));
+    expect(backups.requests.single.sources, ['/Users/me/Documents']);
+    expect(backups.requests.single.password, 'pw');
+    expect(await statuses(), ['done']);
+
+    // The next tick inside the same day does not back up again.
+    await queue.evaluateAllPolicies();
+    expect(backups.requests, hasLength(1));
+  });
+
+  test('one-way sync schedules stay manual', () async {
+    await container
+        .read(syncPolicyServiceProvider)
+        .savePolicy(
+          'repo-1',
+          const SyncPolicy(
+            mode: SyncMode.oneWay,
+            trigger: SyncTrigger.scheduled,
+            syncSources: ['/a'],
+          ),
+        );
+    await container.read(syncJobQueueProvider).evaluateAllPolicies();
+    expect(await statuses(), isEmpty);
+    expect(engine.runs, 0);
   });
 }
