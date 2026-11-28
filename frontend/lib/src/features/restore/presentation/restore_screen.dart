@@ -188,6 +188,8 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
     if (usable.isEmpty) {
       await showModalBottomSheet<void>(
         context: context,
+        // Above the floating tab bar, not inside the tab navigator.
+        useRootNavigator: true,
         useSafeArea: true,
         showDragHandle: true,
         builder: (sheetContext) => Padding(
@@ -209,6 +211,8 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
 
     final chosen = await showModalBottomSheet<RepositoryConfig>(
       context: context,
+      // Above the floating tab bar, not inside the tab navigator.
+      useRootNavigator: true,
       useSafeArea: true,
       showDragHandle: true,
       builder: (sheetContext) => _RepositoryPickerSheet(
@@ -642,6 +646,8 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
     final createdAt = DateTime.now();
     return showModalBottomSheet<_RestoreConfirmation>(
       context: context,
+      // Above the floating tab bar, not inside the tab navigator.
+      useRootNavigator: true,
       isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,
@@ -784,6 +790,8 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
     if (snapshots.isEmpty) return;
     final selectedId = await showModalBottomSheet<String>(
       context: context,
+      // Above the floating tab bar, not inside the tab navigator.
+      useRootNavigator: true,
       isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,

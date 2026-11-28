@@ -33,4 +33,31 @@ void main() {
     expect(hasBackupPlan(const SyncPolicy()), isFalse);
     expect(backupPlanSummary(const SyncPolicy()), isNull);
   });
+
+  group('sourceOverlapProblem', () {
+    String? check(String source, String backup, {String type = 'local'}) =>
+        sourceOverlapProblem(source, backupPath: backup, backupType: type);
+
+    test('refuses the backup folder itself', () {
+      expect(check('/data/Backups', '/data/Backups'), isNotNull);
+      expect(check('/data/Backups/', '/data/Backups'), isNotNull);
+    });
+
+    test('refuses a folder that contains the backup', () {
+      expect(check('/data', '/data/Backups'), contains('holds the backup'));
+    });
+
+    test('refuses a folder inside the backup', () {
+      expect(check('/data/Backups/keys', '/data/Backups'), contains('inside'));
+    });
+
+    test('allows unrelated and sibling folders', () {
+      expect(check('/data/Photos', '/data/Backups'), isNull);
+      expect(check('/data/Backups-old', '/data/Backups'), isNull);
+    });
+
+    test('ignores cloud backups', () {
+      expect(check('/data', 'bucket/data', type: 's3'), isNull);
+    });
+  });
 }

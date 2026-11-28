@@ -155,19 +155,23 @@ class _VaultCreateScreenState extends ConsumerState<VaultCreateScreen> {
                 const SizedBox(height: 24),
                 QuietPrimaryButton(
                   key: VaultKeys.createSubmit,
-                  label: 'Create account',
+                  // A local password, not an account: "account" means
+                  // Sign in to sync elsewhere in the app.
+                  label: 'Create password',
                   busy: _submitting,
                   onPressed: _submit,
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 20),
-          Text(
-            "No recovery code? You can still use your password. We can't "
-            'reset it.',
-            style: context.quietHint,
-          ),
+          if (!_withRecovery) ...[
+            const SizedBox(height: 20),
+            Text(
+              "No recovery code? You can still use your password. We can't "
+              'reset it.',
+              style: context.quietHint,
+            ),
+          ],
           const SizedBox(height: 8),
           QuietLink(
             label: 'Use a passkey instead',

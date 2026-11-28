@@ -1,3 +1,5 @@
+import 'package:path/path.dart' as p;
+
 import '../../sync/domain/sync_types.dart';
 
 /// How often a location's backup runs on its own.
@@ -54,4 +56,28 @@ SyncPolicy withBackupPlan(
     chargingOnly: policy.chargingOnly,
     deleteAtDest: policy.deleteAtDest,
   );
+}
+
+/// Why [source] can't be backed up into a local backup kept at
+/// [backupPath], or null when the two don't overlap.
+///
+/// A source that contains the backup would copy the backup into itself on
+/// every run (and any recovery made into that folder); a source inside the
+/// backup is the backup's own data. Only local backups can overlap.
+String? sourceOverlapProblem(
+  String source, {
+  required String backupPath,
+  required String backupType,
+}) {
+  if (backupType != 'local' || backupPath.trim().isEmpty) return null;
+  final a = p.normalize(source.trim());
+  final b = p.normalize(backupPath.trim());
+  if (p.equals(a, b) || p.isWithin(a, b)) {
+    return 'This folder holds the backup itself. Choose a folder that '
+        "doesn't contain it.";
+  }
+  if (p.isWithin(b, a)) {
+    return 'This folder is inside the backup. Choose a folder outside it.';
+  }
+  return null;
 }

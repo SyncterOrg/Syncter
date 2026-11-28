@@ -51,10 +51,13 @@ Color _previewTint(BuildContext context, Color dark) =>
     : Color.alphaBlend(dark.withValues(alpha: 0.08), context.quietCanvas);
 
 /// Formats [time] as a medium date and short time, e.g. "Thu, Nov 20, 9:14 AM".
+///
+/// Snapshot times arrive in UTC; they are always shown in local time.
 String formatVersionTime(BuildContext context, DateTime time) {
   final localizations = MaterialLocalizations.of(context);
-  return '${localizations.formatMediumDate(time)}, '
-      '${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(time))}';
+  final local = time.toLocal();
+  return '${localizations.formatMediumDate(local)}, '
+      '${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(local))}';
 }
 
 /// Browses the contents of a single restic snapshot stored in an rclone
@@ -1231,6 +1234,8 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     var filter = _typeFilter;
     final result = await showModalBottomSheet<_FilesMenuSelection>(
       context: context,
+      // Above the floating tab bar, not inside the tab navigator.
+      useRootNavigator: true,
       isScrollControlled: true,
       showDragHandle: true,
       backgroundColor: context.quietCanvas,
@@ -2173,6 +2178,8 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     final isDir = (entry['type'] as String? ?? '') == 'dir';
     await showModalBottomSheet<void>(
       context: context,
+      // Above the floating tab bar, not inside the tab navigator.
+      useRootNavigator: true,
       showDragHandle: true,
       backgroundColor: context.quietCanvas,
       builder: (sheetContext) => SafeArea(

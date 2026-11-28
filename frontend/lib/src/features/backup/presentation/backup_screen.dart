@@ -175,6 +175,8 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     if (usable.isEmpty) {
       await showModalBottomSheet<void>(
         context: context,
+        // Above the floating tab bar, not inside the tab navigator.
+        useRootNavigator: true,
         useSafeArea: true,
         showDragHandle: true,
         builder: (sheetContext) => Padding(
@@ -196,6 +198,8 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
 
     final chosen = await showModalBottomSheet<RepositoryConfig>(
       context: context,
+      // Above the floating tab bar, not inside the tab navigator.
+      useRootNavigator: true,
       useSafeArea: true,
       showDragHandle: true,
       builder: (_) => _RepositoryPickerSheet(
@@ -301,6 +305,19 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       dialogTitle: 'Select folder to include in the backup',
     );
     if (dir != null && mounted) {
+      final target = _resolvedRepository ?? widget.repository;
+      final problem = target == null
+          ? null
+          : sourceOverlapProblem(
+              dir,
+              backupPath: target.path,
+              backupType: target.type,
+            );
+      if (problem != null) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(problem)));
+        return;
+      }
       setState(() => _showSourceRequirement = false);
       _addUniqueValue(_sources, dir);
       unawaited(ref.read(folderAccessServiceProvider).remember(dir));
@@ -677,6 +694,8 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   Future<void> _openQueuePanel() async {
     await showModalBottomSheet<void>(
       context: context,
+      // Above the floating tab bar, not inside the tab navigator.
+      useRootNavigator: true,
       isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,

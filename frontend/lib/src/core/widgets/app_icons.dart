@@ -96,11 +96,20 @@ class QuietIcon extends StatelessWidget {
     final base =
         color ?? theme.color ?? Theme.of(context).colorScheme.onSurface;
     final tint = base.withValues(alpha: base.a * (theme.opacity ?? 1));
-    final glyph = SvgPicture.asset(
-      'assets/icons/ui/$name.svg',
+    // Like Flutter's Icon: a fixed box with the glyph centred, so a parent
+    // that forces a larger size (e.g. InputDecoration.prefixIcon, min 48)
+    // pads around the glyph instead of scaling it up.
+    final glyph = SizedBox(
       width: side,
       height: side,
-      colorFilter: ColorFilter.mode(tint, BlendMode.srcIn),
+      child: Center(
+        child: SvgPicture.asset(
+          'assets/icons/ui/$name.svg',
+          width: side,
+          height: side,
+          colorFilter: ColorFilter.mode(tint, BlendMode.srcIn),
+        ),
+      ),
     );
     return semanticLabel == null
         ? ExcludeSemantics(child: glyph)

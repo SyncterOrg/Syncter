@@ -39,9 +39,27 @@ class VaultPasswordField extends StatefulWidget {
 
 class _VaultPasswordFieldState extends State<VaultPasswordField> {
   bool _obscured = true;
+  String? _error;
 
   void _toggleVisibility() {
     setState(() => _obscured = !_obscured);
+  }
+
+  /// Runs the caller's validator and keeps the message so it can replace
+  /// the helper line, aligned with the label. The field's own error text is
+  /// hidden (it would be indented by the content padding and stack above
+  /// the helper); the red border still marks the field.
+  String? _validate(String? value) {
+    final error = widget.validator(value);
+    if (error != _error) {
+      _error = error;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() {});
+      });
+    }
+    // Non-null keeps the field invalid (red border, Form.validate() false);
+    // empty so the message exists once, in the line below the field.
+    return error == null ? null : '';
   }
 
   @override
@@ -65,6 +83,7 @@ class _VaultPasswordFieldState extends State<VaultPasswordField> {
             color: context.quietInk,
           ),
           decoration: InputDecoration(
+            errorStyle: const TextStyle(height: 0, fontSize: 0),
             suffixIcon: IconButton(
               tooltip: _obscured ? 'Show password' : 'Hide password',
               icon: QuietGlyph(
@@ -77,9 +96,20 @@ class _VaultPasswordFieldState extends State<VaultPasswordField> {
           ),
           textInputAction: widget.textInputAction,
           onFieldSubmitted: widget.onFieldSubmitted,
-          validator: widget.validator,
+          validator: _validate,
         ),
-        if (widget.helper != null) ...[
+        if (_error != null) ...[
+          const SizedBox(height: 6),
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              _error!,
+              style: context.quietHint.copyWith(
+                color: Theme.of(context).colorScheme.error,
+              ),
+            ),
+          ),
+        ] else if (widget.helper != null) ...[
           const SizedBox(height: 6),
           Text(widget.helper!, style: context.quietHint),
         ],

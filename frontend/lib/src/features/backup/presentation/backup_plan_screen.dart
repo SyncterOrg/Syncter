@@ -85,12 +85,35 @@ class _BackupPlanScreenState extends ConsumerState<BackupPlanScreen> {
       initialDirectory: initialDirectory,
     );
     if (dir == null || !mounted) return;
-    if (!_folders.contains(dir)) setState(() => _folders.add(dir));
+    final problem = _overlap(dir);
+    if (problem != null) {
+      setState(() => _error = problem);
+      return;
+    }
+    if (!_folders.contains(dir)) {
+      setState(() {
+        _folders.add(dir);
+        _error = null;
+      });
+    }
     unawaited(ref.read(folderAccessServiceProvider).remember(dir));
   }
 
+  String? _overlap(String folder) => sourceOverlapProblem(
+    folder,
+    backupPath: widget.repository.path,
+    backupType: widget.repository.type,
+  );
+
   Future<void> _finish() async {
     if (_folders.isEmpty || _busy) return;
+    for (final folder in _folders) {
+      final problem = _overlap(folder);
+      if (problem != null) {
+        setState(() => _error = '${_folderName(folder)}: $problem');
+        return;
+      }
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -195,7 +218,15 @@ class _BackupPlanScreenState extends ConsumerState<BackupPlanScreen> {
               if (!whatStep) ..._whenSection(context, heading: !whenStep),
               const SizedBox(height: 28),
               if (_error != null) ...[
-                Text(_error!, style: context.quietBodySm),
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    _error!,
+                    style: context.quietBodySm.copyWith(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ),
                 const SizedBox(height: 12),
               ],
               QuietPrimaryButton(

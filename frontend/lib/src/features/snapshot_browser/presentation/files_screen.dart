@@ -149,6 +149,8 @@ class _FilesForRepositoryState extends ConsumerState<_FilesForRepository> {
           ({String? snapshotId, String? repositoryId})
         >(
           context: context,
+          // Above the floating tab bar, not inside the tab navigator.
+          useRootNavigator: true,
           showDragHandle: true,
           backgroundColor: context.quietCanvas,
           builder: (sheetContext) {

@@ -378,6 +378,7 @@ class _ManualFormState extends State<_ManualForm> {
       ? 'local'
       : 's3';
   String _webdavVendor = 'other';
+  String? _formError;
   bool _isLoading = false;
   bool _obscurePwd = true;
   bool _obscureBackendPwd = true;
@@ -444,7 +445,7 @@ class _ManualFormState extends State<_ManualForm> {
   }
 
   String get _pathHint {
-    if (_repoType == 'local') return '/home/user/backups';
+    if (_repoType == 'local') return 'Choose a folder';
     if (_repoType == 'sftp') return '/srv/backups/restic';
     if (_repoType == 'smb') return 'teamshare/restic-backups';
     if (_repoType == 'webdav') return 'restic-backups';
@@ -765,6 +766,19 @@ class _ManualFormState extends State<_ManualForm> {
             helper: 'The key this backup already uses. It is stored in your encrypted vault.',
           ),
         const SizedBox(height: 28),
+        if (_formError != null) ...[
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              _formError!,
+              key: const ValueKey('setup-form-error'),
+              style: context.quietBodySm.copyWith(
+                color: Theme.of(context).colorScheme.error,
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         QuietPrimaryButton(
           label: widget.isCreate ? 'Create' : 'Connect',
           onPressed: _submit,
@@ -830,48 +844,38 @@ class _ManualFormState extends State<_ManualForm> {
     }
   }
 
+  /// Validation and failure messages render inside the sheet: a SnackBar
+  /// would land on the page behind the full-height sheet and never be seen.
+  void _fail(String message) => setState(() => _formError = message);
+
   Future<void> _submit() async {
+    setState(() => _formError = null);
     final path = _pathCtrl.text.trim();
     final password = _passwordCtrl.text.trim();
     final remoteName = _remoteCtrl.text.trim();
 
     if (_repoType == 'local' &&
         !RepositoryCapabilities.canCreateLocalRepository) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            RepositoryCapabilities.localRepositoryCreationUnavailableReason,
-          ),
-        ),
-      );
+      _fail(RepositoryCapabilities.localRepositoryCreationUnavailableReason);
       return;
     }
 
     if (path.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Choose a backup location.')),
-      );
+      _fail('Choose a backup location.');
       return;
     }
     if (!widget.isCreate && password.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Enter the password that protects this backup.'),
-        ),
-      );
+      _fail('Enter the password that protects this backup.');
       return;
     }
     if (_repoType != 'local' && remoteName.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Give this storage connection a name.')),
-      );
+      _fail('Give this storage connection a name.');
       return;
     }
 
     final backendValidationError = _validateBackendFields();
     if (backendValidationError != null) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(backendValidationError)));
+      _fail(backendValidationError);
       return;
     }
 
@@ -958,18 +962,14 @@ class _ManualFormState extends State<_ManualForm> {
       final isVaultLocked =
           vaultError?.code == 'vault_locked' ||
           vaultError?.code == 'vault_uninitialized';
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            isVaultLocked
-                ? 'Unlock your encrypted vault before saving this backup location.'
-                : isPasswordError
-                ? 'Wrong password — please check and try again'
-                : widget.isCreate
-                ? 'Could not create the backup location. Check the details and try again.'
-                : 'Could not connect to that backup location. Check the details and try again.',
-          ),
-        ),
+      _fail(
+        isVaultLocked
+            ? 'Unlock your encrypted vault before saving this backup location.'
+            : isPasswordError
+            ? 'Wrong password — please check and try again'
+            : widget.isCreate
+            ? 'Could not create the backup location. Check the details and try again.'
+            : 'Could not connect to that backup location. Check the details and try again.',
       );
     }
   }

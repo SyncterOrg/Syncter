@@ -465,7 +465,10 @@ class _BackupStatusCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 4),
-                  Text('versions', style: context.quietHint),
+                  Text(
+                    count == 1 ? 'version' : 'versions',
+                    style: context.quietHint,
+                  ),
                 ],
               ),
             ],
