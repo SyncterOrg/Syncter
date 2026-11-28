@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/platform/folder_display.dart';
 import '../../../core/utils/transfer_formatters.dart';
 import '../../../core/widgets/quiet_ui.dart';
 import '../../dashboard/domain/repository_config.dart';
@@ -46,11 +47,18 @@ class BackupQueuePanel extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        // Room under the button above; label and link share one baseline.
+        if (compact) const SizedBox(height: 18),
         Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Expanded(
-              child: QuietSectionLabel(
+              child: Text(
                 repositoryId == null ? 'Backup queue' : 'Backup progress',
+                style: context.quietLabel.copyWith(
+                  fontSize: 12,
+                  color: context.quietFaint,
+                ),
               ),
             ),
             if (hasTerminalJobs)
@@ -150,7 +158,9 @@ class _BackupQueueJobRow extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            '${job.repository.name} · ${job.title}',
+            job.repository.name == job.title
+                ? job.title
+                : '${job.repository.name} · ${job.title}',
             style: context.quietTitle,
           ),
           const SizedBox(height: 4),
@@ -228,7 +238,7 @@ class _BackupQueueJobRow extends StatelessWidget {
 
 String _repositoryLocationLabel(RepositoryConfig repository) {
   final path = repository.path.trim();
-  if (repository.type == 'local') return path;
+  if (repository.type == 'local') return friendlyFolderPath(path);
   final remote = repository.remoteName.trim().isNotEmpty
       ? repository.remoteName.trim()
       : repository.type;

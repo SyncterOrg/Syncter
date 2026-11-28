@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/platform/folder_display.dart';
 import '../../../core/utils/user_facing_errors.dart';
-import '../../../core/database/app_database.dart';
+import '../../../core/database/app_database.dart' hide SyncJob;
 import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/quiet_ui.dart';
 import '../../backup/presentation/backup_screen.dart';
@@ -71,14 +72,21 @@ final activityFeedProvider =
             time: snapshot.time,
             snapshotId: snapshot.id,
           ),
+        // A finished backup job already appears as its version ("Backup
+        // succeeded"); listing the job too showed one backup twice.
         for (final job in jobs.where(
-          (job) => job.repositoryId == repository.id,
+          (job) =>
+              job.repositoryId == repository.id &&
+              !(job.syncMode == SyncMode.backup &&
+                  job.status == SyncJobStatus.done),
         ))
           ActivityFeedItem(
             id: 'sync-${job.id}',
-            kind: ActivityKind.sync,
-            title: 'Sync ${job.status.name}',
-            detail: '${job.syncMode.name} · ${job.triggerType}',
+            kind: job.syncMode == SyncMode.backup
+                ? ActivityKind.backup
+                : ActivityKind.sync,
+            title: syncJobTitle(job),
+            detail: syncJobTrigger(job.triggerType),
             time: job.finishedAt ?? job.startedAt ?? job.createdAt,
             bad:
                 job.status == SyncJobStatus.failed ||
@@ -115,6 +123,29 @@ final activityFeedProvider =
       ]..sort((a, b) => b.time.compareTo(a.time));
       return items.take(80).toList(growable: false);
     });
+
+/// "Backup failed", "Sync finished": what happened, in words.
+String syncJobTitle(SyncJob job) {
+  final what = job.syncMode == SyncMode.backup ? 'Backup' : 'Sync';
+  final how = switch (job.status) {
+    SyncJobStatus.done => 'finished',
+    SyncJobStatus.failed || SyncJobStatus.dead => 'failed',
+    SyncJobStatus.active => 'running',
+    SyncJobStatus.paused => 'paused',
+    SyncJobStatus.queued => 'waiting',
+  };
+  return '$what $how';
+}
+
+/// How a job started, for the activity detail line.
+String syncJobTrigger(String trigger) => switch (trigger.trim()) {
+  'manual' => 'Started by you',
+  'scheduled' => 'Scheduled',
+  'onAppOpen' => 'When Syncter opened',
+  'onFileChange' => 'After files changed',
+  '' => 'Automatic',
+  final other => '${other[0].toUpperCase()}${other.substring(1)}',
+};
 
 /// Full activity screen opened from the Backup tab's activity rail.
 class ActivityScreen extends ConsumerWidget {
@@ -223,10 +254,8 @@ class _ActivityRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final local = item.time.toLocal();
-    final date =
-        '${local.year}-${local.month.toString().padLeft(2, '0')}-${local.day.toString().padLeft(2, '0')} '
-        '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
+    // Same local, locale-formatted time as the rest of the app.
+    final date = formatVersionTime(context, item.time);
     final glyph = switch (item.kind) {
       ActivityKind.backup => 'cloud-check',
       ActivityKind.recovery => 'rotate-ccw',
@@ -235,7 +264,8 @@ class _ActivityRow extends StatelessWidget {
     };
     return QuietRow(
       title: item.title,
-      subtitle: '${item.detail} · $date',
+      // Older entries stored raw sandbox paths; show the readable place.
+      subtitle: '${friendlyFolderPath(item.detail)} · $date',
       leading: QuietIcon(glyph, size: 19),
       onTap: onTap,
     );

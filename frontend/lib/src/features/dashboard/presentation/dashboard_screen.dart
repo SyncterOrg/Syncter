@@ -12,7 +12,7 @@ import '../../backup/domain/backup_plan.dart';
 import '../../backup/presentation/backup_plan_screen.dart';
 import '../../backup/presentation/backup_queue_panel.dart';
 import '../../backup/presentation/backup_screen.dart';
-import '../../connections/presentation/connect_screen.dart';
+import '../../setup/presentation/setup_screen.dart';
 import '../../restore/presentation/restore_screen.dart';
 import '../../sync/application/sync_job_queue.dart';
 import '../../sync/domain/sync_types.dart';
@@ -90,7 +90,9 @@ class DashboardScreen extends ConsumerWidget {
 
     void openAddBackup() {
       Navigator.of(context)
-          .push(MaterialPageRoute(builder: (_) => const ConnectScreen()))
+          // This device, cloud or an existing backup; the cloud list alone
+          // left no way to add a second local backup after first run.
+          .push(MaterialPageRoute(builder: (_) => const SetupScreen()))
           .then((_) => ref.invalidate(repositoriesProvider));
     }
 
@@ -711,12 +713,10 @@ String _headerSubtitle(
     return '$attention ${attention == 1 ? 'backup needs' : 'backups need'} '
         'attention';
   }
-  final stats = statsAsync?.value;
-  if (stats == null) return 'Checking backups…';
-  final days = stats.daysSinceLastBackup;
-  if (days < 0) return 'No versions yet';
-  return 'All backups up to date · last backup '
-      '${_lastBackupLabel(days).toLowerCase()}';
+  // Healthy: just the count. The status card below says how the selected
+  // backup is doing; repeating it here said the same thing three times.
+  final count = repositories.length;
+  return '$count ${count == 1 ? 'backup' : 'backups'}';
 }
 
 String _statsSummary(DashboardStats stats) {
@@ -1008,7 +1008,8 @@ class _BackupActions extends ConsumerWidget {
         BackupQueuePanel(compact: true, repositoryId: repository.id),
         if (embedded) ...[
           const SizedBox(height: 22),
-          const QuietSectionLabel('This backup'),
+          // Name it: "This backup" is ambiguous once there are several.
+          QuietSectionLabel(repository.name),
           QuietRow(
             title: 'Backup plan',
             subtitle: policy == null

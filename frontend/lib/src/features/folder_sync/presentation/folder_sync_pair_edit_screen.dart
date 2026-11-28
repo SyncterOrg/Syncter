@@ -463,9 +463,8 @@ class _FolderSyncPairEditScreenState
           ),
           const SizedBox(height: 16),
           Text(
-            'Encryption: required. Files and names are written through a '
-            'vault-managed rclone crypt destination; the key stays in the '
-            'encrypted vault. Recovery-kit UI is still pending.',
+            'Files and their names are encrypted before they leave this '
+            'device. The key is kept safe with your Syncter password.',
             style: context.quietHint,
           ),
           const SizedBox(height: 28),

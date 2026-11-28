@@ -981,6 +981,25 @@ class AppThemeBuilder {
           side: BorderSide(color: dialogEdge),
         ),
       ),
+      // Monochrome switches (DESIGN.md: colour is for recognition only). Also
+      // read by Switch.adaptive, so iOS doesn't fall back to system green.
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected)
+              ? colorScheme.surface
+              : colorScheme.onSurface.withValues(alpha: 0.6),
+        ),
+        trackColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected)
+              ? colorScheme.onSurface
+              : colorScheme.onSurface.withValues(alpha: 0.12),
+        ),
+        trackOutlineColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected)
+              ? colorScheme.onSurface
+              : colorScheme.onSurface.withValues(alpha: 0.24),
+        ),
+      ),
       tooltipTheme: TooltipThemeData(
         decoration: BoxDecoration(
           color: colorScheme.surfaceContainerHigh,

@@ -1,11 +1,13 @@
 import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
 import '../../../core/platform/browser_restore_directory.dart';
+import '../../../core/platform/folder_display.dart';
 import '../../../core/platform/extracted_file_actions.dart';
 import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/theme/app_theme.dart';
@@ -49,6 +51,8 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
   bool _dryRun = false;
   bool _deleteNotInVersion = false;
   bool _sparse = false;
+  bool _showAdvanced = false;
+  final _destinationKey = GlobalKey();
   bool _repositoryResolved = false;
   RepositoryConfig? _resolvedRepository;
   String? _browserRestoreDirectoryToken;
@@ -249,6 +253,20 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
     ref.invalidate(repositorySnapshotsProvider(chosen));
   }
 
+  /// Form errors don't scroll themselves into view; the destination is the
+  /// field most likely to be missing.
+  void _revealDestinationError() {
+    final target = _destinationKey.currentContext;
+    if (target == null) return;
+    unawaited(
+      Scrollable.ensureVisible(
+        target,
+        duration: const Duration(milliseconds: 250),
+        alignment: 0.2,
+      ),
+    );
+  }
+
   Future<void> _pickDest() async {
     final dir = await FilePicker.getDirectoryPath(
       dialogTitle: 'Choose recovery folder',
@@ -304,6 +322,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
       return;
     }
     if (!(_formKey.currentState?.validate() ?? false)) {
+      _revealDestinationError();
       return;
     }
 
@@ -348,12 +367,24 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
     );
   }
 
+  /// "MacBook Pro 2026-11-29 0120.zip": the backup and the version's local
+  /// time, not an internal snapshot id.
   String _snapshotArchiveFileName(String snapshotId) {
-    final trimmed = snapshotId.trim();
-    final shortId = trimmed.isEmpty
-        ? 'version'
-        : (trimmed.length > 12 ? trimmed.substring(0, 12) : trimmed);
-    return 'version-$shortId.zip';
+    final rawName = (_resolvedRepository?.name ?? '').trim();
+    final name = rawName
+        .replaceAll(RegExp(r'[^A-Za-z0-9 _.-]+'), '-')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    final base = name.isEmpty ? 'Syncter' : name;
+    final time = _selectedSnapshot?.time.toLocal();
+    if (time == null) {
+      final trimmed = snapshotId.trim();
+      final shortId = trimmed.length > 8 ? trimmed.substring(0, 8) : trimmed;
+      return '$base $shortId.zip';
+    }
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '$base ${time.year}-${two(time.month)}-${two(time.day)} '
+        '${two(time.hour)}${two(time.minute)}.zip';
   }
 
   _RestoreAction _currentAction() {
@@ -368,6 +399,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
 
   Future<RepositoryConfig?> _prepareRestoreOperation() async {
     if (!(_formKey.currentState?.validate() ?? false)) {
+      _revealDestinationError();
       return null;
     }
     if (_selectedSnapshotId == null || _selectedSnapshot == null) {
@@ -689,7 +721,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
         _recordRestore(
           status: 'error',
           title: 'Recovery failed',
-          detail: confirmation.destinationPath,
+          detail: friendlyFolderPath(confirmation.destinationPath),
         );
         _showFailure(
           title: 'Recovery failed',
@@ -702,14 +734,14 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
       _recordRestore(
         status: _dryRun ? 'info' : 'success',
         title: _dryRun ? 'Recovery dry run' : 'Recovery completed',
-        detail: confirmation.destinationPath,
+        detail: friendlyFolderPath(confirmation.destinationPath),
       );
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
             _dryRun
                 ? 'Dry run completed. No files were written.'
-                : 'Recovery completed to ${confirmation.destinationPath}.',
+                : 'Files recovered to ${friendlyFolderPath(confirmation.destinationPath)}.',
           ),
         ),
       );
@@ -718,7 +750,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
       _recordRestore(
         status: 'error',
         title: 'Recovery failed',
-        detail: confirmation.destinationPath,
+        detail: friendlyFolderPath(confirmation.destinationPath),
       );
       _showFailure(title: 'Recovery failed', error: error, retry: _submit);
     } finally {
@@ -752,12 +784,12 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
       _recordRestore(
         status: 'success',
         title: 'Recovery completed',
-        detail: confirmation.destinationPath,
+        detail: friendlyFolderPath(confirmation.destinationPath),
       );
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Recovery completed to ${confirmation.destinationPath}.',
+            'Files recovered to ${friendlyFolderPath(confirmation.destinationPath)}.',
           ),
         ),
       );
@@ -766,7 +798,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
       _recordRestore(
         status: 'error',
         title: 'Recovery failed',
-        detail: confirmation.destinationPath,
+        detail: friendlyFolderPath(confirmation.destinationPath),
       );
       _showFailure(title: 'Recovery failed', error: error, retry: _submit);
     } finally {
@@ -821,9 +853,17 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
   }
 
   void _applyInitialSnapshot(List<SnapshotSummary> snapshots) {
-    final wanted = widget.initialSnapshotId;
-    if (_initialSnapshotApplied || wanted == null || wanted.isEmpty) return;
     if (snapshots.isEmpty) return;
+    final wanted = widget.initialSnapshotId;
+    if (_initialSnapshotApplied || wanted == null || wanted.isEmpty) {
+      // Nothing asked for: start from the latest version (newest first).
+      if (_selectedSnapshotId == null) {
+        _initialSnapshotApplied = true;
+        _selectedSnapshotId = snapshots.first.id;
+        _selectedSnapshot = snapshots.first;
+      }
+      return;
+    }
     _initialSnapshotApplied = true;
 
     SnapshotSummary? chosen;
@@ -1055,29 +1095,72 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        QuietFieldLabel('Destination folder'),
-        const SizedBox(height: 8),
-        TextFormField(
-          controller: _destController,
-          enabled: !isLoading,
-          validator: (value) {
-            if (value == null || value.isEmpty) {
-              return 'Please choose a destination';
-            }
-            return null;
-          },
-          decoration: const InputDecoration(
-            hintText: '/path/to/restore/location',
+        if (_pickOnlyDestination)
+          FormField<String>(
+            key: _destinationKey,
+            validator: (_) => _destController.text.trim().isEmpty
+                ? 'Choose a folder to recover into.'
+                : null,
+            builder: (field) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                QuietRow(
+                  title: 'Recover into',
+                  subtitle: _destController.text.trim().isEmpty
+                      ? 'No folder chosen'
+                      : friendlyFolderPath(_destController.text),
+                  trailing: QuietLink(
+                    label: _destController.text.trim().isEmpty
+                        ? 'Choose'
+                        : 'Change',
+                    onTap: isLoading
+                        ? null
+                        : () async {
+                            await _pickDest();
+                            field.didChange(_destController.text);
+                          },
+                  ),
+                  onTap: isLoading
+                      ? null
+                      : () async {
+                          await _pickDest();
+                          field.didChange(_destController.text);
+                        },
+                  trailingChevron: false,
+                ),
+                if (field.hasError)
+                  Text(
+                    field.errorText!,
+                    style: context.quietBodySm.copyWith(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+              ],
+            ),
+          )
+        else ...[
+          QuietFieldLabel('Destination folder'),
+          const SizedBox(height: 8),
+          TextFormField(
+            key: _destinationKey,
+            controller: _destController,
+            enabled: !isLoading,
+            validator: (value) {
+              if (value == null || value.trim().isEmpty) {
+                return 'Choose a folder to recover into.';
+              }
+              return null;
+            },
+            decoration: InputDecoration(
+              hintText: 'Choose a folder',
+              suffixIcon: IconButton(
+                tooltip: 'Choose folder',
+                icon: QuietIcon('folder', size: 18, color: context.quietMuted),
+                onPressed: isLoading ? null : _pickDest,
+              ),
+            ),
           ),
-        ),
-        const SizedBox(height: 4),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: QuietLink(
-            label: 'Choose folder',
-            onTap: isLoading ? null : _pickDest,
-          ),
-        ),
+        ],
         const SizedBox(height: 8),
         Text(
           'Existing files at the destination may be overwritten.',
@@ -1104,63 +1187,102 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const QuietSectionLabel('Recovery options'),
-        DropdownButtonFormField<String>(
-          initialValue: _overwrite,
-          decoration: const InputDecoration(
-            labelText: 'If a file already exists',
+        QuietRow(
+          title: 'Advanced options',
+          subtitle: _advancedSummary,
+          trailing: QuietIcon(
+            _showAdvanced ? 'chevron-up' : 'chevron-down',
+            size: 16,
+            color: context.quietMuted,
           ),
-          items: const [
-            DropdownMenuItem(
-              value: 'if-changed',
-              child: Text('Overwrite if changed'),
+          trailingChevron: false,
+          onTap: () => setState(() => _showAdvanced = !_showAdvanced),
+        ),
+        if (_showAdvanced) ...[
+          const SizedBox(height: 8),
+          DropdownButtonFormField<String>(
+            initialValue: _overwrite,
+            decoration: const InputDecoration(
+              labelText: 'If a file already exists',
             ),
-            DropdownMenuItem(
-              value: 'if-newer',
-              child: Text('Overwrite if newer'),
+            items: const [
+              DropdownMenuItem(
+                value: 'if-changed',
+                child: Text('Overwrite if changed'),
+              ),
+              DropdownMenuItem(
+                value: 'if-newer',
+                child: Text('Overwrite if newer'),
+              ),
+              DropdownMenuItem(
+                value: 'always',
+                child: Text('Always overwrite'),
+              ),
+              DropdownMenuItem(value: 'never', child: Text('Never overwrite')),
+            ],
+            onChanged: isLoading
+                ? null
+                : (value) {
+                    if (value != null) setState(() => _overwrite = value);
+                  },
+          ),
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Dry run'),
+            subtitle: const Text(
+              'Report what would change without writing files.',
             ),
-            DropdownMenuItem(value: 'always', child: Text('Always overwrite')),
-            DropdownMenuItem(value: 'never', child: Text('Never overwrite')),
-          ],
-          onChanged: isLoading
-              ? null
-              : (value) {
-                  if (value != null) setState(() => _overwrite = value);
-                },
-        ),
-        SwitchListTile.adaptive(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Dry run'),
-          subtitle: const Text(
-            'Report what would change without writing files.',
+            value: _dryRun,
+            onChanged: isLoading
+                ? null
+                : (value) => setState(() => _dryRun = value),
           ),
-          value: _dryRun,
-          onChanged: isLoading
-              ? null
-              : (value) => setState(() => _dryRun = value),
-        ),
-        SwitchListTile.adaptive(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Preserve sparse files'),
-          value: _sparse,
-          onChanged: isLoading
-              ? null
-              : (value) => setState(() => _sparse = value),
-        ),
-        SwitchListTile.adaptive(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Delete files not in this version'),
-          subtitle: const Text(
-            'Only use inside a dedicated recovery folder. This cannot be undone.',
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Preserve sparse files'),
+            value: _sparse,
+            onChanged: isLoading
+                ? null
+                : (value) => setState(() => _sparse = value),
           ),
-          value: _deleteNotInVersion,
-          onChanged: isLoading
-              ? null
-              : (value) => setState(() => _deleteNotInVersion = value),
-        ),
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Delete files not in this version'),
+            subtitle: const Text(
+              'Only use inside a dedicated recovery folder. This cannot be undone.',
+            ),
+            value: _deleteNotInVersion,
+            onChanged: isLoading
+                ? null
+                : (value) => setState(() => _deleteNotInVersion = value),
+          ),
+        ],
       ],
     );
   }
+
+  /// One line naming whatever differs from the safe defaults.
+  String get _advancedSummary {
+    final parts = <String>[
+      if (_overwrite != 'if-changed')
+        switch (_overwrite) {
+          'if-newer' => 'Overwrite if newer',
+          'always' => 'Always overwrite',
+          'never' => 'Never overwrite',
+          _ => _overwrite,
+        },
+      if (_dryRun) 'Dry run',
+      if (_sparse) 'Sparse files',
+      if (_deleteNotInVersion) 'Deletes extra files',
+    ];
+    return parts.isEmpty ? 'Overwrite changed files' : parts.join(' · ');
+  }
+
+  /// Phones have no paths to type; the system picker is the only way in.
+  bool get _pickOnlyDestination =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.iOS ||
+          defaultTargetPlatform == TargetPlatform.android);
 
   Widget _buildPasswordField(bool isLoading) {
     return Column(
@@ -1223,11 +1345,17 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
               title: 'Recover',
               subtitle: repository?.name ?? 'Choose a backup first',
               onBack: () => Navigator.of(context).maybePop(),
+              // "Other backup", not a second "Change" beside the version's,
+              // and only when there is another backup to pick.
               actions: [
-                QuietLink(
-                  label: repository == null ? 'Choose a backup' : 'Change',
-                  onTap: isLoading ? null : _changeRepository,
-                ),
+                if (repository == null ||
+                    (ref.watch(repositoriesProvider).value?.length ?? 0) > 1)
+                  QuietLink(
+                    label: repository == null
+                        ? 'Choose a backup'
+                        : 'Other backup',
+                    onTap: isLoading ? null : _changeRepository,
+                  ),
               ],
             ),
             const SizedBox(height: 32),
@@ -1261,8 +1389,12 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
               const SizedBox(height: 24),
               _buildRestoreOptions(isLoading),
             ],
-            const SizedBox(height: 24),
-            _buildPasswordField(isLoading),
+            // Backups created here keep their key in the vault; only ask
+            // when this one has none stored.
+            if ((_resolvedRepository?.password ?? '').isEmpty) ...[
+              const SizedBox(height: 24),
+              _buildPasswordField(isLoading),
+            ],
             if (_hasOperationFailure) ...[
               const SizedBox(height: 20),
               ErrorView(
@@ -1497,6 +1629,8 @@ class RestoreConfirmationSheet extends StatefulWidget {
 class _RestoreConfirmationSheetState extends State<RestoreConfirmationSheet> {
   bool _useNewSubfolder = true;
 
+  bool get _risky => widget.deleteNotInVersion || !_useNewSubfolder;
+
   String get _subfolderName =>
       'syncter-restore-${formatRestoreSubfolderStamp(widget.createdAt)}';
 
@@ -1541,18 +1675,15 @@ class _RestoreConfirmationSheetState extends State<RestoreConfirmationSheet> {
             ),
             const SizedBox(height: 4),
             Text(
-              _finalDestination,
-              style: context.codeTextStyle(
-                Theme.of(context).textTheme.bodySmall,
-                color: context.quietInk,
-              ),
+              friendlyFolderPath(_finalDestination),
+              style: context.quietBodySm.copyWith(color: context.quietInk),
             ),
             const SizedBox(height: 16),
             Text(warningText, style: context.quietBodySm),
             if (widget.deleteNotInVersion) ...[
               const SizedBox(height: 12),
               Text(
-                'Files in $_finalDestination that are not in this version will be permanently deleted.',
+                'Files in ${friendlyFolderPath(_finalDestination)} that are not in this version will be permanently deleted.',
                 style: context.quietBodySm.copyWith(color: colorScheme.error),
               ),
             ],
@@ -1583,14 +1714,20 @@ class _RestoreConfirmationSheetState extends State<RestoreConfirmationSheet> {
                       subpath: _subpath,
                     ),
                   ),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: colorScheme.error,
-                    foregroundColor: colorScheme.onError,
-                    minimumSize: const Size(0, 48),
-                  ),
+                  // Red only when existing files can be overwritten or
+                  // deleted; a new subfolder leaves everything untouched.
+                  style: _risky
+                      ? FilledButton.styleFrom(
+                          backgroundColor: colorScheme.error,
+                          foregroundColor: colorScheme.onError,
+                          minimumSize: const Size(0, 48),
+                        )
+                      : FilledButton.styleFrom(minimumSize: const Size(0, 48)),
                   child: Text(
                     widget.deleteNotInVersion
                         ? 'Recover and delete'
+                        : _useNewSubfolder
+                        ? 'Recover'
                         : 'Recover anyway',
                   ),
                 ),

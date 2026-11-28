@@ -49,6 +49,11 @@ void main() {
     await pumpSheet(tester, delete: false);
 
     expect(find.textContaining('will be permanently deleted'), findsNothing);
+    // A new subfolder is the default and overwrites nothing.
+    expect(find.text('Recover'), findsOneWidget);
+
+    await tester.tap(find.text('Recover into a new subfolder'));
+    await tester.pumpAndSettle();
     expect(find.text('Recover anyway'), findsOneWidget);
   });
 }

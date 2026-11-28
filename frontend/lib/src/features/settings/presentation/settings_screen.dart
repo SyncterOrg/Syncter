@@ -1,6 +1,9 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/notifications/local_notification_service.dart';
 import '../../../core/theme/appearance_settings.dart';
 import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/app_icons.dart';
@@ -102,6 +105,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
+  /// Asks once (the OS only prompts the first time); on iOS also opens the
+  /// app's page in Settings, where a past "Don't Allow" can be changed.
+  Future<void> _openNotificationSettings(
+    LocalNotificationService notifications,
+  ) async {
+    await notifications.requestPermission();
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      await launchUrl(Uri.parse('app-settings:'));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final userAsync = ref.watch(authControllerProvider);
@@ -117,6 +131,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       defaultsAsync.asData?.value.compression,
     );
     final hasAccount = user != null;
+    final notifications = ref.read(localNotificationServiceProvider);
 
     return QuietPage(
       maxWidth: 720,
@@ -139,9 +154,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
             const SizedBox(height: 40),
           ],
-          const QuietSectionLabel('Appearance'),
-          ..._buildThemeRows(context, appearance),
-          const SizedBox(height: 40),
           const QuietSectionLabel('Password & recovery'),
           _SettingsRow(
             title: 'Syncter password',
@@ -169,6 +181,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             const SizedBox(height: 40),
             const QuietSectionLabel('When Syncter syncs'),
             ..._buildSyncRows(context, hasAccount: hasAccount),
+          ],
+          const SizedBox(height: 40),
+          const QuietSectionLabel('Appearance'),
+          ..._buildThemeRows(context, appearance),
+          if (notifications.isSupported) ...[
+            const SizedBox(height: 40),
+            const QuietSectionLabel('Notifications'),
+            _SettingsRow(
+              title: 'Backup notifications',
+              subtitle: defaultTargetPlatform == TargetPlatform.iOS
+                  ? 'Progress and results. Turn them on or off in iOS Settings.'
+                  : 'Progress and results while backups run.',
+              onTap: () => _openNotificationSettings(notifications),
+            ),
           ],
           const SizedBox(height: 40),
           const QuietSectionLabel('Advanced'),
@@ -316,18 +342,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   ) {
     return [
       for (final mode in ThemeMode.values)
-        Semantics(
+        _SettingsRow(
           selected: appearance.themeMode == mode,
-          child: _SettingsRow(
-            title: _themeModeLabel(mode),
-            trailingChevron: false,
-            trailing: appearance.themeMode == mode
-                ? QuietIcon('check', size: 16, color: context.quietInk)
-                : null,
-            onTap: () => ref
-                .read(appearanceSettingsControllerProvider.notifier)
-                .updateThemeMode(mode),
-          ),
+          title: _themeModeLabel(mode),
+          trailingChevron: false,
+          trailing: appearance.themeMode == mode
+              ? QuietIcon('check', size: 16, color: context.quietInk)
+              : null,
+          onTap: () => ref
+              .read(appearanceSettingsControllerProvider.notifier)
+              .updateThemeMode(mode),
         ),
     ];
   }
@@ -1057,6 +1081,7 @@ class _SettingsRow extends StatelessWidget {
     this.trailing,
     this.onTap,
     this.trailingChevron = true,
+    this.selected,
   });
 
   final String title;
@@ -1065,6 +1090,7 @@ class _SettingsRow extends StatelessWidget {
   final Widget? trailing;
   final VoidCallback? onTap;
   final bool trailingChevron;
+  final bool? selected;
 
   @override
   Widget build(BuildContext context) {
@@ -1103,6 +1129,6 @@ class _SettingsRow extends StatelessWidget {
       ),
     );
     if (onTap == null) return row;
-    return InkWell(onTap: onTap, child: row);
+    return quietTappable(onTap: onTap, selected: selected, child: row);
   }
 }

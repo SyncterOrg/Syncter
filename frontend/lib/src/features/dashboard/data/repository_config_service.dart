@@ -4,9 +4,11 @@ import 'package:drift/drift.dart' as drift;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:path/path.dart' as p;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../core/database/app_database.dart';
+import '../../../core/platform/folder_display.dart';
 import '../../../core/platform/local_repository_cleanup.dart';
 import '../../../core/vault/vault_models.dart';
 import '../../../core/vault/vault_providers.dart';
@@ -66,9 +68,25 @@ class RepositoryConfigService {
 
     final repositories = <RepositoryConfig>[];
     for (final row in rows) {
-      repositories.add(_mapRepositoryRow(row, await _resolvePassword(row)));
+      repositories.add(
+        _withReadableName(_mapRepositoryRow(row, await _resolvePassword(row))),
+      );
     }
     return repositories;
+  }
+
+  /// Local backups made before names were derived from readable paths are
+  /// called after the sandbox folder ("File Provider Storage"). Show those
+  /// as the place's real name; a name the user chose is left alone. The next
+  /// save stores it.
+  RepositoryConfig _withReadableName(RepositoryConfig repository) {
+    if (repository.type != 'local') return repository;
+    final raw = p.basename(repository.path.trim());
+    if (raw.isEmpty || repository.name != raw) return repository;
+    final readable = friendlyFolderName(repository.path);
+    return readable.isEmpty || readable == raw
+        ? repository
+        : repository.copyWith(name: readable);
   }
 
   /// Moves every plaintext password left in the repository table into the

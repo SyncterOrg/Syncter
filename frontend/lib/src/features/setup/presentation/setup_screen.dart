@@ -10,6 +10,7 @@ import '../../../core/ffi/repository.dart';
 import '../../../core/ffi/selected_repository_session.dart';
 import '../../../core/platform/folder_access.dart';
 import '../../../core/platform/repository_capabilities.dart';
+import '../../../core/platform/folder_display.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/vault/vault_providers.dart';
 import '../../../core/widgets/accessible_modal.dart';
@@ -312,7 +313,7 @@ class _ManualSetupSheet extends StatelessWidget {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(24, 20, 12, 0),
+                padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
                 child: Row(
                   children: [
                     Expanded(
@@ -539,6 +540,10 @@ class _ManualFormState extends State<_ManualForm> {
   }
 
   String _repositoryName(String effectiveRemote, String path) {
+    if (_repoType == 'local') {
+      final name = friendlyFolderName(path);
+      if (name.isNotEmpty) return name;
+    }
     final segments = path
         .split('/')
         .where((segment) => segment.isNotEmpty)
@@ -552,7 +557,7 @@ class _ManualFormState extends State<_ManualForm> {
     final canCreateLocalRepository = support.isAvailable;
     final backendItems = [
       if (canCreateLocalRepository)
-        const DropdownMenuItem(value: 'local', child: Text('Local filesystem')),
+        const DropdownMenuItem(value: 'local', child: Text('This device')),
       const DropdownMenuItem(
         value: 's3',
         child: Text('S3 / compatible object storage'),
@@ -753,7 +758,7 @@ class _ManualFormState extends State<_ManualForm> {
         if (widget.isCreate)
           Text(
             'Syncter creates a random encryption key for this backup and '
-            'stores it in your encrypted vault.',
+            'keeps it safe with your Syncter password.',
             style: context.quietHint,
           )
         else
@@ -763,7 +768,9 @@ class _ManualFormState extends State<_ManualForm> {
             hint: 'Password that protects this backup',
             obscure: _obscurePwd,
             onToggleObscure: () => setState(() => _obscurePwd = !_obscurePwd),
-            helper: 'The key this backup already uses. It is stored in your encrypted vault.',
+            helper:
+                'The key this backup already uses. Syncter keeps it safe '
+                'with your Syncter password.',
           ),
         const SizedBox(height: 28),
         if (_formError != null) ...[
@@ -964,7 +971,7 @@ class _ManualFormState extends State<_ManualForm> {
           vaultError?.code == 'vault_uninitialized';
       _fail(
         isVaultLocked
-            ? 'Unlock your encrypted vault before saving this backup location.'
+            ? 'Unlock Syncter with your password before saving this backup location.'
             : isPasswordError
             ? 'Wrong password — please check and try again'
             : widget.isCreate

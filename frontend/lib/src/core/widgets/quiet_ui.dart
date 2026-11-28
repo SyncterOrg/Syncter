@@ -174,6 +174,9 @@ class QuietHeader extends StatelessWidget {
           const SizedBox(height: 36),
         ],
         Row(
+          // Actions sit on the title's line, not centred against a
+          // wrapped subtitle.
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
               child: Column(
@@ -198,7 +201,11 @@ class QuietHeader extends StatelessWidget {
                 ],
               ),
             ),
-            ...actions,
+            if (actions.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 6, left: 12),
+                child: Row(mainAxisSize: MainAxisSize.min, children: actions),
+              ),
           ],
         ),
       ],
@@ -278,6 +285,7 @@ class QuietRow extends StatelessWidget {
     this.onTap,
     this.borderTop = true,
     this.trailingChevron = true,
+    this.selected,
   });
 
   final String title;
@@ -287,6 +295,9 @@ class QuietRow extends StatelessWidget {
   final VoidCallback? onTap;
   final bool borderTop;
   final bool trailingChevron;
+
+  /// Non-null for one option of a single-choice list.
+  final bool? selected;
 
   @override
   Widget build(BuildContext context) {
@@ -326,8 +337,28 @@ class QuietRow extends StatelessWidget {
     );
 
     if (onTap == null) return row;
-    return InkWell(onTap: onTap, child: row);
+    return quietTappable(onTap: onTap, selected: selected, child: row);
   }
+}
+
+/// One screen-reader button for a tappable row or card: title, subtitle and
+/// trailing state are read together, and VoiceOver/TalkBack announce it as a
+/// button (an InkWell alone reads as plain text).
+Widget quietTappable({
+  required VoidCallback? onTap,
+  required Widget child,
+  BorderRadius? borderRadius,
+  bool? selected,
+}) {
+  return MergeSemantics(
+    child: Semantics(
+      button: true,
+      enabled: onTap != null,
+      selected: selected,
+      inMutuallyExclusiveGroup: selected == null ? null : true,
+      child: InkWell(onTap: onTap, borderRadius: borderRadius, child: child),
+    ),
+  );
 }
 
 /// First-run choice card: one decision, one action label, no meta.
@@ -359,7 +390,7 @@ class QuietDoor extends StatelessWidget {
       opacity: enabled ? 1 : 0.45,
       child: Material(
         color: Colors.transparent,
-        child: InkWell(
+        child: quietTappable(
           onTap: effective,
           borderRadius: BorderRadius.circular(16),
           child: Container(
@@ -471,12 +502,16 @@ class QuietLink extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(6),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: Text(label, style: context.quietLinkStyle),
+    return Semantics(
+      button: true,
+      enabled: onTap != null,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(6),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Text(label, style: context.quietLinkStyle),
+        ),
       ),
     );
   }

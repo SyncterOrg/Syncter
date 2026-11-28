@@ -2,10 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:path/path.dart' as p;
 
 import '../../../core/ffi/repository.dart';
 import '../../../core/ffi/selected_repository_session.dart';
+import '../../../core/platform/folder_display.dart';
 import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/notifications/local_notification_service.dart';
 import '../../dashboard/application/repository_browser_controller.dart';
@@ -15,6 +15,7 @@ import '../../dashboard/domain/repository_config.dart';
 import '../../dashboard/domain/snapshot_summary.dart';
 import '../../settings/data/sync_preferences_service.dart';
 import '../../sync/data/mirrored_repository_sync_service.dart';
+import '../domain/backup_plan.dart';
 
 enum BackupQueueJobStatus {
   queued,
@@ -118,7 +119,7 @@ class BackupQueueJob {
   String get title {
     if (request.sources.isEmpty) return 'Backup job';
     final first = request.sources.first;
-    final base = p.basename(first);
+    final base = friendlyFolderName(first);
     if (request.sources.length == 1) {
       return base.isEmpty ? first : base;
     }
@@ -215,9 +216,6 @@ class BackupQueueController extends Notifier<BackupQueueState> {
     state = state.copyWith(jobs: [...state.jobs, job]);
 
     final notifications = ref.read(localNotificationServiceProvider);
-    // Permission is requested here, with the first real backup, not during
-    // app startup (a prompt over the setup screen reads as spam).
-    unawaited(notifications.requestPermission());
     await notifications.showQueued(
       notificationId: _notificationIdFor(job.id),
       title: 'Backup queued',
@@ -299,7 +297,15 @@ class BackupQueueController extends Notifier<BackupQueueState> {
       await _refreshProgress(jobId, repo, forceNotification: true);
       _startProgressPolling(jobId, repo);
 
-      final data = await repo.backup(job.request);
+      final data = await repo.backup(
+        job.request.copyWith(
+          excludePaths: excludeBackupLocation(
+            job.request.excludePaths,
+            backupPath: repoConfig.path,
+            backupType: repoConfig.type,
+          ),
+        ),
+      );
       await _refreshProgress(jobId, repo, forceNotification: true);
       _stopProgressPolling();
 
@@ -493,6 +499,10 @@ class BackupQueueController extends Notifier<BackupQueueState> {
         finishedAt: DateTime.now(),
       );
 
+      // Ask for notification permission once a backup has finished, when
+      // the user has seen what they would be told about — not when they
+      // tap "Start first backup" (an unexplained prompt reads as spam).
+      unawaited(notificationService.requestPermission());
       await notificationService.showResult(
         notificationId: _notificationIdFor(jobId),
         title: finishedJob.snapshotSkipped

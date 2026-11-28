@@ -94,7 +94,7 @@ class _VaultRestoreScreenState extends ConsumerState<VaultRestoreScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           QuietHeader(
-            title: 'Restore your vault',
+            title: 'Set up from your account',
             subtitle: 'Sign in on this device, then unlock your backups.',
             onBack: () => Navigator.maybePop(context),
           ),

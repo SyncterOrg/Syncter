@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/platform/folder_access.dart';
+import '../../../core/platform/folder_display.dart';
 import '../../../core/platform/user_home.dart';
 import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/quiet_ui.dart';
@@ -174,7 +175,10 @@ class _BackupPlanScreenState extends ConsumerState<BackupPlanScreen> {
     final String subtitle;
     if (whatStep) {
       title = 'What should we back up?';
-      subtitle = 'Step 2 of 3 · Pick the folders that matter to you.';
+      // Confirms step 1 worked: the location now exists.
+      subtitle =
+          'Step 2 of 3 · Backups will go to ${widget.repository.name}. '
+          'Pick the folders that matter to you.';
     } else if (whenStep) {
       title = 'How often?';
       subtitle = 'Step 3 of 3 · You can change this later.';
@@ -277,7 +281,9 @@ class _BackupPlanScreenState extends ConsumerState<BackupPlanScreen> {
       for (final folder in _folders)
         QuietRow(
           title: _folderName(folder),
-          subtitle: folder,
+          subtitle: friendlyFolderPath(folder) == _folderName(folder)
+              ? null
+              : friendlyFolderPath(folder),
           leading: const QuietIcon('folder', size: 18),
           trailingChevron: false,
           trailing: IconButton(
@@ -323,18 +329,15 @@ class _BackupPlanScreenState extends ConsumerState<BackupPlanScreen> {
     return [
       if (heading) const QuietSectionLabel('How often'),
       for (final frequency in BackupFrequency.values)
-        Semantics(
+        QuietRow(
           selected: _frequency == frequency,
-          inMutuallyExclusiveGroup: true,
-          child: QuietRow(
-            title: frequency.label,
-            subtitle: frequency == BackupFrequency.daily ? 'Recommended' : null,
-            trailingChevron: false,
-            trailing: _frequency == frequency
-                ? QuietIcon('check', size: 16, color: context.quietInk)
-                : null,
-            onTap: _busy ? null : () => setState(() => _frequency = frequency),
-          ),
+          title: frequency.label,
+          subtitle: frequency == BackupFrequency.daily ? 'Recommended' : null,
+          trailingChevron: false,
+          trailing: _frequency == frequency
+              ? QuietIcon('check', size: 16, color: context.quietInk)
+              : null,
+          onTap: _busy ? null : () => setState(() => _frequency = frequency),
         ),
       const SizedBox(height: 10),
       Text(
@@ -346,7 +349,4 @@ class _BackupPlanScreenState extends ConsumerState<BackupPlanScreen> {
   }
 }
 
-String _folderName(String path) {
-  final parts = path.split(RegExp(r'[\\/]')).where((p) => p.isNotEmpty);
-  return parts.isEmpty ? path : parts.last;
-}
+String _folderName(String path) => friendlyFolderName(path);

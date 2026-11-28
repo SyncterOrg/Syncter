@@ -122,13 +122,14 @@ class _RepositoryCreateScreenState
               decoration: const InputDecoration(
                 hintText: 'Password that protects this backup',
                 helperText:
-                    'Entered once. It is stored in your encrypted vault.',
+                    'Entered once. Syncter keeps it safe with your Syncter '
+                    'password.',
               ),
             ),
           ] else
             Text(
-              'Syncter creates a random encryption key and stores it in your '
-              'encrypted vault.',
+              'Syncter creates a random encryption key and keeps it safe with '
+              'your Syncter password.',
               style: context.quietHint,
             ),
           const SizedBox(height: 32),

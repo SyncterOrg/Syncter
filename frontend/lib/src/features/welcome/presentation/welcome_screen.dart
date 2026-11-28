@@ -47,7 +47,10 @@ class WelcomeScreen extends ConsumerWidget {
     final deviceDoor = QuietDoor(
       icon: const RoleIcon(QuietRole.device, size: 40),
       title: _thisDeviceLabel(),
-      description: 'A folder on this device.',
+      // A backup kept only on the phone is lost with the phone; say so.
+      description: _isPhone
+          ? "Stays on this phone, so it won't help if the phone is lost."
+          : 'A folder or an external drive.',
       action: 'Set up',
       enabled: support.isAvailable,
       unavailableReason: localReason,
@@ -92,7 +95,11 @@ class WelcomeScreen extends ConsumerWidget {
                 Expanded(child: cloudDoor),
               ],
             )
-          else ...[
+          else if (_isPhone) ...[
+            cloudDoor,
+            const SizedBox(height: 12),
+            deviceDoor,
+          ] else ...[
             deviceDoor,
             const SizedBox(height: 12),
             cloudDoor,
@@ -104,6 +111,11 @@ class WelcomeScreen extends ConsumerWidget {
     );
   }
 }
+
+bool get _isPhone =>
+    !kIsWeb &&
+    (defaultTargetPlatform == TargetPlatform.iOS ||
+        defaultTargetPlatform == TargetPlatform.android);
 
 /// "This Mac", "This PC", "This phone" … for the on-device door.
 String _thisDeviceLabel() => switch (defaultTargetPlatform) {

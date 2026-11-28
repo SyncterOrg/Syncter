@@ -52,7 +52,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('backup home header reads up to date with the last backup time', (
+  testWidgets('backup home header counts backups when all is well', (
     tester,
   ) async {
     final container = ProviderContainer(
@@ -76,10 +76,7 @@ void main() {
       child: const DashboardScreen(embedded: true),
     );
 
-    expect(
-      find.text('All backups up to date · last backup 3d ago'),
-      findsOneWidget,
-    );
+    expect(find.text('1 backup'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

@@ -90,7 +90,13 @@ class MyApp extends ConsumerWidget {
         );
 
         if (!isDesktopPlatform()) {
-          return app;
+          // Phones: tapping outside a field puts the keyboard away, so it
+          // never hides the button the user is reaching for.
+          return GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+            child: app,
+          );
         }
 
         // Wrap every page with the custom title bar on desktop.

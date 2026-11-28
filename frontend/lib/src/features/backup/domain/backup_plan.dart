@@ -81,3 +81,20 @@ String? sourceOverlapProblem(
   }
   return null;
 }
+
+/// [excludePaths] plus the folder of a local backup, so a backup never
+/// archives itself even when a source folder contains it (plans saved before
+/// sources were checked, or a folder the user can't avoid).
+List<String> excludeBackupLocation(
+  List<String> excludePaths, {
+  required String backupPath,
+  required String backupType,
+}) {
+  final location = backupPath.trim();
+  if (backupType != 'local' || location.isEmpty) return excludePaths;
+  final normalized = p.normalize(location);
+  if (excludePaths.any((path) => p.equals(p.normalize(path), normalized))) {
+    return excludePaths;
+  }
+  return [...excludePaths, normalized];
+}

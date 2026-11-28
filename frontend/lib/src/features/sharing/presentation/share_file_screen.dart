@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/widgets/quiet_ui.dart';
+import '../../auth/presentation/login_screen.dart';
 import '../data/sharing_service.dart';
 
 class ShareFileScreen extends ConsumerStatefulWidget {
@@ -28,7 +29,8 @@ class ShareFileScreen extends ConsumerStatefulWidget {
 
 class _ShareFileScreenState extends ConsumerState<ShareFileScreen> {
   final _email = TextEditingController();
-  final _days = TextEditingController(text: '7');
+  int _days = 7;
+  bool? _signedIn;
   String _kind = 'public';
   String? _fileName;
   Uint8List? _fileBytes;
@@ -39,7 +41,6 @@ class _ShareFileScreenState extends ConsumerState<ShareFileScreen> {
   @override
   void dispose() {
     _email.dispose();
-    _days.dispose();
     super.dispose();
   }
 
@@ -48,6 +49,29 @@ class _ShareFileScreenState extends ConsumerState<ShareFileScreen> {
     super.initState();
     _fileName = widget.initialName;
     _fileBytes = widget.initialBytes;
+    _checkSignIn();
+  }
+
+  /// Sharing goes through the sync account; say so before the form, not
+  /// after it has been filled in.
+  Future<void> _checkSignIn() async {
+    String? token;
+    try {
+      token = await ref.read(sharingServiceProvider).sync.getAuthToken();
+    } catch (_) {
+      token = null;
+    }
+    if (mounted) setState(() => _signedIn = token != null && token.isNotEmpty);
+  }
+
+  Future<void> _signIn() async {
+    // Root navigator: after signing in the login flow pops back to the
+    // root, which lands here again instead of resetting the tab.
+    await Navigator.of(
+      context,
+      rootNavigator: true,
+    ).push(MaterialPageRoute<void>(builder: (_) => const LoginScreen()));
+    await _checkSignIn();
   }
 
   Future<void> _pick() async {
@@ -90,9 +114,7 @@ class _ShareFileScreenState extends ConsumerState<ShareFileScreen> {
         filePath: _fileName!,
         recipientEmail: _kind == 'account' ? _email.text.trim() : '',
         wrappedKey: wrapped,
-        expiresAt: DateTime.now().add(
-          Duration(days: int.tryParse(_days.text.trim()) ?? 7),
-        ),
+        expiresAt: DateTime.now().add(Duration(days: _days)),
       );
       final payload = utf8.encode(encrypted);
       await service.uploadShare(id, payload);
@@ -126,60 +148,83 @@ class _ShareFileScreenState extends ConsumerState<ShareFileScreen> {
           QuietHeader(
             title: 'Share a file',
             subtitle:
-                'Encrypted before upload; the server sees ciphertext only.',
+                "Encrypted on this device before upload. The server can't "
+                'read it.',
             onBack: () => Navigator.of(context).maybePop(),
           ),
           const SizedBox(height: 24),
-          QuietRow(
-            title: _fileName ?? 'Choose a file',
-            subtitle: _fileName == null ? 'No file selected' : 'Ready',
-            onTap: _busy ? null : _pick,
-          ),
-          const SizedBox(height: 16),
-          DropdownButtonFormField<String>(
-            initialValue: _kind,
-            decoration: const InputDecoration(labelText: 'Share with'),
-            items: const [
-              DropdownMenuItem(
-                value: 'public',
-                child: Text('Anyone with the link'),
+          if (_signedIn == false) ...[
+            QuietEmptyState(
+              title: 'Sign in to share',
+              body:
+                  'Share links go through your Syncter sync account. '
+                  "Backups and recovery don't need one.",
+              action: QuietPrimaryButton(
+                label: 'Sign in to sync',
+                onPressed: _signIn,
               ),
-              DropdownMenuItem(
-                value: 'account',
-                child: Text('Syncter account'),
+            ),
+          ] else ...[
+            QuietRow(
+              title: _fileName ?? 'Choose a file',
+              subtitle: _fileName == null ? 'No file selected' : 'Ready',
+              onTap: _busy ? null : _pick,
+            ),
+            const SizedBox(height: 16),
+            DropdownButtonFormField<String>(
+              initialValue: _kind,
+              decoration: const InputDecoration(labelText: 'Share with'),
+              items: const [
+                DropdownMenuItem(
+                  value: 'public',
+                  child: Text('Anyone with the link'),
+                ),
+                DropdownMenuItem(
+                  value: 'account',
+                  child: Text('Syncter account'),
+                ),
+              ],
+              onChanged: _busy
+                  ? null
+                  : (value) => setState(() => _kind = value!),
+            ),
+            if (_kind == 'account') ...[
+              const SizedBox(height: 12),
+              TextField(
+                controller: _email,
+                decoration: const InputDecoration(labelText: 'Recipient email'),
               ),
             ],
-            onChanged: _busy ? null : (value) => setState(() => _kind = value!),
-          ),
-          if (_kind == 'account') ...[
             const SizedBox(height: 12),
-            TextField(
-              controller: _email,
-              decoration: const InputDecoration(labelText: 'Recipient email'),
+            DropdownButtonFormField<int>(
+              initialValue: _days,
+              decoration: const InputDecoration(labelText: 'Link expires'),
+              items: const [
+                DropdownMenuItem(value: 1, child: Text('In 1 day')),
+                DropdownMenuItem(value: 7, child: Text('In 7 days')),
+                DropdownMenuItem(value: 30, child: Text('In 30 days')),
+              ],
+              onChanged: _busy
+                  ? null
+                  : (value) => setState(() => _days = value ?? 7),
             ),
-          ],
-          const SizedBox(height: 12),
-          TextField(
-            controller: _days,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: 'Expires in days'),
-          ),
-          const SizedBox(height: 20),
-          QuietPrimaryButton(
-            label: 'Create share',
-            busy: _busy,
-            onPressed: _busy ? null : _share,
-          ),
-          if (_error != null) ...[
-            const SizedBox(height: 16),
-            Text(
-              _error!,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            const SizedBox(height: 20),
+            QuietPrimaryButton(
+              label: 'Create share',
+              busy: _busy,
+              onPressed: _busy ? null : _share,
             ),
-          ],
-          if (_result != null) ...[
-            const SizedBox(height: 16),
-            SelectableText(_result!),
+            if (_error != null) ...[
+              const SizedBox(height: 16),
+              Text(
+                _error!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ],
+            if (_result != null) ...[
+              const SizedBox(height: 16),
+              SelectableText(_result!),
+            ],
           ],
         ],
       ),

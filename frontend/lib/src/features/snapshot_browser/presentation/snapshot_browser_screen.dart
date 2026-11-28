@@ -16,6 +16,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/transfer_formatters.dart';
 import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/accessible_modal.dart';
+import '../../../core/platform/folder_display.dart';
 import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/quiet_ui.dart';
 import '../../dashboard/application/snapshot_version_controller.dart';
@@ -109,6 +110,11 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
   bool _reconnectDialogVisible = false;
 
   final List<String> _pathStack = ['/'];
+
+  /// Where browsing starts: the deepest folder that the whole version sits
+  /// under (e.g. the backed-up folder), not the filesystem root with a dozen
+  /// sandbox folders above the user's files.
+  String _rootPath = '/';
   final LinkedHashMap<String, List<Map<String, dynamic>>> _loadedEntriesByPath =
       LinkedHashMap();
   final Map<String, Future<List<Map<String, dynamic>>>> _inFlightLoads = {};
@@ -148,7 +154,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     );
     _dataStore = ref.read(repositoryMetadataStoreProvider);
     _repository = widget.repository;
-    _loadDirectory('/');
+    unawaited(_openContentRoot());
     _warmupRepo();
   }
 
@@ -191,11 +197,42 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     if (oldWidget.snapshotID != widget.snapshotID) {
       _thumbFutures.clear();
       _invalidateSnapshotCache(oldWidget.snapshotID);
+      _rootPath = '/';
       _pathStack
         ..clear()
         ..add('/');
-      _loadDirectory('/');
+      unawaited(_openContentRoot());
     }
+  }
+
+  /// Steps through folders that hold nothing but one folder, so the first
+  /// screen shows the user's files. Stops at the first folder with more than
+  /// one entry, a file, or an error, and never overrides navigation the user
+  /// has already started.
+  Future<void> _openContentRoot() async {
+    final snapshotId = widget.snapshotID;
+    var path = '/';
+    try {
+      for (var depth = 0; depth < 48; depth++) {
+        final entries = await _loadDirectory(path);
+        if (_disposed || snapshotId != widget.snapshotID) return;
+        if (entries.length != 1 || entries.first['type'] != 'dir') break;
+        final name = entries.first['name'] as String? ?? '';
+        if (name.isEmpty) break;
+        path = path == '/' ? '/$name' : '$path/$name';
+      }
+    } catch (error) {
+      _snapshotBrowserLog('content root stopped at $path: $error');
+    }
+    if (!mounted || path == '/') return;
+    if (_pathStack.length != 1 || _pathStack.first != '/') return;
+    setState(() {
+      _rootPath = path;
+      _pathStack
+        ..clear()
+        ..add(path);
+    });
+    _loadDirectory(path).catchError((_) => const <Map<String, dynamic>>[]);
   }
 
   String _cacheKey(String path, {String? snapshotID}) {
@@ -580,11 +617,12 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       return;
     }
 
-    final nextStack = <String>['/'];
-    if (normalizedPath != '/') {
-      var current = '';
-      for (final segment
-          in normalizedPath.split('/').where((s) => s.isNotEmpty)) {
+    final nextStack = <String>[_rootPath];
+    final rootPrefix = _rootPath == '/' ? '/' : '$_rootPath/';
+    if (normalizedPath != _rootPath && normalizedPath.startsWith(rootPrefix)) {
+      var current = _rootPath == '/' ? '' : _rootPath;
+      final relative = normalizedPath.substring(rootPrefix.length);
+      for (final segment in relative.split('/').where((s) => s.isNotEmpty)) {
         current += '/$segment';
         nextStack.add(current);
       }
@@ -1082,12 +1120,12 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
 
   String _fmtSize(dynamic raw) {
     final bytes = (raw as num?)?.toInt() ?? 0;
-    if (bytes < 1024) return '${bytes}B';
-    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)}KB';
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
     if (bytes < 1024 * 1024 * 1024) {
-      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)}MB';
+      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
     }
-    return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)}GB';
+    return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
   }
 
   String? _fmtEntryDate(Map<String, dynamic> entry) {
@@ -1095,8 +1133,8 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     if (raw is! String || raw.trim().isEmpty) return null;
     final parsed = DateTime.tryParse(raw)?.toLocal();
     if (parsed == null) return null;
-    return '${parsed.year}-${parsed.month.toString().padLeft(2, '0')}-'
-        '${parsed.day.toString().padLeft(2, '0')}';
+    // Locale-formatted ("Nov 29, 2026"), not ISO.
+    return MaterialLocalizations.of(context).formatMediumDate(parsed);
   }
 
   String _entrySubtitle(Map<String, dynamic> entry) {
@@ -1427,12 +1465,17 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
   }
 
   Widget _buildPathRow() {
-    final segments = _currentPath == '/'
+    final rootPrefix = _rootPath == '/' ? '/' : '$_rootPath/';
+    final segments = _currentPath == _rootPath
         ? const <String>[]
         : _currentPath
+              .substring(
+                _currentPath.startsWith(rootPrefix) ? rootPrefix.length : 0,
+              )
               .split('/')
               .where((segment) => segment.isNotEmpty)
               .toList();
+    final rootBase = _rootPath == '/' ? '' : _rootPath;
     return Padding(
       padding: const EdgeInsets.only(top: 20, bottom: 4),
       child: Row(
@@ -1443,9 +1486,11 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
               child: Row(
                 children: [
                   _PathSegment(
-                    label: '/',
+                    label: _rootPath == '/'
+                        ? '/'
+                        : friendlyFolderName(_rootPath),
                     onTap: _pathStack.length > 1
-                        ? () => _jumpToPath('/')
+                        ? () => _jumpToPath(_rootPath)
                         : null,
                   ),
                   for (var index = 0; index < segments.length; index++) ...[
@@ -1462,7 +1507,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                       onTap: index == segments.length - 1
                           ? null
                           : () => _jumpToPath(
-                              '/${segments.take(index + 1).join('/')}',
+                              '$rootBase/${segments.take(index + 1).join('/')}',
                             ),
                     ),
                   ],
@@ -2259,15 +2304,20 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     );
   }
 
+  // Actions, not navigation: ink text, no chevron, one button per row.
   Widget _actionRow(String label, VoidCallback onTap) {
-    return InkWell(
+    return quietTappable(
       onTap: onTap,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
         child: Row(
           children: [
-            Expanded(child: Text(label, style: context.quietBody)),
-            QuietGlyph('chevron-right', size: 14, color: context.quietFaint),
+            Expanded(
+              child: Text(
+                label,
+                style: context.quietBody.copyWith(color: context.quietInk),
+              ),
+            ),
           ],
         ),
       ),
@@ -2407,62 +2457,72 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     final name = entry['name'] as String? ?? '';
     final isDir = (entry['type'] as String? ?? '') == 'dir';
     final previewHeight = height - (hero ? 52 : 46);
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: () =>
-            isDir ? _pushDir(name) : _openFile(name, _fullPath(name), entry),
-        child: Container(
-          height: height,
-          decoration: BoxDecoration(
-            color: Color.alphaBlend(
-              context.quietInk.withValues(alpha: 0.04),
-              context.quietCanvas,
+    // One labelled button for the card; its ⋯ menu stays a separate button.
+    return Semantics(
+      container: true,
+      button: true,
+      label: '${isDir ? 'Folder' : 'File'} $name, ${_entrySubtitle(entry)}',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: () =>
+              isDir ? _pushDir(name) : _openFile(name, _fullPath(name), entry),
+          child: Container(
+            height: height,
+            decoration: BoxDecoration(
+              color: Color.alphaBlend(
+                context.quietInk.withValues(alpha: 0.04),
+                context.quietCanvas,
+              ),
+              border: Border.all(color: context.quietHair),
+              borderRadius: BorderRadius.circular(14),
             ),
-            border: Border.all(color: context.quietHair),
-            borderRadius: BorderRadius.circular(14),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    _buildPreviewBox(entry, height: previewHeight),
-                    if (!_selectMode)
-                      Positioned(
-                        top: 0,
-                        right: 0,
-                        child: _entryMenuButton(entry, _fullPath(name)),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      ExcludeSemantics(
+                        child: _buildPreviewBox(entry, height: previewHeight),
                       ),
-                  ],
+                      if (!_selectMode)
+                        Positioned(
+                          top: 0,
+                          right: 0,
+                          child: _entryMenuButton(entry, _fullPath(name)),
+                        ),
+                    ],
+                  ),
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: context.quietTitleSm.copyWith(fontSize: 12.5),
+                ExcludeSemantics(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: context.quietTitleSm.copyWith(fontSize: 12.5),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          _entrySubtitle(entry),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: context.quietHint,
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      _entrySubtitle(entry),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: context.quietHint,
-                    ),
-                  ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -3080,8 +3140,8 @@ class _PathSegment extends StatelessWidget {
       label,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: context.codeTextStyle(
-        context.quietBodySm.copyWith(fontSize: 12.5),
+      style: context.quietBodySm.copyWith(
+        fontSize: 13,
         fontWeight: onTap == null ? FontWeight.w600 : FontWeight.w500,
         color: onTap == null ? context.quietInk : context.quietMuted,
       ),

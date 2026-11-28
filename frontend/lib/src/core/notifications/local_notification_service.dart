@@ -19,6 +19,9 @@ class LocalNotificationService {
 
   bool _initialized = false;
 
+  /// Whether this platform shows backup notifications at all.
+  bool get isSupported => _isSupported;
+
   bool get _isSupported {
     if (kIsWeb) return false;
 

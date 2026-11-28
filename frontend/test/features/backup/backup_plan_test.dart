@@ -60,4 +60,36 @@ void main() {
       expect(check('/data', 'bucket/data', type: 's3'), isNull);
     });
   });
+
+  group('excludeBackupLocation', () {
+    test('adds a local backup folder once', () {
+      expect(
+        excludeBackupLocation(
+          const ['/tmp'],
+          backupPath: '/data/Backups/',
+          backupType: 'local',
+        ),
+        ['/tmp', '/data/Backups'],
+      );
+      expect(
+        excludeBackupLocation(
+          const ['/data/Backups'],
+          backupPath: '/data/Backups',
+          backupType: 'local',
+        ),
+        ['/data/Backups'],
+      );
+    });
+
+    test('leaves cloud backups alone', () {
+      expect(
+        excludeBackupLocation(
+          const [],
+          backupPath: 'bucket/x',
+          backupType: 's3',
+        ),
+        isEmpty,
+      );
+    });
+  });
 }

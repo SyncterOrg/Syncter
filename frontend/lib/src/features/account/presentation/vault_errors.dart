@@ -25,11 +25,11 @@ String vaultUnlockErrorCopy(Object error, {required bool recovery}) {
     'recovery_bad_code' || 'recovery_bad_checksum' =>
       'That recovery code is not valid. Check it and try again.',
     'recovery_not_configured' =>
-      'No recovery code is set up for this vault. Use your password instead.',
+      'No recovery code is set up on this device. Use your password instead.',
     'vault_uninitialized' => 'No Syncter password is set up on this device.',
     'vault_corrupt' =>
-      'The encrypted vault could not be read. Try again or restore it from a '
-          'backup.',
+      "Syncter's saved keys on this device could not be read. Try again, or "
+          'set up from your account.',
     _ =>
       recovery
           ? 'That recovery code could not unlock your backups. Try again.'

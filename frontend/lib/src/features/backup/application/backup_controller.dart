@@ -4,6 +4,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../core/ffi/repository.dart';
 import '../../../core/ffi/selected_repository_session.dart';
+import '../domain/backup_plan.dart';
 
 part 'backup_controller.g.dart';
 
@@ -87,7 +88,16 @@ class BackupController extends _$BackupController {
       state = AsyncData(const BackupState(step: BackupStep.archiving));
       await _refreshProgress(repo);
       _startProgressPolling(repo);
-      final data = await repo.backup(request);
+      final location = session.repository;
+      final data = await repo.backup(
+        request.copyWith(
+          excludePaths: excludeBackupLocation(
+            request.excludePaths,
+            backupPath: location.path,
+            backupType: location.type,
+          ),
+        ),
+      );
       await _refreshProgress(repo);
       _stopProgressPolling();
 

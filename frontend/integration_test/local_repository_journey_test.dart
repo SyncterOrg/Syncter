@@ -76,7 +76,7 @@ void main() {
     expect(find.text('Go to Backup'), findsOneWidget);
 
     await _openTab(tester, 'Settings');
-    expect(find.text('Appearance').hitTestable(), findsOneWidget);
+    expect(find.text('Password & recovery').hitTestable(), findsOneWidget);
 
     await _openTab(tester, 'Backup');
     // The status card also names the location; the list row is the last one.

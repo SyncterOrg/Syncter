@@ -183,7 +183,7 @@ class _VaultCreateScreenState extends ConsumerState<VaultCreateScreen> {
           ),
           const SizedBox(height: 8),
           QuietLink(
-            label: 'Restore an existing vault',
+            label: 'I already use Syncter on another device',
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
                 builder: (_) => const VaultRestoreScreen(),
