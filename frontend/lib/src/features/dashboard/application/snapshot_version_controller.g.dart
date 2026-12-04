@@ -118,7 +118,11 @@ final class SnapshotDiffProvider
   /// Computes the diff between two snapshot versions.
   SnapshotDiffProvider._({
     required SnapshotDiffFamily super.from,
-    required ({String snapshotId1, String snapshotId2, String password})
+    required ({
+      RepositoryConfig repository,
+      String snapshotId1,
+      String snapshotId2,
+    })
     super.argument,
   }) : super(
          retry: null,
@@ -147,12 +151,16 @@ final class SnapshotDiffProvider
   FutureOr<DiffResult> create(Ref ref) {
     final argument =
         this.argument
-            as ({String snapshotId1, String snapshotId2, String password});
+            as ({
+              RepositoryConfig repository,
+              String snapshotId1,
+              String snapshotId2,
+            });
     return snapshotDiff(
       ref,
+      repository: argument.repository,
       snapshotId1: argument.snapshotId1,
       snapshotId2: argument.snapshotId2,
-      password: argument.password,
     );
   }
 
@@ -167,7 +175,7 @@ final class SnapshotDiffProvider
   }
 }
 
-String _$snapshotDiffHash() => r'e3a6f1d2945a70bc89661bb91893d3ae10400401';
+String _$snapshotDiffHash() => r'6fffd8ba0378a384cf9896989f7d22597c88b882';
 
 /// Computes the diff between two snapshot versions.
 
@@ -175,7 +183,11 @@ final class SnapshotDiffFamily extends $Family
     with
         $FunctionalFamilyOverride<
           FutureOr<DiffResult>,
-          ({String snapshotId1, String snapshotId2, String password})
+          ({
+            RepositoryConfig repository,
+            String snapshotId1,
+            String snapshotId2,
+          })
         > {
   SnapshotDiffFamily._()
     : super(
@@ -189,14 +201,14 @@ final class SnapshotDiffFamily extends $Family
   /// Computes the diff between two snapshot versions.
 
   SnapshotDiffProvider call({
+    required RepositoryConfig repository,
     required String snapshotId1,
     required String snapshotId2,
-    required String password,
   }) => SnapshotDiffProvider._(
     argument: (
+      repository: repository,
       snapshotId1: snapshotId1,
       snapshotId2: snapshotId2,
-      password: password,
     ),
     from: this,
   );

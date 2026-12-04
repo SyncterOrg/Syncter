@@ -2,8 +2,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/database/app_database.dart' hide SyncJob;
-import '../../../core/ffi/bridge_platform.dart';
+import '../../../core/ffi/repository.dart';
+import '../../../core/ffi/selected_repository_session.dart';
 import '../../dashboard/data/repository_config_service.dart';
+import '../../dashboard/domain/repository_config.dart';
 import '../domain/sync_types.dart';
 import '../data/sync_policy_service.dart';
 
@@ -12,6 +14,7 @@ final maintenanceRunnerProvider = Provider<MaintenanceRunner>((ref) {
     database: ref.watch(appDatabaseProvider),
     syncPolicyService: ref.watch(syncPolicyServiceProvider),
     repositoryConfigService: ref.watch(repositoryConfigServiceProvider),
+    sessions: ref.watch(selectedRepositorySessionFacadeProvider),
   );
 });
 
@@ -19,29 +22,55 @@ class MaintenanceRunner {
   final AppDatabase _database;
   final SyncPolicyService _syncPolicyService;
   final RepositoryConfigService _repositoryConfigService;
+  final SelectedRepositorySessionFacade _sessions;
 
   MaintenanceRunner({
     required AppDatabase database,
     required SyncPolicyService syncPolicyService,
     required RepositoryConfigService repositoryConfigService,
+    required SelectedRepositorySessionFacade sessions,
   }) : _database = database,
        _syncPolicyService = syncPolicyService,
-       _repositoryConfigService = repositoryConfigService;
+       _repositoryConfigService = repositoryConfigService,
+       _sessions = sessions;
+
+  /// Runs [action] on a handle connected to [repositoryId]'s own
+  /// repository. Forget and prune delete data: they must never run on
+  /// whichever repository another screen connected last.
+  Future<MaintenanceResult> _onRepository(
+    String repositoryId,
+    Future<MaintenanceResult> Function(FFIRepository repo, String password)
+    action,
+  ) async {
+    final config = await _getRepository(repositoryId);
+    if (config == null) {
+      return const MaintenanceResult(
+        success: false,
+        error: 'Backup location not found',
+      );
+    }
+    try {
+      final session = await _sessions.connectRepository(config);
+      return await action(session.ffiRepository, config.password);
+    } on FfiException catch (error) {
+      return MaintenanceResult(success: false, error: error.message);
+    }
+  }
 
   Future<MaintenanceResult> runRetention({
     required String repositoryId,
-    required String password,
     RetentionPolicy? policy,
   }) async {
     final retention =
         policy ?? (await _syncPolicyService.getPolicy(repositoryId)).retention;
 
-    final forget = MaintenanceResult.fromMap(
-      await FFIBridge.forgetByPolicy(
+    final forget = await _onRepository(repositoryId, (repo, password) async {
+      final data = await repo.forgetByPolicy(
         password: password,
         policy: retention.toJson(),
-      ),
-    );
+      );
+      return MaintenanceResult.fromMap({'success': true, 'data': data});
+    });
     if (!forget.success) {
       return forget;
     }
@@ -50,7 +79,7 @@ class MaintenanceRunner {
     }
 
     // There is no UI field for the prune threshold yet; runPrune defaults to 5%.
-    final prune = await runPrune(password: password);
+    final prune = await runPrune(repositoryId: repositoryId);
     if (!prune.success) {
       return MaintenanceResult(
         success: false,
@@ -69,17 +98,21 @@ class MaintenanceRunner {
     );
   }
 
-  Future<MaintenanceResult> runCheck({required String password}) async {
-    final result = await FFIBridge.check(password);
-    return MaintenanceResult.fromMap(result);
+  Future<MaintenanceResult> runCheck({required String repositoryId}) {
+    return _onRepository(repositoryId, (repo, password) async {
+      final data = await repo.check(password);
+      return MaintenanceResult.fromMap({'success': true, 'data': data});
+    });
   }
 
   Future<MaintenanceResult> runPrune({
-    required String password,
+    required String repositoryId,
     String unusedPercent = '5',
-  }) async {
-    final result = await FFIBridge.prune(password, unusedPercent);
-    return MaintenanceResult.fromMap(result);
+  }) {
+    return _onRepository(repositoryId, (repo, password) async {
+      await repo.prune(password, unusedPercent);
+      return const MaintenanceResult(success: true, pruned: true);
+    });
   }
 
   Future<void> evaluateMaintenance() async {
@@ -109,10 +142,10 @@ class MaintenanceRunner {
 
         if (hoursSinceCheck >= policy.retention.checkIntervalHours) {
           if (policy.retention.autoCheck) {
-            await runCheck(password: repo.password);
+            await runCheck(repositoryId: entry.$1);
           }
           if (policy.retention.autoPrune) {
-            await runRetention(repositoryId: entry.$1, password: repo.password);
+            await runRetention(repositoryId: entry.$1);
           }
           await _writePreference(
             'maintenance_last_check::${entry.$1}',
@@ -125,12 +158,10 @@ class MaintenanceRunner {
     }
   }
 
-  Future<_SimpleRepo?> _getRepository(String repositoryId) async {
+  Future<RepositoryConfig?> _getRepository(String repositoryId) async {
     try {
       final repos = await _repositoryConfigService.getRepositories();
-      final match = repos.where((r) => r.id == repositoryId).firstOrNull;
-      if (match == null) return null;
-      return _SimpleRepo(id: match.id, password: match.password);
+      return repos.where((r) => r.id == repositoryId).firstOrNull;
     } catch (_) {
       return null;
     }
@@ -150,12 +181,6 @@ class MaintenanceRunner {
           AppPreferencesCompanion.insert(key: key, value: value),
         );
   }
-}
-
-class _SimpleRepo {
-  final String id;
-  final String password;
-  const _SimpleRepo({required this.id, required this.password});
 }
 
 class MaintenanceResult {

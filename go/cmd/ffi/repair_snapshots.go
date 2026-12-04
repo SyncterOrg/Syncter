@@ -8,12 +8,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
 type repairSnapshotsRequest struct {
+	repoTarget
 	Password    string   `json:"password"`
 	SnapshotIDs []string `json:"snapshot_ids"`
 	DryRun      bool     `json:"dry_run"`
@@ -35,13 +35,14 @@ func ResticRepairSnapshots(inputJSON *C.char) *C.char {
 	}
 
 	ctx := context.Background()
+	ctx = req.repoTarget.context(ctx)
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {
 		return encodeResticError(err, fmt.Sprintf("Failed to open repository: %v", err), "REPO_OPEN_ERROR")
 	}
 	beginResticOperation()
 	defer endResticOperation()
-	unlock, _, err := client_adapter.NewExclusiveLock(ctx, repo, time.Second, nil)
+	unlock, _, err := client_adapter.NewExclusiveLock(ctx, repo, client_adapter.RepositoryLockRetry, nil)
 	if err != nil {
 		return encodeResticError(err, fmt.Sprintf("Failed to lock repository: %v", err), "REPO_LOCK_ERROR")
 	}

@@ -11,6 +11,13 @@ class MainFlutterWindow: NSWindow {
     RegisterGeneratedPlugins(registry: flutterViewController)
     FolderAccessChannel.register(with: flutterViewController.engine.binaryMessenger)
 
+    // tool/perf/app_perf.sh sets this for a run: Flutter draws no frames for
+    // a covered window, and a UI test waits on frames, so the window stays
+    // above other windows while the journey runs.
+    if UserDefaults.standard.bool(forKey: "SyncterPerfWindowOnTop") {
+      self.level = .floating
+    }
+
     super.awakeFromNib()
   }
 }

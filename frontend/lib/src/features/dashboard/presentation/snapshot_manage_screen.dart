@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/ffi/repository.dart';
+import '../../../core/ffi/selected_repository_session.dart';
 import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/user_facing_errors.dart';
@@ -51,6 +52,15 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
   }
 
   String get _password => widget.repository.password;
+
+  /// A handle connected to this screen's repository. The shared instance
+  /// points at whatever another screen connected last, and these calls
+  /// delete versions.
+  Future<FFIRepository> _thisRepository() async =>
+      (await ref
+              .read(selectedRepositorySessionFacadeProvider)
+              .connectRepository(widget.repository))
+          .ffiRepository;
 
   RepositoryActionSupport get _manageSnapshotsSupport =>
       RepositoryCapabilities.operationsFor(widget.repository).manageSnapshots;
@@ -104,7 +114,7 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
 
     setState(() => _busy = true);
     try {
-      final ffi = ref.read(ffiRepositoryProvider);
+      final ffi = await _thisRepository();
       await ffi.forgetSnapshots(
         snapshotIds: _selectedIds.toList(),
         password: _password,
@@ -155,7 +165,7 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
   }
 
   Future<bool> _confirmPolicyRemoval(Map<String, dynamic> policy) async {
-    final ffi = ref.read(ffiRepositoryProvider);
+    final ffi = await _thisRepository();
     setState(() => _busy = true);
     var removed = 0;
     try {
@@ -237,7 +247,7 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
 
     setState(() => _busy = true);
     try {
-      final ffi = ref.read(ffiRepositoryProvider);
+      final ffi = await _thisRepository();
       final result = await ffi.forgetByPolicy(
         password: _password,
         policy: policy,
@@ -333,7 +343,7 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
 
     setState(() => _busy = true);
     try {
-      final ffi = ref.read(ffiRepositoryProvider);
+      final ffi = await _thisRepository();
       await ffi.rewriteSnapshot(
         snapshotId: snapshot.id,
         excludePaths: paths,

@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/ffi/repository.dart';
 import '../../../core/ffi/selected_repository_session.dart';
 import '../../../core/platform/repository_capabilities.dart';
+import '../../../core/platform/bounded_image.dart';
 import '../../../core/platform/extracted_file_actions.dart';
 import '../../../core/platform/folder_archive.dart';
 import '../../../core/theme/app_theme.dart';
@@ -99,7 +100,9 @@ class SnapshotBrowserScreen extends ConsumerStatefulWidget {
 }
 
 class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
-  late final FFIRepository _ffiRepository;
+  // The shared repository until connected, then a handle bound to this
+  // screen's repository (other screens' connects cannot redirect it).
+  late FFIRepository _ffiRepository;
   late final SelectedRepositorySessionFacade _repositorySessionFacade;
   late final RepositoryMetadataStore _dataStore;
   late RepositoryConfig _repository;
@@ -132,7 +135,14 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
   FilesLayout _layout = FilesLayout.list;
   SnapshotBrowserSortOption _sortOption = SnapshotBrowserSortOption.nameAsc;
   FileTypeFilter _typeFilter = FileTypeFilter.all;
+  // A thumbnail downloads and decodes the whole original image, so only
+  // images up to _maxThumbnailBytes get one, a few downloads at a time.
+  static const _maxThumbnailBytes = 8 * 1024 * 1024;
+  static const _maxThumbnailLoads = 3;
+  static const _maxThumbnailsKept = 120;
   final Map<String, Future<Uint8List?>> _thumbFutures = {};
+  int _thumbnailLoads = 0;
+  final Queue<Completer<void>> _thumbnailWaiters = Queue();
   Map<String, dynamic>? _selectedEntry;
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
@@ -161,6 +171,9 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
   @override
   void dispose() {
     _disposed = true;
+    while (_thumbnailWaiters.isNotEmpty) {
+      _thumbnailWaiters.removeFirst().complete();
+    }
     _searchController.dispose();
     _loadingPaths.clear();
     _metadataRefreshLoads.clear();
@@ -197,12 +210,35 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     if (oldWidget.snapshotID != widget.snapshotID) {
       _thumbFutures.clear();
       _invalidateSnapshotCache(oldWidget.snapshotID);
+      unawaited(_followNewVersion());
+    }
+  }
+
+  /// A new version (usually "Latest" moving on after a backup, which can
+  /// land while the user is browsing) keeps the folder the user is in when
+  /// that folder exists in it too; otherwise it opens its content root.
+  Future<void> _followNewVersion() async {
+    final snapshotId = widget.snapshotID;
+    final path = _currentPath;
+    if (path != '/') {
+      try {
+        await _loadDirectory(path);
+        return;
+      } on Object {
+        // Not in this version: fall back to its content root.
+      }
+    }
+    // The user may have moved on while the folder loaded.
+    if (!mounted || snapshotId != widget.snapshotID || _currentPath != path) {
+      return;
+    }
+    setState(() {
       _rootPath = '/';
       _pathStack
         ..clear()
         ..add('/');
-      unawaited(_openContentRoot());
-    }
+    });
+    await _openContentRoot();
   }
 
   /// Steps through folders that hold nothing but one folder, so the first
@@ -790,7 +826,10 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     future =
         (() async {
           try {
-            await _repositorySessionFacade.connectRepository(repository);
+            final session = await _repositorySessionFacade.connectRepository(
+              repository,
+            );
+            if (!_disposed) _ffiRepository = session.ffiRepository;
             _snapshotBrowserLog(
               'ensureConnected done remote=$normalizedRemote path=$normalizedPath elapsed=${stopwatch.elapsedMilliseconds}ms',
             );
@@ -1108,7 +1147,15 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
             ),
             Flexible(
               child: InteractiveViewer(
-                child: buildExtractedImagePreview(localPath),
+                child: buildExtractedImagePreview(
+                  localPath,
+                  // Enough pixels for the screen and some zoom.
+                  maxDimension:
+                      (MediaQuery.sizeOf(dialogContext).longestSide *
+                              MediaQuery.devicePixelRatioOf(dialogContext) *
+                              1.5)
+                          .round(),
+                ),
               ),
             ),
             const SizedBox(height: 12),
@@ -1917,23 +1964,46 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     if (kIsWeb || !_isImageEntry(entry)) return null;
     final name = entry['name'] as String? ?? '';
     final fullPath = _currentPath == '/' ? '/$name' : '$_currentPath/$name';
+    final size = (entry['size'] as num?)?.toInt() ?? 0;
+    // Bigger images were downloaded in full and then not shown.
+    if (size <= 0 || size > _maxThumbnailBytes) return null;
     final key = '${widget.snapshotID}|$fullPath';
-    final existing = _thumbFutures[key];
-    if (existing != null) return existing;
-    if (_thumbFutures.length >= 12) return null;
-    return _thumbFutures.putIfAbsent(key, () async {
-      try {
-        await _ensureConnected();
-        final localPath = await _ffiRepository.extractFile(
-          widget.snapshotID,
-          fullPath,
-          widget.password,
-        );
-        return await loadThumbnailBytes(localPath);
-      } on Object {
-        return null;
+    // Least recently used first. A fixed cap of 12 used to stop thumbnails
+    // for the rest of the session once 12 images had been seen.
+    final existing = _thumbFutures.remove(key);
+    if (existing != null) return _thumbFutures[key] = existing;
+    if (_thumbFutures.length >= _maxThumbnailsKept) {
+      _thumbFutures.remove(_thumbFutures.keys.first);
+    }
+    return _thumbFutures[key] = _loadThumbnail(fullPath);
+  }
+
+  Future<Uint8List?> _loadThumbnail(String fullPath) async {
+    while (_thumbnailLoads >= _maxThumbnailLoads) {
+      final turn = Completer<void>();
+      _thumbnailWaiters.add(turn);
+      await turn.future;
+      if (_disposed) return null;
+    }
+    _thumbnailLoads++;
+    try {
+      await _ensureConnected();
+      final localPath = await _ffiRepository.extractFile(
+        widget.snapshotID,
+        fullPath,
+        widget.password,
+      );
+      return await loadThumbnailBytes(localPath);
+    } on Object {
+      return null;
+    } finally {
+      _thumbnailLoads--;
+      // Newest first: the cards on screen now asked last; ones scrolled
+      // past wait.
+      if (_thumbnailWaiters.isNotEmpty) {
+        _thumbnailWaiters.removeLast().complete();
       }
-    });
+    }
   }
 
   Widget _buildPreviewBox(
@@ -1949,13 +2019,26 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         builder: (context, snapshot) {
           final bytes = snapshot.data;
           if (bytes == null) return _typePreview(entry, tiny: tiny);
-          return Image.memory(
-            bytes,
-            fit: BoxFit.cover,
-            width: double.infinity,
-            height: height,
-            gaplessPlayback: true,
-            errorBuilder: (_, _, _) => _typePreview(entry, tiny: tiny),
+          return LayoutBuilder(
+            builder: (context, constraints) {
+              final side = constraints.maxWidth.isFinite
+                  ? (constraints.maxWidth > height
+                        ? constraints.maxWidth
+                        : height)
+                  : height;
+              // Decode at tile size (2x covers a 2:1 photo cropped to the
+              // tile), not the camera's full resolution.
+              final maxDimension =
+                  (side * MediaQuery.devicePixelRatioOf(context) * 2).round();
+              return Image(
+                image: boundedImage(MemoryImage(bytes), maxDimension),
+                fit: BoxFit.cover,
+                width: double.infinity,
+                height: height,
+                gaplessPlayback: true,
+                errorBuilder: (_, _, _) => _typePreview(entry, tiny: tiny),
+              );
+            },
           );
         },
       );
@@ -2533,42 +2616,49 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       _currentPath == '/' ? '/$name' : '$_currentPath/$name';
 
   Widget _buildMosaic(List<Map<String, dynamic>> entries) {
+    double cardHeight(Map<String, dynamic> entry) =>
+        _isImageEntry(entry) ||
+            const {
+              'mp4',
+              'mov',
+              'mkv',
+              'avi',
+              'webm',
+              'm4v',
+            }.contains(_extensionOf(entry))
+        ? 146
+        : 112;
     return LayoutBuilder(
       builder: (context, constraints) {
-        final hero = entries.first;
-        final rest = entries.skip(1).toList();
         final cardWidth = (constraints.maxWidth - 10) / 2;
-        return ListView(
+        final rows = entries.length ~/ 2; // pairs after the hero card
+        // Built lazily, a row of two at a time: a folder can hold thousands
+        // of files, and building every card also started a thumbnail
+        // download for every photo in it, on screen or not.
+        return ListView.builder(
           padding: const EdgeInsets.only(bottom: 24),
-          children: [
-            _buildFileCard(hero, height: 176, hero: true),
-            if (rest.isNotEmpty) const SizedBox(height: 10),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: [
-                for (final entry in rest)
-                  SizedBox(
-                    width: cardWidth,
-                    child: _buildFileCard(
-                      entry,
-                      height:
-                          _isImageEntry(entry) ||
-                              const {
-                                'mp4',
-                                'mov',
-                                'mkv',
-                                'avi',
-                                'webm',
-                                'm4v',
-                              }.contains(_extensionOf(entry))
-                          ? 146
-                          : 112,
+          itemCount: 1 + rows,
+          itemBuilder: (context, index) {
+            if (index == 0) {
+              return _buildFileCard(entries.first, height: 176, hero: true);
+            }
+            final first = 1 + (index - 1) * 2;
+            return Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final entry in entries.skip(first).take(2)) ...[
+                    if (entry != entries[first]) const SizedBox(width: 10),
+                    SizedBox(
+                      width: cardWidth,
+                      child: _buildFileCard(entry, height: cardHeight(entry)),
                     ),
-                  ),
-              ],
-            ),
-          ],
+                  ],
+                ],
+              ),
+            );
+          },
         );
       },
     );

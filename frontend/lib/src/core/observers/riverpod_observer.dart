@@ -15,7 +15,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 /// );
 /// ```
 ///
-/// In release builds, [_debugLog] becomes a no-op so there is zero overhead.
+/// Debug builds only: main.dart attaches it under [kDebugMode], and
+/// [_debugLog] checks it too, so profile and release builds pay nothing.
+/// Secret-looking fields are masked: provider values include repository
+/// configs (password, rclone config with access keys and tokens).
 final class SyncterRiverpodObserver extends ProviderObserver {
   @override
   void didUpdateProvider(
@@ -33,9 +36,23 @@ final class SyncterRiverpodObserver extends ProviderObserver {
     _debugLog('[$name] disposed');
   }
 
-  /// Only prints in debug mode; stripped by the compiler in release builds.
   void _debugLog(String message) {
-    // ignore: avoid_print
-    debugPrint('[RiverpodObserver] $message');
+    if (!kDebugMode) return;
+    debugPrint('[RiverpodObserver] ${redactSecrets(message)}');
   }
+
+  static final _secretFields = RegExp(
+    r'(\b\w*(?:password|secret|token|rcloneConfig|key)\w*: )([^,)]*)',
+    caseSensitive: false,
+  );
+  static final _secretJsonValues = RegExp(
+    r'("\w*(?:pass|secret|token|key|account)\w*"\s*:\s*)"[^"]*"',
+    caseSensitive: false,
+  );
+
+  /// [message] with the values of secret-looking fields replaced by `***`.
+  @visibleForTesting
+  static String redactSecrets(String message) => message
+      .replaceAllMapped(_secretJsonValues, (m) => '${m[1]}"***"')
+      .replaceAllMapped(_secretFields, (m) => '${m[1]}***');
 }

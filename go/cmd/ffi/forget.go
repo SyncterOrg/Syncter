@@ -26,6 +26,7 @@ func forgetSnapshotCacheEntries(ids []string) {
 func RcloneForgetSnapshots(inputJSON *C.char) *C.char {
 	startedAt := time.Now()
 	var req struct {
+		repoTarget
 		SnapshotIDs []string `json:"snapshot_ids"`
 		Password    string   `json:"password"`
 	}
@@ -37,6 +38,7 @@ func RcloneForgetSnapshots(inputJSON *C.char) *C.char {
 	}
 
 	ctx := context.Background()
+	ctx = req.repoTarget.context(ctx)
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {
 		return encodeResticError(err, err.Error(), "REPO_ERROR")
@@ -57,6 +59,7 @@ func RcloneForgetSnapshots(inputJSON *C.char) *C.char {
 func RcloneForgetByPolicy(inputJSON *C.char) *C.char {
 	startedAt := time.Now()
 	var req struct {
+		repoTarget
 		Password string `json:"password"`
 		DryRun   bool   `json:"dry_run"`
 		Policy   struct {
@@ -90,6 +93,7 @@ func RcloneForgetByPolicy(inputJSON *C.char) *C.char {
 	}
 
 	ctx := context.Background()
+	ctx = req.repoTarget.context(ctx)
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {
 		return encodeResticError(err, err.Error(), "REPO_ERROR")

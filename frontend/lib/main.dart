@@ -64,7 +64,8 @@ Future<void> main() async {
 
   runApp(
     ProviderScope(
-      observers: [SyncterRiverpodObserver()],
+      // Logs every provider change: debug builds only.
+      observers: [if (kDebugMode) SyncterRiverpodObserver()],
       overrides: [vaultServiceProvider.overrideWithValue(vault)],
       child: const MyApp(),
     ),

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"path"
+	"strings"
 	"sync"
 	"time"
 
@@ -216,6 +218,28 @@ func (rb *RcloneBackend) ForRepository() client_adapter.Backend {
 	})
 }
 
+// PrepareDirectories creates the folders a new repository's first backup
+// writes to, in the order it needs them: locks, the data parent, index and
+// snapshots. On OneDrive and Google Drive each costs a ~1 s request and rclone
+// creates folders one at a time, so creating them during the backup kept its
+// uploads waiting ~5 s. Failures are ignored: the backup creates what is
+// still missing.
+func (rb *RcloneBackend) PrepareDirectories(ctx context.Context) {
+	state, err := rb.layout(ctx)
+	if err != nil {
+		return
+	}
+	for _, t := range []client_adapter.FileType{client_adapter.LockFile, client_adapter.PackFile, client_adapter.IndexFile, client_adapter.SnapshotFile} {
+		dir := state.locationFor(state.write, client_adapter.Handle{Type: t, Name: "00"}).dir
+		if t == client_adapter.PackFile {
+			dir, _, _ = strings.Cut(dir, "/") // data/00: its parent, data
+		}
+		if dir != "" {
+			rb.adapter.EnsureDir(ctx, path.Join(rb.basePath, dir))
+		}
+	}
+}
+
 func (rb *RcloneBackend) Remote() string {
 	return rb.remoteName
 }
@@ -242,7 +266,7 @@ func (rb *RcloneBackend) GetBlobStream(ctx context.Context, typ, name string) (i
 func NewRcloneBackend(ctx context.Context, remoteName, path string) (
 	*RcloneBackend, error) {
 
-	rfs, err := rclone.NewRcloneFS(ctx, remoteName, path)
+	rfs, err := rclone.NewRepositoryFS(ctx, remoteName, path)
 	if err != nil {
 		return nil, fmt.Errorf("failed to init rclone fs: %w", err)
 	}

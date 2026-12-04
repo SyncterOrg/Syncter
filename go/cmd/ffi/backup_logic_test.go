@@ -87,3 +87,22 @@ func TestBackupRefreshesIndexAfterExternalPrune(t *testing.T) {
 		t.Fatalf("second backup failed repository check: %v", result.Errors)
 	}
 }
+
+func TestIsSourceAncestor(t *testing.T) {
+	targets := []string{"/Users/me/Documents/Work", "/data/photos"}
+	for path, want := range map[string]bool{
+		"/":                             true,
+		"/Users":                        true,
+		"/Users/me":                     true,
+		"/Users/me/Documents":           true,
+		"/Users/me/Documents/Work":      false, // the source itself
+		"/Users/me/Documents/Work/a.md": false, // inside the source
+		"/Users/me/Documents/Workshop":  false, // a sibling with a common prefix
+		"/Users/other":                  false,
+		"/data":                         true,
+	} {
+		if got := isSourceAncestor(path, targets); got != want {
+			t.Errorf("isSourceAncestor(%q) = %v, want %v", path, got, want)
+		}
+	}
+}

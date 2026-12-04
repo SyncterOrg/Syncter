@@ -1,7 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
+import 'package:flutter/foundation.dart' show debugPrint, kDebugMode, kIsWeb;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../platform/app_runtime.dart';
@@ -9,6 +10,8 @@ import '../../features/auth/data/sync_client_service.dart';
 import '../../features/dashboard/data/repository_config_service.dart';
 import '../../features/setup/data/oauth_service.dart';
 import 'bridge_platform.dart';
+import 'connection_lock.dart';
+import 'repository_target.dart';
 
 part 'repository_transport.dart';
 part 'repository.g.dart';
@@ -475,7 +478,7 @@ class FFIRepository {
     OAuthService oauthService,
     RepositoryConfigService repositoryConfigService,
     this._syncClientService,
-  ) {
+  ) : _bridgeRemoteConfigState = _BridgeRemoteConfigState() {
     _bridgeRemoteConfigCoordinator = _BridgeRemoteConfigCoordinator(
       oauthService,
       repositoryConfigService,
@@ -483,9 +486,15 @@ class FFIRepository {
     );
   }
 
+  FFIRepository._view(FFIRepository root, _RepositoryTransport transport)
+    : _syncClientService = root._syncClientService,
+      _bridgeRemoteConfigState = root._bridgeRemoteConfigState {
+    _bridgeRemoteConfigCoordinator = root._bridgeRemoteConfigCoordinator;
+    _setConnectedTransport(transport);
+  }
+
   final SyncClientService _syncClientService;
-  final _BridgeRemoteConfigState _bridgeRemoteConfigState =
-      _BridgeRemoteConfigState();
+  final _BridgeRemoteConfigState _bridgeRemoteConfigState;
   late final _BridgeRemoteConfigCoordinator _bridgeRemoteConfigCoordinator;
   _RepositoryTransport? _transport;
   String? _connectedRemote;
@@ -550,13 +559,40 @@ class FFIRepository {
     await connectWithStoredConfig(remote, path);
   }
 
+  /// Connects [remote]/[path] and returns a handle bound to it. Calls on the
+  /// handle always reach this repository; this shared instance is switched
+  /// by every screen's connect, so a call made on it after an `await` could
+  /// reach another screen's repository.
+  Future<FFIRepository> connectedHandle(
+    String remote,
+    String path, {
+    String? serializedRemoteConfig,
+  }) async {
+    final transport = await _connectTransport(
+      remote.trim(),
+      path.trim(),
+      serializedRemoteConfig: serializedRemoteConfig,
+    );
+    return FFIRepository._view(this, transport);
+  }
+
   Future<void> connectWithStoredConfig(
     String remote,
     String path, {
     String? serializedRemoteConfig,
   }) async {
-    final normalizedRemote = remote.trim();
-    final normalizedPath = path.trim();
+    await _connectTransport(
+      remote.trim(),
+      path.trim(),
+      serializedRemoteConfig: serializedRemoteConfig,
+    );
+  }
+
+  Future<_RepositoryTransport> _connectTransport(
+    String normalizedRemote,
+    String normalizedPath, {
+    String? serializedRemoteConfig,
+  }) async {
     final reusesCurrentConnection = isConnectedTo(
       normalizedRemote,
       normalizedPath,
@@ -565,11 +601,12 @@ class FFIRepository {
 
     await transport.connect(serializedRemoteConfig: serializedRemoteConfig);
 
-    if (reusesCurrentConnection) {
-      return;
+    if (reusesCurrentConnection && _transport != null) {
+      return _transport!;
     }
 
     _setConnectedTransport(transport);
+    return transport;
   }
 
   Future<void> initRepository(
@@ -840,8 +877,13 @@ class FFIRepository {
       return;
     }
 
-    final result = await FFIBridge.disconnect();
-    _require(result, 'disconnect');
+    // Not bound to a repository: drop the native connection, but only once
+    // calls running on it have finished.
+    await _nativeConnection.exclusive(() async {
+      final result = await FFIBridge.disconnect();
+      _require(result, 'disconnect');
+      return null;
+    });
     _clearConnection();
   }
 

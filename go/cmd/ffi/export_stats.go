@@ -33,11 +33,13 @@ func RcloneGetRepoStats(inputJSON *C.char) *C.char {
 	ctx := context.Background()
 
 	var req struct {
+		repoTarget
 		Password string `json:"password"`
 	}
 	if err := json.Unmarshal([]byte(raw), &req); err != nil {
 		return encodeResponse(false, nil, fmt.Sprintf("invalid input: %v", err), "INVALID_INPUT")
 	}
+	ctx = req.repoTarget.context(ctx)
 
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {

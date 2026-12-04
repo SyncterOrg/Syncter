@@ -213,6 +213,9 @@ func initRepoWithCompression(ctx context.Context, pwd, compression string) (*cli
 }
 
 func initRepoWithOptions(ctx context.Context, pwd string, opts client_adapter.Options) (*client_adapter.Repository, error) {
+	if t, other := otherTarget(ctx); other {
+		return openTargetRepo(ctx, t, pwd, opts)
+	}
 	startedAt := time.Now()
 	repoStateMu.RLock()
 	backendRef := currentRcloneBackend
@@ -341,7 +344,9 @@ func loadSnapshotSummaries(
 	var mu sync.Mutex
 	collected := make([]indexedSummary, 0, len(snapshotIDs))
 	var wg sync.WaitGroup
-	sem := make(chan struct{}, 4)
+	// As many as the backend allows (restic's own snapshot loaders do the
+	// same): on first load each snapshot is one request to the remote.
+	sem := make(chan struct{}, max(4, int(repo.Connections())))
 	skipped := 0
 
 	for i, snapshotID := range snapshotIDs {

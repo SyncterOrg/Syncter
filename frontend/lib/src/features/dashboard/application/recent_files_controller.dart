@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../core/ffi/selected_repository_session.dart';
+import '../data/repository_metadata_cache_service.dart';
 import '../domain/recent_file.dart';
 import '../domain/repository_config.dart';
 import 'repository_browser_controller.dart';
@@ -25,17 +26,28 @@ Future<List<RecentFile>> recentFiles(
   if (snapshots.isEmpty) return const [];
 
   final snapshot = snapshots.first;
-  final session = await ref
-      .read(selectedRepositorySessionFacadeProvider)
-      .connectRepository(repository);
-  final directory = await session.ffiRepository.listDir(
-    snapshot.id,
-    '/',
-    repository.password,
-  );
+  // The listing a backup stored makes this a database read. Listing through
+  // the native side opens the repository (key derivation and index load)
+  // whenever the dashboard is shown.
+  final stored = await ref
+      .read(repositoryMetadataStoreProvider)
+      .readDirectoryEntries(repository.id, snapshot.id, '/');
+  final List<Map<String, dynamic>> entries;
+  if (stored != null) {
+    entries = stored;
+  } else {
+    final session = await ref
+        .read(selectedRepositorySessionFacadeProvider)
+        .connectRepository(repository);
+    entries = (await session.ffiRepository.listDir(
+      snapshot.id,
+      '/',
+      repository.password,
+    )).entries;
+  }
 
   final files = <RecentFile>[];
-  for (final entry in directory.entries) {
+  for (final entry in entries) {
     if ((entry['type'] as String? ?? '') == 'dir') continue;
     final name = (entry['name'] as String? ?? '').trim();
     if (name.isEmpty) continue;

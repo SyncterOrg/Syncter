@@ -14,14 +14,19 @@ import (
 
 var enabled atomic.Bool
 
+// forced is set by SYNCTER_DEBUG=1: a developer asked for logging in a build
+// that would not log by itself (profile and release builds send
+// debug_logging=false), e.g. tool/perf/app_perf.sh --go-trace.
+var forced = os.Getenv("SYNCTER_DEBUG") == "1"
+
 func init() {
-	if os.Getenv("SYNCTER_DEBUG") == "1" {
+	if forced {
 		enabled.Store(true)
 	}
 }
 
-// Enable turns diagnostic logging on or off.
-func Enable(on bool) { enabled.Store(on) }
+// Enable turns diagnostic logging on or off. SYNCTER_DEBUG=1 keeps it on.
+func Enable(on bool) { enabled.Store(on || forced) }
 
 // Enabled reports whether diagnostic logging is on.
 func Enabled() bool { return enabled.Load() }

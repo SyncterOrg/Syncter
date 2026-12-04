@@ -11,7 +11,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/backend"
 	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
@@ -155,7 +154,7 @@ func runResticCopy(req *resticCopyRequest) (*resticCopyResponse, error) {
 	}
 	sort.Slice(locks, func(i, j int) bool { return locks[i].name < locks[j].name })
 	for _, lock := range locks {
-		unlock, lockCtx, err := client_adapter.NewSharedLock(ctx, lock.repo, time.Second, nil)
+		unlock, lockCtx, err := client_adapter.NewSharedLock(ctx, lock.repo, client_adapter.RepositoryLockRetry, nil)
 		if err != nil {
 			return nil, fmt.Errorf("lock repository %s: %w", lock.name, err)
 		}

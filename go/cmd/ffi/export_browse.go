@@ -8,11 +8,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
+	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
@@ -128,6 +128,7 @@ func RcloneExtractFile(snapshotID *C.char, filePath *C.char, password *C.char) *
 func RcloneExtractFileWithProgress(inputJSON *C.char) *C.char {
 	startedAt := time.Now()
 	var req struct {
+		repoTarget
 		SnapshotID   string `json:"snapshot_id"`
 		FilePath     string `json:"file_path"`
 		Password     string `json:"password"`
@@ -138,6 +139,7 @@ func RcloneExtractFileWithProgress(inputJSON *C.char) *C.char {
 	}
 
 	ctx := context.Background()
+	ctx = req.repoTarget.context(ctx)
 	sID := req.SnapshotID
 	fPath := req.FilePath
 
@@ -242,6 +244,7 @@ func RcloneGetExtractProgress() *C.char {
 //export RcloneExtractSelection
 func RcloneExtractSelection(inputJSON *C.char) *C.char {
 	var req struct {
+		repoTarget
 		SnapshotID string   `json:"snapshot_id"`
 		Paths      []string `json:"paths"`
 		DestPath   string   `json:"dest_path"`
@@ -252,6 +255,7 @@ func RcloneExtractSelection(inputJSON *C.char) *C.char {
 	}
 
 	ctx := context.Background()
+	ctx = req.repoTarget.context(ctx)
 
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {
@@ -267,34 +271,13 @@ func RcloneExtractSelection(inputJSON *C.char) *C.char {
 		return encodeResponse(false, nil, fmt.Sprintf("load snapshot: %v", err), "LOAD_ERROR")
 	}
 
-	selectedSet := make(map[string]bool, len(req.Paths))
-	ancestorSet := make(map[string]bool)
-	for _, p := range req.Paths {
-		clean := strings.TrimPrefix(filepath.Clean(p), "/")
-		selectedSet[clean] = true
-		dir := filepath.Dir(clean)
-		for dir != "." && dir != "" {
-			ancestorSet[dir] = true
-			dir = filepath.Dir(dir)
-		}
-	}
-
 	resetExtractProgress()
 	prog := client_adapter.NewRestoreProgress(&extractProgressPrinter{}, 250*time.Millisecond)
 
 	res := client_adapter.NewRestorer(repo, sn, client_adapter.RestoreOptions{
 		Progress: prog,
 	})
-	res.SelectFilter = func(item string, isDir bool) (bool, bool) {
-		item = strings.TrimPrefix(item, "/")
-		if selectedSet[item] {
-			return true, isDir
-		}
-		if isDir && ancestorSet[item] {
-			return false, true
-		}
-		return false, false
-	}
+	res.SelectFilter = resticops.SelectionFilter(req.Paths)
 	res.Error = func(_ string, err error) error { return err }
 
 	destPath := req.DestPath

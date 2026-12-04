@@ -58,6 +58,25 @@ type backupRequest struct {
 	ExcludeLargerThan    string   `json:"exclude_larger_than"`
 	Compression          string   `json:"compression"`
 	UseFsSnapshot        bool     `json:"use_fs_snapshot"`
+	// Remote and Path name the repository the caller connected to. When
+	// set, the backup refuses to run if another connection replaced it.
+	Remote string `json:"remote"`
+	Path   string `json:"path"`
+}
+
+// connectedTo reports whether the request's repository (if it names one) is
+// the connected one.
+func (req backupRequest) connectedTo() bool {
+	if req.Path == "" {
+		return true
+	}
+	remote := req.Remote
+	if remote == "" {
+		remote = "local"
+	}
+	repoStateMu.RLock()
+	defer repoStateMu.RUnlock()
+	return currentBackendRemote == remote && currentBackendPath == req.Path
 }
 
 func newIdleBackupProgress() backupProgressState {

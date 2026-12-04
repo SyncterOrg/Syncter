@@ -34,8 +34,10 @@ Duration scheduleInterval(String? cronExpression) =>
     };
 
 /// Runs one backup of [policy]'s folders into [repository].
-typedef ScheduledBackupRunner =
-    Future<void> Function(RepositoryConfig repository, SyncPolicy policy);
+typedef ScheduledBackupRunner = Future<void> Function(
+  RepositoryConfig repository,
+  SyncPolicy policy,
+);
 
 final syncJobQueueProvider = Provider<_SyncJobQueue>((ref) {
   final queue = _SyncJobQueue(
@@ -127,6 +129,11 @@ class _SyncJobQueue {
     _evaluating = true;
     try {
       final repos = await _syncPolicyService.getRepositoriesWithScheduledSync();
+      // Lists locations even while the vault is locked.
+      final locations = {
+        for (final repo in await _repositoryConfigService.getRepositories())
+          repo.id,
+      };
       for (final entry in repos) {
         if (_activeJobs >= _maxConcurrentJobs) break;
         final policy = entry.$2;
@@ -140,6 +147,9 @@ class _SyncJobQueue {
         if (policy.mode != SyncMode.backup || policy.syncSources.isEmpty) {
           continue;
         }
+        // A removed location's schedule would queue a failing job every
+        // interval, forever.
+        if (!locations.contains(entry.$1)) continue;
         if (_syncPolicyService.shouldSkipForBattery(policy)) continue;
         if (_syncPolicyService.shouldSkipForNetwork(policy)) continue;
         if (await _isJobActiveForRepository(entry.$1)) continue;
@@ -226,7 +236,7 @@ class _SyncJobQueue {
         case SyncMode.backup:
           final runBackup = _runBackup;
           if (repo == null || runBackup == null) {
-            throw StateError('This backup location is no longer available.');
+            throw const _LocationGone();
           }
           if (policy.syncSources.isEmpty) {
             throw StateError('Choose folders to back up first.');
@@ -264,7 +274,8 @@ class _SyncJobQueue {
       await _markJobDone(job.id, result);
     } catch (e) {
       debugPrint('[SyncJobQueue] job ${job.id} failed: $e');
-      await _markJobFailed(job.id, e.toString());
+      // Retrying cannot bring a removed location back.
+      await _markJobFailed(job.id, e.toString(), retry: e is! _LocationGone);
     } finally {
       _activeJobs--;
     }
@@ -375,11 +386,15 @@ class _SyncJobQueue {
     );
   }
 
-  Future<void> _markJobFailed(String id, String errorMessage) async {
+  Future<void> _markJobFailed(
+    String id,
+    String errorMessage, {
+    bool retry = true,
+  }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     final job = await _getJob(id);
     final retryCount = (job?.retryCount ?? 0) + 1;
-    final isDead = retryCount >= 3;
+    final isDead = !retry || retryCount >= 3;
     await (_database.update(
       _database.syncJobs,
     )..where((t) => t.id.equals(id))).write(
@@ -457,4 +472,11 @@ class _SyncJobQueue {
         return SyncJobStatus.queued;
     }
   }
+}
+
+class _LocationGone implements Exception {
+  const _LocationGone();
+
+  @override
+  String toString() => 'This backup location is no longer available.';
 }

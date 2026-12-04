@@ -959,7 +959,9 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
     final hasRepos = await ref
         .read(repositoryConfigServiceProvider)
         .hasRepositories();
-    if (hasRepos) await _chooseLandingTab();
+    // Only when the shell first appears: account syncs (launch, resume,
+    // periodic) call this too, and must not move a user off their tab.
+    if (hasRepos && _hasRepos != true) await _chooseLandingTab();
     if (mounted) {
       setState(() => _setHasRepos(hasRepos));
     }

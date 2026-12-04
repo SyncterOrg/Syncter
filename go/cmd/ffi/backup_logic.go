@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -16,7 +17,7 @@ import (
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
-func scanBackupSources(targets []string, selectByName client_adapter.SelectByNameFunc, selectByInfo client_adapter.SelectFunc) (uint64, uint64) {
+func scanBackupSources(ctx context.Context, targets []string, selectByName client_adapter.SelectByNameFunc, selectByInfo client_adapter.SelectFunc) (uint64, uint64) {
 	fsys := client_adapter.NewLocalFS()
 	scanner := client_adapter.NewScanner(fsys)
 	scanner.SelectByName = selectByName
@@ -33,11 +34,56 @@ func scanBackupSources(targets []string, selectByName client_adapter.SelectByNam
 		totalBytes = stats.Bytes
 	}
 
-	if err := scanner.Scan(context.Background(), targets); err != nil {
+	if err := scanner.Scan(ctx, targets); err != nil {
 		debuglog.Printf("[DEBUG RcloneBackup] scan ERROR: %v", err)
 	}
 
 	return totalFiles, totalBytes
+}
+
+// omitKnownTreeEntries drops the entries of directories the app already
+// stores: trees the parent snapshot has (stored with an earlier backup) and
+// repeats of a tree within this snapshot. Their tree IDs stay, so every path
+// still maps to its tree. An unchanged backup of 50k files sent 10.8 MB of
+// listings each time, which the app then encoded again only for its
+// database to ignore. A tree the app turns out not to have is listed live
+// when the user opens that folder.
+func omitKnownTreeEntries(ctx context.Context, repo *client_adapter.Repository, parent *client_adapter.Snapshot, treeByPath map[string]snapshotBrowserDirectoryData) {
+	known := make(map[string]bool)
+	if parent != nil && parent.Tree != nil {
+		parentTrees := make(map[string]snapshotBrowserDirectoryData)
+		walkSnapshotTree(ctx, repo, *parent.Tree, "/", parentTrees)
+		for _, directory := range parentTrees {
+			known[directory.TreeID] = true
+		}
+	}
+	paths := make([]string, 0, len(treeByPath))
+	for path := range treeByPath {
+		paths = append(paths, path)
+	}
+	sort.Strings(paths) // keep the first occurrence of a repeated tree stable
+	for _, path := range paths {
+		directory := treeByPath[path]
+		if known[directory.TreeID] {
+			directory.Entries = nil
+			treeByPath[path] = directory
+			continue
+		}
+		known[directory.TreeID] = true
+	}
+}
+
+// isSourceAncestor reports whether path is a folder above one of the backup
+// sources (not a source or anything inside one).
+func isSourceAncestor(path string, targets []string) bool {
+	path = filepath.Clean(path)
+	for _, target := range targets {
+		rel, err := filepath.Rel(path, filepath.Clean(target))
+		if err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return true
+		}
+	}
+	return false
 }
 
 func trimUniqueStrings(values []string) []string {
@@ -107,6 +153,14 @@ func runBackup(req backupRequest) *C.char {
 		debuglog.Printf("[DEBUG RcloneBackup] source stat OK: path=%q isDir=%v size=%d", target, fi.IsDir(), fi.Size())
 	}
 
+	connectionChanged := func() *C.char {
+		finishBackupProgress("failed", nil)
+		return encodeResponse(false, nil, "the connected repository changed; reconnect and retry", "CONNECTION_CHANGED")
+	}
+	if !req.connectedTo() {
+		return connectionChanged()
+	}
+
 	var repo *client_adapter.Repository
 	if req.DryRun {
 		// SetRepositoryDryRun is irreversible, so never apply it to the
@@ -121,6 +175,9 @@ func runBackup(req backupRequest) *C.char {
 	if err != nil {
 		finishBackupProgress("failed", nil)
 		return encodeResticError(err, err.Error(), "REPO_ERROR")
+	}
+	if !req.connectedTo() { // switched while the repository was opening
+		return connectionChanged()
 	}
 	if !req.DryRun {
 		unlock, lockedCtx, err := resticops.LockForBackup(ctx, repo)
@@ -141,14 +198,23 @@ func runBackup(req backupRequest) *C.char {
 	}
 
 	mutateBackupProgress(func(progress *backupProgressState) {
-		progress.Phase = "scanning"
-	})
-	totalFiles, totalBytes := scanBackupSources(targets, selectByName, selectByInfo)
-	mutateBackupProgress(func(progress *backupProgressState) {
 		progress.Phase = "archiving"
-		progress.TotalFiles = totalFiles
-		progress.TotalBytes = totalBytes
 	})
+	// Count the files for the progress bar while the archiver already works,
+	// as the restic CLI does. Counting first walked every source twice before
+	// the first upload.
+	scanCtx, stopScan := context.WithCancel(ctx)
+	defer stopScan()
+	go func() {
+		totalFiles, totalBytes := scanBackupSources(scanCtx, targets, selectByName, selectByInfo)
+		if scanCtx.Err() != nil {
+			return
+		}
+		mutateBackupProgress(func(progress *backupProgressState) {
+			progress.TotalFiles = totalFiles
+			progress.TotalBytes = totalBytes
+		})
+	}()
 
 	backupFS := client_adapter.NewLocalFS()
 	cleanupFS := func() {}
@@ -166,6 +232,13 @@ func runBackup(req backupRequest) *C.char {
 	arch.Select = selectByInfo
 
 	arch.Error = func(file string, err error) error {
+		if isSourceAncestor(file, targets) && strings.Contains(err.Error(), "extended attribute") {
+			// restic records the folders above each source (such as the home
+			// folder); a sandboxed app may not read their protected
+			// attributes (com.apple.macl). Nothing the user chose is missing.
+			debuglog.Printf("[DEBUG RcloneBackup] ignored parent folder warning: %s: %v", file, err)
+			return nil
+		}
 		warning := err.Error()
 		if file != "" {
 			warning = fmt.Sprintf("%s: %v", file, err)
@@ -185,20 +258,21 @@ func runBackup(req backupRequest) *C.char {
 		}
 	}
 
-	var parentSnapshot *client_adapter.Snapshot
-	if req.SkipIfUnchanged {
-		parentSnapshot, err = client_adapter.FindLatestSnapshotForBackup(
-			ctx,
-			repo,
-			targets,
-			trimUniqueStrings(req.Tags),
-			hostname,
-			snapshotTime,
-		)
-		if err != nil {
-			finishBackupProgress("failed", nil)
-			return encodeResticError(err, fmt.Sprintf("failed to find parent snapshot: %v", err), "BACKUP_ERROR")
-		}
+	// The parent snapshot lets restic skip reading files whose size and
+	// modification time are unchanged, as the restic CLI always does.
+	// SkipIfUnchanged only decides whether an unchanged backup still writes a
+	// snapshot; looking the parent up only then re-read every file otherwise.
+	parentSnapshot, err := client_adapter.FindLatestSnapshotForBackup(
+		ctx,
+		repo,
+		targets,
+		trimUniqueStrings(req.Tags),
+		hostname,
+		snapshotTime,
+	)
+	if err != nil {
+		finishBackupProgress("failed", nil)
+		return encodeResticError(err, fmt.Sprintf("failed to find parent snapshot: %v", err), "BACKUP_ERROR")
 	}
 
 	snapshotDone := make(chan struct{})
@@ -283,18 +357,11 @@ func runBackup(req backupRequest) *C.char {
 	// in SQLite so the browser can navigate any directory instantly without FFI
 	// calls and reuse immutable tree payloads across snapshots.
 	if sn.Tree != nil {
+		walkStarted := time.Now()
 		treeByPath := make(map[string]snapshotBrowserDirectoryData)
 		walkSnapshotTree(ctx, repo, *sn.Tree, "/", treeByPath)
-		dirCount := 0
-		for _, directoryData := range treeByPath {
-			for _, e := range directoryData.Entries {
-				if e.Type == "dir" {
-					dirCount++
-					break
-				}
-			}
-		}
-		debuglog.Printf("[DEBUG RcloneBackup] tree walk: paths=%d", len(treeByPath))
+		omitKnownTreeEntries(ctx, repo, parentSnapshot, treeByPath)
+		debugElapsed(walkStarted, "RcloneBackup.treeWalk", "paths=%d", len(treeByPath))
 		backupData["tree_by_path"] = treeByPath
 	}
 

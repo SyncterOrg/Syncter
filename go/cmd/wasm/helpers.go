@@ -146,7 +146,9 @@ func loadSnapshotSummaries(ctx context.Context, repo *client_adapter.Repository,
 	var mu sync.Mutex
 	collected := make([]indexedSummary, 0, len(snapshotIDs))
 	var wg sync.WaitGroup
-	sem := make(chan struct{}, 4)
+	// As many as the backend allows: on first load each snapshot is one
+	// request to the remote.
+	sem := make(chan struct{}, max(4, int(repo.Connections())))
 	skipped := 0
 
 	for i, snapshotID := range snapshotIDs {

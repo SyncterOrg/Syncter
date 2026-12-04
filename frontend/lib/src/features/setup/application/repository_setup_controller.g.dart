@@ -48,7 +48,7 @@ final class RepositorySetupControllerProvider
 }
 
 String _$repositorySetupControllerHash() =>
-    r'd781a17d6ae5506cbc82fc9b7c7084257aa7d15c';
+    r'de36e38c595596fe4231f2a4f22a85e3c8f17455';
 
 abstract class _$RepositorySetupController
     extends $Notifier<AsyncValue<RepoSetupProgressState>> {

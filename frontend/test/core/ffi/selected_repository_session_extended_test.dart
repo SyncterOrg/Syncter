@@ -24,12 +24,13 @@ class _SpyFfiRepository implements FFIRepository {
   int registers = 0;
 
   @override
-  Future<void> connectWithStoredConfig(String r, String p,
+  Future<FFIRepository> connectedHandle(String r, String p,
       {String? serializedRemoteConfig}) async {
     connects++;
     remote = r;
     path = p;
     serializedConfig = serializedRemoteConfig;
+    return this;
   }
 
   @override

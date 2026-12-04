@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:open_file/open_file.dart';
 
+import 'bounded_image.dart';
+
 Future<String?> openExtractedFile(String localPath) async {
   final result = await OpenFile.open(localPath);
   if (result.type == ResultType.done) {
@@ -19,9 +21,11 @@ Future<String?> downloadExtractedFile(
   return openExtractedFile(localPath);
 }
 
-Widget buildExtractedImagePreview(String localPath) {
-  return Image.file(
-    File(localPath),
+/// [maxDimension] bounds the decoded size: a 48 MP photo decodes to 190 MB
+/// at full size, far more pixels than any screen shows.
+Widget buildExtractedImagePreview(String localPath, {int? maxDimension}) {
+  return Image(
+    image: boundedImage(FileImage(File(localPath)), maxDimension),
     fit: BoxFit.contain,
     errorBuilder: (context, error, stackTrace) => Padding(
       padding: const EdgeInsets.all(24),

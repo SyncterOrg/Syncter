@@ -19,6 +19,7 @@ func RcloneDiffSnapshots(inputJSON *C.char) *C.char {
 	ctx := context.Background()
 
 	var req struct {
+		repoTarget
 		SnapshotID1 string `json:"snapshot_id_1"`
 		SnapshotID2 string `json:"snapshot_id_2"`
 		Password    string `json:"password"`
@@ -26,6 +27,7 @@ func RcloneDiffSnapshots(inputJSON *C.char) *C.char {
 	if err := json.Unmarshal([]byte(raw), &req); err != nil {
 		return encodeResponse(false, nil, fmt.Sprintf("invalid input: %v", err), "INVALID_INPUT")
 	}
+	ctx = req.repoTarget.context(ctx)
 	if req.SnapshotID1 == "" || req.SnapshotID2 == "" {
 		return encodeResponse(false, nil, "both snapshot_id_1 and snapshot_id_2 are required", "INVALID_INPUT")
 	}

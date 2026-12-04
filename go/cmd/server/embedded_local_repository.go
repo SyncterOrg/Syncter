@@ -1212,23 +1212,7 @@ func listEmbeddedLocalDirectory(ctx context.Context, path, snapshotID, browseDir
 	return embeddedLocalResponseWithExitCode(true, embeddedLocalDirectoryDataForTree(requestedTreeID, tree), "", "", client_adapter.ResticExitSuccess)
 }
 
-func buildEmbeddedLocalRestoreSelection(paths []string) (map[string]bool, map[string]bool) {
-	selected := make(map[string]bool, len(paths))
-	ancestors := make(map[string]bool)
-	for _, rawPath := range paths {
-		clean := strings.TrimPrefix(filepath.Clean(rawPath), string(os.PathSeparator))
-		selected[clean] = true
-		dir := filepath.Dir(clean)
-		for dir != "." && dir != "" {
-			ancestors[dir] = true
-			dir = filepath.Dir(dir)
-		}
-	}
-	return selected, ancestors
-}
-
 func restoreEmbeddedLocalSelectionToDestination(ctx context.Context, repo *client_adapter.Repository, snapshot *client_adapter.Snapshot, paths []string, destPath string, trackProgress bool) (string, uint64, error) {
-	selected, ancestors := buildEmbeddedLocalRestoreSelection(paths)
 	if destPath == "" {
 		var err error
 		destPath, err = os.MkdirTemp("", "restic-selection-*")
@@ -1243,16 +1227,7 @@ func restoreEmbeddedLocalSelectionToDestination(ctx context.Context, repo *clien
 		options.Progress = client_adapter.NewRestoreProgress(&embeddedLocalExtractProgressPrinter{}, 250*time.Millisecond)
 	}
 	restorer := client_adapter.NewRestorer(repo, snapshot, options)
-	restorer.SelectFilter = func(item string, isDir bool) (bool, bool) {
-		item = strings.TrimPrefix(item, "/")
-		if selected[item] {
-			return true, isDir
-		}
-		if isDir && ancestors[item] {
-			return false, true
-		}
-		return false, false
-	}
+	restorer.SelectFilter = resticops.SelectionFilter(paths)
 	restorer.Error = func(_ string, err error) error { return err }
 
 	fileCount, err := restorer.RestoreTo(ctx, destPath)

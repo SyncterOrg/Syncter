@@ -526,6 +526,7 @@ class BackupQueueController extends Notifier<BackupQueueState> {
             debugPrint('[BackupQueue] activity ledger skipped: $error');
           });
     } on FfiException catch (error) {
+      debugPrint('[BackupQueue] backup failed: $error');
       final failedJob = _updateJob(
         jobId,
         status: BackupQueueJobStatus.failed,
@@ -551,6 +552,7 @@ class BackupQueueController extends Notifier<BackupQueueState> {
             debugPrint('[BackupQueue] activity ledger skipped: $error');
           });
     } catch (error) {
+      debugPrint('[BackupQueue] backup failed: $error');
       final failedJob = _updateJob(
         jobId,
         status: BackupQueueJobStatus.failed,

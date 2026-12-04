@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../../core/platform/folder_access.dart';
 import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/quiet_ui.dart';
 import '../../connections/data/connection_service.dart';
@@ -122,6 +123,9 @@ class _FolderSyncPairEditScreenState
     );
     if (selected == null || selected.trim().isEmpty) return;
     setState(() => _sourcePath = selected);
+    // macOS grants a picked folder only until the app quits; the bookmark
+    // keeps scheduled and on-change syncs able to read it after a relaunch.
+    unawaited(ref.read(folderAccessServiceProvider).remember(selected));
   }
 
   Future<void> _save() async {
@@ -220,9 +224,8 @@ class _FolderSyncPairEditScreenState
                 trashEnabled: _trashEnabled,
                 scheduleType: _scheduleType,
                 intervalMinutes: int.tryParse(_interval.text.trim()) ?? 30,
-                // Encryption is required by product decision, but the crypt
-                // engine is not wired yet. Keep the setting honest and block the
-                // run in FolderSyncRunner rather than uploading plaintext.
+                // Encryption is required by product decision: FolderSyncRunner
+                // wraps the destination in an rclone crypt remote.
                 encryptionMode: existing?.encryptionMode ?? 'required',
                 updatedAt: now,
               );

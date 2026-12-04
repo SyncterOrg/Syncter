@@ -36,7 +36,7 @@ func Start(ctx context.Context, repo *client_adapter.Repository) (*Server, error
 		return nil, err
 	}
 	token := hex.EncodeToString(tokenBytes)
-	unlock, _, err := client_adapter.NewSharedLock(ctx, repo, time.Second, nil)
+	unlock, _, err := client_adapter.NewSharedLock(ctx, repo, client_adapter.RepositoryLockRetry, nil)
 	if err != nil {
 		return nil, fmt.Errorf("lock repository: %w", err)
 	}

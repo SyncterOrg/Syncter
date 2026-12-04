@@ -20,6 +20,7 @@ import (
 // ============================================================================
 
 type restoreRequest struct {
+	repoTarget
 	SnapshotID    string `json:"snapshot_id"`
 	Destination   string `json:"destination"`
 	Password      string `json:"password"`
@@ -92,6 +93,7 @@ func runRestore(req restoreRequest) *C.char {
 	dst := strings.TrimSpace(req.Destination)
 	pwd := req.Password
 	ctx := context.Background()
+	ctx = req.repoTarget.context(ctx)
 
 	if err := validateRestoreRequest(req); err != nil {
 		return encodeResponse(false, nil, err.Error(), restoreValidationCode(err))

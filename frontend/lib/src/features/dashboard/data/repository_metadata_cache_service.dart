@@ -379,13 +379,16 @@ class RepositoryMetadataStore {
           continue;
         }
 
-        if (writtenTrees.add(normalizedTreeId)) {
+        // An empty payload means the tree is already stored (or will be
+        // listed live): write only the path record.
+        final encodedEntries = entry.value.encodedEntries;
+        if (encodedEntries.isNotEmpty && writtenTrees.add(normalizedTreeId)) {
           batch.insert(
             _database.snapshotDirectoryTrees,
             SnapshotDirectoryTreesCompanion.insert(
               repositoryId: repositoryId,
               treeId: normalizedTreeId,
-              entriesJson: entry.value.encodedEntries,
+              entriesJson: encodedEntries,
               lastFetchedAt: now,
             ),
             mode: drift.InsertMode.insertOrIgnore,

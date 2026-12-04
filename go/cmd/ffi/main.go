@@ -8,13 +8,13 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 
+	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
 func main() {}
-
-
 
 // RcloneExtractFile extracts a single file from a snapshot to a temp directory
 // and returns its local path so Flutter can open/share it.
@@ -24,111 +24,10 @@ type singleFileExtractResult struct {
 	blobCount int
 }
 
-type selectedPackedBlob struct {
-	index  int
-	handle client_adapter.BlobHandle
-}
-
 func setExtractProgressInactive() {
 	extractProgressMu.Lock()
 	extractProgressState.Active = false
 	extractProgressMu.Unlock()
-}
-
-func loadFileContentByPack(
-	ctx context.Context,
-	repo *client_adapter.Repository,
-	contentIDs []client_adapter.ID,
-) ([][]byte, error) {
-	if len(contentIDs) == 0 {
-		return nil, nil
-	}
-
-	selectedByPack := make(map[client_adapter.ID][]selectedPackedBlob)
-	for index, blobID := range contentIDs {
-		candidates := repo.LookupBlob(client_adapter.BlobHandle{Type: client_adapter.DataBlob, ID: blobID})
-		if len(candidates) == 0 {
-			return nil, fmt.Errorf("load blob %s: not found in index", blobID)
-		}
-		selected := candidates[0]
-		selectedByPack[selected.PackID()] = append(selectedByPack[selected.PackID()], selectedPackedBlob{
-			index:  index,
-			handle: selected.Handle(),
-		})
-	}
-
-	results := make([][]byte, len(contentIDs))
-	var firstErr error
-	var firstErrMu sync.Mutex
-	setFirstErr := func(err error) {
-		if err == nil {
-			return
-		}
-		firstErrMu.Lock()
-		if firstErr == nil {
-			firstErr = err
-		}
-		firstErrMu.Unlock()
-	}
-
-	var wg sync.WaitGroup
-	conns := int(repo.Connections())
-	if conns < 1 {
-		conns = 8
-	}
-	sem := make(chan struct{}, conns)
-
-	for packID, selections := range selectedByPack {
-		wg.Add(1)
-		go func(packID client_adapter.ID, selections []selectedPackedBlob) {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-
-			blobs := make([]client_adapter.BlobHandle, 0, len(selections))
-			queueByID := make(map[string][]int, len(selections))
-			for _, selection := range selections {
-				blobs = append(blobs, selection.handle)
-				key := selection.handle.ID.String()
-				queueByID[key] = append(queueByID[key], selection.index)
-			}
-
-			err := repo.LoadBlobsFromPack(ctx, packID, blobs, func(handle client_adapter.BlobHandle, buf []byte, err error) error {
-				if err != nil {
-					wrapped := fmt.Errorf("load blob %s: %w", handle.ID, err)
-					setFirstErr(wrapped)
-					return wrapped
-				}
-
-				key := handle.ID.String()
-				positions := queueByID[key]
-				if len(positions) == 0 {
-					wrapped := fmt.Errorf("unexpected blob callback for %s", handle.ID)
-					setFirstErr(wrapped)
-					return wrapped
-				}
-
-				index := positions[0]
-				queueByID[key] = positions[1:]
-				results[index] = append([]byte(nil), buf...)
-				return nil
-			})
-			setFirstErr(err)
-		}(packID, selections)
-	}
-
-	wg.Wait()
-	if firstErr != nil {
-		return nil, firstErr
-	}
-
-	for index, data := range results {
-		if data == nil {
-			return nil, fmt.Errorf("missing blob data for %s", contentIDs[index])
-		}
-	}
-
-	return results, nil
 }
 
 func extractSingleFileToTemp(
@@ -163,6 +62,23 @@ func loadFileParentTree(
 	return loadTreeAtPath(ctx, repo, snapshotID, treeID, dir)
 }
 
+// extraction is one file being extracted. A second request for the same
+// file waits for it instead of downloading the file again: opening an image
+// while its thumbnail was loading downloaded it twice, each at half speed.
+type extraction struct {
+	done chan struct{}
+	// track is set once any caller of this extraction shows its progress.
+	track  atomic.Bool
+	result singleFileExtractResult
+	code   string
+	err    error
+}
+
+var (
+	extractionsMu sync.Mutex
+	extractions   = map[string]*extraction{}
+)
+
 func extractSingleFileFromTree(
 	ctx context.Context,
 	repo *client_adapter.Repository,
@@ -170,6 +86,48 @@ func extractSingleFileFromTree(
 	filePath string,
 	tmpPrefix string,
 	trackProgress bool,
+	tree *client_adapter.Tree,
+) (singleFileExtractResult, string, error) {
+	key := snapshotID + ":" + filePath
+	extractionsMu.Lock()
+	if running, ok := extractions[key]; ok {
+		if trackProgress {
+			running.track.Store(true)
+		}
+		extractionsMu.Unlock()
+		select {
+		case <-running.done:
+			return running.result, running.code, running.err
+		case <-ctx.Done():
+			return singleFileExtractResult{}, "CANCELLED", ctx.Err()
+		}
+	}
+	// One that finished between the caller's cache check and now.
+	if cached, ok := lookupExtractedFile(snapshotID, filePath); ok {
+		extractionsMu.Unlock()
+		return singleFileExtractResult{path: cached}, "", nil
+	}
+	e := &extraction{done: make(chan struct{})}
+	e.track.Store(trackProgress)
+	extractions[key] = e
+	extractionsMu.Unlock()
+	defer func() {
+		extractionsMu.Lock()
+		delete(extractions, key)
+		extractionsMu.Unlock()
+		close(e.done)
+	}()
+	e.result, e.code, e.err = writeExtractedFile(ctx, repo, snapshotID, filePath, tmpPrefix, &e.track, tree)
+	return e.result, e.code, e.err
+}
+
+func writeExtractedFile(
+	ctx context.Context,
+	repo *client_adapter.Repository,
+	snapshotID string,
+	filePath string,
+	tmpPrefix string,
+	trackProgress *atomic.Bool,
 	tree *client_adapter.Tree,
 ) (singleFileExtractResult, string, error) {
 	name := filePath[lastSlash(filePath)+1:]
@@ -200,31 +158,33 @@ func extractSingleFileFromTree(
 	}
 	defer f.Close()
 
-	if trackProgress {
+	if trackProgress.Load() {
 		updateExtractProgress(0, 1, 0, node.Size)
 	}
 
 	blobCount := len(node.Content)
 	bytesWritten := uint64(0)
-	if blobCount > 0 {
-		chunks, err := loadFileContentByPack(ctx, repo, node.Content)
+	var writeErr error
+	err = resticops.ReadFileContent(ctx, repo, node.Content, func(chunk []byte) error {
+		written, err := f.Write(chunk)
 		if err != nil {
-			return singleFileExtractResult{}, "BLOB_ERROR", err
+			writeErr = fmt.Errorf("write: %w", err)
+			return writeErr
 		}
-
-		for _, chunk := range chunks {
-			written, err := f.Write(chunk)
-			if err != nil {
-				return singleFileExtractResult{}, "IO_ERROR", fmt.Errorf("write: %w", err)
-			}
-			bytesWritten += uint64(written)
-			if trackProgress {
-				updateExtractProgress(0, 1, bytesWritten, node.Size)
-			}
+		bytesWritten += uint64(written)
+		if trackProgress.Load() {
+			updateExtractProgress(0, 1, bytesWritten, node.Size)
 		}
+		return nil
+	})
+	if writeErr != nil {
+		return singleFileExtractResult{}, "IO_ERROR", writeErr
+	}
+	if err != nil {
+		return singleFileExtractResult{}, "BLOB_ERROR", err
 	}
 
-	if trackProgress {
+	if trackProgress.Load() {
 		updateExtractProgress(1, 1, bytesWritten, node.Size)
 	}
 
@@ -248,5 +208,3 @@ func extractSingleFileToTempFromParentTree(
 
 	return extractSingleFileFromTree(ctx, repo, snapshotID, filePath, tmpPrefix, trackProgress, tree)
 }
-
-

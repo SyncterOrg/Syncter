@@ -19,7 +19,7 @@ import (
 // SyncterConfigure applies process-wide settings. Call it once at startup,
 // before connecting a repository:
 //
-//	{"cache_dir": "/…/caches/restic", "debug_logging": false}
+//	{"cache_dir": "/…/caches/restic", "temp_dir": "/…/tmp", "debug_logging": false}
 //
 // cache_dir enables restic's local cache for remote repositories (index,
 // snapshots and tree packs are then not downloaded on every open); an empty
@@ -29,6 +29,7 @@ import (
 func SyncterConfigure(inputJSON *C.char) *C.char {
 	var req struct {
 		CacheDir     *string `json:"cache_dir"`
+		TempDir      *string `json:"temp_dir"`
 		DebugLogging *bool   `json:"debug_logging"`
 	}
 	if inputJSON == nil {
@@ -48,6 +49,17 @@ func SyncterConfigure(inputJSON *C.char) *C.char {
 			}
 		}
 		resticops.SetCacheDir(dir)
+	}
+	if req.TempDir != nil {
+		// restic writes pack files here before uploading them. The inherited
+		// TMPDIR may be outside the app sandbox (macOS apps started from a
+		// shell) or unset (Android, where Go falls back to /data/local/tmp).
+		if dir := strings.TrimSpace(*req.TempDir); dir != "" {
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				return encodeResponse(false, nil, fmt.Sprintf("create temp directory: %v", err), "INVALID_INPUT")
+			}
+			_ = os.Setenv("TMPDIR", dir)
+		}
 	}
 	return encodeResponse(true, map[string]interface{}{"debug_logging": debuglog.Enabled()}, "", "")
 }

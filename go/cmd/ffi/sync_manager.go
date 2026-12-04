@@ -24,6 +24,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"sort"
 	"strings"
@@ -577,7 +578,11 @@ func validateSyncRequest(req *syncStartRequest) error {
 	}
 	for i := range req.Destinations {
 		req.Destinations[i].Remote = strings.TrimSpace(req.Destinations[i].Remote)
-		if strings.TrimSpace(req.Destinations[i].Path) == "" {
+		// An empty path would sync into a remote's root, and a mirror would
+		// delete everything else there. The crypt remote the app wraps around
+		// an encrypted destination is rooted at the folder the pair chose.
+		if strings.TrimSpace(req.Destinations[i].Path) == "" &&
+			syncterrclone.RemoteType(req.Destinations[i].Remote) != "crypt" {
 			return newSyncError(syncCodeEmptyDestinationPath, "destination[%d].path is required", i)
 		}
 	}
@@ -761,9 +766,54 @@ func (r *rcloneSyncRunner) Run(parent context.Context, req *syncStartRequest, re
 	return r.executePlans(ctx, req, plans, reporter)
 }
 
+// syncTransfers returns how many files a sync moves and checks at once.
+// Synced folders are mostly small files, each upload a request round trip
+// or a few, so more transfers than rclone's default 4 pay off:
+//   - object stores: 2000 small files to R2 at 16/32/64 transfers took
+//     47/24/13 s (each PUT waits ~0.35 s); big files are capped by
+//     rclone's max_buffer_memory (see internal/rclone);
+//   - other HTTP remotes (OneDrive, Dropbox, WebDAV) get 16: they throttle;
+//   - SFTP/SMB/FTP get 16 transfers but 8 checkers: each checker opens a
+//     session, and 32 made an unchanged sync four times slower;
+//   - Google Drive stays at 4: it accepts about 2 new files a second per
+//     user, so more transfers only collect rate-limit retries.
+//
+// Phones use half.
+func syncTransfers(req *syncStartRequest) (transfers, checkers int) {
+	limit := func(t, c int) {
+		if transfers == 0 || t < transfers {
+			transfers = t
+		}
+		if checkers == 0 || c < checkers {
+			checkers = c
+		}
+	}
+	for _, endpoint := range append(append([]syncEndpoint{}, req.Sources...), req.Destinations...) {
+		switch t := syncterrclone.BackendType(endpoint.Remote); {
+		case t == "drive":
+			return 4, 8
+		case t == "local":
+		case syncterrclone.ObjectStore(t):
+			limit(64, 64)
+		case syncterrclone.SessionBased(t):
+			limit(16, 8)
+		default:
+			limit(16, 32)
+		}
+	}
+	if transfers == 0 { // local to local
+		transfers, checkers = 16, 32
+	}
+	if runtime.GOOS == "android" || runtime.GOOS == "ios" {
+		return transfers / 2, max(checkers/2, 8)
+	}
+	return transfers, checkers
+}
+
 func buildSyncRunContext(parent context.Context, req *syncStartRequest) (context.Context, error) {
 	ctx, ci := fs.AddConfig(parent)
 	ci.UseListR = true
+	ci.Transfers, ci.Checkers = syncTransfers(req)
 	ci.DryRun = req.DryRun
 	// Copy is additive and must never overwrite an existing destination file
 	// (user decision Q19). Mirror is the only mode allowed to replace/delete.

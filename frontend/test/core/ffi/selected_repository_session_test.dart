@@ -23,7 +23,7 @@ class _FakeFfiRepository implements FFIRepository {
   int connectCallCount = 0;
 
   @override
-  Future<void> connectWithStoredConfig(
+  Future<FFIRepository> connectedHandle(
     String remote,
     String path, {
     String? serializedRemoteConfig,
@@ -32,6 +32,7 @@ class _FakeFfiRepository implements FFIRepository {
     lastRemote = remote;
     lastPath = path;
     lastSerializedRemoteConfig = serializedRemoteConfig;
+    return this;
   }
 
   @override

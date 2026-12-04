@@ -21,6 +21,7 @@ import '../../sharing/presentation/shares_screen.dart';
 import '../../connections/domain/connection.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../../sync/data/mirrored_repository_sync_service.dart';
+import '../../sync/data/sync_policy_service.dart';
 import '../../sync/presentation/sync_policy_screen.dart';
 import '../../sync/presentation/sync_settings_screen.dart';
 import '../data/backup_defaults_service.dart';
@@ -1060,6 +1061,10 @@ class _RepositorySettingsScreenState
                             await ref
                                 .read(repositoryConfigServiceProvider)
                                 .removeRepository(_repository.id);
+                            // Its schedule would keep queueing backups.
+                            await ref
+                                .read(syncPolicyServiceProvider)
+                                .deletePolicy(_repository.id);
                             ref.invalidate(repositoriesProvider);
                             final syncPreferences = await ref
                                 .read(syncPreferencesServiceProvider)

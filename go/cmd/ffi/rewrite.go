@@ -17,6 +17,7 @@ import (
 func RcloneRewriteSnapshot(inputJSON *C.char) *C.char {
 	startedAt := time.Now()
 	var req struct {
+		repoTarget
 		SnapshotID   string   `json:"snapshot_id"`
 		ExcludePaths []string `json:"exclude_paths"`
 		Password     string   `json:"password"`
@@ -32,6 +33,7 @@ func RcloneRewriteSnapshot(inputJSON *C.char) *C.char {
 	}
 
 	ctx := context.Background()
+	ctx = req.repoTarget.context(ctx)
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {
 		return encodeResticError(err, err.Error(), "REPO_ERROR")

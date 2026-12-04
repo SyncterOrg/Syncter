@@ -391,6 +391,10 @@ abstract class _RepositoryTransport {
   Future<Map<String, dynamic>> getRepoStats(String password);
 }
 
+/// The native side's one connected repository (Go keeps a single current
+/// connection for the whole app); see [ConnectionLock].
+final _nativeConnection = ConnectionLock();
+
 final class _BridgeRepositoryTransport extends _RepositoryTransport {
   _BridgeRepositoryTransport({
     required this.remote,
@@ -423,13 +427,50 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
       forceRefresh: false,
     );
 
-    if (_isConnectedTo(remote, path)) {
+    if (_isConnectedTo(remote, path) && _nativeConnection.isCurrent(_key)) {
       _repoLog(
         'connect reuse remote=$remote path=$path elapsed=${stopwatch.elapsedMilliseconds}ms',
       );
       return;
     }
 
+    _effectiveConfig = effectiveConfig;
+    await _nativeConnection.use(_key, _connectNatively, () async {});
+
+    _repoLog(
+      'connect remote=$remote path=$path elapsed=${stopwatch.elapsedMilliseconds}ms',
+    );
+  }
+
+  String get _key => ConnectionLock.keyFor(remote, path);
+  String? _effectiveConfig;
+
+  /// Runs [call] with the native side connected to this repository.
+  Future<T> _onRepository<T>(Future<T> Function() call) =>
+      _nativeConnection.use(_key, _connectNatively, call);
+
+  /// Runs a long call that names this repository in its request: the
+  /// native side then uses this repository's own connection, so the call
+  /// neither waits for nor holds the shared one (other locations stay
+  /// usable during a restore, prune or large download). The Wasm build has
+  /// a single connection, so there the call takes the lock.
+  Future<T> _onOwnConnection<T>(Future<T> Function() call) {
+    if (kIsWeb) return _onRepository(call);
+    return runZoned(
+      call,
+      zoneValues: {
+        repositoryTargetZoneKey: <String, String>{
+          'remote': remote,
+          'path': path,
+        },
+      },
+    );
+  }
+
+  /// Connects the native side to this repository, refreshing an expired
+  /// cloud sign-in once. Only [_nativeConnection] calls it.
+  Future<void> _connectNatively() async {
+    final effectiveConfig = _effectiveConfig;
     try {
       final result = await FFIBridge.connect(remote, path);
       _require(result, 'connect');
@@ -451,39 +492,44 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
         rethrow;
       }
 
+      _effectiveConfig = refreshedConfig;
       final retry = await FFIBridge.connect(remote, path);
       _require(retry, 'connect');
     }
-
-    _repoLog(
-      'connect remote=$remote path=$path elapsed=${stopwatch.elapsedMilliseconds}ms',
-    );
   }
 
   @override
   Future<void> initRepository(String password) async {
-    final result = await FFIBridge.initRepository(remote, path, password);
-    _require(result, 'initRepository');
+    // Creating a repository also connects the native side to it.
+    await _nativeConnection.exclusive(() async {
+      final result = await FFIBridge.initRepository(remote, path, password);
+      _require(result, 'initRepository');
+      return _key;
+    });
   }
 
   @override
   Future<List<String>> listSnapshots() async {
-    final stopwatch = Stopwatch()..start();
-    final result = await FFIBridge.listSnapshots();
-    _require(result, 'listSnapshots');
-    final data = List<String>.from(result['data'] as List? ?? const []);
-    _repoLog(
-      'listSnapshots loaded count=${data.length} elapsed=${stopwatch.elapsedMilliseconds}ms',
-    );
-    return data;
+    return _onRepository(() async {
+      final stopwatch = Stopwatch()..start();
+      final result = await FFIBridge.listSnapshots();
+      _require(result, 'listSnapshots');
+      final data = List<String>.from(result['data'] as List? ?? const []);
+      _repoLog(
+        'listSnapshots loaded count=${data.length} elapsed=${stopwatch.elapsedMilliseconds}ms',
+      );
+      return data;
+    });
   }
 
   @override
   Future<void> prepareRepository(String password) async {
-    final stopwatch = Stopwatch()..start();
-    final result = await FFIBridge.prepareRepository(password);
-    _require(result, 'prepareRepository');
-    _repoLog('prepareRepository elapsed=${stopwatch.elapsedMilliseconds}ms');
+    return _onRepository(() async {
+      final stopwatch = Stopwatch()..start();
+      final result = await FFIBridge.prepareRepository(password);
+      _require(result, 'prepareRepository');
+      _repoLog('prepareRepository elapsed=${stopwatch.elapsedMilliseconds}ms');
+    });
   }
 
   @override
@@ -491,21 +537,23 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
     List<String> snapshotIDs,
     String password,
   ) async {
-    final stopwatch = Stopwatch()..start();
-    final resultMap = await FFIBridge.getSnapshotSummariesBatch(
-      snapshotIDs,
-      password,
-    );
-    _require(resultMap, 'getSnapshotSummariesBatch');
-    final result = List<Map<String, dynamic>>.from(
-      (resultMap['data'] as List? ?? const []).map(
-        (entry) => Map<String, dynamic>.from(entry as Map),
-      ),
-    );
-    _repoLog(
-      'getSnapshotSummariesBatch loaded count=${result.length} elapsed=${stopwatch.elapsedMilliseconds}ms',
-    );
-    return result;
+    return _onOwnConnection(() async {
+      final stopwatch = Stopwatch()..start();
+      final resultMap = await FFIBridge.getSnapshotSummariesBatch(
+        snapshotIDs,
+        password,
+      );
+      _require(resultMap, 'getSnapshotSummariesBatch');
+      final result = List<Map<String, dynamic>>.from(
+        (resultMap['data'] as List? ?? const []).map(
+          (entry) => Map<String, dynamic>.from(entry as Map),
+        ),
+      );
+      _repoLog(
+        'getSnapshotSummariesBatch loaded count=${result.length} elapsed=${stopwatch.elapsedMilliseconds}ms',
+      );
+      return result;
+    });
   }
 
   @override
@@ -513,18 +561,32 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
     String snapshotID,
     String password,
   ) async {
-    final stopwatch = Stopwatch()..start();
-    final result = await FFIBridge.getSnapshot(snapshotID, password);
-    _require(result, 'getSnapshot');
-    _repoLog(
-      'getSnapshot loaded id=$snapshotID elapsed=${stopwatch.elapsedMilliseconds}ms',
-    );
-    return Map<String, dynamic>.from(result);
+    return _onRepository(() async {
+      final stopwatch = Stopwatch()..start();
+      final result = await FFIBridge.getSnapshot(snapshotID, password);
+      _require(result, 'getSnapshot');
+      _repoLog(
+        'getSnapshot loaded id=$snapshotID elapsed=${stopwatch.elapsedMilliseconds}ms',
+      );
+      return Map<String, dynamic>.from(result);
+    });
   }
 
   @override
   Future<Map<String, dynamic>> backup(BackupRequest request) async {
-    final result = await FFIBridge.backup(request.toMap());
+    // The native side has one connected repository, which another screen
+    // can switch between our connect and this call. Naming the target lets
+    // it refuse to back up into the wrong repository; reconnect and retry.
+    // A backup runs for minutes, so it does not hold the connection (other
+    // screens may switch it meanwhile); the native side captures the
+    // repository when it starts.
+    final payload = {...request.toMap(), 'remote': remote, 'path': path};
+    await _onRepository(() async {});
+    var result = await FFIBridge.backup(payload);
+    if (result['success'] != true && result['code'] == 'CONNECTION_CHANGED') {
+      await _onRepository(() async {});
+      result = await FFIBridge.backup(payload);
+    }
     _require(result, 'backup');
     return _resultDataMap(result);
   }
@@ -547,18 +609,20 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
     bool confirmDelete = false,
     bool sparse = false,
   }) async {
-    final result = await FFIBridge.restoreAdvanced(
-      snapshotID: snapshotID,
-      dest: dest,
-      password: password,
-      overwrite: overwrite,
-      dryRun: dryRun,
-      delete: delete,
-      confirmDelete: confirmDelete,
-      sparse: sparse,
-    );
-    _require(result, 'restore');
-    return _resultDataMap(result);
+    return _onOwnConnection(() async {
+      final result = await FFIBridge.restoreAdvanced(
+        snapshotID: snapshotID,
+        dest: dest,
+        password: password,
+        overwrite: overwrite,
+        dryRun: dryRun,
+        delete: delete,
+        confirmDelete: confirmDelete,
+        sparse: sparse,
+      );
+      _require(result, 'restore');
+      return _resultDataMap(result);
+    });
   }
 
   @override
@@ -566,25 +630,34 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
     String password, {
     bool readData = false,
   }) async {
-    final result = readData
-        ? await FFIBridge.checkAdvanced(password: password, readData: true)
-        : await FFIBridge.check(password);
-    _require(result, 'check');
-    return _resultDataMap(result);
+    return _onOwnConnection(() async {
+      final result = await FFIBridge.checkAdvanced(
+        password: password,
+        readData: readData,
+      );
+      _require(result, 'check');
+      return _resultDataMap(result);
+    });
   }
 
   @override
   Future<Map<String, dynamic>> repositoryLayout() async {
-    final result = await FFIBridge.repositoryLayout();
-    _require(result, 'repositoryLayout');
-    return _resultDataMap(result);
+    return _onRepository(() async {
+      final result = await FFIBridge.repositoryLayout();
+      _require(result, 'repositoryLayout');
+      return _resultDataMap(result);
+    });
   }
 
   @override
   Future<Map<String, dynamic>> upgradeRepositoryLayout(String password) async {
-    final result = await FFIBridge.upgradeRepositoryLayout(password: password);
-    _require(result, 'upgradeRepositoryLayout');
-    return _resultDataMap(result);
+    return _onRepository(() async {
+      final result = await FFIBridge.upgradeRepositoryLayout(
+        password: password,
+      );
+      _require(result, 'upgradeRepositoryLayout');
+      return _resultDataMap(result);
+    });
   }
 
   @override
@@ -599,12 +672,14 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
     bool readAllPacks = false,
     bool confirm = false,
   }) async {
-    final result = await FFIBridge.repairRepositoryIndex(
-      password: password,
-      readAllPacks: readAllPacks,
-      confirm: confirm,
-    );
-    _require(result, 'repairIndex');
+    return _onOwnConnection(() async {
+      final result = await FFIBridge.repairRepositoryIndex(
+        password: password,
+        readAllPacks: readAllPacks,
+        confirm: confirm,
+      );
+      _require(result, 'repairIndex');
+    });
   }
 
   @override
@@ -613,15 +688,17 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
     bool removeAll = false,
     bool confirm = false,
   }) async {
-    final result = await FFIBridge.unlockRepository(
-      password: password,
-      removeAll: removeAll,
-      confirm: confirm,
-    );
-    _require(result, 'unlockRepository');
-    final data = _resultDataMap(result);
-    final removed = data['removed'];
-    return removed is num ? removed.toInt() : int.tryParse('$removed') ?? 0;
+    return _onOwnConnection(() async {
+      final result = await FFIBridge.unlockRepository(
+        password: password,
+        removeAll: removeAll,
+        confirm: confirm,
+      );
+      _require(result, 'unlockRepository');
+      final data = _resultDataMap(result);
+      final removed = data['removed'];
+      return removed is num ? removed.toInt() : int.tryParse('$removed') ?? 0;
+    });
   }
 
   @override
@@ -649,9 +726,11 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
 
   @override
   Future<Map<String, dynamic>> startWebDav(String password) async {
-    final result = await FFIBridge.startWebDav(password);
-    _require(result, 'startWebDav');
-    return _resultDataMap(result);
+    return _onOwnConnection(() async {
+      final result = await FFIBridge.startWebDav(password);
+      _require(result, 'startWebDav');
+      return _resultDataMap(result);
+    });
   }
 
   @override
@@ -668,15 +747,17 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
     bool forget = false,
     bool confirm = false,
   }) async {
-    final result = await FFIBridge.repairSnapshots(
-      password: password,
-      snapshotIds: snapshotIds,
-      dryRun: dryRun,
-      forget: forget,
-      confirm: confirm,
-    );
-    _require(result, 'repairSnapshots');
-    return _resultDataMap(result);
+    return _onOwnConnection(() async {
+      final result = await FFIBridge.repairSnapshots(
+        password: password,
+        snapshotIds: snapshotIds,
+        dryRun: dryRun,
+        forget: forget,
+        confirm: confirm,
+      );
+      _require(result, 'repairSnapshots');
+      return _resultDataMap(result);
+    });
   }
 
   @override
@@ -690,36 +771,40 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
   Future<Map<String, dynamic>> copySnapshots(
     SnapshotCopyRequest request,
   ) async {
-    final result = await FFIBridge.copySnapshots(
-      sourceRemote: request.sourceRemote,
-      sourcePath: request.sourcePath,
-      sourcePassword: request.sourcePassword,
-      destinationRemote: request.destinationRemote,
-      destinationPath: request.destinationPath,
-      destinationPassword: request.destinationPassword,
-      snapshotIds: request.snapshotIds,
-      host: request.host,
-      path: request.path,
-      tags: request.tags,
-    );
-    _require(result, 'copySnapshots');
-    return _resultDataMap(result);
+    return _onRepository(() async {
+      final result = await FFIBridge.copySnapshots(
+        sourceRemote: request.sourceRemote,
+        sourcePath: request.sourcePath,
+        sourcePassword: request.sourcePassword,
+        destinationRemote: request.destinationRemote,
+        destinationPath: request.destinationPath,
+        destinationPassword: request.destinationPassword,
+        snapshotIds: request.snapshotIds,
+        host: request.host,
+        path: request.path,
+        tags: request.tags,
+      );
+      _require(result, 'copySnapshots');
+      return _resultDataMap(result);
+    });
   }
 
   @override
   Future<List<RepositoryKeyInfo>> listKeys(String password) async {
-    final result = await FFIBridge.listRepositoryKeys(password);
-    _require(result, 'listKeys');
-    final data = _resultDataMap(result);
-    final raw = data['keys'];
-    if (raw is! List) return const [];
-    return raw
-        .whereType<Map>()
-        .map(
-          (entry) =>
-              RepositoryKeyInfo.fromMap(Map<String, dynamic>.from(entry)),
-        )
-        .toList(growable: false);
+    return _onOwnConnection(() async {
+      final result = await FFIBridge.listRepositoryKeys(password);
+      _require(result, 'listKeys');
+      final data = _resultDataMap(result);
+      final raw = data['keys'];
+      if (raw is! List) return const [];
+      return raw
+          .whereType<Map>()
+          .map(
+            (entry) =>
+                RepositoryKeyInfo.fromMap(Map<String, dynamic>.from(entry)),
+          )
+          .toList(growable: false);
+    });
   }
 
   @override
@@ -729,23 +814,27 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
     String username = '',
     String hostname = '',
   }) async {
-    final result = await FFIBridge.addRepositoryKey(
-      password: password,
-      newPassword: newPassword,
-      username: username,
-      hostname: hostname,
-    );
-    _require(result, 'addKey');
-    return (_resultDataMap(result)['id'] ?? '').toString();
+    return _onOwnConnection(() async {
+      final result = await FFIBridge.addRepositoryKey(
+        password: password,
+        newPassword: newPassword,
+        username: username,
+        hostname: hostname,
+      );
+      _require(result, 'addKey');
+      return (_resultDataMap(result)['id'] ?? '').toString();
+    });
   }
 
   @override
   Future<void> removeKey({required String password, required String id}) async {
-    final result = await FFIBridge.removeRepositoryKey(
-      password: password,
-      id: id,
-    );
-    _require(result, 'removeKey');
+    return _onOwnConnection(() async {
+      final result = await FFIBridge.removeRepositoryKey(
+        password: password,
+        id: id,
+      );
+      _require(result, 'removeKey');
+    });
   }
 
   @override
@@ -758,22 +847,30 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
     int maxRepackBytes = 0,
     int smallPackBytes = 0,
   }) async {
-    final result = await FFIBridge.pruneAdvanced(
-      password: password,
-      unusedPercent: unusedPercent,
-      dryRun: dryRun,
-      repackCacheableOnly: repackCacheableOnly,
-      repackUncompressed: repackUncompressed,
-      maxRepackBytes: maxRepackBytes,
-      smallPackBytes: smallPackBytes,
-    );
-    _require(result, 'prune');
+    return _onOwnConnection(() async {
+      final result = await FFIBridge.pruneAdvanced(
+        password: password,
+        unusedPercent: unusedPercent,
+        dryRun: dryRun,
+        repackCacheableOnly: repackCacheableOnly,
+        repackUncompressed: repackUncompressed,
+        maxRepackBytes: maxRepackBytes,
+        smallPackBytes: smallPackBytes,
+      );
+      _require(result, 'prune');
+    });
   }
 
   @override
   Future<void> disconnect() async {
-    final result = await FFIBridge.disconnect();
-    _require(result, 'disconnect');
+    // Only when this repository is the connected one: another screen may
+    // have connected its own since.
+    await _nativeConnection.exclusive(() async {
+      if (!_nativeConnection.isCurrent(_key)) return _nativeConnection.current;
+      final result = await FFIBridge.disconnect();
+      _require(result, 'disconnect');
+      return null;
+    });
   }
 
   @override
@@ -782,14 +879,16 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
     String browseDir,
     String password,
   ) async {
-    final stopwatch = Stopwatch()..start();
-    final result = await FFIBridge.listDir(snapshotID, browseDir, password);
-    _require(result, 'listDir');
-    final directoryEntries = _directoryEntriesResultFromData(result['data']);
-    _repoLog(
-      'listDir snapshot=$snapshotID dir=$browseDir elapsed=${stopwatch.elapsedMilliseconds}ms treeId=${directoryEntries.treeId ?? ''}',
-    );
-    return directoryEntries;
+    return _onRepository(() async {
+      final stopwatch = Stopwatch()..start();
+      final result = await FFIBridge.listDir(snapshotID, browseDir, password);
+      _require(result, 'listDir');
+      final directoryEntries = _directoryEntriesResultFromData(result['data']);
+      _repoLog(
+        'listDir snapshot=$snapshotID dir=$browseDir elapsed=${stopwatch.elapsedMilliseconds}ms treeId=${directoryEntries.treeId ?? ''}',
+      );
+      return directoryEntries;
+    });
   }
 
   @override
@@ -798,9 +897,15 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
     String filePath,
     String password,
   ) async {
-    final result = await FFIBridge.extractFile(snapshotID, filePath, password);
-    _require(result, 'extractFile');
-    return _resultDataMap(result)['local_path'] as String;
+    return _onRepository(() async {
+      final result = await FFIBridge.extractFile(
+        snapshotID,
+        filePath,
+        password,
+      );
+      _require(result, 'extractFile');
+      return _resultDataMap(result)['local_path'] as String;
+    });
   }
 
   @override
@@ -809,13 +914,15 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
     required String snapshotId2,
     required String password,
   }) async {
-    final result = await FFIBridge.diffSnapshots(
-      snapshotId1: snapshotId1,
-      snapshotId2: snapshotId2,
-      password: password,
-    );
-    _require(result, 'diffSnapshots');
-    return _resultDataMap(result);
+    return _onOwnConnection(() async {
+      final result = await FFIBridge.diffSnapshots(
+        snapshotId1: snapshotId1,
+        snapshotId2: snapshotId2,
+        password: password,
+      );
+      _require(result, 'diffSnapshots');
+      return _resultDataMap(result);
+    });
   }
 
   @override
@@ -823,12 +930,14 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
     required List<String> snapshotIds,
     required String password,
   }) async {
-    final result = await FFIBridge.forgetSnapshots(
-      snapshotIds: snapshotIds,
-      password: password,
-    );
-    _require(result, 'forgetSnapshots');
-    return List<String>.from(_resultDataMap(result)['forgotten'] ?? const []);
+    return _onOwnConnection(() async {
+      final result = await FFIBridge.forgetSnapshots(
+        snapshotIds: snapshotIds,
+        password: password,
+      );
+      _require(result, 'forgetSnapshots');
+      return List<String>.from(_resultDataMap(result)['forgotten'] ?? const []);
+    });
   }
 
   @override
@@ -838,14 +947,16 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
     Map<String, bool>? groupBy,
     bool dryRun = false,
   }) async {
-    final result = await FFIBridge.forgetByPolicy(
-      password: password,
-      policy: policy,
-      groupBy: groupBy,
-      dryRun: dryRun,
-    );
-    _require(result, 'forgetByPolicy');
-    return _resultDataMap(result);
+    return _onOwnConnection(() async {
+      final result = await FFIBridge.forgetByPolicy(
+        password: password,
+        policy: policy,
+        groupBy: groupBy,
+        dryRun: dryRun,
+      );
+      _require(result, 'forgetByPolicy');
+      return _resultDataMap(result);
+    });
   }
 
   @override
@@ -854,13 +965,15 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
     required List<String> excludePaths,
     required String password,
   }) async {
-    final result = await FFIBridge.rewriteSnapshot(
-      snapshotId: snapshotId,
-      excludePaths: excludePaths,
-      password: password,
-    );
-    _require(result, 'rewriteSnapshot');
-    return _resultDataMap(result);
+    return _onOwnConnection(() async {
+      final result = await FFIBridge.rewriteSnapshot(
+        snapshotId: snapshotId,
+        excludePaths: excludePaths,
+        password: password,
+      );
+      _require(result, 'rewriteSnapshot');
+      return _resultDataMap(result);
+    });
   }
 
   @override
@@ -870,14 +983,16 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
     required String password,
     String? parentTreeId,
   }) async {
-    final result = await FFIBridge.extractFileWithProgress(
-      snapshotId: snapshotId,
-      filePath: filePath,
-      password: password,
-      parentTreeId: parentTreeId,
-    );
-    _require(result, 'extractFileWithProgress');
-    return _resultDataMap(result)['local_path'] as String;
+    return _onOwnConnection(() async {
+      final result = await FFIBridge.extractFileWithProgress(
+        snapshotId: snapshotId,
+        filePath: filePath,
+        password: password,
+        parentTreeId: parentTreeId,
+      );
+      _require(result, 'extractFileWithProgress');
+      return _resultDataMap(result)['local_path'] as String;
+    });
   }
 
   @override
@@ -894,14 +1009,16 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
     required String password,
     String? destPath,
   }) async {
-    final result = await FFIBridge.extractSelection(
-      snapshotId: snapshotId,
-      paths: paths,
-      password: password,
-      destPath: destPath,
-    );
-    _require(result, 'extractSelection');
-    return _resultDataMap(result);
+    return _onOwnConnection(() async {
+      final result = await FFIBridge.extractSelection(
+        snapshotId: snapshotId,
+        paths: paths,
+        password: password,
+        destPath: destPath,
+      );
+      _require(result, 'extractSelection');
+      return _resultDataMap(result);
+    });
   }
 
   @override
@@ -909,19 +1026,21 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
     required String snapshotId,
     required String password,
   }) async {
-    if (!AppRuntime.isWeb) {
-      throw const FfiException(
-        'Browser snapshot archive downloads are only available in the web build.',
-        code: 'UNSUPPORTED_PLATFORM',
-      );
-    }
+    return _onRepository(() async {
+      if (!AppRuntime.isWeb) {
+        throw const FfiException(
+          'Browser snapshot archive downloads are only available in the web build.',
+          code: 'UNSUPPORTED_PLATFORM',
+        );
+      }
 
-    final result = await FFIBridge.extractSnapshotArchive(
-      snapshotId: snapshotId,
-      password: password,
-    );
-    _require(result, 'extractSnapshotArchive');
-    return _resultDataMap(result);
+      final result = await FFIBridge.extractSnapshotArchive(
+        snapshotId: snapshotId,
+        password: password,
+      );
+      _require(result, 'extractSnapshotArchive');
+      return _resultDataMap(result);
+    });
   }
 
   @override
@@ -931,27 +1050,29 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
     required String directoryHandleToken,
     String? destPath,
   }) async {
-    if (!AppRuntime.isStandaloneWeb) {
-      throw const FfiException(
-        'Direct browser folder restores are only available in the standalone web build.',
-        code: 'UNSUPPORTED_PLATFORM',
-      );
-    }
-    if (!AppRuntime.supportsFileSystemAccessAPI) {
-      throw const FfiException(
-        'This browser does not support direct folder restore. Use ZIP download instead.',
-        code: 'UNSUPPORTED_PLATFORM',
-      );
-    }
+    return _onRepository(() async {
+      if (!AppRuntime.isStandaloneWeb) {
+        throw const FfiException(
+          'Direct browser folder restores are only available in the standalone web build.',
+          code: 'UNSUPPORTED_PLATFORM',
+        );
+      }
+      if (!AppRuntime.supportsFileSystemAccessAPI) {
+        throw const FfiException(
+          'This browser does not support direct folder restore. Use ZIP download instead.',
+          code: 'UNSUPPORTED_PLATFORM',
+        );
+      }
 
-    final result = await FFIBridge.restoreSnapshotToDirectory(
-      snapshotId: snapshotId,
-      password: password,
-      directoryHandleToken: directoryHandleToken,
-      destPath: destPath,
-    );
-    _require(result, 'restoreSnapshotToDirectory');
-    return _resultDataMap(result);
+      final result = await FFIBridge.restoreSnapshotToDirectory(
+        snapshotId: snapshotId,
+        password: password,
+        directoryHandleToken: directoryHandleToken,
+        destPath: destPath,
+      );
+      _require(result, 'restoreSnapshotToDirectory');
+      return _resultDataMap(result);
+    });
   }
 
   @override
@@ -960,27 +1081,31 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
     required String password,
     required String outputPath,
   }) async {
-    if (!AppRuntime.isNative) {
-      throw const FfiException(
-        'Snapshot ZIP export is only available in the native app.',
-        code: 'UNSUPPORTED_PLATFORM',
-      );
-    }
+    return _onOwnConnection(() async {
+      if (!AppRuntime.isNative) {
+        throw const FfiException(
+          'Snapshot ZIP export is only available in the native app.',
+          code: 'UNSUPPORTED_PLATFORM',
+        );
+      }
 
-    final result = await FFIBridge.exportSnapshotArchive(
-      snapshotId: snapshotId,
-      password: password,
-      outputPath: outputPath,
-    );
-    _require(result, 'exportSnapshotArchive');
-    return _resultDataMap(result);
+      final result = await FFIBridge.exportSnapshotArchive(
+        snapshotId: snapshotId,
+        password: password,
+        outputPath: outputPath,
+      );
+      _require(result, 'exportSnapshotArchive');
+      return _resultDataMap(result);
+    });
   }
 
   @override
   Future<Map<String, dynamic>> getRepoStats(String password) async {
-    final result = await FFIBridge.getRepoStats(password);
-    _require(result, 'getRepoStats');
-    return _resultDataMap(result);
+    return _onOwnConnection(() async {
+      final result = await FFIBridge.getRepoStats(password);
+      _require(result, 'getRepoStats');
+      return _resultDataMap(result);
+    });
   }
 }
 

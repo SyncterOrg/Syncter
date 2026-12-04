@@ -51,6 +51,10 @@ func OpenRepository(ctx context.Context, be *backend.RcloneBackend, password str
 		return nil, fmt.Errorf("failed to create repo: %w", err)
 	}
 
+	// Look up the config file while the key search runs its slow key
+	// derivation; loading the config afterwards then skips that request.
+	go func() { _, _ = be.Stat(ctx, client_adapter.Handle{Type: client_adapter.ConfigFile}) }()
+
 	unlocked := false
 	if opts.KeyHint != "" {
 		if err := repo.SearchKey(ctx, password, 1, opts.KeyHint); err == nil {
@@ -60,17 +64,19 @@ func OpenRepository(ctx context.Context, be *backend.RcloneBackend, password str
 		}
 	}
 	if !unlocked {
-		keyCount := 0
-		if err := be.List(ctx, client_adapter.KeyFile, func(client_adapter.FileInfo) error {
-			keyCount++
-			return nil
-		}); err != nil {
-			return nil, fmt.Errorf("failed to inspect repository keys: %w", err)
-		}
-		if keyCount == 0 {
-			return nil, fmt.Errorf("%w: no key files found — run Setup → Create first", ErrRepositoryNotInitialized)
-		}
 		if err := repo.SearchKey(ctx, password, 10, ""); err != nil {
+			// Tell "no repository here" from "wrong password" only on failure:
+			// listing the keys first costs every open a round trip.
+			keyCount := 0
+			if listErr := be.List(ctx, client_adapter.KeyFile, func(client_adapter.FileInfo) error {
+				keyCount++
+				return nil
+			}); listErr != nil {
+				return nil, fmt.Errorf("failed to inspect repository keys: %w", listErr)
+			}
+			if keyCount == 0 {
+				return nil, fmt.Errorf("%w: no key files found — run Setup → Create first", ErrRepositoryNotInitialized)
+			}
 			return nil, fmt.Errorf("invalid password: %w", err)
 		}
 	}

@@ -207,7 +207,11 @@ class _RepositoryCreateScreenState
           provider == 'dropbox';
 
       if (isOAuth && isCreate) {
-        await notifier.setup(connection: connection, password: repositoryKey);
+        await notifier.setup(
+          connection: connection,
+          password: repositoryKey,
+          path: path,
+        );
       } else {
         await notifier.createFromConnection(
           connection: connection,

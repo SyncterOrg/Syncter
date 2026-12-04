@@ -12,6 +12,7 @@ import (
 )
 
 type unlockRequest struct {
+	repoTarget
 	Password  string `json:"password"`
 	RemoveAll bool   `json:"remove_all"`
 	Confirm   bool   `json:"confirm"`
@@ -34,6 +35,7 @@ func ResticUnlock(inputJSON *C.char) *C.char {
 	}
 
 	ctx := context.Background()
+	ctx = req.repoTarget.context(ctx)
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {
 		return encodeResticError(err, fmt.Sprintf("Failed to open repository: %v", err), "REPO_OPEN_ERROR")

@@ -19,6 +19,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
@@ -116,11 +117,7 @@ func writeSnapshotNodeContent(
 		return nil
 	}
 
-	chunks, err := loadFileContentByPack(ctx, repo, node.Content)
-	if err != nil {
-		return err
-	}
-	for _, chunk := range chunks {
+	return resticops.ReadFileContent(ctx, repo, node.Content, func(chunk []byte) error {
 		written, err := writer.Write(chunk)
 		if err != nil {
 			return fmt.Errorf("content write: %w", err)
@@ -128,13 +125,14 @@ func writeSnapshotNodeContent(
 		if onChunk != nil {
 			onChunk(uint64(written))
 		}
-	}
-	return nil
+		return nil
+	})
 }
 
 //export RcloneExportSnapshotArchive
 func RcloneExportSnapshotArchive(inputJSON *C.char) *C.char {
 	var req struct {
+		repoTarget
 		SnapshotID string `json:"snapshot_id"`
 		Password   string `json:"password"`
 		OutputPath string `json:"output_path"`
@@ -150,6 +148,7 @@ func RcloneExportSnapshotArchive(inputJSON *C.char) *C.char {
 	}
 
 	ctx := context.Background()
+	ctx = req.repoTarget.context(ctx)
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {
 		return encodeResticError(err, err.Error(), "REPO_ERROR")

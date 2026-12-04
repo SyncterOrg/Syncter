@@ -26,9 +26,9 @@ class SnapshotDiffScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final diffAsync = ref.watch(
       snapshotDiffProvider(
+        repository: repository,
         snapshotId1: snapshotOld.id,
         snapshotId2: snapshotNew.id,
-        password: repository.password,
       ),
     );
 

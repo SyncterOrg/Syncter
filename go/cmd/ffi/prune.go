@@ -12,6 +12,7 @@ import (
 )
 
 type pruneRequest struct {
+	repoTarget
 	Password            string `json:"password"`
 	UnusedPercent       string `json:"unused_percent"`
 	DryRun              bool   `json:"dry_run"`
@@ -60,6 +61,7 @@ func runPrune(req pruneRequest) *C.char {
 	}
 
 	ctx := context.Background()
+	ctx = req.repoTarget.context(ctx)
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {
 		return encodeResticError(err, fmt.Sprintf("Failed to open repository: %v", err), "REPO_OPEN_ERROR")

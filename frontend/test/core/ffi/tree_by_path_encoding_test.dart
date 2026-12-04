@@ -29,4 +29,25 @@ void main() {
     // Identical trees share one encoded string instance.
     expect(identical(encoded['/a/x']![1], encoded['/b/y/x']![1]), isTrue);
   });
+
+  test('omitted entries reuse a listing sent for the same tree, else stay empty', () {
+    final entries = [
+      {'name': 'a.txt', 'type': 'file', 'size': 1},
+    ];
+    final data = <String, dynamic>{
+      'tree_by_path': {
+        // Native backups send a repeated tree's entries only once, at any path.
+        '/a': {'tree_id': 'shared', 'entries': null},
+        '/b': {'tree_id': 'shared', 'entries': entries},
+        // A tree the parent snapshot already had.
+        '/old': {'tree_id': 'known', 'entries': null},
+      },
+    };
+
+    encodeTreeByPathForStorage(data);
+
+    final encoded = data['tree_by_path_json'] as Map<String, List<String>>;
+    expect(jsonDecode(encoded['/a']![1]), entries);
+    expect(encoded['/old'], ['known', '']);
+  });
 }

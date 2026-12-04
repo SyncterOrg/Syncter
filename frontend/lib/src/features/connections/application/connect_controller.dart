@@ -151,8 +151,6 @@ class ConnectController extends _$ConnectController {
           : 'Preparing a secure re-authorization flow.',
     );
 
-    await Future.delayed(const Duration(milliseconds: 500));
-
     _setProgress(
       ConnectStep.launching,
       title: 'Preparing secure sign-in',
@@ -279,8 +277,6 @@ class ConnectController extends _$ConnectController {
       title: 'Connecting to Cloudflare R2',
       detail: 'Validating your API token and preparing the connection.',
     );
-    await Future.delayed(const Duration(milliseconds: 400));
-
     _setProgress(
       ConnectStep.fetchingCloudMetadata,
       title: 'Reading Cloudflare account',
@@ -472,7 +468,8 @@ class ConnectController extends _$ConnectController {
   }
 
   void _onDeepLink(Uri uri) {
-    _log('Deep-link callback received uri=$uri');
+    // The query holds the authorization code: log scheme and path only.
+    _log('Deep-link callback received ${uri.scheme}://${uri.host}${uri.path}');
     if (!OAuthConstants.isNativeCallback(uri)) {
       _log('Ignoring unrelated deep-link callback uri=$uri');
       return;
@@ -543,7 +540,8 @@ class ConnectController extends _$ConnectController {
   }
 
   Future<void> _handleLoopbackCallback(Uri uri) async {
-    _log('Loopback callback received uri=$uri');
+    // The query holds the authorization code: log the path only.
+    _log('Loopback callback received path=${uri.path}');
     _closeLoopbackServer();
     _log('Loopback callback handled; server closed');
 

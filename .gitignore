@@ -146,3 +146,6 @@ frontend/android/key.properties
 frontend/android/*.jks
 
 frontend/android/*.keystore
+
+# ─── Perf results (tool/perf) ─────────────────────────────────────────────────
+/build/perf/

@@ -84,6 +84,11 @@ func RcloneRegisterRemote(inputJSON *C.char) *C.char {
 		return encodeResponse(false, nil, err.Error(), "CONFIG_ERROR")
 	}
 
+	// Parked connections to this remote were made with the old settings.
+	repoStateMu.Lock()
+	dropParkedRemoteLocked(input.RemoteName)
+	repoStateMu.Unlock()
+
 	for key, value := range config {
 		if err := fsconfig.SetValueAndSave(input.RemoteName, key, value); err != nil {
 			return encodeResponse(false, nil,

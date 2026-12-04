@@ -100,6 +100,7 @@ func RcloneGetSnapshot(snapshotID *C.char, password *C.char) *C.char {
 func RcloneGetSnapshotSummariesBatch(inputJSON *C.char) *C.char {
 	startedAt := time.Now()
 	var request struct {
+		repoTarget
 		SnapshotIDs []string `json:"snapshotIDs"`
 		Password    string   `json:"password"`
 	}
@@ -108,6 +109,7 @@ func RcloneGetSnapshotSummariesBatch(inputJSON *C.char) *C.char {
 	}
 
 	ctx := context.Background()
+	ctx = request.repoTarget.context(ctx)
 	repo, err := initRepo(ctx, request.Password)
 	if err != nil {
 		debuglog.Printf("[DEBUG RcloneGetSnapshotSummariesBatch] initRepo ERROR: %v", err)

@@ -94,74 +94,100 @@ final selectedRepositoryProvider = Provider<AsyncValue<RepositoryConfig?>>((
   });
 });
 
-final repositorySnapshotsProvider =
-    FutureProvider.family<List<SnapshotSummary>, RepositoryConfig>((
-      ref,
-      repository,
-    ) async {
-      final session = await ref
-          .read(selectedRepositorySessionFacadeProvider)
-          .connectRepository(repository);
-      final ffi = session.ffiRepository;
-      final store = ref.read(repositoryMetadataStoreProvider);
-      final stopwatch = Stopwatch()..start();
-      final remote = session.effectiveRemote;
-      debugPrint(
-        '[RepositorySnapshots] start repo=${repository.name} remote=$remote path=${repository.path}',
-      );
+/// Locations whose version list was checked against the remote in this run.
+final _versionsCheckedThisRun = <String>{};
 
-      final storedData = await store.getRepositorySnapshotData(repository.id);
+final repositorySnapshotsProvider = FutureProvider.family<List<SnapshotSummary>, RepositoryConfig>((
+  ref,
+  repository,
+) async {
+  final facade = ref.read(selectedRepositorySessionFacadeProvider);
+  final store = ref.read(repositoryMetadataStoreProvider);
+  final storedData = await store.getRepositorySnapshotData(repository.id);
 
+  // First load in this run (app start): show the stored list at once and
+  // check the remote in the background. The check needs a connection
+  // first (an SSH handshake, cloud API lookups), which left the dashboard
+  // waiting for every location. Later loads (after a backup, forget or
+  // refresh) check before returning, as before.
+  if (storedData != null && _versionsCheckedThisRun.add(repository.id)) {
+    unawaited(() async {
       try {
-        final snapshotIds = await ffi.listSnapshots();
-        final snapshotFingerprint = store.snapshotIdsFingerprint(snapshotIds);
-
-        if (storedData != null &&
-            storedData.snapshotIdsFingerprint == snapshotFingerprint &&
-            storedData.summaries.length == snapshotIds.length) {
-          await store.markRepositorySnapshotDataCurrent(repository.id);
-          debugPrint(
-            '[RepositorySnapshots] stored-data-current repo=${repository.name} ids=${snapshotIds.length} elapsed=${stopwatch.elapsedMilliseconds}ms',
-          );
-          return storedData.summaries;
-        }
-
-        await ffi.prepareRepository(repository.password);
-
-        final rawSummaries = await ffi.getSnapshotSummariesBatch(
-          snapshotIds,
-          repository.password,
-        );
-        final summaries = <SnapshotSummary>[];
-        for (final entry in rawSummaries) {
-          try {
-            summaries.add(SnapshotSummary.fromJson(entry));
-          } on Exception {
-            // Skip malformed snapshot payloads so one bad snapshot does not block the page.
-          }
-        }
-
-        summaries.sort((a, b) => b.time.compareTo(a.time));
-        await store.upsertRepositorySnapshotData(
-          repository.id,
-          snapshotIds,
-          summaries,
-        );
-        await store.pruneSnapshotDirectoryEntries(repository.id, snapshotIds);
+        final session = await facade.connectRepository(repository);
+        final ids = await session.ffiRepository.listSnapshots();
+        final current =
+            storedData.snapshotIdsFingerprint ==
+                store.snapshotIdsFingerprint(ids) &&
+            storedData.summaries.length == ids.length;
+        if (!current && ref.mounted) ref.invalidateSelf();
+      } catch (error) {
         debugPrint(
-          '[RepositorySnapshots] done repo=${repository.name} ids=${snapshotIds.length} summaries=${summaries.length} elapsed=${stopwatch.elapsedMilliseconds}ms',
+          '[RepositorySnapshots] background check failed repo=${repository.name} error=$error',
         );
-        return summaries;
-      } on Exception catch (error) {
-        if (storedData != null) {
-          debugPrint(
-            '[RepositorySnapshots] using stored-data repo=${repository.name} summaries=${storedData.summaries.length} elapsed=${stopwatch.elapsedMilliseconds}ms error=$error',
-          );
-          return storedData.summaries;
-        }
-        rethrow;
       }
-    });
+    }());
+    return storedData.summaries;
+  }
+  _versionsCheckedThisRun.add(repository.id);
+
+  final session = await facade.connectRepository(repository);
+  final ffi = session.ffiRepository;
+  final stopwatch = Stopwatch()..start();
+  final remote = session.effectiveRemote;
+  debugPrint(
+    '[RepositorySnapshots] start repo=${repository.name} remote=$remote path=${repository.path}',
+  );
+
+  try {
+    final snapshotIds = await ffi.listSnapshots();
+    final snapshotFingerprint = store.snapshotIdsFingerprint(snapshotIds);
+
+    if (storedData != null &&
+        storedData.snapshotIdsFingerprint == snapshotFingerprint &&
+        storedData.summaries.length == snapshotIds.length) {
+      await store.markRepositorySnapshotDataCurrent(repository.id);
+      debugPrint(
+        '[RepositorySnapshots] stored-data-current repo=${repository.name} ids=${snapshotIds.length} elapsed=${stopwatch.elapsedMilliseconds}ms',
+      );
+      return storedData.summaries;
+    }
+
+    await ffi.prepareRepository(repository.password);
+
+    final rawSummaries = await ffi.getSnapshotSummariesBatch(
+      snapshotIds,
+      repository.password,
+    );
+    final summaries = <SnapshotSummary>[];
+    for (final entry in rawSummaries) {
+      try {
+        summaries.add(SnapshotSummary.fromJson(entry));
+      } on Exception {
+        // Skip malformed snapshot payloads so one bad snapshot does not block the page.
+      }
+    }
+
+    summaries.sort((a, b) => b.time.compareTo(a.time));
+    await store.upsertRepositorySnapshotData(
+      repository.id,
+      snapshotIds,
+      summaries,
+    );
+    await store.pruneSnapshotDirectoryEntries(repository.id, snapshotIds);
+    debugPrint(
+      '[RepositorySnapshots] done repo=${repository.name} ids=${snapshotIds.length} summaries=${summaries.length} elapsed=${stopwatch.elapsedMilliseconds}ms',
+    );
+    return summaries;
+  } on Exception catch (error) {
+    if (storedData != null) {
+      debugPrint(
+        '[RepositorySnapshots] using stored-data repo=${repository.name} summaries=${storedData.summaries.length} elapsed=${stopwatch.elapsedMilliseconds}ms error=$error',
+      );
+      return storedData.summaries;
+    }
+    rethrow;
+  }
+});
 
 final repositoryStatsProvider =
     FutureProvider.family<DashboardStats, RepositoryConfig>((

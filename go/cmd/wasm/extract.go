@@ -13,110 +13,16 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"sync"
 	"syscall/js"
 
+	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/restic/restic/pkg/client_adapter"
 )
-
-type selectedPackedBlob struct {
-	index  int
-	handle client_adapter.BlobHandle
-}
 
 type archiveSelection struct {
 	archivePath string
 	node        *client_adapter.Node
 	isDirectory bool
-}
-
-func loadFileContentByPack(ctx context.Context, repo *client_adapter.Repository, contentIDs []client_adapter.ID) ([][]byte, error) {
-	if len(contentIDs) == 0 {
-		return nil, nil
-	}
-
-	selectedByPack := make(map[client_adapter.ID][]selectedPackedBlob)
-	for index, blobID := range contentIDs {
-		candidates := repo.LookupBlob(client_adapter.BlobHandle{Type: client_adapter.DataBlob, ID: blobID})
-		if len(candidates) == 0 {
-			return nil, fmt.Errorf("load blob %s: not found in index", blobID)
-		}
-		selected := candidates[0]
-		selectedByPack[selected.PackID()] = append(selectedByPack[selected.PackID()], selectedPackedBlob{index: index, handle: selected.Handle()})
-	}
-
-	results := make([][]byte, len(contentIDs))
-	var firstErr error
-	var firstErrMu sync.Mutex
-	setFirstErr := func(err error) {
-		if err == nil {
-			return
-		}
-		firstErrMu.Lock()
-		if firstErr == nil {
-			firstErr = err
-		}
-		firstErrMu.Unlock()
-	}
-
-	var wg sync.WaitGroup
-	connections := int(repo.Connections())
-	if connections < 1 {
-		connections = 8
-	}
-	sem := make(chan struct{}, connections)
-
-	for packID, selections := range selectedByPack {
-		wg.Add(1)
-		go func(packID client_adapter.ID, selections []selectedPackedBlob) {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-
-			blobs := make([]client_adapter.BlobHandle, 0, len(selections))
-			queueByID := make(map[string][]int, len(selections))
-			for _, selection := range selections {
-				blobs = append(blobs, selection.handle)
-				key := selection.handle.ID.String()
-				queueByID[key] = append(queueByID[key], selection.index)
-			}
-
-			err := repo.LoadBlobsFromPack(ctx, packID, blobs, func(handle client_adapter.BlobHandle, buf []byte, err error) error {
-				if err != nil {
-					wrapped := fmt.Errorf("load blob %s: %w", handle.ID, err)
-					setFirstErr(wrapped)
-					return wrapped
-				}
-
-				key := handle.ID.String()
-				positions := queueByID[key]
-				if len(positions) == 0 {
-					wrapped := fmt.Errorf("unexpected blob callback for %s", handle.ID)
-					setFirstErr(wrapped)
-					return wrapped
-				}
-
-				index := positions[0]
-				queueByID[key] = positions[1:]
-				results[index] = append([]byte(nil), buf...)
-				return nil
-			})
-			setFirstErr(err)
-		}(packID, selections)
-	}
-
-	wg.Wait()
-	if firstErr != nil {
-		return nil, firstErr
-	}
-
-	for index, data := range results {
-		if data == nil {
-			return nil, fmt.Errorf("missing blob data for %s", contentIDs[index])
-		}
-	}
-
-	return results, nil
 }
 
 func loadFileParentTree(ctx context.Context, repo *client_adapter.Repository, snapshotID string, treeID *client_adapter.ID, filePath string) (*client_adapter.Tree, error) {
@@ -476,11 +382,7 @@ func writeSnapshotNodeContent(
 		return nil
 	}
 
-	chunks, err := loadFileContentByPack(ctx, repo, node.Content)
-	if err != nil {
-		return err
-	}
-	for _, chunk := range chunks {
+	return resticops.ReadFileContent(ctx, repo, node.Content, func(chunk []byte) error {
 		written, err := writer.Write(chunk)
 		if err != nil {
 			return fmt.Errorf("content write: %w", err)
@@ -488,8 +390,8 @@ func writeSnapshotNodeContent(
 		if onChunk != nil {
 			onChunk(uint64(written))
 		}
-	}
-	return nil
+		return nil
+	})
 }
 
 func extractSingleFileFromTreeToObjectURL(ctx context.Context, repo *client_adapter.Repository, snapshotID string, filePath string, trackProgress bool, tree *client_adapter.Tree) (string, string, error) {

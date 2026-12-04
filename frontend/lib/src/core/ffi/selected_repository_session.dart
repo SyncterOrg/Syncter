@@ -94,14 +94,16 @@ class SelectedRepositorySessionFacade {
     final effectiveRemote = effectiveRemoteFor(repository);
     // Setup and OAuth reconnect flows can pass a just-generated config that has
     // not been persisted to the repository record yet.
-    await _ffiRepository.connectWithStoredConfig(
+    // A handle bound to this repository: other screens connecting their own
+    // in the meantime cannot redirect this session's calls.
+    final handle = await _ffiRepository.connectedHandle(
       effectiveRemote,
       repository.path,
       serializedRemoteConfig: serializedRemoteConfig ?? repository.rcloneConfig,
     );
     return ConnectedSelectedRepository(
       repository: repository,
-      ffiRepository: _ffiRepository,
+      ffiRepository: handle,
       effectiveRemote: effectiveRemote,
     );
   }

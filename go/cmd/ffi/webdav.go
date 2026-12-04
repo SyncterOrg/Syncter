@@ -21,12 +21,14 @@ func WebDAVStart(inputJSON *C.char) *C.char {
 		return encodeResponse(false, nil, "request JSON is required", "INVALID_INPUT")
 	}
 	var req struct {
+		repoTarget
 		Password string `json:"password"`
 	}
 	if err := json.Unmarshal([]byte(C.GoString(inputJSON)), &req); err != nil {
 		return encodeResponse(false, nil, fmt.Sprintf("invalid WebDAV request: %v", err), "INVALID_INPUT")
 	}
 	ctx := context.Background()
+	ctx = req.repoTarget.context(ctx)
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {
 		return encodeResticError(err, fmt.Sprintf("Failed to open repository: %v", err), "REPO_OPEN_ERROR")

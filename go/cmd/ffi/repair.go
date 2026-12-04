@@ -7,12 +7,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"time"
 
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
 type repairIndexRequest struct {
+	repoTarget
 	Password     string `json:"password"`
 	ReadAllPacks bool   `json:"read_all_packs"`
 	Confirm      bool   `json:"confirm"`
@@ -32,13 +32,14 @@ func ResticRepairIndex(inputJSON *C.char) *C.char {
 	}
 
 	ctx := context.Background()
+	ctx = req.repoTarget.context(ctx)
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {
 		return encodeResticError(err, fmt.Sprintf("Failed to open repository: %v", err), "REPO_OPEN_ERROR")
 	}
 	beginResticOperation()
 	defer endResticOperation()
-	unlock, _, err := client_adapter.NewExclusiveLock(ctx, repo, time.Second, nil)
+	unlock, _, err := client_adapter.NewExclusiveLock(ctx, repo, client_adapter.RepositoryLockRetry, nil)
 	if err != nil {
 		return encodeResticError(err, fmt.Sprintf("Failed to lock repository: %v", err), "REPO_LOCK_ERROR")
 	}

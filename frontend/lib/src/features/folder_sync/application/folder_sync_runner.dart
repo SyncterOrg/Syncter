@@ -32,6 +32,18 @@ class FolderSyncException implements Exception {
   String toString() => message;
 }
 
+/// The poll delay after [current]: doubles up to [max]. The stored delay
+/// itself must stay capped: doubling it on every poll overflowed Dart's
+/// 64-bit int after ~48 polls (about 25 s into a run), and the negative or
+/// zero delay that followed turned the poll into a busy loop of FFI calls
+/// and database writes for the rest of the run.
+@visibleForTesting
+Duration nextPollDelay(Duration current, Duration max) {
+  if (current >= max) return max;
+  final next = current * 2;
+  return next > max ? max : next;
+}
+
 abstract class FolderSyncBackend {
   Map<String, dynamic> start(Map<String, dynamic> request);
   Map<String, dynamic> poll(String runId);
@@ -417,9 +429,14 @@ class FolderSyncRunner {
           startedAt: DateTime.now(),
         );
 
+    // Poll quickly at first, then back off to _pollInterval: an unchanged
+    // folder syncs in tens of milliseconds, and a fixed 500 ms poll made
+    // every such run look half a second slow.
+    var delay = const Duration(milliseconds: 50);
     try {
       while (_activeRunIds[pair.id] == runId) {
-        await Future<void>.delayed(_pollInterval);
+        await Future<void>.delayed(delay);
+        delay = nextPollDelay(delay, _pollInterval);
         final response = _backend.poll(runId);
         if (response['success'] != true) {
           throw FolderSyncException(

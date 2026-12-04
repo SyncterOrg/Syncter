@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../core/ffi/repository.dart';
+import '../../../core/ffi/selected_repository_session.dart';
 import '../domain/diff_result.dart';
 import '../domain/extract_progress.dart';
 import '../domain/repository_config.dart';
@@ -46,15 +47,19 @@ Future<List<SnapshotGroup>> repositoryGroupedSnapshots(
 @riverpod
 Future<DiffResult> snapshotDiff(
   Ref ref, {
+  required RepositoryConfig repository,
   required String snapshotId1,
   required String snapshotId2,
-  required String password,
 }) async {
-  final ffi = ref.read(ffiRepositoryProvider);
-  final data = await ffi.diffSnapshots(
+  // Connected to this repository: the shared instance points at whatever
+  // another screen connected last.
+  final session = await ref
+      .read(selectedRepositorySessionFacadeProvider)
+      .connectRepository(repository);
+  final data = await session.ffiRepository.diffSnapshots(
     snapshotId1: snapshotId1,
     snapshotId2: snapshotId2,
-    password: password,
+    password: repository.password,
   );
   return DiffResult.fromFfiData(data);
 }

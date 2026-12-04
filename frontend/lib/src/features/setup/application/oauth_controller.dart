@@ -240,9 +240,6 @@ class OAuthController extends _$OAuthController {
           : 'Preparing a secure re-authorization flow. Your browser will open shortly.',
     );
 
-    // Brief pause so the user sees the connecting screen
-    await Future.delayed(const Duration(milliseconds: 500));
-
     _setProgress(
       OAuthStep.launching,
       title: 'Preparing secure sign-in',
@@ -462,8 +459,6 @@ class OAuthController extends _$OAuthController {
       title: 'Connecting to Cloudflare R2',
       detail: 'Validating your API token and preparing the connection.',
     );
-    await Future.delayed(const Duration(milliseconds: 400));
-
     _setProgress(
       OAuthStep.fetchingCloudMetadata,
       title: 'Reading Cloudflare account',
@@ -638,7 +633,8 @@ class OAuthController extends _$OAuthController {
   }
 
   void _onDeepLink(Uri uri) {
-    _log('Deep-link callback received uri=$uri');
+    // The query holds the authorization code: log scheme and path only.
+    _log('Deep-link callback received ${uri.scheme}://${uri.host}${uri.path}');
     if (!OAuthConstants.isNativeCallback(uri)) {
       _log('Ignoring unrelated deep-link callback uri=$uri');
       return;
@@ -709,7 +705,8 @@ class OAuthController extends _$OAuthController {
   }
 
   Future<void> _handleLoopbackCallback(Uri uri) async {
-    _log('Loopback callback received uri=$uri');
+    // The query holds the authorization code: log the path only.
+    _log('Loopback callback received path=${uri.path}');
     _closeLoopbackServer();
     _log('Loopback callback handled; server closed');
 
@@ -1333,8 +1330,10 @@ class OAuthController extends _$OAuthController {
         'Repository already exists; validating credentials '
         'remoteName=$remoteName path=$path',
       );
-      await repository.connect(remoteName, path);
-      await repository.check(password);
+      // Bound handle: the shared instance can be switched by another screen
+      // between connecting and checking.
+      final connected = await repository.connectedHandle(remoteName, path);
+      await connected.check(password);
       _log('Existing repository connected successfully remoteName=$remoteName');
       return true;
     }

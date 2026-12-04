@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:web/web.dart' as web;
 
+import 'bounded_image.dart';
+
 bool _isBrowserReadableUri(Uri? uri) {
   if (uri == null) {
     return false;
@@ -55,12 +57,12 @@ Future<String?> downloadExtractedFile(
   return null;
 }
 
-Widget buildExtractedImagePreview(String localPath) {
+Widget buildExtractedImagePreview(String localPath, {int? maxDimension}) {
   final uri = Uri.tryParse(localPath);
   if (_isBrowserReadableUri(uri)) {
     return InteractiveViewer(
-      child: Image.network(
-        localPath,
+      child: Image(
+        image: boundedImage(NetworkImage(localPath), maxDimension),
         fit: BoxFit.contain,
         errorBuilder: (context, error, stackTrace) {
           return const Padding(

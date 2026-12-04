@@ -44,6 +44,7 @@ class FolderAccessService {
   /// Reopens every remembered folder. Returns how many were reopened.
   Future<int> restoreAll() async {
     if (!_enabled) return 0;
+    final stopwatch = Stopwatch()..start();
     final rows = await (_database.select(
       _database.appPreferences,
     )..where((t) => t.key.like('$_prefix%'))).get();
@@ -63,6 +64,10 @@ class FolderAccessService {
         debugPrint('[FolderAccess] bookmark not reopened: ${error.code}');
       }
     }
+    debugPrint(
+      '[FolderAccess] reopened $granted of ${rows.length} folders '
+      'in ${stopwatch.elapsedMilliseconds} ms',
+    );
     return granted;
   }
 

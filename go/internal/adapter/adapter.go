@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
 	"github.com/SyncterOrg/Syncter/go/internal/rclone"
 	"github.com/rclone/rclone/fs"
 	"github.com/rclone/rclone/fs/hash"
@@ -24,13 +26,20 @@ import (
 // Every method takes the caller's context, so cancelling an operation (or
 // losing a repository lock) aborts in-flight transfers. Listings are never
 // cached: restic's correctness (prune, lock conflict detection, incremental
-// index loads) depends on seeing files written by other devices.
+// index loads) depends on seeing files written by other devices. Object
+// handles from listings and uploads are cached (see objectCache).
 type RESTAdapter struct {
 	rfs *rclone.RcloneFS
 
 	// knownDirs holds directories known to exist, so SaveBlob does not spend
 	// a Mkdir round trip on every upload.
 	knownDirs sync.Map
+
+	objects objectCache
+	// packs holds data pack objects this adapter read or listed: a file's
+	// blobs often lie in two or three separate ranges of one pack, and each
+	// range is a separate read.
+	packs objectCache
 }
 
 // NewRESTAdapter creates a REST protocol adapter over rclone fs
@@ -48,8 +57,19 @@ func IsNotFound(err error) bool {
 	if errors.Is(err, fs.ErrorObjectNotFound) || errors.Is(err, fs.ErrorDirNotFound) {
 		return true
 	}
-	s := err.Error()
-	return strings.Contains(s, "not found") || strings.Contains(s, "no such")
+	if errors.Is(err, os.ErrNotExist) {
+		return true
+	}
+	// Reads and deletes of cached objects skip the HEAD that would have
+	// reported fs.ErrorObjectNotFound, so they see the provider's own words:
+	// S3 "NoSuchKey", OneDrive "itemNotFound", Dropbox/Box/B2 "not_found".
+	s := strings.ToLower(err.Error())
+	for _, marker := range []string{"not found", "not_found", "notfound", "no such", "nosuchkey", "does not exist"} {
+		if strings.Contains(s, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 // op returns the context for one operation (the caller's cancellation plus
@@ -63,6 +83,57 @@ func (a *RESTAdapter) op(ctx context.Context) (context.Context, error) {
 		}
 	}
 	return a.rfs.OpContext(ctx), nil
+}
+
+// cache returns the object cache for files of blobType.
+func (a *RESTAdapter) cache(blobType string) *objectCache {
+	if strings.HasPrefix(blobType, "data") {
+		return &a.packs
+	}
+	return &a.objects
+}
+
+// object returns the object at p (a file of blobType), from the cache when
+// this adapter listed, uploaded or read it before, and from the backend (one
+// metadata request) otherwise.
+func (a *RESTAdapter) object(ctx context.Context, blobType, p string) (fs.Object, error) {
+	cache := a.cache(blobType)
+	if obj := cache.get(p); obj != nil {
+		return obj, nil
+	}
+	started := time.Now()
+	obj, err := a.rfs.NewObject(ctx, p)
+	traceOp("head", p, started)
+	if err == nil {
+		cache.put(obj)
+	}
+	return obj, err
+}
+
+// gone reports whether p, a remembered object whose read just failed, no
+// longer exists, and forgets it. restic retries a failed read for minutes
+// unless the error says not-found, and a provider's own wording for a GET of
+// a deleted file may not (a lock released between listing and reading it
+// stalled OneDrive clean-ups for ~95 s). NewObject reports it as
+// fs.ErrorObjectNotFound on every backend.
+func (a *RESTAdapter) gone(ctx context.Context, blobType, p string) bool {
+	cache := a.cache(blobType)
+	cache.forget(p)
+	started := time.Now()
+	obj, err := a.rfs.NewObject(ctx, p)
+	traceOp("head", p, started)
+	if err == nil {
+		cache.put(obj) // a fresh handle for restic's retry
+	}
+	return IsNotFound(err)
+}
+
+// traceOp logs one storage request and its duration when diagnostic logging
+// is on (tool/perf/engine_bench.py --debug sums these per user action).
+func traceOp(op, p string, start time.Time) {
+	if debuglog.Enabled() {
+		debuglog.Printf("[storage-op] %s %s %dms", op, p, time.Since(start).Milliseconds())
+	}
 }
 
 // ============================================================================
@@ -113,12 +184,21 @@ func (a *RESTAdapter) GetBlobRange(ctx context.Context, basePath, blobType, name
 		return nil, err
 	}
 
-	obj, err := a.rfs.NewObject(ctx, blobPath)
+	cached := a.cache(blobType).get(blobPath) != nil
+	obj, err := a.object(ctx, blobType, blobPath)
 	if err != nil {
 		if IsNotFound(err) {
 			return nil, fmt.Errorf("blob not found: %s: %w", blobPath, err)
 		}
 		return nil, fmt.Errorf("failed to get blob %s: %w", blobPath, err)
+	}
+	if length <= 0 && obj.Size() > offset {
+		length = obj.Size() - offset
+	}
+	if length >= parallelReadMin && !rclone.SessionBased(a.rfs.Type()) {
+		traceOp("get-parallel", blobPath, time.Now())
+		ahead := parallelReadAhead()
+		return openParallel(ctx, obj, offset, length, parallelChunkSize(length, ahead), ahead), nil
 	}
 
 	// rclone requires every backend to honour RangeOption. There is
@@ -132,8 +212,15 @@ func (a *RESTAdapter) GetBlobRange(ctx context.Context, basePath, blobType, name
 		}
 		opts = append(opts, &fs.RangeOption{Start: offset, End: end})
 	}
+	started := time.Now()
 	rc, err := obj.Open(ctx, opts...)
+	traceOp("get", blobPath, started)
 	if err != nil {
+		if cached && IsNotFound(err) {
+			a.cache(blobType).forget(blobPath)
+		} else if cached && a.gone(ctx, blobType, blobPath) {
+			return nil, fmt.Errorf("blob not found: %s: %w (%v)", blobPath, fs.ErrorObjectNotFound, err)
+		}
 		return nil, fmt.Errorf("failed to open blob %s: %w", blobPath, err)
 	}
 	if length > 0 {
@@ -171,10 +258,25 @@ func (a *RESTAdapter) SaveBlob(ctx context.Context, basePath, blobType, name str
 		size:    size,
 		modTime: time.Now(),
 	}
-	if _, err = a.rfs.Put(ctx, data, srcInfo); err != nil {
+	started := time.Now()
+	obj, err := a.rfs.Put(ctx, data, srcInfo)
+	traceOp("put", blobPath, started)
+	if err != nil {
 		return fmt.Errorf("failed to save blob %s: %w", blobPath, err)
 	}
+	// Locks, index and snapshot files are read or deleted again soon; packs
+	// are not, and there can be many of them.
+	if !strings.HasPrefix(blobType, "data") {
+		a.objects.put(obj)
+	}
 	return nil
+}
+
+// EnsureDir creates dir unless this adapter knows it exists (see ensureDir).
+func (a *RESTAdapter) EnsureDir(ctx context.Context, dir string) {
+	if ctx, err := a.op(ctx); err == nil {
+		a.ensureDir(ctx, dir)
+	}
 }
 
 // ensureDir creates dir once per adapter. Errors are deliberately ignored:
@@ -187,7 +289,10 @@ func (a *RESTAdapter) ensureDir(ctx context.Context, dir string) {
 	if _, ok := a.knownDirs.Load(dir); ok {
 		return
 	}
-	if err := a.rfs.Mkdir(ctx, dir); err == nil || strings.Contains(err.Error(), "exists") {
+	started := time.Now()
+	err := a.rfs.Mkdir(ctx, dir)
+	traceOp("mkdir", dir, started)
+	if err == nil || strings.Contains(err.Error(), "exists") {
 		a.knownDirs.Store(dir, struct{}{})
 	}
 }
@@ -203,14 +308,18 @@ func (a *RESTAdapter) DeleteBlob(ctx context.Context, basePath, blobType, name s
 		return err
 	}
 
-	obj, err := a.rfs.NewObject(ctx, blobPath)
+	obj, err := a.object(ctx, blobType, blobPath)
 	if err != nil {
 		if IsNotFound(err) {
 			return nil
 		}
 		return fmt.Errorf("failed to delete blob %s: %w", blobPath, err)
 	}
-	if err := obj.Remove(ctx); err != nil && !IsNotFound(err) {
+	a.cache(blobType).forget(blobPath)
+	started := time.Now()
+	err = obj.Remove(ctx)
+	traceOp("delete", blobPath, started)
+	if err != nil && !IsNotFound(err) {
 		return fmt.Errorf("failed to delete blob %s: %w", blobPath, err)
 	}
 	return nil
@@ -225,7 +334,7 @@ func (a *RESTAdapter) StatBlob(ctx context.Context, basePath, blobType, name str
 	if err != nil {
 		return nil, err
 	}
-	obj, err := a.rfs.NewObject(ctx, blobPath)
+	obj, err := a.object(ctx, blobType, blobPath)
 	if err != nil {
 		return nil, fmt.Errorf("stat failed: %w", err)
 	}
@@ -240,7 +349,9 @@ func (a *RESTAdapter) ListBlobsWithInfo(ctx context.Context, basePath, blobType 
 	if err != nil {
 		return nil, err
 	}
+	started := time.Now()
 	entries, err := a.rfs.List(ctx, listPath)
+	traceOp("list", listPath, started)
 	if err != nil {
 		if IsNotFound(err) {
 			return nil, nil
@@ -254,6 +365,7 @@ func (a *RESTAdapter) ListBlobsWithInfo(ctx context.Context, basePath, blobType 
 			// Do not call obj.ModTime: it costs a HEAD request per object on
 			// some backends, and restic only needs name and size.
 			blobs = append(blobs, &fileInfo{name: path.Base(obj.Remote()), size: obj.Size()})
+			a.cache(blobType).put(obj)
 		}
 	}
 	return blobs, nil
@@ -273,6 +385,8 @@ func (a *RESTAdapter) ListBlobsRecursive(ctx context.Context, basePath, dir stri
 		mu    sync.Mutex
 		blobs []*fileInfo
 	)
+	started := time.Now()
+	defer traceOp("listr", listPath, started)
 	err = walk.ListR(ctx, a.rfs.Fs, listPath, true, -1, walk.ListObjects, func(entries fs.DirEntries) error {
 		mu.Lock()
 		defer mu.Unlock()
@@ -328,6 +442,7 @@ func (a *RESTAdapter) MoveBlob(ctx context.Context, basePath, srcDir, srcName, d
 	if err != nil {
 		return err
 	}
+	a.cache(srcDir).forget(srcPath)
 	src, err := a.rfs.NewObject(ctx, srcPath)
 	if err != nil {
 		if IsNotFound(err) {

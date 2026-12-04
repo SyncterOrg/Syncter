@@ -10,11 +10,13 @@ Future<void> ensureIntegrationVault(WidgetTester tester) async {
   while (DateTime.now().isBefore(deadline)) {
     await tester.pump(const Duration(milliseconds: 250));
     if (find.byKey(VaultKeys.createPassword).evaluate().isNotEmpty) {
-      await tester.enterText(
+      await enterTextReliably(
+        tester,
         find.byKey(VaultKeys.createPassword),
         integrationVaultPassword,
       );
-      await tester.enterText(
+      await enterTextReliably(
+        tester,
         find.byKey(VaultKeys.createConfirm),
         integrationVaultPassword,
       );
@@ -26,7 +28,8 @@ Future<void> ensureIntegrationVault(WidgetTester tester) async {
       return;
     }
     if (find.byKey(VaultKeys.unlockPassword).evaluate().isNotEmpty) {
-      await tester.enterText(
+      await enterTextReliably(
+        tester,
         find.byKey(VaultKeys.unlockPassword),
         integrationVaultPassword,
       );
@@ -43,4 +46,26 @@ Future<void> ensureIntegrationVault(WidgetTester tester) async {
     }
   }
   fail('Vault gate did not appear or unlock in time.');
+}
+
+/// [WidgetTester.enterText], then the field's controller when the text did
+/// not arrive: under `flutter drive --profile` the test text input does not
+/// reach the app's fields.
+Future<void> enterTextReliably(
+  WidgetTester tester,
+  Finder field,
+  String text,
+) async {
+  await tester.enterText(field, text);
+  await tester.pump();
+  final editable = find.descendant(
+    of: field,
+    matching: find.byType(EditableText),
+    matchRoot: true,
+  );
+  for (final element in editable.evaluate()) {
+    final controller = (element.widget as EditableText).controller;
+    if (controller.text != text) controller.text = text;
+  }
+  await tester.pump();
 }

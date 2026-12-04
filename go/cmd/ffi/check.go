@@ -12,6 +12,7 @@ import (
 )
 
 type resticCheckRequest struct {
+	repoTarget
 	Password string `json:"password"`
 	ReadData bool   `json:"read_data"`
 }
@@ -34,10 +35,14 @@ func ResticCheckAdvanced(inputJSON *C.char) *C.char {
 }
 
 func runCheck(req resticCheckRequest) *C.char {
-	if currentRcloneBackend == nil {
+	repoStateMu.RLock()
+	connected := currentRcloneBackend != nil
+	repoStateMu.RUnlock()
+	if !connected && req.Path == "" {
 		return encodeResponse(false, nil, "no backend connected", "NOT_CONNECTED")
 	}
 	ctx := context.Background()
+	ctx = req.repoTarget.context(ctx)
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {
 		return encodeResticError(err, fmt.Sprintf("failed to open repo: %v", err), "REPO_ERROR")

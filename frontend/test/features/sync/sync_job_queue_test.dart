@@ -223,6 +223,53 @@ void main() {
     expect(backups.requests, hasLength(1));
   });
 
+  test('a removed location\'s schedule queues no backups', () async {
+    final backups = _RecordingBackupQueue();
+    final scheduled = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(database),
+        syncEngineProvider.overrideWithValue(engine),
+        repositoryConfigServiceProvider.overrideWithValue(_OneRepository()),
+        backupQueueControllerProvider.overrideWith(() => backups),
+      ],
+    );
+    addTearDown(scheduled.dispose);
+    await scheduled
+        .read(syncPolicyServiceProvider)
+        .savePolicy(
+          'removed-repo',
+          const SyncPolicy(
+            trigger: SyncTrigger.scheduled,
+            cronExpression: '@hourly',
+            syncSources: ['/Users/me/Documents'],
+          ),
+        );
+
+    await scheduled.read(syncJobQueueProvider).evaluateAllPolicies();
+    expect(await statuses(), isEmpty);
+    expect(backups.requests, isEmpty);
+  });
+
+  test(
+    'a queued backup for a removed location is dropped, not retried',
+    () async {
+      await database
+          .into(database.syncJobs)
+          .insert(
+            SyncJobsCompanion.insert(
+              id: 'stale',
+              repositoryId: 'removed-repo',
+              syncMode: const drift.Value('backup'),
+              status: const drift.Value('queued'),
+              createdAt: DateTime.now().millisecondsSinceEpoch,
+            ),
+          );
+
+      await container.read(syncJobQueueProvider).evaluateAllPolicies();
+      expect(await statuses(), ['dead']);
+    },
+  );
+
   test('one-way sync schedules stay manual', () async {
     await container
         .read(syncPolicyServiceProvider)

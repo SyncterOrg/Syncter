@@ -8,12 +8,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
 type keyRequest struct {
+	repoTarget
 	Password    string `json:"password"`
 	NewPassword string `json:"new_password,omitempty"`
 	Username    string `json:"username,omitempty"`
@@ -30,6 +30,7 @@ func runKeyRequest(inputJSON *C.char, action func(context.Context, *keyRequest) 
 		return encodeResponse(false, nil, fmt.Sprintf("invalid key request: %v", err), "INVALID_INPUT")
 	}
 	ctx := context.Background()
+	ctx = req.repoTarget.context(ctx)
 	result, err := action(ctx, &req)
 	if err != nil {
 		return encodeResponse(false, nil, err.Error(), "KEY_ERROR")
@@ -44,7 +45,7 @@ func ResticListKeys(inputJSON *C.char) *C.char {
 		if err != nil {
 			return nil, err
 		}
-		unlock, _, err := client_adapter.NewSharedLock(ctx, repo, time.Second, nil)
+		unlock, _, err := client_adapter.NewSharedLock(ctx, repo, client_adapter.RepositoryLockRetry, nil)
 		if err != nil {
 			return nil, fmt.Errorf("lock repository: %w", err)
 		}
@@ -67,7 +68,7 @@ func ResticAddKey(inputJSON *C.char) *C.char {
 		if err != nil {
 			return nil, err
 		}
-		unlock, _, err := client_adapter.NewExclusiveLock(ctx, repo, time.Second, nil)
+		unlock, _, err := client_adapter.NewExclusiveLock(ctx, repo, client_adapter.RepositoryLockRetry, nil)
 		if err != nil {
 			return nil, fmt.Errorf("lock repository: %w", err)
 		}
@@ -103,7 +104,7 @@ func ResticRemoveKey(inputJSON *C.char) *C.char {
 		if err != nil {
 			return nil, err
 		}
-		unlock, _, err := client_adapter.NewExclusiveLock(ctx, repo, time.Second, nil)
+		unlock, _, err := client_adapter.NewExclusiveLock(ctx, repo, client_adapter.RepositoryLockRetry, nil)
 		if err != nil {
 			return nil, fmt.Errorf("lock repository: %w", err)
 		}

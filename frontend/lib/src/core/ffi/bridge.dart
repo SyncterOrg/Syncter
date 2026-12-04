@@ -8,6 +8,8 @@ import 'package:flutter/foundation.dart'
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'repository_target.dart';
+
 // ── Debug logger ─────────────────────────────────────────────────────────────
 void _ffiLog(String message) {
   if (kDebugMode) {
@@ -15,11 +17,22 @@ void _ffiLog(String message) {
   }
 }
 
+final _secretKey = RegExp(
+  r'password|secret|token|passphrase|key$',
+  caseSensitive: false,
+);
+
 void _ffiLogCall(String fn, [Map<String, dynamic>? args]) {
   if (!kDebugMode) return;
+  // Callers pass whole requests (a backup request carries the repository
+  // password), so secrets are masked here rather than at each call site.
   final argStr = args == null
       ? ''
-      : args.entries.map((e) => '${e.key}=${e.value}').join(', ');
+      : args.entries
+            .map(
+              (e) => '${e.key}=${_secretKey.hasMatch(e.key) ? '***' : e.value}',
+            )
+            .join(', ');
   _ffiLog('→ $fn($argStr)');
 }
 
@@ -338,7 +351,15 @@ Map<String, dynamic> _runAdvancedBackupInBackground(String inputJson) {
 void encodeTreeByPathForStorage(Map<String, dynamic> data) {
   final raw = data.remove('tree_by_path');
   if (raw is! Map) return;
+  // Native backups send each tree's entries once and leave them out (null)
+  // for trees the app already stores; those get an empty payload here.
   final encodedByTree = <String, String>{};
+  for (final directory in raw.values) {
+    if (directory is! Map || directory['entries'] == null) continue;
+    final treeId = (directory['tree_id'] as String?)?.trim() ?? '';
+    if (treeId.isEmpty) continue;
+    encodedByTree.putIfAbsent(treeId, () => jsonEncode(directory['entries']));
+  }
   final out = <String, List<String>>{};
   for (final entry in raw.entries) {
     final path = entry.key;
@@ -346,11 +367,7 @@ void encodeTreeByPathForStorage(Map<String, dynamic> data) {
     if (path is! String || directory is! Map) continue;
     final treeId = (directory['tree_id'] as String?)?.trim() ?? '';
     if (treeId.isEmpty) continue;
-    final json = encodedByTree.putIfAbsent(
-      treeId,
-      () => jsonEncode(directory['entries'] ?? const []),
-    );
-    out[path] = [treeId, json];
+    out[path] = [treeId, encodedByTree[treeId] ?? ''];
   }
   data['tree_by_path_json'] = out;
 }
@@ -633,6 +650,45 @@ Map<String, dynamic> _runNoArgFunction(String functionName) {
   return _decodeJsonResponse(fn());
 }
 
+/// Runs an export that takes C strings ([call] is the name, then the
+/// arguments) in a background isolate. Exports that may wait on the network
+/// or burn CPU (connecting, listing, key derivation) must never run on the UI
+/// isolate: the app cannot draw a frame until they return.
+Map<String, dynamic> _runStringFunctionInBackground(List<String> call) {
+  final lib = loadLibrary();
+  final name = call.first;
+  final args = [for (final arg in call.skip(1)) arg.toNativeUtf8()];
+  try {
+    final Pointer<Utf8> result = switch (args.length) {
+      0 =>
+        lib.lookupFunction<Pointer<Utf8> Function(), Pointer<Utf8> Function()>(
+          name,
+        )(),
+      1 =>
+        lib.lookupFunction<
+          Pointer<Utf8> Function(Pointer<Utf8>),
+          Pointer<Utf8> Function(Pointer<Utf8>)
+        >(name)(args[0]),
+      2 =>
+        lib.lookupFunction<
+          Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>),
+          Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>)
+        >(name)(args[0], args[1]),
+      3 =>
+        lib.lookupFunction<
+          Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>, Pointer<Utf8>),
+          Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>, Pointer<Utf8>)
+        >(name)(args[0], args[1], args[2]),
+      _ => throw ArgumentError.value(call.length, 'call', 'up to 3 arguments'),
+    };
+    return _decodeJsonResponse(result);
+  } finally {
+    for (final arg in args) {
+      malloc.free(arg);
+    }
+  }
+}
+
 Map<String, dynamic> _runJsonFunctionInBackground(Map<String, String> args) {
   final lib = loadLibrary();
   final functionName = args['function']!;
@@ -654,27 +710,11 @@ class FFIBridge {
   static final DynamicLibrary _lib = loadLibrary();
 
   // Lookup functions
-  static final RcloneConnect _rcloneConnect = _lib
-      .lookup<NativeFunction<RcloneConnectFunc>>('RcloneConnect')
-      .asFunction<RcloneConnect>();
-
-  static final RcloneListSnapshots _rcloneListSnapshots = _lib
-      .lookup<NativeFunction<RcloneListSnapshotsFunc>>('RcloneListSnapshots')
-      .asFunction<RcloneListSnapshots>();
-
-  static final RcloneGetSnapshot _rcloneGetSnapshot = _lib
-      .lookup<NativeFunction<RcloneGetSnapshotFunc>>('RcloneGetSnapshot')
-      .asFunction<RcloneGetSnapshot>();
-
   static final RcloneGetBackupProgress _rcloneGetBackupProgress = _lib
       .lookup<NativeFunction<RcloneGetBackupProgressFunc>>(
         'RcloneGetBackupProgress',
       )
       .asFunction<RcloneGetBackupProgress>();
-
-  static final RcloneInit _rcloneInit = _lib
-      .lookup<NativeFunction<RcloneInitFunc>>('RcloneInit')
-      .asFunction<RcloneInit>();
 
   static final RcloneDisconnect _rcloneDisconnect = _lib
       .lookup<NativeFunction<RcloneDisconnectFunc>>('RcloneDisconnect')
@@ -711,7 +751,7 @@ class FFIBridge {
       'snapshot_id_2': snapshotId2,
       'password': '***',
     });
-    final requestJson = jsonEncode({
+    final requestJson = _targetedJson({
       'snapshot_id_1': snapshotId1,
       'snapshot_id_2': snapshotId2,
       'password': password,
@@ -735,7 +775,7 @@ class FFIBridge {
       'count': snapshotIds.length,
       'password': '***',
     });
-    final requestJson = jsonEncode({
+    final requestJson = _targetedJson({
       'snapshot_ids': snapshotIds,
       'password': password,
     });
@@ -764,7 +804,7 @@ class FFIBridge {
       'dry_run': dryRun,
       'password': '***',
     });
-    final requestJson = jsonEncode({
+    final requestJson = _targetedJson({
       'password': password,
       'policy': policy,
       'group_by': groupBy ?? {'host': true, 'path': true, 'tag': false},
@@ -791,7 +831,7 @@ class FFIBridge {
       'exclude_count': excludePaths.length,
       'password': '***',
     });
-    final requestJson = jsonEncode({
+    final requestJson = _targetedJson({
       'snapshot_id': snapshotId,
       'exclude_paths': excludePaths,
       'password': password,
@@ -830,7 +870,7 @@ class FFIBridge {
         'parentTreeID': parentTreeId,
       'password': '***',
     });
-    final requestJson = jsonEncode(request);
+    final requestJson = _targetedJson(request);
     try {
       final result = await compute(
         _runExtractFileWithProgressInBackground,
@@ -866,7 +906,7 @@ class FFIBridge {
       'pathCount': paths.length,
       'password': '***',
     });
-    final requestJson = jsonEncode({
+    final requestJson = _targetedJson({
       'snapshot_id': snapshotId,
       'paths': paths,
       'password': password,
@@ -917,7 +957,7 @@ class FFIBridge {
       'output_path': outputPath,
       'password': '***',
     });
-    final requestJson = jsonEncode({
+    final requestJson = _targetedJson({
       'snapshot_id': snapshotId,
       'password': password,
       'output_path': outputPath,
@@ -954,18 +994,18 @@ class FFIBridge {
   ) async {
     final stopwatch = Stopwatch()..start();
     _ffiLogCall('RcloneConnect', {'remote': remote, 'path': path});
-    final remotePtr = remote.toNativeUtf8();
-    final pathPtr = path.toNativeUtf8();
     try {
-      final result = _decodeJsonResponse(_rcloneConnect(remotePtr, pathPtr));
+      // Creating a backend can mean an SSH handshake or cloud API lookups.
+      final result = await compute(_runStringFunctionInBackground, [
+        'RcloneConnect',
+        remote,
+        path,
+      ]);
       _ffiLogResult('RcloneConnect', result, stopwatch);
       return result;
     } catch (e, st) {
       _ffiLogError('RcloneConnect', e, st, stopwatch);
       rethrow;
-    } finally {
-      malloc.free(remotePtr);
-      malloc.free(pathPtr);
     }
   }
 
@@ -973,8 +1013,10 @@ class FFIBridge {
     final stopwatch = Stopwatch()..start();
     _ffiLogCall('RcloneListSnapshots');
     try {
-      final resultPtr = _rcloneListSnapshots();
-      final result = _decodeJsonResponse(resultPtr);
+      // A remote listing: one or more network round trips.
+      final result = await compute(_runStringFunctionInBackground, [
+        'RcloneListSnapshots',
+      ]);
       _ffiLogResult('RcloneListSnapshots', result, stopwatch);
       return result;
     } catch (e, st) {
@@ -999,7 +1041,7 @@ class FFIBridge {
   static Future<Map<String, dynamic>> getRepoStats(String password) async {
     final stopwatch = Stopwatch()..start();
     _ffiLogCall('RcloneGetRepoStats', {'password': '***'});
-    final requestJson = jsonEncode({'password': password});
+    final requestJson = _targetedJson({'password': password});
     try {
       final result = await compute(_runGetRepoStatsInBackground, requestJson);
       _ffiLogResult('RcloneGetRepoStats', result, stopwatch);
@@ -1019,7 +1061,7 @@ class FFIBridge {
       'snapshotCount': snapshotIDs.length,
       'password': '***',
     });
-    final requestJson = jsonEncode({
+    final requestJson = _targetedJson({
       'snapshotIDs': snapshotIDs,
       'password': password,
     });
@@ -1045,19 +1087,18 @@ class FFIBridge {
       'snapshotID': snapshotID,
       'password': '***',
     });
-    final idPtr = snapshotID.toNativeUtf8();
-    final pwdPtr = password.toNativeUtf8();
     try {
-      final resultPtr = _rcloneGetSnapshot(idPtr, pwdPtr);
-      final result = _decodeJsonResponse(resultPtr);
+      // May open the repository (key derivation) and load the snapshot.
+      final result = await compute(_runStringFunctionInBackground, [
+        'RcloneGetSnapshot',
+        snapshotID,
+        password,
+      ]);
       _ffiLogResult('RcloneGetSnapshot', result, stopwatch);
       return result;
     } catch (e, st) {
       _ffiLogError('RcloneGetSnapshot', e, st, stopwatch);
       rethrow;
-    } finally {
-      malloc.free(idPtr);
-      malloc.free(pwdPtr);
     }
   }
 
@@ -1124,7 +1165,7 @@ class FFIBridge {
       'sparse': sparse,
       'password': '***',
     });
-    final requestJson = jsonEncode({
+    final requestJson = _targetedJson({
       'snapshot_id': snapshotID,
       'destination': dest,
       'password': password,
@@ -1157,21 +1198,19 @@ class FFIBridge {
       'path': path,
       'password': '***',
     });
-    final remotePtr = remote.toNativeUtf8();
-    final pathPtr = path.toNativeUtf8();
-    final pwdPtr = password.toNativeUtf8();
     try {
-      final resultPtr = _rcloneInit(remotePtr, pathPtr, pwdPtr);
-      final result = _decodeJsonResponse(resultPtr);
+      // Calibrates and runs the key derivation (seconds of CPU) and uploads.
+      final result = await compute(_runStringFunctionInBackground, [
+        'RcloneInit',
+        remote,
+        path,
+        password,
+      ]);
       _ffiLogResult('RcloneInit', result);
       return result;
     } catch (e, st) {
       _ffiLogError('RcloneInit', e, st);
       rethrow;
-    } finally {
-      malloc.free(remotePtr);
-      malloc.free(pathPtr);
-      malloc.free(pwdPtr);
     }
   }
 
@@ -1183,10 +1222,12 @@ class FFIBridge {
   static Future<void> configure() async {
     try {
       final cacheRoot = await getApplicationCacheDirectory();
+      final tempRoot = await getTemporaryDirectory();
       final result = _callSyncFFI(
         'SyncterConfigure',
         jsonEncode({
           'cache_dir': p.join(cacheRoot.path, 'restic'),
+          'temp_dir': p.join(tempRoot.path, 'restic'),
           'debug_logging': kDebugMode,
         }),
       );
@@ -1273,7 +1314,7 @@ class FFIBridge {
       'repackUncompressed': repackUncompressed,
       'password': '***',
     });
-    final requestJson = jsonEncode({
+    final requestJson = _targetedJson({
       'password': password,
       'unused_percent': unusedPercent,
       'dry_run': dryRun,
@@ -1298,9 +1339,13 @@ class FFIBridge {
   ) {
     return compute(_runJsonFunctionInBackground, {
       'function': functionName,
-      'input': jsonEncode(request),
+      'input': _targetedJson(request),
     });
   }
+
+  /// [request] as JSON, naming the repository the calling zone targets.
+  static String _targetedJson(Map<String, dynamic> request) =>
+      jsonEncode(withRepositoryTarget(request));
 
   static Future<Map<String, dynamic>> listRepositoryKeys(String password) {
     return _callJsonFunctionAsync('ResticListKeys', {'password': password});
@@ -1555,7 +1600,7 @@ class FFIBridge {
       'delete_mode': deleteAtDest ? 'delete' : 'keep',
       'copy_empty_dirs': copyEmptyDirs,
     });
-    return _callSyncFFI('RcloneSync', requestJson);
+    return _callInBackground('RcloneSync', requestJson);
   }
 
   static Future<Map<String, dynamic>> rcloneCopy({
@@ -1569,7 +1614,7 @@ class FFIBridge {
       'delete_mode': 'keep',
       'copy_empty_dirs': copyEmptyDirs,
     });
-    return _callSyncFFI('RcloneSync', requestJson);
+    return _callInBackground('RcloneSync', requestJson);
   }
 
   static Future<Map<String, dynamic>> rcloneBisync({
@@ -1584,7 +1629,7 @@ class FFIBridge {
       'conflict_resolve': conflictResolve,
       'dry_run': dryRun,
     });
-    return _callSyncFFI('RcloneBisync', requestJson);
+    return _callInBackground('RcloneBisync', requestJson);
   }
 
   static Future<Map<String, dynamic>> rcloneCheckRemote({
@@ -1595,7 +1640,7 @@ class FFIBridge {
       'source_path': sourcePath,
       'dest_path': destPath,
     });
-    return _callSyncFFI('RcloneCheckRemote', requestJson);
+    return _callInBackground('RcloneCheckRemote', requestJson);
   }
 
   static Map<String, dynamic> rcloneGetSyncProgress() {
@@ -1619,18 +1664,36 @@ class FFIBridge {
     return _callSyncFFI('SyncStart', jsonEncode(request));
   }
 
+  // SyncPoll and SyncCancel take the bare run ID, not a JSON object.
   static Map<String, dynamic> pollFolderSync(String runId) {
-    return _callSyncFFI('SyncPoll', jsonEncode({'runId': runId}));
+    return _callSyncFFI('SyncPoll', runId);
   }
 
   static Map<String, dynamic> cancelFolderSync(String runId) {
-    return _callSyncFFI('SyncCancel', jsonEncode({'runId': runId}));
+    return _callSyncFFI('SyncCancel', runId);
   }
 
   static Map<String, dynamic> resolveFolderSyncConflict(
     Map<String, dynamic> request,
   ) {
     return _callSyncFFI('SyncResolveConflict', jsonEncode(request));
+  }
+
+  /// [_callSyncFFI] for exports that run a whole transfer: in a background
+  /// isolate, so the UI (and progress polling) keeps running meanwhile.
+  static Future<Map<String, dynamic>> _callInBackground(
+    String functionName,
+    String inputJson,
+  ) async {
+    try {
+      return await compute(_runJsonFunctionInBackground, {
+        'function': functionName,
+        'input': inputJson,
+      });
+    } catch (e, st) {
+      _ffiLogError(functionName, e, st);
+      return {'success': false, 'error': e.toString(), 'code': 'FFI_ERROR'};
+    }
   }
 
   static Map<String, dynamic> _callSyncFFI(

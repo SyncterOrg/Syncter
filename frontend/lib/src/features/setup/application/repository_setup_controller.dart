@@ -8,11 +8,13 @@ import 'package:uuid/uuid.dart';
 import '../../../core/ffi/repository.dart';
 import '../../../core/utils/user_facing_errors.dart';
 import '../../auth/data/sync_client_service.dart';
+import '../../connections/data/connection_service.dart';
 import '../../connections/domain/connection.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../../settings/data/sync_preferences_service.dart';
 import '../data/cloud_folder_repository.dart';
+import '../data/oauth_service.dart';
 import '../domain/cloud_folder.dart';
 
 part 'repository_setup_controller.g.dart';
@@ -70,6 +72,9 @@ class RepositorySetupController extends _$RepositorySetupController {
   String? _pendingConnectionId;
   String? _pendingPassword;
   String? _pendingPath;
+  // A double click on a folder must not create the repository twice (the
+  // second init fails with "already initialized").
+  bool _selectingFolder = false;
   Map<String, String>? _pendingRcloneConfig;
   List<CloudFolder> _pendingFolders = [];
 
@@ -101,10 +106,14 @@ class RepositorySetupController extends _$RepositorySetupController {
   Future<void> setup({
     required Connection connection,
     required String password,
+    String? path,
   }) async {
     _cachedConnection = connection;
     _pendingConnectionId = connection.id;
     _pendingPassword = password;
+    // The folder name typed on the create screen; it was dropped before, so
+    // every cloud-drive backup was named "restic-backups".
+    _pendingPath = path;
     _pendingRcloneConfig = _decodeRcloneConfig(connection.rcloneConfig);
 
     final provider = connection.provider;
@@ -121,15 +130,10 @@ class RepositorySetupController extends _$RepositorySetupController {
     );
 
     try {
-      final decoded =
-          jsonDecode(connection.rcloneConfig) as Map<String, dynamic>;
-      final tokenDataStr = decoded['token'] as String?;
-      final tokenData =
-          jsonDecode(tokenDataStr ?? '{}') as Map<String, dynamic>;
-      final accessToken = tokenData['access_token'] as String;
-
-      final repository = ref.read(cloudFolderRepositoryProvider(provider));
-      final folders = await repository.listFolders(accessToken: accessToken);
+      final folders = await _withAccessToken(
+        (repository, accessToken) =>
+            repository.listFolders(accessToken: accessToken),
+      );
 
       _pendingFolders = folders;
       _log('Fetched ${folders.length} folders for provider=$provider');
@@ -156,6 +160,11 @@ class RepositorySetupController extends _$RepositorySetupController {
   /// a Google Drive/OneDrive display path can never accidentally be sent to
   /// rclone as an opaque API id.
   Future<void> selectFolder(String? parentPath) async {
+    if (_selectingFolder) {
+      _log('selectFolder ignored: a selection is already in progress');
+      return;
+    }
+    _selectingFolder = true;
     _log('selectFolder parentPath=$parentPath');
     try {
       await _completeFolderSelection(parentPath);
@@ -166,6 +175,8 @@ class RepositorySetupController extends _$RepositorySetupController {
         actionError: _describeError(e),
       );
       debugPrintStack(stackTrace: st);
+    } finally {
+      _selectingFolder = false;
     }
   }
 
@@ -187,17 +198,11 @@ class RepositorySetupController extends _$RepositorySetupController {
     _showFolderPicker(detail: 'Creating "$normalizedName".', isBusy: true);
 
     try {
-      final decoded =
-          jsonDecode(connection.rcloneConfig) as Map<String, dynamic>;
-      final tokenDataStr = decoded['token'] as String?;
-      final tokenData =
-          jsonDecode(tokenDataStr ?? '{}') as Map<String, dynamic>;
-      final accessToken = tokenData['access_token'] as String;
-
-      final repository = ref.read(cloudFolderRepositoryProvider(provider));
-      final folder = await repository.createFolder(
-        accessToken: accessToken,
-        name: normalizedName,
+      final folder = await _withAccessToken(
+        (repository, accessToken) => repository.createFolder(
+          accessToken: accessToken,
+          name: normalizedName,
+        ),
       );
 
       _pendingFolders = [..._pendingFolders, folder]
@@ -213,6 +218,63 @@ class RepositorySetupController extends _$RepositorySetupController {
       _showFolderPicker(actionError: _describeError(e));
       debugPrintStack(stackTrace: st);
     }
+  }
+
+  /// Calls the provider's folder API with the cached connection's access
+  /// token, refreshed first when it is about to expire and once more if the
+  /// provider still rejects it. Access tokens last about an hour and a saved
+  /// connection is often reused much later; without this, adding a Google
+  /// Drive or OneDrive location an hour after signing in failed with 401.
+  /// The refreshed connection is saved and also used to register the remote.
+  Future<T> _withAccessToken<T>(
+    Future<T> Function(CloudFolderRepository repository, String accessToken)
+    call,
+  ) async {
+    var connection = await _withFreshToken(_cachedConnection!);
+    final repository = ref.read(
+      cloudFolderRepositoryProvider(connection.provider),
+    );
+    try {
+      return await call(repository, _accessToken(connection));
+    } on OAuthApiException catch (error) {
+      if (!error.authRejected) rethrow;
+      _log('access token rejected; refreshing and retrying');
+      connection = await _withFreshToken(connection, force: true);
+      return call(repository, _accessToken(connection));
+    }
+  }
+
+  Future<Connection> _withFreshToken(
+    Connection connection, {
+    bool force = false,
+  }) async {
+    final oauth = ref.read(oAuthServiceProvider);
+    final config = _decodeRcloneConfig(connection.rcloneConfig);
+    final due = force
+        ? oauth.canSilentlyRefreshRcloneConfig(config)
+        : oauth.shouldRefreshRcloneConfig(config);
+    if (!due) return connection;
+    final refreshed = await oauth.refreshRcloneConfig(config);
+    final tokens = oauth.tokensFromRcloneConfig(refreshed);
+    final updated = await ref
+        .read(connectionServiceProvider)
+        .addOrUpdateConnection(
+          connection.copyWith(
+            rcloneConfig: jsonEncode(refreshed),
+            refreshToken: tokens?.refreshToken ?? connection.refreshToken,
+            tokenExpiresAt: tokens?.expiresAt ?? connection.tokenExpiresAt,
+          ),
+        );
+    _log('access token refreshed provider=${connection.provider}');
+    _cachedConnection = updated;
+    _pendingRcloneConfig = refreshed;
+    return updated;
+  }
+
+  static String _accessToken(Connection connection) {
+    final config = _decodeRcloneConfig(connection.rcloneConfig);
+    final token = jsonDecode(config['token'] ?? '{}') as Map<String, dynamic>;
+    return token['access_token'] as String;
   }
 
   // --------------------------------------------------------------------------
@@ -364,8 +426,10 @@ class RepositorySetupController extends _$RepositorySetupController {
       _log(
         'Repository already exists; validating credentials remoteName=$remoteName path=$path',
       );
-      await repository.connect(remoteName, path);
-      await repository.check(password);
+      // Bound handle: the shared instance can be switched by another screen
+      // between connecting and checking.
+      final connected = await repository.connectedHandle(remoteName, path);
+      await connected.check(password);
       _log('Existing repository connected successfully remoteName=$remoteName');
       return true;
     }
@@ -488,6 +552,8 @@ class RepositorySetupController extends _$RepositorySetupController {
     bool isBusy = false,
     String? actionError,
   }) {
+    // The setup screen may close while a step is still running.
+    if (!ref.mounted) return;
     state = AsyncData(
       RepoSetupProgressState(
         step: step,

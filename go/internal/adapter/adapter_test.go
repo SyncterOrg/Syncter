@@ -4,10 +4,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"os"
 	"testing"
 
 	"github.com/SyncterOrg/Syncter/go/internal/rclone"
+	"github.com/rclone/rclone/fs"
+	"github.com/rclone/rclone/fstest/mockobject"
 )
 
 func newLocalAdapter(t *testing.T, dir string) *RESTAdapter {
@@ -101,5 +105,99 @@ func TestIsNotFound(t *testing.T) {
 	}
 	if IsNotFound(errors.New("permission denied")) {
 		t.Fatal("permission errors must not count as not-found")
+	}
+	// What GETs of deleted files return when a cached object skips the HEAD.
+	for _, provider := range []string{
+		"itemNotFound: The resource could not be found.", // OneDrive
+		"path/not_found/..",                            // Dropbox
+		"NoSuchKey: The specified key does not exist.", // S3
+		"googleapi: Error 404: File not found: x., notFound",
+	} {
+		if !IsNotFound(fmt.Errorf("failed to open blob locks/x: %w", errors.New(provider))) {
+			t.Errorf("IsNotFound(%q) = false", provider)
+		}
+	}
+	if !IsNotFound(fmt.Errorf("open: %w", os.ErrNotExist)) {
+		t.Error("os.ErrNotExist is not-found")
+	}
+}
+
+type vanishedObject struct{ *mockobject.ContentMockObject }
+
+func (vanishedObject) Open(context.Context, ...fs.OpenOption) (io.ReadCloser, error) {
+	return nil, errors.New("HTTP 410: resource gone") // wording nobody matches
+}
+
+// A read of a remembered object that was deleted since (a lock released
+// between listing and reading it) must report not-found whatever the
+// provider calls it: restic retries any other error for minutes.
+func TestReadOfDeletedCachedObjectIsNotFound(t *testing.T) {
+	ctx := context.Background()
+	a := newLocalAdapter(t, t.TempDir())
+	a.objects.put(vanishedObject{mockobject.New("locks/abc").WithContent([]byte("{}"), mockobject.SeekModeNone)})
+
+	_, err := a.GetBlob(ctx, "", "locks", "abc")
+	if !IsNotFound(err) {
+		t.Fatalf("GetBlob = %v, want not-found", err)
+	}
+	if a.objects.get("locks/abc") != nil {
+		t.Fatal("the deleted object is still remembered")
+	}
+
+	// Recognised wording: no extra lookup, but forgotten all the same, so a
+	// retry does not read the stale handle again.
+	a.objects.put(missingObject{mockobject.New("locks/def").WithContent([]byte("{}"), mockobject.SeekModeNone)})
+	if _, err := a.GetBlob(ctx, "", "locks", "def"); !IsNotFound(err) {
+		t.Fatalf("GetBlob = %v, want not-found", err)
+	}
+	if a.objects.get("locks/def") != nil {
+		t.Fatal("an object reported missing is still remembered")
+	}
+}
+
+type missingObject struct{ *mockobject.ContentMockObject }
+
+func (missingObject) Open(context.Context, ...fs.OpenOption) (io.ReadCloser, error) {
+	return nil, errors.New("itemNotFound: The resource could not be found.")
+}
+
+// A pack read once is not looked up again for the next range of it (a file's
+// blobs often lie in several ranges of one pack), uploads of packs are not
+// remembered, and a deleted pack is forgotten.
+func TestReadPacksAreRememberedUntilDeleted(t *testing.T) {
+	ctx := context.Background()
+	a := newLocalAdapter(t, t.TempDir())
+	if err := a.SaveBlob(ctx, "", "data/ab", "abcd", bytes.NewReader([]byte("0123456789"))); err != nil {
+		t.Fatal(err)
+	}
+	if a.packs.get("data/ab/abcd") != nil {
+		t.Fatal("an uploaded pack was remembered")
+	}
+	rc, err := a.GetBlobRange(ctx, "", "data/ab", "abcd", 2, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = rc.Close()
+	first := a.packs.get("data/ab/abcd")
+	if first == nil {
+		t.Fatal("a read pack was not remembered")
+	}
+	if a.objects.get("data/ab/abcd") != nil {
+		t.Fatal("a pack went into the cache for index, snapshot and lock files")
+	}
+	rc, err = a.GetBlobRange(ctx, "", "data/ab", "abcd", 5, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := io.ReadAll(rc)
+	_ = rc.Close()
+	if string(got) != "56" || a.packs.get("data/ab/abcd") != first {
+		t.Fatalf("second read: got %q, cached object replaced: %v", got, a.packs.get("data/ab/abcd") != first)
+	}
+	if err := a.DeleteBlob(ctx, "", "data/ab", "abcd"); err != nil {
+		t.Fatal(err)
+	}
+	if a.packs.get("data/ab/abcd") != nil {
+		t.Fatal("a deleted pack is still remembered")
 	}
 }
