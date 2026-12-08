@@ -138,3 +138,11 @@ else()
     "librestic_ffi.so not found at ${RESTIC_FFI_LIB}. "
     "Run: cd go && go build -buildmode=c-shared -o librestic_ffi.so ./cmd/ffi/")
 endif()
+
+# ── Bundle the syncter CLI ─────────────────────────────────────────────────
+set(SYNCTER_CLI "${CMAKE_CURRENT_SOURCE_DIR}/../../go/syncter")
+if(EXISTS "${SYNCTER_CLI}")
+  install(PROGRAMS "${SYNCTER_CLI}" DESTINATION "${CMAKE_INSTALL_PREFIX}/bin" COMPONENT Runtime)
+else()
+  message(WARNING "syncter CLI not found at ${SYNCTER_CLI}. Run: ./build_ffi.sh linux")
+endif()

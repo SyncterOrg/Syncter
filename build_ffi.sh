@@ -7,9 +7,12 @@
 #   ./build_ffi.sh linux        # build Linux .so only
 #   ./build_ffi.sh android      # build Android arm64-v8a + x86_64 .so
 #   ./build_ffi.sh ios          # build iOS static archives for Xcode
-#   ./build_ffi.sh macos        # build macOS .dylib only
-#   ./build_ffi.sh windows      # build Windows .dll only
+#   ./build_ffi.sh macos        # build macOS .dylib + universal syncter CLI
+#   ./build_ffi.sh windows      # build Windows .dll + syncter CLI
 #   ./build_ffi.sh web          # build Go wasm module for Flutter web
+#
+# Desktop targets (linux, macos, windows) also build the `syncter` CLI binary
+# and place it inside the app bundle so it ships with the desktop app.
 
 set -euo pipefail
 
@@ -18,6 +21,8 @@ GO_DIR="$SCRIPT_DIR/go"
 FRONTEND_DIR="$SCRIPT_DIR/frontend"
 FFI_PKG="./cmd/ffi/"
 WASM_PKG="./cmd/wasm"
+CLI_PKG="./cmd/syncter"
+CLI_VERSION="$(git -C "$SCRIPT_DIR" describe --tags --always --dirty 2>/dev/null || echo dev)"
 
 # ── Colour helpers ─────────────────────────────────────────────────────────────
 GREEN='\033[0;32m'; YELLOW='\033[1;33m'; RED='\033[0;31m'; NC='\033[0m'
@@ -32,6 +37,17 @@ copy_to() {
   info "  Copied → $dst_dir/$dst_name"
 }
 
+# build_cli GOOS GOARCH OUTPUT [CC] — the syncter CLI (cgo: it links SQLite).
+# Uses `env` because `${cc:+CC="$cc"}` is not recognised as an env assignment
+# word by bash in command position.
+build_cli() {
+  local goos="$1" goarch="$2" out="$3" cc="${4:-}"
+  (cd "$GO_DIR" && \
+    env ${cc:+CC="$cc"} GOOS="$goos" GOARCH="$goarch" CGO_ENABLED=1 \
+    go build -trimpath -ldflags "-s -w -X main.version=$CLI_VERSION" \
+      -o "$out" $CLI_PKG)
+}
+
 # ── Linux ──────────────────────────────────────────────────────────────────────
 build_linux() {
   info "Building Linux x86_64 .so …"
@@ -41,15 +57,22 @@ build_linux() {
       -o librestic_ffi.so $FFI_PKG)
   info "  Built: $GO_DIR/librestic_ffi.so"
 
+  info "Building Linux syncter CLI …"
+  build_cli linux amd64 "$GO_DIR/syncter"
+
   # Linux bundle lib/ (picked up by CMakeLists.txt install step)
   # Also copy into the current debug bundle if it already exists.
   local debug_lib="$FRONTEND_DIR/build/linux/x64/debug/bundle/lib"
   if [ -d "$debug_lib" ]; then
     copy_to "$GO_DIR/librestic_ffi.so" "$debug_lib" "librestic_ffi.so"
+    copy_to "$GO_DIR/syncter" "$FRONTEND_DIR/build/linux/x64/debug/bundle/bin" "syncter"
+    chmod +x "$FRONTEND_DIR/build/linux/x64/debug/bundle/bin/syncter"
   fi
   local release_lib="$FRONTEND_DIR/build/linux/x64/release/bundle/lib"
   if [ -d "$release_lib" ]; then
     copy_to "$GO_DIR/librestic_ffi.so" "$release_lib" "librestic_ffi.so"
+    copy_to "$GO_DIR/syncter" "$FRONTEND_DIR/build/linux/x64/release/bundle/bin" "syncter"
+    chmod +x "$FRONTEND_DIR/build/linux/x64/release/bundle/bin/syncter"
   fi
 }
 
@@ -73,6 +96,13 @@ build_macos() {
 
   copy_to "$out" "$FRONTEND_DIR" "librestic_ffi.dylib"
 
+  info "Building macOS universal syncter CLI …"
+  build_cli darwin arm64 "$GO_DIR/syncter_arm64"
+  build_cli darwin amd64 "$GO_DIR/syncter_amd64"
+  lipo -create -output "$GO_DIR/syncter" "$GO_DIR/syncter_arm64" "$GO_DIR/syncter_amd64"
+  rm -f "$GO_DIR/syncter_arm64" "$GO_DIR/syncter_amd64"
+  copy_to "$GO_DIR/syncter" "$FRONTEND_DIR" "syncter"
+
   # If a debug bundle already exists, embed the dylib and sign it ad-hoc so
   # Xcode's subsequent code-signing step accepts it. Release builds must use
   # the project's real signing identity (CODESIGN_IDENTITY).
@@ -82,6 +112,10 @@ build_macos() {
     if command -v codesign >/dev/null; then
       codesign --force --sign "${CODESIGN_IDENTITY:--}" "$macos_debug/librestic_ffi.dylib"
       info "  Signed debug dylib (identity: ${CODESIGN_IDENTITY:--})"
+      mkdir -p "$macos_debug/../Helpers"
+      copy_to "$GO_DIR/syncter" "$macos_debug/../Helpers" "syncter"
+      codesign --force --options runtime --sign "${CODESIGN_IDENTITY:--}" "$macos_debug/../Helpers/syncter"
+      info "  Signed debug syncter CLI (identity: ${CODESIGN_IDENTITY:--})"
     fi
   fi
 }
@@ -158,14 +192,19 @@ build_windows() {
       -o restic_ffi.dll $FFI_PKG)
   info "  Built: $GO_DIR/restic_ffi.dll"
 
+  info "Building Windows syncter CLI …"
+  build_cli windows amd64 "$GO_DIR/syncter.exe" x86_64-w64-mingw32-gcc
+
   # Copy next to the Windows runner executable (if already built)
   local win_debug="$FRONTEND_DIR/build/windows/x64/runner/Debug"
   if [ -d "$win_debug" ]; then
     copy_to "$GO_DIR/restic_ffi.dll" "$win_debug" "restic_ffi.dll"
+    copy_to "$GO_DIR/syncter.exe" "$win_debug/bin" "syncter.exe"
   fi
   local win_release="$FRONTEND_DIR/build/windows/x64/runner/Release"
   if [ -d "$win_release" ]; then
     copy_to "$GO_DIR/restic_ffi.dll" "$win_release" "restic_ffi.dll"
+    copy_to "$GO_DIR/syncter.exe" "$win_release/bin" "syncter.exe"
   fi
 }
 

@@ -55,6 +55,43 @@ The project is local-first. Backup data access happens through the Go adapter, w
 
 `./build_ffi.sh` builds the Go shared library and the web Wasm artifact.
 
+## Command-line tool
+
+The desktop builds ship a `syncter` CLI built from the same Go engine. It uses
+the app's repositories and its encrypted vault.
+
+Where it lives:
+
+- macOS: `Syncter.app/Contents/Helpers/syncter`
+- Linux: `<bundle>/bin/syncter`
+- Windows: `<install dir>\bin\syncter.exe`
+
+Put it on PATH: run `syncter install` (macOS/Linux; symlinks into
+`/usr/local/bin` or `~/.local/bin`). On Windows, add the `bin` folder to PATH.
+
+Build it alone:
+
+```bash
+cd go && go build -o syncter ./cmd/syncter
+```
+
+Examples:
+
+```bash
+syncter status
+syncter repo list
+syncter -r <repo> snapshots
+syncter -r <repo> backup ~/Documents
+syncter -r <repo> restore latest --target ~/restore
+syncter call --list
+```
+
+The vault password is prompted on a terminal; for scripts use
+`SYNCTER_VAULT_PASSWORD` or `--vault-password-file`.
+
+Commands that change settings (`repo add`/`remove`, `prefs set`, `pair`
+enable/disable, `vault passwd`/`recovery`) refuse to run while the app is open.
+
 ## Canonical paths
 
 - App repo path: `github.com/SyncterOrg/Syncter`

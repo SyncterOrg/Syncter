@@ -149,3 +149,10 @@ frontend/android/*.keystore
 
 # ─── Perf results (tool/perf) ─────────────────────────────────────────────────
 /build/perf/
+
+# ─── syncter CLI build artifacts (anchored; go/cmd/syncter/ is source) ───────
+/go/syncter
+/go/syncter.exe
+/go/syncter_arm64
+/go/syncter_amd64
+/frontend/syncter
