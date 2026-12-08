@@ -1237,6 +1237,22 @@ class FFIBridge {
     } catch (e, st) {
       _ffiLogError('SyncterConfigure', e, st);
     }
+    if (Platform.isMacOS || Platform.isLinux || Platform.isWindows) {
+      // Tells the syncter CLI that the app is running, so it does not edit
+      // the vault underneath the app.
+      try {
+        final supportDir = await getApplicationSupportDirectory();
+        final lock = _callSyncFFI(
+          'SyncterHoldAppLock',
+          jsonEncode({'data_dir': supportDir.path}),
+        );
+        if (lock['success'] != true) {
+          _ffiLog('SyncterHoldAppLock failed: ${lock['error']}');
+        }
+      } catch (e, st) {
+        _ffiLogError('SyncterHoldAppLock', e, st);
+      }
+    }
   }
 
   /// Reports the connected repository's on-disk layout:

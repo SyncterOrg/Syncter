@@ -1,0 +1,58 @@
+// Package instance reports whether the Syncter desktop app is running, using an exclusive lock on <dir>/app.lock.
+package instance
+
+import (
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sync"
+)
+
+// LockFile is the name of the lock file inside the directory passed to Acquire.
+const LockFile = "app.lock"
+
+// ErrHeld means another process already holds the app lock.
+var ErrHeld = errors.New("app lock is held by another process")
+
+// Acquire takes an exclusive lock on <dir>/app.lock. The returned release
+// function gives the lock back; it is safe to call more than once. On ErrHeld
+// or any other error, no lock is held and release is nil.
+func Acquire(dir string) (release func(), err error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(filepath.Join(dir, LockFile), os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := tryLock(f); err != nil {
+		_ = f.Close()
+		if errors.Is(err, ErrHeld) {
+			return nil, ErrHeld
+		}
+		return nil, err
+	}
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			_ = unlock(f)
+			_ = f.Close()
+		})
+	}, nil
+}
+
+// Held reports whether the lock file exists and is locked by another process.
+// A missing lock file means the app is not running and nothing is created. Any
+// unexpected error is reported as held, so callers fail safe.
+func Held(dir string) bool {
+	if _, err := os.Stat(filepath.Join(dir, LockFile)); err != nil {
+		return !errors.Is(err, fs.ErrNotExist)
+	}
+	release, err := Acquire(dir)
+	if err == nil {
+		release()
+		return false
+	}
+	return true
+}
