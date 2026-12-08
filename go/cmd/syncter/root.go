@@ -40,6 +40,19 @@ func newRootCmd() *cobra.Command {
 		restoreCmd,
 		lsCmd,
 		callCmd,
+		forgetCmd,
+		pruneCmd,
+		checkCmd,
+		unlockCmd,
+		statsCmd,
+		diffCmd,
+		dumpCmd,
+		keyCmd,
+		repairCmd,
+		prefsCmd,
+		pairCmd,
+		vaultCmd,
+		installCmd,
 	)
 	return root
 }
