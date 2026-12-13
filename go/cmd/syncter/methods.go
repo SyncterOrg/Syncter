@@ -39,6 +39,7 @@ var methods = map[string]method{
 	"ResticUpgradeRepositoryLayoutProgress": mNone(engine.ResticUpgradeRepositoryLayoutProgress),
 	"RcloneGetExtractProgress":              mNone(engine.RcloneGetExtractProgress),
 	"RcloneGetBackupProgress":               mNone(engine.RcloneGetBackupProgress),
+	"RcloneCancelBackup":                    mNone(engine.RcloneCancelBackup),
 	"RcloneDisconnect":                      mNone(engine.RcloneDisconnect),
 	"RcloneGetSyncProgress":                 mNone(engine.RcloneGetSyncProgress),
 	"RcloneListSnapshots":                   mNone(engine.RcloneListSnapshots),

@@ -21,6 +21,11 @@ import (
 	"github.com/google/uuid"
 )
 
+// ErrShutdown is the context cause a runner passes when it stops (the daemon
+// got a signal). A run ended that way is "interrupted", not "cancelled", and
+// RunDue resumes it on the next start instead of waiting a full interval.
+var ErrShutdown = errors.New("syncter is shutting down")
+
 // Engine is the folder-sync part of the engine; tests fake it.
 type Engine interface {
 	Start(request map[string]any) error
@@ -211,12 +216,16 @@ func (r *Runner) poll(ctx context.Context, pair store.SyncPair, run store.SyncRu
 		select {
 		case <-ctx.Done():
 			cancelErr := eng.Cancel(run.ID)
+			pairStatus := "paused"
 			run.Status = "cancelled"
+			if errors.Is(context.Cause(ctx), ErrShutdown) {
+				run.Status, pairStatus = "interrupted", "idle"
+			}
 			run.FinishedAt = time.Now().UnixMilli()
 			// These writes must still happen after the cancel, so they are
 			// best effort and never skipped.
 			_ = r.Store.SaveSyncRun(run)
-			_ = r.Store.UpdateSyncPairRunState(pair.ID, "paused", run.ID, nil)
+			_ = r.Store.UpdateSyncPairRunState(pair.ID, pairStatus, run.ID, nil)
 			return run, cancelErr
 		case <-time.After(delay):
 		}
@@ -329,12 +338,7 @@ func (r *Runner) RunDue(ctx context.Context, now time.Time) (ran int, errs []err
 		if ctx.Err() != nil {
 			break
 		}
-		if !pair.Enabled || pair.ScheduleType == "manual" {
-			continue
-		}
-		// Two-way needs an explicit first-run/resync trust choice; never
-		// auto-resync in the background.
-		if normalizeMode(pair.Mode) == "twoWay" && (pair.LastRunID == "" || pair.NeedsResync) {
+		if !pair.Enabled {
 			continue
 		}
 		if _, active, err := r.Store.ActiveSyncRun(pair.ID, 30*time.Second); err != nil {
@@ -343,12 +347,31 @@ func (r *Runner) RunDue(ctx context.Context, now time.Time) (ran int, errs []err
 		} else if active {
 			continue
 		}
-		if pair.ScheduleType == "interval" {
-			latest, ok, err := r.Store.LatestSyncRun(pair.ID)
-			if err != nil {
+		latest, ok, err := r.Store.LatestSyncRun(pair.ID)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", pair.Name, err))
+			continue
+		}
+		if ok && latest.Status == "running" {
+			// No fresh heartbeat (checked above): the process running it
+			// crashed or was killed.
+			latest.Status = "interrupted"
+			latest.FinishedAt = now.UnixMilli()
+			if err := r.Store.SaveSyncRun(latest); err != nil {
 				errs = append(errs, fmt.Errorf("%s: %w", pair.Name, err))
 				continue
 			}
+		}
+		if pair.ScheduleType == "manual" {
+			continue
+		}
+		// Two-way needs an explicit first-run/resync trust choice; never
+		// auto-resync in the background.
+		if normalizeMode(pair.Mode) == "twoWay" && (pair.LastRunID == "" || pair.NeedsResync) {
+			continue
+		}
+		// An interrupted run resumes now; rclone skips what it already copied.
+		if pair.ScheduleType == "interval" && latest.Status != "interrupted" {
 			if ok {
 				minutes := pair.IntervalMinutes
 				if minutes < 1 {

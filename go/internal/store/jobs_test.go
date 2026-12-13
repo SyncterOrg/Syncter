@@ -269,3 +269,90 @@ func TestSyncJobRetryDelay(t *testing.T) {
 		}
 	}
 }
+
+func TestSyncJobPauseResumeInterrupt(t *testing.T) {
+	s := newJobDB(t)
+	status := func(id string) string {
+		t.Helper()
+		st, err := s.SyncJobStatus(id)
+		if err != nil {
+			t.Fatalf("SyncJobStatus: %v", err)
+		}
+		return st
+	}
+
+	id, err := s.InsertSyncJob("repo-1", "backup", "scheduled")
+	if err != nil {
+		t.Fatalf("InsertSyncJob: %v", err)
+	}
+	if ok, err := s.ClaimSyncJob(id); err != nil || !ok {
+		t.Fatalf("ClaimSyncJob = %v, %v", ok, err)
+	}
+	// An interruption is not a failure: no retry is counted.
+	if err := s.MarkSyncJobInterrupted(id); err != nil {
+		t.Fatalf("MarkSyncJobInterrupted: %v", err)
+	}
+	if job, _, _ := s.LastSyncJob("repo-1"); job.Status != "queued" || job.RetryCount != 0 {
+		t.Errorf("after interrupt = %+v, want queued with retry 0", job)
+	}
+
+	if ok, err := s.PauseSyncJob(id); err != nil || !ok {
+		t.Fatalf("PauseSyncJob = %v, %v", ok, err)
+	}
+	if got := status(id); got != "paused" {
+		t.Errorf("status = %q, want paused", got)
+	}
+	if ok, _ := s.PauseSyncJob(id); ok {
+		t.Error("pausing a paused job = true, want false")
+	}
+	// A paused job is never interrupted back into the queue.
+	if err := s.MarkSyncJobInterrupted(id); err != nil || status(id) != "paused" {
+		t.Errorf("interrupt of paused job: status %q, err %v", status(id), err)
+	}
+
+	// A failure reported after the cancel does not undo it.
+	if err := s.MarkSyncJobFailed(id, "boom", true); err != nil || status(id) != "paused" {
+		t.Errorf("late failure: status %q, err %v, want paused", status(id), err)
+	}
+	if ok, err := s.ResumeSyncJob(id); err != nil || !ok {
+		t.Fatalf("ResumeSyncJob = %v, %v", ok, err)
+	}
+	job, _, _ := s.LastSyncJob("repo-1")
+	if job.Status != "queued" || job.RetryCount != 0 || job.ErrorMessage != "" || job.FinishedAt != 0 {
+		t.Errorf("after resume = %+v, want fresh queued job", job)
+	}
+	if ok, _ := s.ResumeSyncJob(id); ok {
+		t.Error("resuming a queued job = true, want false")
+	}
+	if err := s.MarkSyncJobFailed(id, "fatal", false); err != nil {
+		t.Fatalf("MarkSyncJobFailed: %v", err)
+	}
+	if ok, err := s.ResumeSyncJob(id); err != nil || !ok || status(id) != "queued" {
+		t.Errorf("resume of dead job = %v, %v, status %q", ok, err, status(id))
+	}
+	if _, err := s.SyncJobStatus("missing"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("SyncJobStatus(missing) err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestMarkSyncJobRetryingKeepsTransientFailuresQueued(t *testing.T) {
+	s := newJobDB(t)
+	id, err := s.InsertSyncJob("repo-1", "backup", "scheduled")
+	if err != nil {
+		t.Fatalf("InsertSyncJob: %v", err)
+	}
+	for i := 1; i < SyncJobTransientAttempts; i++ {
+		if err := s.MarkSyncJobRetrying(id, "network is unreachable"); err != nil {
+			t.Fatalf("MarkSyncJobRetrying #%d: %v", i, err)
+		}
+		if st, _ := s.SyncJobStatus(id); st != "queued" {
+			t.Fatalf("after %d transient failures status = %q, want queued", i, st)
+		}
+	}
+	if err := s.MarkSyncJobRetrying(id, "network is unreachable"); err != nil {
+		t.Fatalf("MarkSyncJobRetrying (last): %v", err)
+	}
+	if st, _ := s.SyncJobStatus(id); st != "dead" {
+		t.Errorf("after %d transient failures status = %q, want dead", SyncJobTransientAttempts, st)
+	}
+}

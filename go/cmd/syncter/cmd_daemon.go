@@ -37,11 +37,18 @@ or a prompt at start.`,
 		logger := log.New(os.Stderr, "syncter daemon: ", log.LstdFlags)
 		session.Warnf = func(format string, args ...any) { logger.Printf("warning: "+format, args...) }
 
-		ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+		sigCtx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
-		// The engine cannot cancel a running backup, so the first signal lets
-		// it finish; a second one exits at once.
-		go func() { <-ctx.Done(); stop() }()
+		// The first signal stops the running backup or sync cleanly (its
+		// repository lock is released) and marks it interrupted, so it
+		// resumes on the next start. A second signal exits at once.
+		ctx, shutdown := context.WithCancelCause(cmd.Context())
+		defer shutdown(nil)
+		go func() {
+			<-sigCtx.Done()
+			shutdown(foldersync.ErrShutdown)
+			stop()
+		}()
 
 		v, err := unlockVault()
 		if err != nil {

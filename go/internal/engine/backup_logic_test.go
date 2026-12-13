@@ -43,7 +43,7 @@ func TestBackupRefreshesIndexAfterExternalPrune(t *testing.T) {
 	})
 
 	req := backupRequest{Sources: []string{source}, Password: "pw"}
-	runBackup(req)
+	runBackup(context.Background(), req)
 	external := func() *client_adapter.Repository {
 		t.Helper()
 		externalBackend, err := backend.NewRcloneBackend(ctx, "", root)
@@ -74,7 +74,7 @@ func TestBackupRefreshesIndexAfterExternalPrune(t *testing.T) {
 	if _, err := resticops.Prune(ctx, externalRepo, resticops.PruneRequest{}); err != nil {
 		t.Fatal(err)
 	}
-	runBackup(req)
+	runBackup(context.Background(), req)
 	reopened := external()
 	if n := countSnapshots(t, reopened); n != 1 {
 		t.Fatalf("second backup snapshot count = %d, want 1", n)

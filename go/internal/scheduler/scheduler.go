@@ -8,10 +8,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/resticops"
+	"github.com/SyncterOrg/Syncter/go/internal/session"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
 )
 
@@ -125,7 +128,10 @@ func (q *Queue) Evaluate(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if found && now.Sub(time.UnixMilli(last.CreatedAt)) < ScheduleInterval(p.CronExpression) {
+		// A job still queued (waiting out a retry backoff) already covers
+		// this schedule; a second one would only run the same backup twice.
+		if found && (last.Status == "queued" ||
+			now.Sub(time.UnixMilli(last.CreatedAt)) < ScheduleInterval(p.CronExpression)) {
 			continue
 		}
 		if _, err := q.Store.InsertSyncJob(id, "backup", "scheduled"); err != nil {
@@ -188,18 +194,31 @@ func (q *Queue) execute(ctx context.Context, job store.SyncJob) error {
 		return errors.New("scheduler: Queue.Backup is not configured")
 	}
 
-	res, err := q.Backup(ctx, repo, sources)
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go q.watchPause(runCtx, job.ID, cancel)
+	res, err := q.Backup(runCtx, repo, sources)
 	if err != nil {
-		markErr := q.Store.MarkSyncJobFailed(job.ID, err.Error(), true)
-		if actErr := q.Store.RecordActivity(store.ActivityEntry{
-			RepositoryID: repo.ID,
-			Kind:         "backup",
-			Status:       "error",
-			Title:        "Backup failed",
-			Detail:       err.Error(),
-		}); actErr != nil {
-			q.logf("record activity: %v", actErr)
+		switch {
+		case q.paused(job.ID):
+			// `syncter jobs cancel` (or the app) stopped it; it stays paused
+			// until resumed.
+			q.logf("scheduled backup for %s cancelled", repo.ID)
+			q.record(repo.ID, "info", "Backup cancelled", "Stopped before it finished. Resume it to continue.")
+			return nil
+		case ctx.Err() != nil:
+			// The runner is shutting down: not a failure. The job resumes
+			// on the next start, reusing the data already uploaded.
+			q.logf("scheduled backup for %s interrupted; it resumes on the next start", repo.ID)
+			return q.Store.MarkSyncJobInterrupted(job.ID)
 		}
+		var markErr error
+		if retryable(err) {
+			markErr = q.Store.MarkSyncJobRetrying(job.ID, err.Error())
+		} else {
+			markErr = q.Store.MarkSyncJobFailed(job.ID, err.Error(), true)
+		}
+		q.record(repo.ID, "error", "Backup failed", err.Error())
 		q.logf("scheduled backup for %s failed: %v", repo.ID, err)
 		return markErr
 	}
@@ -219,8 +238,13 @@ func (q *Queue) execute(ctx context.Context, job store.SyncJob) error {
 		title, status, detail = "Backup skipped", "info",
 			"No changes detected. Version creation was skipped."
 	}
+	q.record(repo.ID, status, title, detail)
+	return nil
+}
+
+func (q *Queue) record(repositoryID, status, title, detail string) {
 	if err := q.Store.RecordActivity(store.ActivityEntry{
-		RepositoryID: repo.ID,
+		RepositoryID: repositoryID,
 		Kind:         "backup",
 		Status:       status,
 		Title:        title,
@@ -228,7 +252,43 @@ func (q *Queue) execute(ctx context.Context, job store.SyncJob) error {
 	}); err != nil {
 		q.logf("record activity: %v", err)
 	}
-	return nil
+}
+
+// PauseCheckInterval is how often a running job checks whether another
+// process paused it: one primary-key lookup, so it costs nothing measurable.
+var PauseCheckInterval = 3 * time.Second
+
+// watchPause cancels the run once the job is paused from another process.
+func (q *Queue) watchPause(ctx context.Context, id string, cancel context.CancelFunc) {
+	t := time.NewTicker(PauseCheckInterval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if q.paused(id) {
+				cancel()
+				return
+			}
+		}
+	}
+}
+
+func (q *Queue) paused(id string) bool {
+	status, err := q.Store.SyncJobStatus(id)
+	return err == nil && status == "paused"
+}
+
+// retryable reports failures worth retrying with backoff: the engine's
+// classification, or a network error from reaching the sign-in server.
+func retryable(err error) bool {
+	var ee *session.EngineError
+	if errors.As(err, &ee) {
+		return resticops.Retryable(ee.Code, ee.Message)
+	}
+	var ne net.Error
+	return errors.As(err, &ne) || resticops.Retryable("", err.Error())
 }
 
 // policy reads a repository's stored SyncPolicy. An unreadable or missing

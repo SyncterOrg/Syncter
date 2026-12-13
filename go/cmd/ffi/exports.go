@@ -96,6 +96,11 @@ func RcloneGetBackupProgress() *C.char {
 	return C.CString(engine.RcloneGetBackupProgress())
 }
 
+//export RcloneCancelBackup
+func RcloneCancelBackup() *C.char {
+	return C.CString(engine.RcloneCancelBackup())
+}
+
 //export RcloneConnect
 func RcloneConnect(remoteName *C.char, path *C.char) *C.char {
 	return C.CString(engine.RcloneConnect(C.GoString(remoteName), C.GoString(path)))

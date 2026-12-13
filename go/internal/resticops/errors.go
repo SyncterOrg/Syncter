@@ -84,3 +84,41 @@ func ErrorMetadata(err error, preferredCode string) (string, int) {
 		return pick("COMMAND_FAILED"), client_adapter.ResticExitFailure
 	}
 }
+
+// retryableFragments are lower-case message fragments of failures that
+// usually clear up without the user: network drops and sleep/wake, busy or
+// rate-limiting servers, a removable drive that is not plugged in.
+var retryableFragments = []string{
+	"connection refused", "connection reset", "connection closed",
+	"no such host", "network is unreachable", "network is down",
+	"host is down", "no route to host", "temporary failure",
+	"server misbehaving", "i/o timeout", "timed out", "timeout",
+	"deadline exceeded", "tls handshake", "broken pipe", "unexpected eof",
+	"too many requests", "rate limit", "service unavailable", "bad gateway",
+	"gateway timeout", "internal server error", "429", "502", "503", "504",
+	"device not configured", "input/output error", "source path not found",
+	"context canceled", // the repository lock could not be refreshed (sleep)
+}
+
+// Retryable reports whether a failed operation is worth retrying on its own
+// with backoff. Permanent problems (wrong password, expired sign-in, bad
+// input, a user cancel) are not: retrying them only repeats the error.
+func Retryable(code, message string) bool {
+	switch code {
+	case "REPOSITORY_LOCKED", "REPO_LOCK_ERROR", "INTERRUPTED",
+		"CONNECTION_CHANGED", "BACKUP_BUSY", "REPOSITORY_DOES_NOT_EXIST":
+		// REPOSITORY_DOES_NOT_EXIST also means an unplugged backup drive;
+		// the retry budget bounds the cost when it really is gone.
+		return true
+	case "CANCELLED", "WRONG_PASSWORD", "AUTH_ERROR", "REMOTE_AUTH_EXPIRED",
+		"NOT_INITIALIZED", "INVALID_INPUT", "INVALID_FILTERS":
+		return false
+	}
+	msg := strings.ToLower(message)
+	for _, fragment := range retryableFragments {
+		if strings.Contains(msg, fragment) {
+			return true
+		}
+	}
+	return false
+}

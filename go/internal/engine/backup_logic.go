@@ -115,14 +115,35 @@ func normalizePaths(values []string) ([]string, error) {
 	return out, nil
 }
 
-func runBackup(req backupRequest) string {
+func runBackup(parent context.Context, req backupRequest) string {
 	// Only one backup can update the shared repository and progress state.
 	if !backupMu.TryLock() {
 		return encodeResponse(false, nil, "a backup is already running", "BACKUP_BUSY")
 	}
 	defer backupMu.Unlock()
 
-	ctx := context.Background()
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	backupCancelMu.Lock()
+	backupCancel = cancel
+	backupCancelMu.Unlock()
+	defer func() {
+		backupCancelMu.Lock()
+		backupCancel = nil
+		backupCancelMu.Unlock()
+	}()
+	return runBackupWith(ctx, req)
+}
+
+// backupCancelled reports a backup stopped by RcloneCancelBackup or its
+// caller's context, as distinct from a failure.
+func backupCancelled() string {
+	finishBackupProgress("cancelled", nil)
+	return encodeResponseWithExitCode(false, nil, "backup cancelled", "CANCELLED", client_adapter.ResticExitInterrupted)
+}
+
+func runBackupWith(ctx context.Context, req backupRequest) string {
+	cancelCtx := ctx // ctx later becomes the lock's context, which also ends on lock loss
 	beginBackupProgress("starting")
 	snapshotTime := time.Now()
 	hostname, hostErr := os.Hostname()
@@ -172,6 +193,9 @@ func runBackup(req backupRequest) string {
 		repo, err = initRepoWithCompression(ctx, req.Password, req.Compression)
 	}
 	if err != nil {
+		if cancelCtx.Err() != nil {
+			return backupCancelled()
+		}
 		finishBackupProgress("failed", nil)
 		return encodeResticError(err, err.Error(), "REPO_ERROR")
 	}
@@ -181,6 +205,9 @@ func runBackup(req backupRequest) string {
 	if !req.DryRun {
 		unlock, lockedCtx, err := resticops.LockForBackup(ctx, repo)
 		if err != nil {
+			if cancelCtx.Err() != nil {
+				return backupCancelled()
+			}
 			finishBackupProgress("failed", nil)
 			return encodeResticError(err, err.Error(), resticops.Code(err, "REPO_ERROR"))
 		}
@@ -270,6 +297,9 @@ func runBackup(req backupRequest) string {
 		snapshotTime,
 	)
 	if err != nil {
+		if cancelCtx.Err() != nil {
+			return backupCancelled()
+		}
 		finishBackupProgress("failed", nil)
 		return encodeResticError(err, fmt.Sprintf("failed to find parent snapshot: %v", err), "BACKUP_ERROR")
 	}
@@ -310,6 +340,10 @@ func runBackup(req backupRequest) string {
 		SkipIfUnchanged: req.SkipIfUnchanged,
 	})
 	close(snapshotDone)
+	if err != nil && cancelCtx.Err() != nil {
+		debuglog.Printf("[DEBUG RcloneBackup] cancelled: %v", err)
+		return backupCancelled()
+	}
 	if err != nil {
 		debuglog.Printf("[DEBUG RcloneBackup] Snapshot ERROR: %v", err)
 		finishBackupProgress("failed", nil)
@@ -358,8 +392,11 @@ func runBackup(req backupRequest) string {
 	if sn.Tree != nil {
 		walkStarted := time.Now()
 		treeByPath := make(map[string]snapshotBrowserDirectoryData)
-		walkSnapshotTree(ctx, repo, *sn.Tree, "/", treeByPath)
-		omitKnownTreeEntries(ctx, repo, parentSnapshot, treeByPath)
+		// The snapshot is saved; a late cancel must not cut the file list
+		// the app caches for it short.
+		walkCtx := context.WithoutCancel(ctx)
+		walkSnapshotTree(walkCtx, repo, *sn.Tree, "/", treeByPath)
+		omitKnownTreeEntries(walkCtx, repo, parentSnapshot, treeByPath)
 		debugElapsed(walkStarted, "RcloneBackup.treeWalk", "paths=%d", len(treeByPath))
 		backupData["tree_by_path"] = treeByPath
 	}

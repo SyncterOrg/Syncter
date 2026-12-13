@@ -658,6 +658,11 @@ func encodeResponseWithExitCode(success bool, data interface{}, errMsg, code str
 		resp["code"] = code
 	}
 
+	// Callers retry these on their own instead of reporting a failure.
+	if !success && resticops.Retryable(code, errMsg) {
+		resp["retryable"] = true
+	}
+
 	jsonBytes, _ := json.Marshal(resp)
 	return string(jsonBytes)
 }

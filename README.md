@@ -97,9 +97,31 @@ Folder sync pairs run from the CLI with `syncter pair run <pair>`.
 Run scheduled backups and folder syncs without the app:
 
 ```bash
-syncter daemon          # keeps running; Ctrl-C stops after the current backup
+syncter daemon          # keeps running until Ctrl-C or SIGTERM
 syncter daemon --once   # run due work once and exit (cron, systemd timers)
 ```
+
+Cancel and resume:
+
+- Ctrl-C on `syncter backup` stops the backup and releases the repository
+  lock. Run the same command again to resume; most data already uploaded is
+  reused. Restic saves its index every few minutes, so up to about 10
+  minutes of upload can be redone. `syncter check` reports the unused pack
+  files a cancel leaves as non-critical; `syncter prune` removes them.
+- Stopping the daemon (Ctrl-C or SIGTERM) interrupts the running backup or
+  sync. It is not counted as a failure, and resumes on the next start. A
+  second Ctrl-C exits at once.
+- `syncter jobs list` shows scheduled jobs. `syncter jobs cancel <id>` stops
+  one, whether the app or the daemon runs it. `syncter jobs resume <id>`
+  queues a cancelled or failed job again.
+- The app has Cancel and Resume on its backup queue. A backup cut short by
+  quitting or a crash resumes on the next launch.
+
+Failures that usually clear up on their own (network drops, sleep and wake,
+a busy repository, an unplugged backup drive) retry with backoff for about
+four hours. Others (wrong password, expired sign-in) stop after three tries.
+A repository lock left by a crashed run is removed when restic can prove it
+stale.
 
 Only one process runs schedules: the daemon or the app, whichever holds
 `scheduler.lock` in the data directory. The other skips scheduled work.

@@ -33,6 +33,7 @@ var checkCmd = &cobra.Command{
 		var result struct {
 			Healthy bool     `json:"healthy"`
 			Errors  []string `json:"errors"`
+			Hints   []string `json:"hints"`
 		}
 		if err := json.Unmarshal(data, &result); err != nil {
 			return &engineError{
@@ -42,6 +43,9 @@ var checkCmd = &cobra.Command{
 		}
 		if result.Healthy {
 			lipgloss.Println(okStyle.Render("repository is healthy"))
+			for _, line := range result.Hints {
+				lipgloss.Println(dimStyle.Render(line))
+			}
 			return nil
 		}
 		lipgloss.Println(errorStyle.Render("repository has errors"))

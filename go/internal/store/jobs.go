@@ -182,10 +182,32 @@ func (s *Store) MarkSyncJobDone(id string, filesChanged int, bytesTransferred in
 	return nil
 }
 
+// Attempts before a failed job is given up ('dead'). A transient failure (the
+// network, a busy or unplugged repository) gets more attempts: the backoff
+// caps at 30 minutes, so 12 attempts keep retrying for about four hours.
+const (
+	SyncJobAttempts          = 3
+	SyncJobTransientAttempts = 12
+)
+
 // MarkSyncJobFailed records a failure: retry_count increments, and the job
 // goes back to 'queued' while retries remain (retry true and retry_count below
-// 3), otherwise to 'dead'.
+// SyncJobAttempts), otherwise to 'dead'.
 func (s *Store) MarkSyncJobFailed(id, message string, retry bool) error {
+	attempts := 0
+	if retry {
+		attempts = SyncJobAttempts
+	}
+	return s.markSyncJobFailed(id, message, attempts)
+}
+
+// MarkSyncJobRetrying records a transient failure: like MarkSyncJobFailed,
+// but the job stays queued for up to SyncJobTransientAttempts attempts.
+func (s *Store) MarkSyncJobRetrying(id, message string) error {
+	return s.markSyncJobFailed(id, message, SyncJobTransientAttempts)
+}
+
+func (s *Store) markSyncJobFailed(id, message string, attempts int) error {
 	if err := s.checkWritable(); err != nil {
 		return err
 	}
@@ -200,15 +222,68 @@ func (s *Store) MarkSyncJobFailed(id, message string, retry bool) error {
 	}
 	n := old + 1
 	status := "queued"
-	if !retry || n >= 3 {
+	if n >= attempts {
 		status = "dead"
 	}
 	_, err = s.db.Exec(
 		`UPDATE sync_jobs
 		 SET status = ?, finished_at = ?, error_message = ?, retry_count = ?
-		 WHERE id = ?`,
+		 WHERE id = ? AND status != 'paused'`, // a cancel wins over a late failure
 		status, time.Now().UnixMilli(), message, n, id)
 	return err
+}
+
+// MarkSyncJobInterrupted re-queues an active job whose run was cut short (the
+// daemon or app shut down). It is not a failure: retry_count and the backoff
+// stay as they were, so the job resumes as soon as a runner starts.
+func (s *Store) MarkSyncJobInterrupted(id string) error {
+	if err := s.checkWritable(); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(
+		`UPDATE sync_jobs SET status = 'queued' WHERE id = ? AND status = 'active'`, id)
+	return err
+}
+
+// PauseSyncJob stops a queued or active job ("cancel"). A runner of an active
+// job sees the change and stops the run. It reports false when the job is
+// not queued or active.
+func (s *Store) PauseSyncJob(id string) (bool, error) {
+	return s.updateSyncJobStatus(id,
+		`UPDATE sync_jobs SET status = 'paused', finished_at = ?
+		 WHERE id = ? AND status IN ('queued', 'active')`,
+		time.Now().UnixMilli(), id)
+}
+
+// ResumeSyncJob queues a paused, failed or dead job again with a fresh retry
+// budget. It reports false when the job is in any other state.
+func (s *Store) ResumeSyncJob(id string) (bool, error) {
+	return s.updateSyncJobStatus(id,
+		`UPDATE sync_jobs
+		 SET status = 'queued', retry_count = 0, error_message = NULL, finished_at = NULL
+		 WHERE id = ? AND status IN ('paused', 'failed', 'dead')`, id)
+}
+
+func (s *Store) updateSyncJobStatus(id, query string, args ...any) (bool, error) {
+	if err := s.checkWritable(); err != nil {
+		return false, err
+	}
+	res, err := s.db.Exec(query, args...)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
+// SyncJobStatus returns a job's status, or ErrNotFound (wrapped).
+func (s *Store) SyncJobStatus(id string) (string, error) {
+	var status string
+	err := s.db.QueryRow(`SELECT status FROM sync_jobs WHERE id = ?`, id).Scan(&status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("sync job %q: %w", id, ErrNotFound)
+	}
+	return status, err
 }
 
 // RecoverOrphanedSyncJobs requeues jobs left 'active' by a crash and returns

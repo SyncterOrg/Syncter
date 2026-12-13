@@ -2,6 +2,7 @@ package resticops
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"sort"
@@ -15,6 +16,15 @@ import (
 // client_adapter.LockRepository.
 func lock(ctx context.Context, repo *client_adapter.Repository, exclusive bool) (func(), context.Context, error) {
 	unlock, lockedCtx, err := client_adapter.LockRepository(ctx, repo, exclusive)
+	if err != nil && client_adapter.IsAlreadyLocked(err) {
+		// A crashed or killed run leaves its lock behind. Restic removes only
+		// locks it can prove stale (dead process on this host, or not
+		// refreshed for 30 minutes), so a live lock is never broken. This
+		// runs only after a conflict, so the normal path costs nothing.
+		if n, rmErr := client_adapter.RemoveStaleRepositoryLocks(ctx, repo); rmErr == nil && n > 0 {
+			unlock, lockedCtx, err = client_adapter.LockRepository(ctx, repo, exclusive)
+		}
+	}
 	if err != nil {
 		return nil, nil, &Error{Code: "REPO_LOCK_ERROR", Err: fmt.Errorf("failed to lock repository: %w", err)}
 	}
@@ -293,10 +303,18 @@ func Check(ctx context.Context, repo *client_adapter.Repository, readData bool) 
 		result.Errors = append(result.Errors, err.Error())
 	}
 
+	orphaned := 0
 	collect := func(run func(chan<- error)) {
 		errChan := make(chan error)
 		go run(errChan) // closes errChan
 		for err := range errChan {
+			// Like `restic check`: packs no index references are left by an
+			// interrupted backup. They waste space but damage nothing.
+			var packErr *client_adapter.ErrPackMetadata
+			if errors.As(err, &packErr) && packErr.Orphaned {
+				orphaned++
+				continue
+			}
 			result.Errors = append(result.Errors, err.Error())
 		}
 	}
@@ -310,6 +328,11 @@ func Check(ctx context.Context, repo *client_adapter.Repository, readData bool) 
 	}
 	if ctx.Err() != nil {
 		return result, ctx.Err()
+	}
+	if orphaned > 0 {
+		result.Hints = append(result.Hints, fmt.Sprintf(
+			"%d unused pack files were found, likely left by an interrupted backup. "+
+				"This is non-critical: prune removes them.", orphaned))
 	}
 	result.Healthy = len(result.Errors) == 0
 	return result, nil

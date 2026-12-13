@@ -35,7 +35,7 @@ func EngineBackup(st *store.Store, v *vault.Vault) BackupFunc {
 		req["compression"] = compression
 
 		data, err := session.ParseEnvelope(
-			engine.RcloneBackupAdvanced(session.MustJSON(req)))
+			engine.RcloneBackupAdvancedContext(ctx, session.MustJSON(req)))
 		if err != nil {
 			return BackupResult{}, err
 		}

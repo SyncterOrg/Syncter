@@ -343,3 +343,52 @@ func TestInstall(t *testing.T) {
 		t.Errorf("link = %q, want %q", link, resolved)
 	}
 }
+
+func TestJobsCancelAndResume(t *testing.T) {
+	_, path := newSandboxDB(t)
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	id, err := st.InsertSyncJob("repo-1", "backup", "scheduled")
+	st.Close()
+	if err != nil {
+		t.Fatalf("InsertSyncJob: %v", err)
+	}
+	status := func() string {
+		t.Helper()
+		st, err := store.Open(path)
+		if err != nil {
+			t.Fatalf("store.Open: %v", err)
+		}
+		defer st.Close()
+		s, err := st.SyncJobStatus(id)
+		if err != nil {
+			t.Fatalf("SyncJobStatus: %v", err)
+		}
+		return s
+	}
+
+	if out, err := runCLI(t, "jobs", "cancel", id[:8]); err != nil {
+		t.Fatalf("jobs cancel: %v (out %q)", err, out)
+	}
+	if got := status(); got != "paused" {
+		t.Errorf("after cancel status = %q, want paused", got)
+	}
+	if _, err := runCLI(t, "jobs", "cancel", id[:8]); err == nil {
+		t.Error("cancelling a paused job succeeded, want an error")
+	}
+	if out, err := runCLI(t, "jobs", "resume", id); err != nil {
+		t.Fatalf("jobs resume: %v (out %q)", err, out)
+	}
+	if got := status(); got != "queued" {
+		t.Errorf("after resume status = %q, want queued", got)
+	}
+	out, err := runCLI(t, "jobs", "list")
+	if err != nil || !strings.Contains(out, id[:8]) || !strings.Contains(out, "queued") {
+		t.Errorf("jobs list = %q, %v; want the queued job", out, err)
+	}
+	if _, err := runCLI(t, "jobs", "resume", "nope"); err == nil {
+		t.Error("resuming an unknown job succeeded, want an error")
+	}
+}
