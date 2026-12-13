@@ -6,6 +6,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import '../data/sync_pair_service.dart';
 import '../domain/sync_enums.dart';
 import '../domain/sync_pair.dart';
+import '../../../core/ffi/bridge_platform.dart';
 import 'folder_sync_runner.dart';
 import 'folder_sync_watcher.dart';
 
@@ -18,13 +19,16 @@ class FolderSyncScheduler {
     required SyncPairService pairs,
     required FolderSyncRunner runner,
     Duration interval = const Duration(minutes: 15),
+    Future<bool> Function()? schedulerLease,
   }) : _pairs = pairs,
        _runner = runner,
-       _interval = interval;
+       _interval = interval,
+       _lease = schedulerLease ?? FFIBridge.holdSchedulerLock;
 
   final SyncPairService _pairs;
   final FolderSyncRunner _runner;
   final Duration _interval;
+  final Future<bool> Function() _lease;
 
   Timer? _timer;
   bool _running = false;
@@ -70,6 +74,7 @@ class FolderSyncScheduler {
           if (_runner.isRunning(pair.id)) return;
           unawaited(() async {
             try {
+              if (!await _lease()) return;
               await _runner.start(pair.id, trigger: 'fileChange');
             } on Object catch (error) {
               debugPrint('[FolderSyncScheduler] watcher run failed: $error');
@@ -94,6 +99,7 @@ class FolderSyncScheduler {
     if (_running) return;
     _running = true;
     try {
+      if (!await _lease()) return;
       final pairs = await _pairs.enabledPairs();
       for (final pair in pairs) {
         if (pair.scheduleType == 'manual') continue;

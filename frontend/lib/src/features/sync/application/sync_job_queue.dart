@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/database/app_database.dart' as db;
+import '../../../core/ffi/bridge_platform.dart';
 import '../../../core/ffi/repository.dart';
 import '../../backup/application/backup_queue_controller.dart';
 import '../../dashboard/data/repository_config_service.dart';
@@ -74,6 +75,7 @@ class _SyncJobQueue {
   Timer? _evaluationTimer;
   bool _disposed = false;
   bool _evaluating = false;
+  bool _recovered = false;
   int _activeJobs = 0;
 
   static const _maxConcurrentJobs = 2;
@@ -84,11 +86,15 @@ class _SyncJobQueue {
     required SyncEngine syncEngine,
     required RepositoryConfigService repositoryConfigService,
     ScheduledBackupRunner? runBackup,
+    Future<bool> Function()? schedulerLease,
   }) : _database = database,
        _syncPolicyService = syncPolicyService,
        _syncEngine = syncEngine,
        _repositoryConfigService = repositoryConfigService,
-       _runBackup = runBackup;
+       _runBackup = runBackup,
+       _lease = schedulerLease ?? FFIBridge.holdSchedulerLock;
+
+  final Future<bool> Function() _lease;
 
   void startPeriodicEvaluation() {
     _evaluationTimer?.cancel();
@@ -96,7 +102,7 @@ class _SyncJobQueue {
       const Duration(seconds: 60),
       (_) => unawaited(evaluateAllPolicies()),
     );
-    unawaited(_recoverOrphanedJobs().then((_) => evaluateAllPolicies()));
+    unawaited(evaluateAllPolicies());
   }
 
   /// Jobs are claimed ('active') only by this process, so any 'active' job at
@@ -128,6 +134,15 @@ class _SyncJobQueue {
     if (_disposed || _evaluating) return;
     _evaluating = true;
     try {
+      if (!await _lease()) return;
+      // The daemon may own 'active' jobs until the app holds the scheduler
+      // lock, so orphan recovery waits for the first successful lease. It
+      // never runs while this process is executing a job: recovery would
+      // re-queue that job and start it a second time.
+      if (!_recovered && _activeJobs == 0) {
+        _recovered = true;
+        await _recoverOrphanedJobs();
+      }
       final repos = await _syncPolicyService.getRepositoriesWithScheduledSync();
       // Lists locations even while the vault is locked.
       final locations = {

@@ -88,70 +88,80 @@ class VaultService {
     required String password,
     bool withRecovery = false,
   }) async {
-    if (_record != null) {
-      throw const VaultException(
-        'A vault already exists on this device.',
-        code: 'vault_exists',
-      );
-    }
-    _validatePassword(password);
+    final code = await _store.locked(() async {
+      if (_record != null) {
+        throw const VaultException(
+          'A vault already exists on this device.',
+          code: 'vault_exists',
+        );
+      }
+      _validatePassword(password);
 
-    final salt = _crypto.newSalt();
-    final passwordKek = await _crypto.deriveKek(
-      password: password,
-      salt: salt,
-      params: _params,
-    );
-    final vaultKey = _crypto.newVaultKey();
-    final data = const VaultData();
-
-    final passwordEnvelope = await _crypto.encrypt(
-      key: passwordKek,
-      plainText: vaultKey,
-    );
-    final dataEnvelope = await _crypto.encryptData(
-      vaultKey: vaultKey,
-      data: data,
-    );
-
-    VaultEnvelope? recoveryEnvelope;
-    var recoverySalt = '';
-    String? recoveryCode;
-    if (withRecovery) {
-      recoverySalt = base64Encode(_crypto.newSalt());
-      recoveryCode = _crypto.newRecoveryCode();
-      final recoveryKek = await _crypto.deriveKek(
-        password: _crypto.normalizeRecoveryCode(recoveryCode),
-        salt: base64Decode(recoverySalt),
+      final salt = _crypto.newSalt();
+      final passwordKek = await _crypto.deriveKek(
+        password: password,
+        salt: salt,
         params: _params,
       );
-      recoveryEnvelope = await _crypto.encrypt(
-        key: recoveryKek,
+      final vaultKey = _crypto.newVaultKey();
+      final data = const VaultData();
+
+      final passwordEnvelope = await _crypto.encrypt(
+        key: passwordKek,
         plainText: vaultKey,
       );
-    }
+      final dataEnvelope = await _crypto.encryptData(
+        vaultKey: vaultKey,
+        data: data,
+      );
 
-    final record = VaultRecord(
-      version: 1,
-      generation: 1,
-      kdf: 'argon2id',
-      memoryKib: _params.memoryKib,
-      iterations: _params.iterations,
-      parallelism: _params.parallelism,
-      salt: base64Encode(salt),
-      recoverySalt: recoverySalt,
-      passwordEnvelope: passwordEnvelope,
-      dataEnvelope: dataEnvelope,
-      recoveryEnvelope: recoveryEnvelope,
-      updatedAt: DateTime.now().toUtc(),
-    );
-    await _store.write(record);
-    _record = record;
-    _vaultKey = vaultKey;
-    _data = data;
-    _status = VaultStatus.unlocked;
+      VaultEnvelope? recoveryEnvelope;
+      var recoverySalt = '';
+      String? recoveryCode;
+      if (withRecovery) {
+        recoverySalt = base64Encode(_crypto.newSalt());
+        recoveryCode = _crypto.newRecoveryCode();
+        final recoveryKek = await _crypto.deriveKek(
+          password: _crypto.normalizeRecoveryCode(recoveryCode),
+          salt: base64Decode(recoverySalt),
+          params: _params,
+        );
+        recoveryEnvelope = await _crypto.encrypt(
+          key: recoveryKek,
+          plainText: vaultKey,
+        );
+      }
+
+      final record = VaultRecord(
+        version: 1,
+        generation: 1,
+        kdf: 'argon2id',
+        memoryKib: _params.memoryKib,
+        iterations: _params.iterations,
+        parallelism: _params.parallelism,
+        salt: base64Encode(salt),
+        recoverySalt: recoverySalt,
+        passwordEnvelope: passwordEnvelope,
+        dataEnvelope: dataEnvelope,
+        recoveryEnvelope: recoveryEnvelope,
+        updatedAt: DateTime.now().toUtc(),
+      );
+      if (await _store.read() != null) {
+        // Another process created a vault while this one was working.
+        throw const VaultException(
+          'A vault already exists on this device.',
+          code: 'vault_exists',
+        );
+      }
+      await _store.write(record);
+      _record = record;
+      _vaultKey = vaultKey;
+      _data = data;
+      _status = VaultStatus.unlocked;
+      return recoveryCode;
+    });
     await _persistBackground();
-    return recoveryCode;
+    return code;
   }
 
   Future<void> unlock(String password) async {
@@ -185,19 +195,20 @@ class VaultService {
     bool withRecovery = false,
   }) async {
     final randomPassword = generateBackupKey();
+    // Outside the try: a vault_exists failure means another process made a
+    // vault, which must not be deleted here.
+    final code = await create(
+      password: randomPassword,
+      withRecovery: withRecovery,
+    );
     try {
-      final code = await create(
-        password: randomPassword,
-        withRecovery: withRecovery,
-      );
       await addPasskey(
         credentialId: credentialId,
         rpId: rpId,
         prfSalt: prfSalt,
         secret: secret,
       );
-      _record = _record!.copyWith(passkeyOnly: true);
-      await _persist();
+      await _mutate(record: (r) => r.copyWith(passkeyOnly: true));
       return code;
     } on Object {
       await deleteVault();
@@ -211,17 +222,18 @@ class VaultService {
     required String prfSalt,
     required List<int> secret,
   }) async {
-    final record = _requireUnlocked();
+    _requireUnlocked();
     final envelope = await _crypto.encrypt(key: secret, plainText: _vaultKey!);
-    _record = record.copyWith(
-      passkey: VaultPasskey(
-        credentialId: credentialId,
-        rpId: rpId,
-        prfSalt: prfSalt,
-        envelope: envelope,
+    await _mutate(
+      record: (r) => r.copyWith(
+        passkey: VaultPasskey(
+          credentialId: credentialId,
+          rpId: rpId,
+          prfSalt: prfSalt,
+          envelope: envelope,
+        ),
       ),
     );
-    await _persist();
   }
 
   Future<void> unlockWithPasskeySecret(List<int> secret) async {
@@ -256,8 +268,7 @@ class VaultService {
         code: 'passkey_only',
       );
     }
-    _record = record.copyWith(clearPasskey: true);
-    await _persist();
+    await _mutate(record: (r) => r.copyWith(clearPasskey: true));
   }
 
   Future<void> unlockWithRecovery(String code) async {
@@ -302,12 +313,13 @@ class VaultService {
       params: _recordParams(record),
     );
     final envelope = await _crypto.encrypt(key: kek, plainText: key);
-    _record = record.copyWith(
-      salt: base64Encode(salt),
-      passwordEnvelope: envelope,
-      passkeyOnly: false,
+    await _mutate(
+      record: (r) => r.copyWith(
+        salt: base64Encode(salt),
+        passwordEnvelope: envelope,
+        passkeyOnly: false,
+      ),
     );
-    await _persist();
   }
 
   /// Creates or replaces the recovery envelope. Returns the new code once.
@@ -322,33 +334,35 @@ class VaultService {
       params: _recordParams(record),
     );
     final envelope = await _crypto.encrypt(key: kek, plainText: key);
-    _record = record.copyWith(
-      recoverySalt: salt,
-      recoveryEnvelope: envelope,
-      clearRecovery: false,
+    await _mutate(
+      record: (r) => r.copyWith(
+        recoverySalt: salt,
+        recoveryEnvelope: envelope,
+        clearRecovery: false,
+      ),
     );
-    await _persist();
     return code;
   }
 
   Future<void> disableRecovery() async {
-    final record = _requireUnlocked();
-    _record = record.copyWith(clearRecovery: true);
-    await _persist();
+    _requireUnlocked();
+    await _mutate(record: (r) => r.copyWith(clearRecovery: true));
   }
 
   Future<void> setBackupKey(String repositoryId, String password) async {
-    final record = _requireUnlocked();
-    final data = (_data ?? const VaultData()).copyWith(
-      backupKeys: {..._data!.backupKeys, repositoryId: password},
+    _requireUnlocked();
+    await _mutate(
+      data: (d) =>
+          d.copyWith(backupKeys: {...d.backupKeys, repositoryId: password}),
     );
-    await _writeData(record, data);
   }
 
   Future<void> removeBackupKey(String repositoryId) async {
-    final record = _requireUnlocked();
-    final keys = {..._data!.backupKeys}..remove(repositoryId);
-    await _writeData(record, _data!.copyWith(backupKeys: keys));
+    _requireUnlocked();
+    await _mutate(
+      data: (d) =>
+          d.copyWith(backupKeys: {...d.backupKeys}..remove(repositoryId)),
+    );
   }
 
   String? backupKey(String repositoryId) => _data?.backupKeys[repositoryId];
@@ -361,14 +375,18 @@ class VaultService {
       Map.unmodifiable(_data?.backupKeys ?? const {});
 
   Future<void> setSetting(String key, Object? value) async {
-    final record = _requireUnlocked();
-    final settings = {..._data!.settings};
-    if (value == null) {
-      settings.remove(key);
-    } else {
-      settings[key] = value;
-    }
-    await _writeData(record, _data!.copyWith(settings: settings));
+    _requireUnlocked();
+    await _mutate(
+      data: (d) {
+        final settings = {...d.settings};
+        if (value == null) {
+          settings.remove(key);
+        } else {
+          settings[key] = value;
+        }
+        return d.copyWith(settings: settings);
+      },
+    );
   }
 
   Object? setting(String key) => _data?.settings[key];
@@ -398,7 +416,7 @@ class VaultService {
       generation: record.generation + 1,
       updatedAt: DateTime.now().toUtc(),
     );
-    await _store.write(next);
+    await _store.locked(() => _store.write(next));
     _record = next;
     _vaultKey = vaultKey;
     _data = data;
@@ -407,7 +425,7 @@ class VaultService {
 
   /// Installs a server-fetched vault but leaves it locked.
   Future<void> installRecord(VaultRecord record) async {
-    await _store.write(record);
+    await _store.locked(() => _store.write(record));
     _record = record;
     _data = null;
     _vaultKey = null;
@@ -415,31 +433,90 @@ class VaultService {
   }
 
   Future<void> deleteVault() async {
-    await _store.delete();
+    await _store.locked(() => _store.delete());
     _record = null;
     _data = null;
     _vaultKey = null;
     _status = VaultStatus.uninitialized;
   }
 
-  Future<void> _writeData(VaultRecord record, VaultData data) async {
-    final envelope = await _crypto.encryptData(
-      vaultKey: _vaultKey!,
-      data: data,
-    );
-    _record = record.copyWith(dataEnvelope: envelope);
-    _data = data;
-    await _persist();
+  /// Applies a change on top of the newest record on disk. The syncter CLI may
+  /// have written the vault since this process read it; its changes are kept.
+  Future<void> _mutate({
+    VaultRecord Function(VaultRecord record)? record,
+    VaultData Function(VaultData data)? data,
+  }) {
+    return _store.locked(() async {
+      await _rebase();
+      var next = _requireUnlocked();
+      var nextData = _data ?? const VaultData();
+      if (record != null) next = record(next);
+      if (data != null) {
+        nextData = data(nextData);
+        next = next.copyWith(
+          dataEnvelope: await _crypto.encryptData(
+            vaultKey: _vaultKey!,
+            data: nextData,
+          ),
+        );
+      }
+      next = next.copyWith(
+        generation: next.generation + 1,
+        updatedAt: DateTime.now().toUtc(),
+      );
+      await _store.write(next);
+      _record = next;
+      _data = nextData;
+    });
   }
 
-  Future<void> _persist() async {
-    final record = _record!;
-    final next = record.copyWith(
-      generation: record.generation + 1,
-      updatedAt: DateTime.now().toUtc(),
-    );
-    await _store.write(next);
-    _record = next;
+  /// Adopts the record on disk when another process wrote a newer one.
+  Future<void> _rebase() async {
+    final disk = await _store.read();
+    // A replacement vault can start at the same generation; its data
+    // envelope still has a different nonce.
+    if (disk == null ||
+        (disk.generation == _record?.generation &&
+            disk.dataEnvelope.nonce == _record?.dataEnvelope.nonce)) {
+      return;
+    }
+    if (!isUnlocked || _vaultKey == null) {
+      // The CLI may have created the vault this process had not seen.
+      _record = disk;
+      _status = VaultStatus.locked;
+      return;
+    }
+    final VaultData data;
+    try {
+      data = await _crypto.decryptData(
+        vaultKey: _vaultKey!,
+        envelope: disk.dataEnvelope,
+      );
+    } on Object {
+      // A different vault replaced this one; its key is not ours.
+      _record = disk;
+      lock();
+      throw const VaultException(
+        'The vault was replaced on disk. Unlock it again.',
+        code: 'vault_replaced',
+      );
+    }
+    _record = disk;
+    _data = data;
+  }
+
+  /// Re-reads the vault after another process (the syncter CLI) changed it.
+  /// Returns true when the in-memory vault changed. A replaced vault is locked.
+  Future<bool> reloadFromDisk() {
+    return _store.locked(() async {
+      final before = _record;
+      try {
+        await _rebase();
+      } on VaultException {
+        return true;
+      }
+      return !identical(_record, before);
+    });
   }
 
   VaultRecord _requireRecord() {

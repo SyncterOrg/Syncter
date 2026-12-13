@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'core/database/external_change_monitor.dart';
 import 'core/notifications/local_notification_service.dart';
 import 'core/platform/browser_url.dart';
 import 'core/platform/folder_access.dart';
@@ -818,6 +819,12 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
           .getSettings();
       _configurePeriodicSync(preferences);
       ref.read(folderSyncSchedulerProvider).start();
+      if (!kIsWeb &&
+          (defaultTargetPlatform == TargetPlatform.macOS ||
+              defaultTargetPlatform == TargetPlatform.linux ||
+              defaultTargetPlatform == TargetPlatform.windows)) {
+        ref.read(externalChangeMonitorProvider).start();
+      }
       if (!_showSetupForOAuthResume) {
         await _runSyncOnLaunchIfNeeded(preferences);
       }

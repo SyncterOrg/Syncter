@@ -188,6 +188,9 @@ class FFIBridge {
     await _invoke('configure', {'debugLogging': kDebugMode});
   }
 
+  /// No scheduler lock in the browser; scheduling is a desktop concern.
+  static Future<bool> holdSchedulerLock() async => true;
+
   static Future<Map<String, dynamic>> repositoryLayout() {
     return _invoke('repositoryLayout');
   }

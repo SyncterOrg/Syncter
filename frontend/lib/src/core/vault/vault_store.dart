@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
@@ -8,6 +9,10 @@ abstract interface class VaultStore {
   Future<VaultRecord?> read();
   Future<void> write(VaultRecord record);
   Future<void> delete();
+
+  /// Runs [body] while holding the cross-process vault lock, so a
+  /// read-modify-write is not interleaved with the syncter CLI's.
+  Future<T> locked<T>(Future<T> Function() body);
 }
 
 class MemoryVaultStore implements VaultStore {
@@ -21,12 +26,19 @@ class MemoryVaultStore implements VaultStore {
 
   @override
   Future<void> delete() async => _record = null;
+
+  @override
+  Future<T> locked<T>(Future<T> Function() body) => body();
 }
 
 class FileVaultStore implements VaultStore {
   FileVaultStore(this.file);
 
   final File file;
+
+  /// Serializes lockers inside this isolate; fcntl locks do not exclude
+  /// holders in the same process.
+  Future<void> _tail = Future<void>.value();
 
   File get _backup => File('${file.path}.bak');
   File get _temp => File('${file.path}.tmp');
@@ -79,6 +91,47 @@ class FileVaultStore implements VaultStore {
   Future<void> delete() async {
     for (final target in [file, _backup, _temp]) {
       if (await target.exists()) await target.delete();
+    }
+  }
+
+  @override
+  Future<T> locked<T>(Future<T> Function() body) {
+    final previous = _tail;
+    final done = Completer<void>();
+    _tail = done.future;
+    return _runLocked(previous, done, body);
+  }
+
+  Future<T> _runLocked<T>(
+    Future<void> previous,
+    Completer<void> done,
+    Future<T> Function() body,
+  ) async {
+    await previous;
+    RandomAccessFile? raf;
+    try {
+      final lockFile = File('${file.path}.lock');
+      await lockFile.parent.create(recursive: true);
+      raf = await lockFile.open(mode: FileMode.append);
+      await raf.lock(FileLock.blockingExclusive);
+      try {
+        return await body();
+      } finally {
+        try {
+          await raf.unlock();
+        } on Object {
+          // Closing the handle releases the lock anyway.
+        }
+      }
+    } finally {
+      if (raf != null) {
+        try {
+          await raf.close();
+        } on Object {
+          // A close failure must not hide [body]'s result.
+        }
+      }
+      done.complete();
     }
   }
 }

@@ -113,6 +113,20 @@ class FolderSyncRunner {
       );
     }
 
+    // The syncter CLI or daemon may be running this pair; its runs write a
+    // heartbeat every poll. A stale 'running' row is a crashed run.
+    final latest = await _pairs.latestRun(pairId);
+    if (latest != null &&
+        latest.status == SyncRunStatus.running &&
+        (latest.heartbeatAt ?? latest.startedAt).isAfter(
+          DateTime.now().subtract(const Duration(seconds: 30)),
+        )) {
+      throw const FolderSyncException(
+        'ALREADY_RUNNING',
+        'Another Syncter process is already syncing this pair.',
+      );
+    }
+
     final pair = await _pairs.get(pairId);
     if (pair == null) {
       throw const FolderSyncException('PAIR_NOT_FOUND', 'Sync pair not found.');

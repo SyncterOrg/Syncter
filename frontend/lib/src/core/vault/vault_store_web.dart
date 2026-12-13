@@ -28,4 +28,7 @@ class WebVaultStore implements VaultStore {
   Future<void> delete() async {
     web.window.localStorage.removeItem(_key);
   }
+
+  @override
+  Future<T> locked<T>(Future<T> Function() body) => body();
 }

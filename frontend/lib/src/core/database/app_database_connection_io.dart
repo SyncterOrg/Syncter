@@ -20,6 +20,11 @@ QueryExecutor openAppDatabaseConnection() {
       }
     }
 
-    return NativeDatabase.createInBackground(file);
+    // The syncter CLI writes the same file; without a busy timeout a concurrent
+    // write fails with SQLITE_BUSY instead of waiting.
+    return NativeDatabase.createInBackground(
+      file,
+      setup: (db) => db.execute('PRAGMA busy_timeout = 5000;'),
+    );
   });
 }

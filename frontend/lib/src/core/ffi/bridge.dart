@@ -1255,6 +1255,32 @@ class FFIBridge {
     }
   }
 
+  static bool _schedulerLockHeld = false;
+
+  /// Whether this process may run scheduled backups and folder syncs. False
+  /// while `syncter daemon` holds scheduler.lock; callers try again on their
+  /// next tick. Any other failure (e.g. an older library) allows scheduling,
+  /// so schedules never silently stop.
+  static Future<bool> holdSchedulerLock() async {
+    if (_schedulerLockHeld) return true;
+    if (!(Platform.isMacOS || Platform.isLinux || Platform.isWindows)) {
+      return _schedulerLockHeld = true;
+    }
+    try {
+      final supportDir = await getApplicationSupportDirectory();
+      final lock = _callSyncFFI(
+        'SyncterHoldSchedulerLock',
+        jsonEncode({'data_dir': supportDir.path}),
+      );
+      if (lock['success'] == true) return _schedulerLockHeld = true;
+      if (lock['code'] == 'LOCK_HELD') return false;
+      _ffiLog('SyncterHoldSchedulerLock failed: ${lock['error']}');
+    } catch (e, st) {
+      _ffiLogError('SyncterHoldSchedulerLock', e, st);
+    }
+    return _schedulerLockHeld = true;
+  }
+
   /// Reports the connected repository's on-disk layout:
   /// `{layout: standard|legacy, upgrade_available: bool}`. Lists the
   /// repository root, so it runs off the UI isolate.
