@@ -10,18 +10,8 @@ import (
 
 	"charm.land/huh/v2"
 	"github.com/SyncterOrg/Syncter/go/internal/appdirs"
-	"github.com/SyncterOrg/Syncter/go/internal/instance"
 	"github.com/SyncterOrg/Syncter/go/internal/vault"
 )
-
-// requireAppClosed refuses to run while the desktop app holds its lock, so
-// the app cannot overwrite a change made from the CLI.
-func requireAppClosed() error {
-	if instance.Held(appdirs.DataDir()) {
-		return errors.New("the Syncter app is running; quit it first so it does not overwrite this change")
-	}
-	return nil
-}
 
 // confirmFlag turns a missing --yes into an actionable error.
 func confirmFlag(yes bool, what string) error {

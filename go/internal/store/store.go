@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
+	"strings"
 	"time"
 
 	_ "github.com/mattn/go-sqlite3"
@@ -187,6 +189,39 @@ func (s *Store) DeleteRepository(id string) error {
 	return nil
 }
 
+// UpdateRepositoryRcloneConfig rewrites the rclone config of the repository
+// whose remote name and path match the given values (trimmed on both sides).
+// It reports whether a row was updated.
+func (s *Store) UpdateRepositoryRcloneConfig(remoteName, path, rcloneConfig string) (bool, error) {
+	if err := s.checkWritable(); err != nil {
+		return false, err
+	}
+	res, err := s.db.Exec(
+		`UPDATE repositories SET rclone_config = ?
+		 WHERE trim(remote_name) = trim(?) AND trim(path) = trim(?)`,
+		rcloneConfig, remoteName, path)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
+// RemoveRepositorySnapshotData deletes the cached snapshot summaries of a
+// repository. Missing rows are not an error.
+func (s *Store) RemoveRepositorySnapshotData(repositoryID string) error {
+	if err := s.checkWritable(); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(
+		`DELETE FROM repository_snapshot_store WHERE repository_id = ?`,
+		repositoryID)
+	return err
+}
+
 // --- connections ---
 
 const connectionColumns = `id, provider, display_name, rclone_config, COALESCE(token_expires_at, 0), created_at, updated_at`
@@ -246,6 +281,44 @@ func (s *Store) Connection(id string) (Connection, error) {
 	return c, nil
 }
 
+// ConnectionRcloneConfig returns the rclone config (OAuth tokens) of a
+// connection. It returns ErrNotFound (wrapped) when no row matches.
+func (s *Store) ConnectionRcloneConfig(id string) (string, error) {
+	var config string
+	err := s.db.QueryRow(
+		`SELECT rclone_config FROM connections WHERE id = ?`, id).Scan(&config)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("connection %q: %w", id, ErrNotFound)
+	}
+	if err != nil {
+		return "", err
+	}
+	return config, nil
+}
+
+// UpdateConnectionRcloneConfig replaces a connection's rclone config and
+// bumps updated_at. It returns ErrNotFound (wrapped) when no row was
+// updated.
+func (s *Store) UpdateConnectionRcloneConfig(id, rcloneConfig string) error {
+	if err := s.checkWritable(); err != nil {
+		return err
+	}
+	res, err := s.db.Exec(
+		`UPDATE connections SET rclone_config = ?, updated_at = ? WHERE id = ?`,
+		rcloneConfig, time.Now().UnixMilli(), id)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return fmt.Errorf("connection %q: %w", id, ErrNotFound)
+	}
+	return nil
+}
+
 // --- preferences ---
 
 // Preferences lists all key/value preferences.
@@ -303,36 +376,160 @@ func (s *Store) DeletePreference(key string) error {
 	return err
 }
 
+// activityLedgerKey is the app_preferences key holding the activity ledger
+// JSON array.
+const activityLedgerKey = "activity_ledger_v1"
+
+// ActivityEntry is one entry prepended to the activity ledger.
+type ActivityEntry struct {
+	RepositoryID string `json:"repositoryId"`
+	Kind         string `json:"kind"`
+	Status       string `json:"status"`
+	Title        string `json:"title"`
+	Detail       string `json:"detail"`
+}
+
+// RecordActivity prepends an entry to the activity ledger preference
+// (activity_ledger_v1), a JSON array shaped like the Dart
+// ActivityLedgerService. Unknown fields of existing entries are preserved and
+// the ledger is capped at the newest 200 entries.
+func (s *Store) RecordActivity(e ActivityEntry) error {
+	if err := s.checkWritable(); err != nil {
+		return err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	rollback := func(err error) error {
+		tx.Rollback()
+		return err
+	}
+
+	entries := []any{}
+	var raw string
+	err = tx.QueryRow(
+		`SELECT "value" FROM app_preferences WHERE "key" = ?`,
+		activityLedgerKey).Scan(&raw)
+	switch {
+	case err == nil:
+		var parsed []any
+		if jsonErr := json.Unmarshal([]byte(raw), &parsed); jsonErr == nil && parsed != nil {
+			entries = parsed
+		}
+	case errors.Is(err, sql.ErrNoRows):
+		// Missing ledger starts empty.
+	default:
+		return rollback(err)
+	}
+
+	now := time.Now()
+	entry := map[string]any{
+		"id":           strconv.FormatInt(now.UnixMicro(), 10),
+		"repositoryId": e.RepositoryID,
+		"kind":         e.Kind,
+		"status":       e.Status,
+		"title":        e.Title,
+		"detail":       e.Detail,
+		"occurredAt":   now.Format("2006-01-02T15:04:05.000000"),
+	}
+	entries = append([]any{entry}, entries...)
+	if len(entries) > 200 {
+		entries = entries[:200]
+	}
+	data, err := json.Marshal(entries)
+	if err != nil {
+		return rollback(err)
+	}
+	if _, err := tx.Exec(`
+		INSERT INTO app_preferences ("key", "value") VALUES (?, ?)
+		ON CONFLICT("key") DO UPDATE SET "value" = excluded."value"`,
+		activityLedgerKey, string(data)); err != nil {
+		return rollback(err)
+	}
+	return tx.Commit()
+}
+
+// SyncPolicies returns every sync policy preference (keys prefixed with
+// 'sync_policy::') keyed by repository id. Rows whose value is not valid JSON
+// are skipped.
+func (s *Store) SyncPolicies() (map[string]json.RawMessage, error) {
+	rows, err := s.db.Query(
+		`SELECT "key", "value" FROM app_preferences WHERE "key" LIKE 'sync_policy::%'`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]json.RawMessage{}
+	for rows.Next() {
+		var key, value string
+		if err := rows.Scan(&key, &value); err != nil {
+			return nil, err
+		}
+		if !json.Valid([]byte(value)) {
+			continue
+		}
+		out[strings.TrimPrefix(key, "sync_policy::")] = json.RawMessage(value)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // --- sync pairs ---
 
-const syncPairColumns = `id, repository_id, name, mode, enabled, schedule_type, interval_minutes, status, sources_json, destinations_json, COALESCE(last_run_id, ''), updated_at`
+const syncPairColumns = `id, repository_id, name, mode, enabled, schedule_type, interval_minutes, status, sources_json, destinations_json, COALESCE(last_run_id, ''), updated_at, include_source_folder, COALESCE(destination_prefix, ''), filters_json, debounce_seconds, COALESCE(conflict_policy, ''), COALESCE(conflict_suffix, ''), max_delete_count, max_delete_percent, trash_enabled, COALESCE(trash_path, ''), trash_retention_days, COALESCE(encryption_mode, ''), COALESCE(network_constraint, ''), needs_resync, created_at`
 
 // SyncPair is a scheduled sync configuration row.
 type SyncPair struct {
-	ID              string          `json:"id"`
-	RepositoryID    string          `json:"repositoryId"`
-	Name            string          `json:"name"`
-	Mode            string          `json:"mode"`
-	Enabled         bool            `json:"enabled"`
-	ScheduleType    string          `json:"scheduleType"`
-	IntervalMinutes int             `json:"intervalMinutes"`
-	Status          string          `json:"status"`
-	Sources         json.RawMessage `json:"sources"`
-	Destinations    json.RawMessage `json:"destinations"`
-	LastRunID       string          `json:"lastRunId,omitempty"`
-	UpdatedAt       int64           `json:"updatedAt"`
+	ID                  string          `json:"id"`
+	RepositoryID        string          `json:"repositoryId"`
+	Name                string          `json:"name"`
+	Mode                string          `json:"mode"`
+	Enabled             bool            `json:"enabled"`
+	ScheduleType        string          `json:"scheduleType"`
+	IntervalMinutes     int             `json:"intervalMinutes"`
+	Status              string          `json:"status"`
+	Sources             json.RawMessage `json:"sources"`
+	Destinations        json.RawMessage `json:"destinations"`
+	LastRunID           string          `json:"lastRunId,omitempty"`
+	UpdatedAt           int64           `json:"updatedAt"`
+	IncludeSourceFolder bool            `json:"includeSourceFolder"`
+	DestinationPrefix   string          `json:"destinationPrefix"`
+	Filters             json.RawMessage `json:"filters"`
+	DebounceSeconds     int             `json:"debounceSeconds"`
+	ConflictPolicy      string          `json:"conflictPolicy"`
+	ConflictSuffix      string          `json:"conflictSuffix"`
+	MaxDeleteCount      int             `json:"maxDeleteCount"`
+	MaxDeletePercent    float64         `json:"maxDeletePercent"`
+	TrashEnabled        bool            `json:"trashEnabled"`
+	TrashPath           string          `json:"trashPath"`
+	TrashRetentionDays  int             `json:"trashRetentionDays"`
+	EncryptionMode      string          `json:"encryptionMode"`
+	NetworkConstraint   string          `json:"networkConstraint"`
+	NeedsResync         bool            `json:"needsResync"`
+	CreatedAt           int64           `json:"createdAt"`
 }
 
 func scanSyncPair(row scanner) (SyncPair, error) {
 	var p SyncPair
-	var enabled int
-	var sources, destinations []byte
+	var enabled, includeSourceFolder, trashEnabled, needsResync int
+	var sources, destinations, filters []byte
 	err := row.Scan(&p.ID, &p.RepositoryID, &p.Name, &p.Mode, &enabled,
 		&p.ScheduleType, &p.IntervalMinutes, &p.Status, &sources, &destinations,
-		&p.LastRunID, &p.UpdatedAt)
+		&p.LastRunID, &p.UpdatedAt, &includeSourceFolder, &p.DestinationPrefix,
+		&filters, &p.DebounceSeconds, &p.ConflictPolicy, &p.ConflictSuffix,
+		&p.MaxDeleteCount, &p.MaxDeletePercent, &trashEnabled, &p.TrashPath,
+		&p.TrashRetentionDays, &p.EncryptionMode, &p.NetworkConstraint,
+		&needsResync, &p.CreatedAt)
 	p.Enabled = enabled != 0
+	p.IncludeSourceFolder = includeSourceFolder != 0
+	p.TrashEnabled = trashEnabled != 0
+	p.NeedsResync = needsResync != 0
 	p.Sources = json.RawMessage(sources)
 	p.Destinations = json.RawMessage(destinations)
+	p.Filters = json.RawMessage(filters)
 	return p, err
 }
 
@@ -401,9 +598,53 @@ func (s *Store) SetSyncPairEnabled(id string, enabled bool) error {
 	return nil
 }
 
+// UpdateSyncPairRunState records the outcome of a sync run on the pair: the
+// status, the last run id (an empty lastRunID keeps the previous value) and,
+// when needsResync is non-nil, the needs_resync flag. updated_at is left
+// untouched because the app's cloud metadata sync uses it. It returns
+// ErrNotFound (wrapped) when no row was updated.
+func (s *Store) UpdateSyncPairRunState(id, status, lastRunID string, needsResync *bool) error {
+	if err := s.checkWritable(); err != nil {
+		return err
+	}
+	var (
+		res sql.Result
+		err error
+	)
+	if needsResync == nil {
+		res, err = s.db.Exec(
+			`UPDATE sync_pairs
+			 SET status = ?, last_run_id = COALESCE(NULLIF(?, ''), last_run_id)
+			 WHERE id = ?`,
+			status, lastRunID, id)
+	} else {
+		var flag int
+		if *needsResync {
+			flag = 1
+		}
+		res, err = s.db.Exec(
+			`UPDATE sync_pairs
+			 SET status = ?, last_run_id = COALESCE(NULLIF(?, ''), last_run_id),
+			     needs_resync = ?
+			 WHERE id = ?`,
+			status, lastRunID, flag, id)
+	}
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return fmt.Errorf("sync pair %q: %w", id, ErrNotFound)
+	}
+	return nil
+}
+
 // --- sync runs ---
 
-const syncRunColumns = `id, pair_id, trigger_type, mode, dry_run, status, started_at, COALESCE(finished_at, 0), stats_json, COALESCE(error_message, '')`
+const syncRunColumns = `id, pair_id, trigger_type, mode, dry_run, status, started_at, COALESCE(finished_at, 0), stats_json, COALESCE(error_message, ''), COALESCE(heartbeat_at, 0)`
 
 // SyncRun is one execution of a sync pair.
 type SyncRun struct {
@@ -417,6 +658,7 @@ type SyncRun struct {
 	FinishedAt   int64           `json:"finishedAt,omitempty"`
 	Stats        json.RawMessage `json:"stats"`
 	ErrorMessage string          `json:"errorMessage,omitempty"`
+	HeartbeatAt  int64           `json:"heartbeatAt,omitempty"`
 }
 
 func scanSyncRun(row scanner) (SyncRun, error) {
@@ -424,7 +666,8 @@ func scanSyncRun(row scanner) (SyncRun, error) {
 	var dryRun int
 	var stats []byte
 	err := row.Scan(&r.ID, &r.PairID, &r.TriggerType, &r.Mode, &dryRun,
-		&r.Status, &r.StartedAt, &r.FinishedAt, &stats, &r.ErrorMessage)
+		&r.Status, &r.StartedAt, &r.FinishedAt, &stats, &r.ErrorMessage,
+		&r.HeartbeatAt)
 	r.DryRun = dryRun != 0
 	r.Stats = json.RawMessage(stats)
 	return r, err
@@ -451,6 +694,136 @@ func (s *Store) SyncRuns(pairID string, limit int) ([]SyncRun, error) {
 		return nil, err
 	}
 	return out, nil
+}
+
+// SaveSyncRun inserts a sync run or updates every column except id and
+// attempt when the id already exists. FinishedAt/HeartbeatAt of 0 and an empty
+// ErrorMessage are stored as NULL; empty stats become '{}'; an empty
+// TriggerType is stored as 'manual'.
+func (s *Store) SaveSyncRun(r SyncRun) error {
+	if err := s.checkWritable(); err != nil {
+		return err
+	}
+	trigger := r.TriggerType
+	if trigger == "" {
+		trigger = "manual"
+	}
+	stats := strings.TrimSpace(string(r.Stats))
+	if stats == "" {
+		stats = "{}"
+	}
+	var dryRun int
+	if r.DryRun {
+		dryRun = 1
+	}
+	var finishedAt any
+	if r.FinishedAt != 0 {
+		finishedAt = r.FinishedAt
+	}
+	var heartbeatAt any
+	if r.HeartbeatAt != 0 {
+		heartbeatAt = r.HeartbeatAt
+	}
+	var errorMessage any
+	if r.ErrorMessage != "" {
+		errorMessage = r.ErrorMessage
+	}
+	_, err := s.db.Exec(`
+		INSERT INTO sync_runs
+			(id, pair_id, trigger_type, mode, dry_run, status, started_at,
+			 finished_at, heartbeat_at, attempt, stats_json, error_message)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET
+			pair_id = excluded.pair_id,
+			trigger_type = excluded.trigger_type,
+			mode = excluded.mode,
+			dry_run = excluded.dry_run,
+			status = excluded.status,
+			started_at = excluded.started_at,
+			finished_at = excluded.finished_at,
+			heartbeat_at = excluded.heartbeat_at,
+			stats_json = excluded.stats_json,
+			error_message = excluded.error_message`,
+		r.ID, r.PairID, trigger, r.Mode, dryRun, r.Status, r.StartedAt,
+		finishedAt, heartbeatAt, stats, errorMessage)
+	return err
+}
+
+// LatestSyncRun returns the newest run of a sync pair by started_at. ok is
+// false when the pair has no runs.
+func (s *Store) LatestSyncRun(pairID string) (SyncRun, bool, error) {
+	r, err := scanSyncRun(s.db.QueryRow(
+		`SELECT `+syncRunColumns+` FROM sync_runs WHERE pair_id = ?
+		 ORDER BY started_at DESC LIMIT 1`, pairID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return SyncRun{}, false, nil
+	}
+	if err != nil {
+		return SyncRun{}, false, err
+	}
+	return r, true, nil
+}
+
+// ActiveSyncRun reports whether the newest run of a sync pair is still live:
+// its status is 'running' and max(heartbeat_at, started_at) is within
+// staleAfter of now.
+func (s *Store) ActiveSyncRun(pairID string, staleAfter time.Duration) (SyncRun, bool, error) {
+	r, ok, err := s.LatestSyncRun(pairID)
+	if err != nil || !ok {
+		return SyncRun{}, false, err
+	}
+	if r.Status != "running" {
+		return SyncRun{}, false, nil
+	}
+	last := r.HeartbeatAt
+	if r.StartedAt > last {
+		last = r.StartedAt
+	}
+	if last < time.Now().Add(-staleAfter).UnixMilli() {
+		return SyncRun{}, false, nil
+	}
+	return r, true, nil
+}
+
+// SyncConflict is an unresolved file conflict recorded during a sync run.
+type SyncConflict struct {
+	ID             string `json:"id"`
+	PairID         string `json:"pairId"`
+	RunID          string `json:"runId"`
+	Path           string `json:"path"`
+	LocalMetaJSON  string `json:"localMetaJson"`
+	RemoteMetaJSON string `json:"remoteMetaJson"`
+}
+
+// SaveSyncConflict inserts a conflict or resets an existing row to the
+// 'unresolved' state with no resolution timestamp. Empty metadata becomes
+// '{}'.
+func (s *Store) SaveSyncConflict(c SyncConflict) error {
+	if err := s.checkWritable(); err != nil {
+		return err
+	}
+	local, remote := c.LocalMetaJSON, c.RemoteMetaJSON
+	if strings.TrimSpace(local) == "" {
+		local = "{}"
+	}
+	if strings.TrimSpace(remote) == "" {
+		remote = "{}"
+	}
+	_, err := s.db.Exec(`
+		INSERT INTO sync_conflicts
+			(id, pair_id, run_id, path, local_meta_json, remote_meta_json,
+			 resolution, resolved_at)
+		VALUES (?, ?, ?, ?, ?, ?, 'unresolved', NULL)
+		ON CONFLICT(id) DO UPDATE SET
+			pair_id = excluded.pair_id,
+			run_id = excluded.run_id,
+			path = excluded.path,
+			local_meta_json = excluded.local_meta_json,
+			remote_meta_json = excluded.remote_meta_json,
+			resolution = 'unresolved',
+			resolved_at = NULL`,
+		c.ID, c.PairID, c.RunID, c.Path, local, remote)
+	return err
 }
 
 // --- shared lookup ---

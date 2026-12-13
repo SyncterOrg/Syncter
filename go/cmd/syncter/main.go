@@ -3,10 +3,12 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 
 	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/SyncterOrg/Syncter/go/internal/session"
 	"github.com/spf13/pflag"
 )
 
@@ -17,6 +19,9 @@ func main() {
 	// rclone packages the engine links register profiling flags on the global
 	// pflag set at init; cobra would otherwise show them as syncter flags.
 	pflag.CommandLine = pflag.NewFlagSet(os.Args[0], pflag.ContinueOnError)
+	session.Warnf = func(format string, args ...any) {
+		lipgloss.Fprintln(os.Stderr, dimStyle.Render("Warning: "+fmt.Sprintf(format, args...)))
+	}
 	if err := newRootCmd().Execute(); err != nil {
 		lipgloss.Fprintln(os.Stderr, errorStyle.Render("Error: "+err.Error()))
 		os.Exit(exitCodeOf(err))

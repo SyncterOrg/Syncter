@@ -10,6 +10,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/SyncterOrg/Syncter/go/internal/engine"
+	"github.com/SyncterOrg/Syncter/go/internal/session"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
 	"github.com/SyncterOrg/Syncter/go/internal/vault"
 	"github.com/google/uuid"
@@ -49,10 +50,6 @@ var repoAddCmd = &cobra.Command{
 		if repoAddType != "local" && repoAddRemote == "" {
 			return errors.New("--remote is required when --type is not local")
 		}
-		if err := requireAppClosed(); err != nil {
-			return err
-		}
-
 		path := repoAddPath
 		if repoAddType == "local" {
 			abs, err := filepath.Abs(path)
@@ -99,16 +96,21 @@ var repoAddCmd = &cobra.Command{
 			if err != nil {
 				return err
 			}
-			if _, err := parseEnvelope(engine.RcloneRegisterRemote(mustJSON(map[string]any{
-				"remoteName": remote,
-				"config":     cfg,
-			}))); err != nil {
+			refreshed := ""
+			if cfg, err = session.FreshConfig(cmd.Context(), st, cfg, false,
+				func(raw string) error { refreshed = raw; return nil }); err != nil {
+				return err
+			}
+			if err := session.RegisterRemote(remote, cfg); err != nil {
 				return err
 			}
 			var compact bytes.Buffer
-			if err := json.Compact(&compact, trimmed); err == nil {
+			switch {
+			case refreshed != "":
+				configJSON = refreshed
+			case json.Compact(&compact, trimmed) == nil:
 				configJSON = compact.String()
-			} else {
+			default:
 				configJSON = string(trimmed)
 			}
 		}
@@ -169,9 +171,6 @@ var repoRemoveCmd = &cobra.Command{
 	Short: "Remove a repository from Syncter, keeping its data",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if err := requireAppClosed(); err != nil {
-			return err
-		}
 		if err := confirmFlag(repoRemoveYes, "remove deletes the repository from Syncter"); err != nil {
 			return err
 		}

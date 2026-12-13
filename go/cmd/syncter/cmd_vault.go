@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 
 	"charm.land/lipgloss/v2"
 	"github.com/SyncterOrg/Syncter/go/internal/appdirs"
@@ -53,6 +54,42 @@ var vaultStatusCmd = &cobra.Command{
 	},
 }
 
+var vaultInitRecovery bool
+
+var vaultInitCmd = &cobra.Command{
+	Use:   "init",
+	Short: "Create the vault on a machine where the app was never set up",
+	Long: "Create the vault on a machine where the app was never set up.\n" +
+		"The password comes from SYNCTER_VAULT_PASSWORD, --vault-password-file, or a prompt.",
+	Args: cobra.NoArgs,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		pw, err := vaultPassword(vaultPasswordFile, os.Getenv, false, nil)
+		if err != nil {
+			if pw, err = readNewSecret("Vault password", "SYNCTER_VAULT_PASSWORD"); err != nil {
+				return err
+			}
+		}
+		_, code, err := vault.Create(appdirs.VaultPath(), pw, vaultInitRecovery, vault.DefaultKDF)
+		if err != nil {
+			return err
+		}
+		if jsonFlag {
+			out := map[string]any{"created": true, "path": appdirs.VaultPath()}
+			if code != "" {
+				out["recoveryCode"] = code
+			}
+			return printJSON(out)
+		}
+		lipgloss.Println(okStyle.Render("vault created at " + appdirs.VaultPath()))
+		if code != "" {
+			lipgloss.Println(dimStyle.Render(
+				"Store this recovery code somewhere safe; it is shown once."))
+			fmt.Println(code)
+		}
+		return nil
+	},
+}
+
 var vaultCheckCmd = &cobra.Command{
 	Use:   "check",
 	Short: "Unlock the vault and count the stored keys",
@@ -77,9 +114,6 @@ var vaultPasswdCmd = &cobra.Command{
 	Short: "Change the vault password",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if err := requireAppClosed(); err != nil {
-			return err
-		}
 		v, err := unlockVault()
 		if err != nil {
 			return err
@@ -109,9 +143,6 @@ var vaultRecoveryEnableCmd = &cobra.Command{
 	Short: "Create a recovery code for the vault",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if err := requireAppClosed(); err != nil {
-			return err
-		}
 		v, err := unlockVault()
 		if err != nil {
 			return err
@@ -135,9 +166,6 @@ var vaultRecoveryDisableCmd = &cobra.Command{
 	Short: "Remove the recovery code",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if err := requireAppClosed(); err != nil {
-			return err
-		}
 		if err := confirmFlag(vaultRecoveryYes,
 			"disable recovery removes the recovery code"); err != nil {
 			return err
@@ -160,7 +188,8 @@ var vaultRecoveryDisableCmd = &cobra.Command{
 var vaultRecoveryYes bool
 
 func init() {
-	vaultCmd.AddCommand(vaultStatusCmd, vaultCheckCmd, vaultPasswdCmd, vaultRecoveryCmd)
+	vaultCmd.AddCommand(vaultInitCmd, vaultStatusCmd, vaultCheckCmd, vaultPasswdCmd, vaultRecoveryCmd)
 	vaultRecoveryCmd.AddCommand(vaultRecoveryEnableCmd, vaultRecoveryDisableCmd)
+	vaultInitCmd.Flags().BoolVar(&vaultInitRecovery, "recovery", false, "also create a recovery code")
 	vaultRecoveryDisableCmd.Flags().BoolVar(&vaultRecoveryYes, "yes", false, "confirm removing the recovery code")
 }

@@ -1,142 +1,42 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"charm.land/huh/v2"
 	"github.com/SyncterOrg/Syncter/go/internal/appdirs"
 	"github.com/SyncterOrg/Syncter/go/internal/engine"
+	"github.com/SyncterOrg/Syncter/go/internal/session"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
-	"github.com/SyncterOrg/Syncter/go/internal/vault"
 )
 
-// engineError is a failed engine envelope. Error() appends the machine code
-// so a terminal message stays actionable without hiding the cause.
-type engineError struct {
-	Code     string
-	Message  string
-	ExitCode int
-}
-
-func (e *engineError) Error() string {
-	if e.Code != "" {
-		return e.Message + " (" + e.Code + ")"
-	}
-	return e.Message
-}
-
-// envelope is the JSON every engine function returns.
-type envelope struct {
-	Success  bool            `json:"success"`
-	ExitCode int             `json:"exit_code"`
-	Data     json.RawMessage `json:"data"`
-	Error    string          `json:"error"`
-	Code     string          `json:"code"`
-}
-
-// parseEnvelope decodes an engine response. On success it returns the data
-// payload; on failure it returns an *engineError carrying the code, message
-// and exit code. Invalid JSON maps to code BAD_RESPONSE.
-func parseEnvelope(raw string) (json.RawMessage, error) {
-	var env envelope
-	if err := json.Unmarshal([]byte(raw), &env); err != nil {
-		return nil, &engineError{
-			Code:    "BAD_RESPONSE",
-			Message: "invalid engine response: " + err.Error(),
-		}
-	}
-	if !env.Success {
-		msg := env.Error
-		if msg == "" {
-			msg = "operation failed"
-		}
-		return nil, &engineError{Code: env.Code, Message: msg, ExitCode: env.ExitCode}
-	}
-	return env.Data, nil
-}
-
-// mustJSON marshals v, panicking on error: inputs are our own structs.
-func mustJSON(v any) string {
-	b, err := json.Marshal(v)
-	if err != nil {
-		panic(err)
-	}
-	return string(b)
-}
+// The engine plumbing lives in internal/session, shared with the daemon.
+type engineError = session.EngineError
 
 var (
-	configureOnce sync.Once
-	configureErr  error
+	parseEnvelope   = session.ParseEnvelope
+	mustJSON        = session.MustJSON
+	configureEngine = session.Configure
+	effectiveRemote = session.EffectiveRemote
+	remoteConfigMap = session.ConfigMap
+	remoteOrLocal   = session.RemoteOrLocal
 )
 
-// configureEngine applies the process-wide engine settings exactly once.
-func configureEngine() error {
-	configureOnce.Do(func() {
-		req := map[string]any{
-			"cache_dir":     filepath.Join(appdirs.CacheDir(), "restic"),
-			"temp_dir":      filepath.Join(os.TempDir(), "syncter-restic"),
-			"debug_logging": false,
-		}
-		_, configureErr = parseEnvelope(engine.SyncterConfigure(mustJSON(req)))
-	})
-	return configureErr
-}
-
-// openStore opens the desktop app's database, hinting at --data-dir when the
-// file is missing.
+// openStore opens the desktop app's database, creating it when the app was
+// never run here (a headless install).
 func openStore() (*store.Store, error) {
-	st, err := store.Open(appdirs.DatabasePath())
+	st, err := store.OpenOrCreate(appdirs.DatabasePath(), session.ServerURL(nil))
 	if err != nil {
-		return nil, fmt.Errorf(
-			"%w (is the Syncter app installed and set up? use --data-dir to point elsewhere)", err)
+		return nil, fmt.Errorf("%w (use --data-dir to point at another Syncter data folder)", err)
 	}
 	return st, nil
-}
-
-// effectiveRemote mirrors the Dart app: an explicit remote name wins, local
-// repositories have none, otherwise the repository type names the remote.
-func effectiveRemote(r store.Repository) string {
-	if r.RemoteName != "" {
-		return r.RemoteName
-	}
-	if r.Type == "local" || r.Type == "" {
-		return ""
-	}
-	return r.Type
-}
-
-// remoteConfigMap decodes a stored rclone config JSON object into strings.
-// Null values are dropped; non-string values are re-encoded (true => "true",
-// 3 => "3"). Anything that is not a JSON object is an error.
-func remoteConfigMap(raw string) (map[string]string, error) {
-	var obj map[string]any
-	if err := json.Unmarshal([]byte(raw), &obj); err != nil {
-		return nil, fmt.Errorf("rclone config is not a JSON object: %w", err)
-	}
-	out := make(map[string]string, len(obj))
-	for key, value := range obj {
-		if value == nil {
-			continue
-		}
-		if s, ok := value.(string); ok {
-			out[key] = s
-			continue
-		}
-		b, err := json.Marshal(value)
-		if err != nil {
-			return nil, fmt.Errorf("rclone config key %q: %w", key, err)
-		}
-		out[key] = string(b)
-	}
-	return out, nil
 }
 
 // vaultPassword resolves the vault password: environment variable first,
@@ -208,7 +108,7 @@ func openRepo(flagRepo string) (*repoSession, error) {
 		}
 		switch len(list) {
 		case 0:
-			return nil, errors.New("no repositories yet; add one in the Syncter app")
+			return nil, errors.New("no repositories yet; add one with `syncter repo add` or in the Syncter app")
 		case 1:
 			repo = list[0]
 		default:
@@ -231,53 +131,15 @@ func openRepo(flagRepo string) (*repoSession, error) {
 		}
 	}
 
-	v, err := vault.Open(appdirs.VaultPath())
+	v, err := unlockVault()
 	if err != nil {
 		return nil, err
 	}
-	pw, err := vaultPassword(vaultPasswordFile, os.Getenv,
-		stdinIsTTY() && stderrIsTTY(), promptVaultPassword)
+	r, err := session.Connect(context.Background(), st, v, repo)
 	if err != nil {
 		return nil, err
 	}
-	if err := v.Unlock(pw); err != nil {
-		return nil, err
-	}
-	key, ok := v.BackupKey(repo.ID)
-	if !ok || key == "" {
-		return nil, fmt.Errorf("no key for repository %q in the vault", repo.ID)
-	}
-
-	if err := configureEngine(); err != nil {
-		return nil, err
-	}
-	remote := effectiveRemote(repo)
-	if remote != "" && remote != "local" && repo.RcloneConfig != "" {
-		cfg, err := remoteConfigMap(repo.RcloneConfig)
-		if err != nil {
-			return nil, err
-		}
-		if len(cfg) > 0 {
-			if _, err := parseEnvelope(engine.RcloneRegisterRemote(mustJSON(map[string]any{
-				"remoteName": remote,
-				"config":     cfg,
-			}))); err != nil {
-				return nil, err
-			}
-		}
-	}
-	if _, err := parseEnvelope(engine.RcloneConnect(remote, repo.Path)); err != nil {
-		return nil, err
-	}
-	return &repoSession{Repo: repo, Remote: remoteOrLocal(remote), Password: key}, nil
-}
-
-// remoteOrLocal maps an empty remote to the engine's local name.
-func remoteOrLocal(remote string) string {
-	if remote == "" {
-		return "local"
-	}
-	return remote
+	return &repoSession{Repo: r.Repo, Remote: r.Remote, Password: r.Password}, nil
 }
 
 // target is the repository identity every JSON engine request carries.

@@ -423,6 +423,11 @@ func Open(path string) (*Vault, error) {
 // overwrite an existing file. The returned string is the recovery code, or ""
 // when withRecovery is false.
 func Create(path, password string, withRecovery bool, params KDFParams) (*Vault, string, error) {
+	unlock, err := lockVault(path)
+	if err != nil {
+		return nil, "", err
+	}
+	defer unlock()
 	if _, err := os.Stat(path); err == nil {
 		return nil, "", &Error{
 			Code:    "vault_exists",
@@ -577,22 +582,18 @@ func (v *Vault) BackupKeys() map[string]string {
 
 // SetBackupKey stores a restic password for a repository.
 func (v *Vault) SetBackupKey(repositoryID, password string) error {
-	if err := v.requireUnlocked(); err != nil {
-		return err
-	}
-	next := cloneData(v.data)
-	next.BackupKeys[repositoryID] = password
-	return v.writeData(next)
+	return v.update(func(rec *Record, data *Data) (bool, error) {
+		data.BackupKeys[repositoryID] = password
+		return true, nil
+	})
 }
 
 // RemoveBackupKey deletes the stored restic password for a repository.
 func (v *Vault) RemoveBackupKey(repositoryID string) error {
-	if err := v.requireUnlocked(); err != nil {
-		return err
-	}
-	next := cloneData(v.data)
-	delete(next.BackupKeys, repositoryID)
-	return v.writeData(next)
+	return v.update(func(rec *Record, data *Data) (bool, error) {
+		delete(data.BackupKeys, repositoryID)
+		return true, nil
+	})
 }
 
 // Setting returns a stored setting. The second result is false when the key
@@ -607,16 +608,14 @@ func (v *Vault) Setting(key string) (any, bool) {
 
 // SetSetting stores a setting. A nil value removes the key.
 func (v *Vault) SetSetting(key string, value any) error {
-	if err := v.requireUnlocked(); err != nil {
-		return err
-	}
-	next := cloneData(v.data)
-	if value == nil {
-		delete(next.Settings, key)
-	} else {
-		next.Settings[key] = value
-	}
-	return v.writeData(next)
+	return v.update(func(rec *Record, data *Data) (bool, error) {
+		if value == nil {
+			delete(data.Settings, key)
+		} else {
+			data.Settings[key] = value
+		}
+		return true, nil
+	})
 }
 
 // ChangePassword re-wraps the vault key under a new password.
@@ -633,11 +632,13 @@ func (v *Vault) ChangePassword(newPassword string) error {
 	if err != nil {
 		return err
 	}
-	next := *v.Record
-	next.Salt = base64.StdEncoding.EncodeToString(salt)
-	next.PasswordEnvelope = envelope
-	next.PasskeyOnly = false
-	return v.persist(&next, nil)
+	saltB64 := base64.StdEncoding.EncodeToString(salt)
+	return v.update(func(rec *Record, data *Data) (bool, error) {
+		rec.Salt = saltB64
+		rec.PasswordEnvelope = envelope
+		rec.PasskeyOnly = false
+		return false, nil
+	})
 }
 
 // EnableRecovery creates or replaces the recovery envelope. It returns the
@@ -657,10 +658,12 @@ func (v *Vault) EnableRecovery() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	next := *v.Record
-	next.RecoverySalt = base64.StdEncoding.EncodeToString(salt)
-	next.RecoveryEnvelope = &envelope
-	if err := v.persist(&next, nil); err != nil {
+	saltB64 := base64.StdEncoding.EncodeToString(salt)
+	if err := v.update(func(rec *Record, data *Data) (bool, error) {
+		rec.RecoverySalt = saltB64
+		rec.RecoveryEnvelope = &envelope
+		return false, nil
+	}); err != nil {
 		return "", err
 	}
 	return code, nil
@@ -668,13 +671,11 @@ func (v *Vault) EnableRecovery() (string, error) {
 
 // DisableRecovery removes the recovery envelope.
 func (v *Vault) DisableRecovery() error {
-	if err := v.requireUnlocked(); err != nil {
-		return err
-	}
-	next := *v.Record
-	next.RecoverySalt = ""
-	next.RecoveryEnvelope = nil
-	return v.persist(&next, nil)
+	return v.update(func(rec *Record, data *Data) (bool, error) {
+		rec.RecoverySalt = ""
+		rec.RecoveryEnvelope = nil
+		return false, nil
+	})
 }
 
 func (v *Vault) requireUnlocked() error {
@@ -687,41 +688,104 @@ func (v *Vault) requireUnlocked() error {
 	return nil
 }
 
-// writeData re-encrypts the data envelope with a fresh random nonce, then
-// persists like the Dart _persist: generation+1, updatedAt, Save.
-func (v *Vault) writeData(data *Data) error {
-	raw, err := marshalJSON(data)
+// Refresh re-reads the vault so keys another process (the desktop app) wrote
+// since this one unlocked it become visible. A long-running daemon calls it
+// before each round of work.
+func (v *Vault) Refresh() error {
+	if err := v.requireUnlocked(); err != nil {
+		return err
+	}
+	disk, err := Load(v.Path)
 	if err != nil {
 		return err
 	}
-	envelope, err := encrypt(v.key, raw)
+	return v.rebase(disk)
+}
+
+// rebase adopts disk when it differs from the in-memory record. A
+// replacement vault can start at the same generation; its data envelope
+// still has a different nonce.
+func (v *Vault) rebase(disk *Record) error {
+	if disk.Generation == v.Record.Generation && disk.DataEnvelope.Nonce == v.Record.DataEnvelope.Nonce {
+		return nil
+	}
+	data, err := decryptData(v.key, &disk.DataEnvelope)
 	if err != nil {
+		return &Error{
+			Code:    "vault_conflict",
+			Message: "The vault was replaced on disk; unlock it again.",
+		}
+	}
+	v.Record = disk
+	v.data = data
+	return nil
+}
+
+// lockVault takes the cross-process exclusive lock on the vault at path and
+// returns the release function. The lock file is opened once per operation
+// because closing any descriptor of a file drops this process's fcntl locks
+// on it.
+func lockVault(path string) (unlock func(), err error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return nil, fmt.Errorf("vault: create directory: %w", err)
+	}
+	f, err := os.OpenFile(path+".lock", os.O_RDWR|os.O_CREATE, 0600)
+	if err != nil {
+		return nil, fmt.Errorf("vault: open lock file: %w", err)
+	}
+	if err := lockFile(f); err != nil {
+		f.Close()
+		return nil, fmt.Errorf("vault: lock vault file: %w", err)
+	}
+	return func() {
+		_ = unlockFile(f)
+		_ = f.Close()
+	}, nil
+}
+
+// update applies mutate on top of the newest vault on disk under the vault
+// file lock. Another process (the desktop app) may have written the vault
+// since this one loaded it; its changes are kept.
+func (v *Vault) update(mutate func(rec *Record, data *Data) (dataChanged bool, err error)) error {
+	if err := v.requireUnlocked(); err != nil {
+		return err
+	}
+	unlock, err := lockVault(v.Path)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	disk, err := Load(v.Path)
+	if err != nil {
+		return err
+	}
+	if err := v.rebase(disk); err != nil {
 		return err
 	}
 	next := *v.Record
-	next.DataEnvelope = envelope
-	return v.persist(&next, data)
-}
-
-// persist saves next after a conflict guard: when the record on disk has a
-// different generation than the in-memory record, nothing is written.
-func (v *Vault) persist(next *Record, nextData *Data) error {
-	disk, err := Load(v.Path)
-	if err != nil || disk.Generation != v.Record.Generation {
-		return &Error{
-			Code:    "vault_conflict",
-			Message: "The vault changed on disk; reopen it and retry.",
+	data := cloneData(v.data)
+	changed, err := mutate(&next, data)
+	if err != nil {
+		return err
+	}
+	if changed {
+		raw, err := marshalJSON(data)
+		if err != nil {
+			return err
 		}
+		envelope, err := encrypt(v.key, raw)
+		if err != nil {
+			return err
+		}
+		next.DataEnvelope = envelope
 	}
 	next.Generation = v.Record.Generation + 1
 	next.UpdatedAt = time.Now().UTC().Format(updatedAtLayout)
-	if err := Save(v.Path, next); err != nil {
+	if err := Save(v.Path, &next); err != nil {
 		return err
 	}
-	v.Record = next
-	if nextData != nil {
-		v.data = nextData
-	}
+	v.Record = &next
+	v.data = data
 	return nil
 }
 

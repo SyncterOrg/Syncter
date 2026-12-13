@@ -89,8 +89,24 @@ syncter call --list
 The vault password is prompted on a terminal; for scripts use
 `SYNCTER_VAULT_PASSWORD` or `--vault-password-file`.
 
-Commands that change settings (`repo add`/`remove`, `prefs set`, `pair`
-enable/disable, `vault passwd`/`recovery`) refuse to run while the app is open.
+Settings and vault changes work while the app is open: both sides lock the
+vault file, and the app reloads within a few seconds when the CLI writes.
+
+Folder sync pairs run from the CLI with `syncter pair run <pair>`.
+
+Run scheduled backups and folder syncs without the app:
+
+```bash
+syncter daemon          # keeps running; Ctrl-C stops after the current backup
+syncter daemon --once   # run due work once and exit (cron, systemd timers)
+```
+
+Only one process runs schedules: the daemon or the app, whichever holds
+`scheduler.lock` in the data directory. The other skips scheduled work.
+
+On a machine where the app was never set up, `syncter vault init` creates the
+vault and the CLI creates the database on first use. Cloud sign-ins that are
+about to expire are refreshed through the Syncter server and saved back.
 
 ## Canonical paths
 

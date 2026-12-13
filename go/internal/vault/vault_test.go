@@ -128,41 +128,142 @@ func TestRoundTrip(t *testing.T) {
 	}
 }
 
-func TestConflictGuard(t *testing.T) {
+func TestRebaseAcrossHandles(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "vault.json")
-	v1, _, err := Create(path, testPassword, false, TestKDF)
+	if _, _, err := Create(path, testPassword, false, TestKDF); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	a, err := Open(path)
+	if err != nil {
+		t.Fatalf("open handle A: %v", err)
+	}
+	if err := a.Unlock(testPassword); err != nil {
+		t.Fatalf("unlock A: %v", err)
+	}
+	b, err := Open(path)
+	if err != nil {
+		t.Fatalf("open handle B: %v", err)
+	}
+	if err := b.Unlock(testPassword); err != nil {
+		t.Fatalf("unlock B: %v", err)
+	}
+
+	if err := a.SetBackupKey("r1", "k1"); err != nil {
+		t.Fatalf("A.SetBackupKey: %v", err)
+	}
+	if err := b.SetBackupKey("r2", "k2"); err != nil {
+		t.Fatalf("B.SetBackupKey: %v", err)
+	}
+	if b.Record.Generation != 3 {
+		t.Fatalf("B generation after rebase = %d; want 3", b.Record.Generation)
+	}
+
+	c, err := Open(path)
+	if err != nil {
+		t.Fatalf("open handle C: %v", err)
+	}
+	if err := c.Unlock(testPassword); err != nil {
+		t.Fatalf("unlock C: %v", err)
+	}
+	if c.Record.Generation != 3 {
+		t.Fatalf("generation on disk = %d; want 3", c.Record.Generation)
+	}
+	if got, ok := c.BackupKey("r1"); !ok || got != "k1" {
+		t.Fatalf("BackupKey(r1) = %q, %v; want k1", got, ok)
+	}
+	if got, ok := c.BackupKey("r2"); !ok || got != "k2" {
+		t.Fatalf("BackupKey(r2) = %q, %v; want k2", got, ok)
+	}
+}
+
+func TestChangePasswordAfterConcurrentWrite(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "vault.json")
+	if _, _, err := Create(path, testPassword, false, TestKDF); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	a, err := Open(path)
+	if err != nil {
+		t.Fatalf("open handle A: %v", err)
+	}
+	if err := a.Unlock(testPassword); err != nil {
+		t.Fatalf("unlock A: %v", err)
+	}
+	b, err := Open(path)
+	if err != nil {
+		t.Fatalf("open handle B: %v", err)
+	}
+	if err := b.Unlock(testPassword); err != nil {
+		t.Fatalf("unlock B: %v", err)
+	}
+
+	if err := a.SetBackupKey("repo-a", "key-a"); err != nil {
+		t.Fatalf("A.SetBackupKey: %v", err)
+	}
+	newPassword := "a brand new vault password"
+	if err := b.ChangePassword(newPassword); err != nil {
+		t.Fatalf("B.ChangePassword: %v", err)
+	}
+	if b.Record.Generation != 3 {
+		t.Fatalf("B generation after ChangePassword = %d; want 3", b.Record.Generation)
+	}
+
+	c, err := Open(path)
+	if err != nil {
+		t.Fatalf("open handle C: %v", err)
+	}
+	if err := c.Unlock(newPassword); err != nil {
+		t.Fatalf("unlock C with new password: %v", err)
+	}
+	if got, ok := c.BackupKey("repo-a"); !ok || got != "key-a" {
+		t.Fatalf("BackupKey(repo-a) = %q, %v; want key-a", got, ok)
+	}
+	if err := c.Unlock(testPassword); err == nil {
+		t.Fatal("unlock C with old password should fail")
+	}
+}
+
+func TestReplacedVaultConflict(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "vault.json")
+	// The replacement starts at generation 1 like the original: the data
+	// envelope nonce, not the generation, tells them apart.
+	if _, _, err := Create(path, testPassword, false, TestKDF); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	b, err := Open(path)
+	if err != nil {
+		t.Fatalf("open handle B: %v", err)
+	}
+	if err := b.Unlock(testPassword); err != nil {
+		t.Fatalf("unlock B: %v", err)
+	}
+
+	if err := os.Remove(path); err != nil {
+		t.Fatalf("remove vault: %v", err)
+	}
+	_ = os.Remove(path + ".bak")
+	otherPassword := "another vault password"
+	if _, _, err := Create(path, otherPassword, false, TestKDF); err != nil {
+		t.Fatalf("create replacement: %v", err)
+	}
+
+	err = b.SetBackupKey("repo-2", "secret-2")
+	var ve *Error
+	if !errors.As(err, &ve) || ve.Code != "vault_conflict" {
+		t.Fatalf("mutation on replaced vault error = %v; want vault_conflict", err)
+	}
+}
+
+func TestLockFileCreated(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "vault.json")
+	v, _, err := Create(path, testPassword, false, TestKDF)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	v2, err := Open(path)
-	if err != nil {
-		t.Fatalf("open second vault: %v", err)
+	if err := v.SetBackupKey("repo-1", "secret-1"); err != nil {
+		t.Fatalf("SetBackupKey: %v", err)
 	}
-	if err := v2.Unlock(testPassword); err != nil {
-		t.Fatalf("unlock second vault: %v", err)
-	}
-
-	if err := v1.SetBackupKey("repo-a", "secret-a"); err != nil {
-		t.Fatalf("first mutation: %v", err)
-	}
-	err = v2.SetBackupKey("repo-b", "secret-b")
-	var ve *Error
-	if !errors.As(err, &ve) || ve.Code != "vault_conflict" {
-		t.Fatalf("second mutation error = %v; want vault_conflict", err)
-	}
-
-	v3, err := Open(path)
-	if err != nil {
-		t.Fatalf("reopen: %v", err)
-	}
-	if err := v3.Unlock(testPassword); err != nil {
-		t.Fatalf("unlock: %v", err)
-	}
-	if got, ok := v3.BackupKey("repo-a"); !ok || got != "secret-a" {
-		t.Fatalf("BackupKey(repo-a) = %q, %v; want secret-a", got, ok)
-	}
-	if _, ok := v3.BackupKey("repo-b"); ok {
-		t.Fatal("conflicting mutation must not be written to disk")
+	if _, err := os.Stat(path + ".lock"); err != nil {
+		t.Fatalf("lock file after write: %v", err)
 	}
 }
 
@@ -258,5 +359,32 @@ func TestWritesGoVector(t *testing.T) {
 	}
 	if err := os.WriteFile("testdata/go_vault.json", out, 0o644); err != nil {
 		t.Fatalf("write vector: %v", err)
+	}
+}
+
+func TestRefreshSeesOtherHandlesWrites(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "vault.json")
+	a, _, err := Create(path, testPassword, false, TestKDF)
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	b, err := Open(path)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	if err := b.Unlock(testPassword); err != nil {
+		t.Fatalf("unlock: %v", err)
+	}
+	if err := a.SetBackupKey("repo-1", "secret-1"); err != nil {
+		t.Fatalf("SetBackupKey: %v", err)
+	}
+	if _, ok := b.BackupKey("repo-1"); ok {
+		t.Fatal("B sees the key before Refresh")
+	}
+	if err := b.Refresh(); err != nil {
+		t.Fatalf("Refresh: %v", err)
+	}
+	if got, ok := b.BackupKey("repo-1"); !ok || got != "secret-1" {
+		t.Fatalf("after Refresh BackupKey = %q, %v", got, ok)
 	}
 }

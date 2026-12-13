@@ -14,9 +14,9 @@ import (
 
 var appLockMu sync.Mutex
 
-// appLockRelease is kept, never called: if the closure became unreachable,
-// the lock file's finalizer would close it and drop the lock.
-var appLockRelease func()
+// heldLocks keeps each release closure, never called: if a closure became
+// unreachable, the lock file's finalizer would close it and drop the lock.
+var heldLocks = map[string]func(){}
 
 func appLockResponse(err error, code string) *C.char {
 	body := map[string]any{"success": err == nil, "exit_code": 0}
@@ -38,10 +38,23 @@ func appLockResponse(err error, code string) *C.char {
 //
 //export SyncterHoldAppLock
 func SyncterHoldAppLock(inputJSON *C.char) *C.char {
+	return holdLock(C.GoString(inputJSON), instance.LockFile)
+}
+
+// SyncterHoldSchedulerLock takes the scheduler lock for the rest of the
+// process. LOCK_HELD means `syncter daemon` runs scheduled work; the app
+// then skips its own schedules and may call again later.
+//
+//export SyncterHoldSchedulerLock
+func SyncterHoldSchedulerLock(inputJSON *C.char) *C.char {
+	return holdLock(C.GoString(inputJSON), instance.SchedulerLockFile)
+}
+
+func holdLock(inputJSON, name string) *C.char {
 	var req struct {
 		DataDir string `json:"data_dir"`
 	}
-	if err := json.Unmarshal([]byte(C.GoString(inputJSON)), &req); err != nil {
+	if err := json.Unmarshal([]byte(inputJSON), &req); err != nil {
 		return appLockResponse(err, "INVALID_INPUT")
 	}
 	if req.DataDir == "" {
@@ -50,16 +63,16 @@ func SyncterHoldAppLock(inputJSON *C.char) *C.char {
 
 	appLockMu.Lock()
 	defer appLockMu.Unlock()
-	if appLockRelease != nil {
+	if heldLocks[name] != nil {
 		return appLockResponse(nil, "")
 	}
-	release, err := instance.Acquire(req.DataDir)
+	release, err := instance.AcquireFile(req.DataDir, name)
 	if err != nil {
 		if errors.Is(err, instance.ErrHeld) {
 			return appLockResponse(err, "LOCK_HELD")
 		}
 		return appLockResponse(err, "LOCK_ERROR")
 	}
-	appLockRelease = release
+	heldLocks[name] = release
 	return appLockResponse(nil, "")
 }

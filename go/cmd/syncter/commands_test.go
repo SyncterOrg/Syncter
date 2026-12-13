@@ -176,17 +176,15 @@ func TestPrefsCommands(t *testing.T) {
 		t.Fatal("prefs get after unset succeeded, want an error")
 	}
 
-	// The app lock blocks writes.
+	// A running app no longer blocks writes: it reloads what the CLI wrote.
 	dir := os.Getenv("SYNCTER_DATA_DIR")
 	release, err := instance.Acquire(dir)
 	if err != nil {
 		t.Fatalf("Acquire: %v", err)
 	}
 	t.Cleanup(release)
-	if _, err := runCLI(t, "prefs", "set", "theme", "light"); err == nil {
-		t.Fatal("prefs set with the app lock held succeeded, want an error")
-	} else if !strings.Contains(err.Error(), "app is running") {
-		t.Errorf("error = %q, want it to mention the app is running", err)
+	if out, err := runCLI(t, "prefs", "set", "theme", "light"); err != nil {
+		t.Fatalf("prefs set with the app lock held: %v (out %q)", err, out)
 	}
 }
 

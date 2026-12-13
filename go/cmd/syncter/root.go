@@ -52,6 +52,7 @@ func newRootCmd() *cobra.Command {
 		prefsCmd,
 		pairCmd,
 		vaultCmd,
+		daemonCmd,
 		installCmd,
 	)
 	return root

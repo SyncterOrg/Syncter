@@ -75,9 +75,6 @@ var prefsSetCmd = &cobra.Command{
 	Short: "Set a preference",
 	Args:  cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if err := requireAppClosed(); err != nil {
-			return err
-		}
 		st, err := openStore()
 		if err != nil {
 			return err
@@ -99,9 +96,6 @@ var prefsUnsetCmd = &cobra.Command{
 	Short: "Remove a preference",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if err := requireAppClosed(); err != nil {
-			return err
-		}
 		st, err := openStore()
 		if err != nil {
 			return err

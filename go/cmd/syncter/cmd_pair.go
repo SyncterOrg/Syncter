@@ -2,9 +2,14 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
 	"time"
 
 	"charm.land/lipgloss/v2"
+	"github.com/SyncterOrg/Syncter/go/internal/foldersync"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
 	"github.com/spf13/cobra"
 )
@@ -13,10 +18,7 @@ var pairLimit int
 
 var pairCmd = &cobra.Command{
 	Use:   "pair",
-	Short: "Inspect scheduled sync pairs",
-	Long: `Inspect the configured sync pairs.
-
-Running a pair from the CLI is not available yet; the app runs pairs.`,
+	Short: "Inspect and run folder sync pairs",
 }
 
 var pairListCmd = &cobra.Command{
@@ -144,9 +146,6 @@ func setPairEnabled(enabled bool) func(*cobra.Command, []string) error {
 		verb = "enabled"
 	}
 	return func(cmd *cobra.Command, args []string) error {
-		if err := requireAppClosed(); err != nil {
-			return err
-		}
 		st, err := openStore()
 		if err != nil {
 			return err
@@ -167,6 +166,79 @@ func setPairEnabled(enabled bool) func(*cobra.Command, []string) error {
 	}
 }
 
+var (
+	pairRunDryRun     bool
+	pairRunResync     bool
+	pairRunResyncMode string
+)
+
+var pairRunCmd = &cobra.Command{
+	Use:   "run <pair>",
+	Short: "Run a sync pair now and wait for it to finish",
+	Args:  cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		st, err := openStore()
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		p, err := st.SyncPair(args[0])
+		if err != nil {
+			return err
+		}
+		if err := configureEngine(); err != nil {
+			return err
+		}
+		runner := &foldersync.Runner{Store: st}
+		// Only encrypted destinations need the vault (for the crypt key).
+		if strings.ToLower(strings.TrimSpace(p.EncryptionMode)) != "none" {
+			v, err := unlockVault()
+			if err != nil {
+				return err
+			}
+			runner.Vault = v
+		}
+		prog := newProgressLine()
+		runner.OnProgress = func(_ store.SyncRun, data map[string]any) {
+			done, _ := data["bytesDone"].(float64)
+			total, _ := data["totalBytes"].(float64)
+			phase, _ := data["phase"].(string)
+			fraction := 0.0
+			if total > 0 {
+				fraction = done / total
+			}
+			prog.Update(fraction, phase)
+		}
+		run, err := runner.Run(ctx, p.ID, foldersync.Options{
+			DryRun:     pairRunDryRun,
+			Resync:     pairRunResync,
+			ResyncMode: pairRunResyncMode,
+		})
+		prog.Done()
+		if err != nil {
+			return err
+		}
+		if jsonFlag {
+			if err := printJSON(run); err != nil {
+				return err
+			}
+		} else if run.Status == "success" {
+			lipgloss.Println(okStyle.Render("synced " + p.Name))
+		} else {
+			lipgloss.Println(errorStyle.Render(p.Name + ": " + run.Status))
+			if run.ErrorMessage != "" {
+				lipgloss.Println(run.ErrorMessage)
+			}
+		}
+		if run.Status != "success" {
+			return &engineError{Code: "SYNC_" + strings.ToUpper(run.Status), Message: "sync " + run.Status, ExitCode: 1}
+		}
+		return nil
+	},
+}
+
 // pairSchedule is the schedule column: the type, plus " every Nm" for an
 // interval schedule.
 func pairSchedule(p store.SyncPair) string {
@@ -177,6 +249,9 @@ func pairSchedule(p store.SyncPair) string {
 }
 
 func init() {
-	pairCmd.AddCommand(pairListCmd, pairShowCmd, pairRunsCmd, pairEnableCmd, pairDisableCmd)
+	pairCmd.AddCommand(pairListCmd, pairShowCmd, pairRunCmd, pairRunsCmd, pairEnableCmd, pairDisableCmd)
+	pairRunCmd.Flags().BoolVar(&pairRunDryRun, "dry-run", false, "show what would change without changing anything")
+	pairRunCmd.Flags().BoolVar(&pairRunResync, "resync", false, "two-way only: rebuild the sync state (needed for the first run)")
+	pairRunCmd.Flags().StringVar(&pairRunResyncMode, "resync-mode", "newer", "two-way resync: which side wins when both differ")
 	pairRunsCmd.Flags().IntVar(&pairLimit, "limit", 10, "maximum number of runs to show")
 }

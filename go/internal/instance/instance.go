@@ -1,4 +1,6 @@
-// Package instance reports whether the Syncter desktop app is running, using an exclusive lock on <dir>/app.lock.
+// Package instance holds process-lifetime exclusive locks in the data
+// directory: app.lock says the desktop app is running, scheduler.lock says
+// which process (the app or `syncter daemon`) runs scheduled work.
 package instance
 
 import (
@@ -12,6 +14,10 @@ import (
 // LockFile is the name of the lock file inside the directory passed to Acquire.
 const LockFile = "app.lock"
 
+// SchedulerLockFile is held by whichever process runs scheduled backups and
+// folder syncs, so the app and the daemon never both run them.
+const SchedulerLockFile = "scheduler.lock"
+
 // ErrHeld means another process already holds the app lock.
 var ErrHeld = errors.New("app lock is held by another process")
 
@@ -19,10 +25,15 @@ var ErrHeld = errors.New("app lock is held by another process")
 // function gives the lock back; it is safe to call more than once. On ErrHeld
 // or any other error, no lock is held and release is nil.
 func Acquire(dir string) (release func(), err error) {
+	return AcquireFile(dir, LockFile)
+}
+
+// AcquireFile is Acquire for the lock file <dir>/<name>.
+func AcquireFile(dir, name string) (release func(), err error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(filepath.Join(dir, LockFile), os.O_RDWR|os.O_CREATE, 0o600)
+	f, err := os.OpenFile(filepath.Join(dir, name), os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
 		return nil, err
 	}
@@ -46,10 +57,15 @@ func Acquire(dir string) (release func(), err error) {
 // A missing lock file means the app is not running and nothing is created. Any
 // unexpected error is reported as held, so callers fail safe.
 func Held(dir string) bool {
-	if _, err := os.Stat(filepath.Join(dir, LockFile)); err != nil {
+	return HeldFile(dir, LockFile)
+}
+
+// HeldFile is Held for the lock file <dir>/<name>.
+func HeldFile(dir, name string) bool {
+	if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
 		return !errors.Is(err, fs.ErrNotExist)
 	}
-	release, err := Acquire(dir)
+	release, err := AcquireFile(dir, name)
 	if err == nil {
 		release()
 		return false

@@ -47,7 +47,9 @@ func TestDispatchZeroArgMethod(t *testing.T) {
 	if err != nil {
 		t.Fatalf("dispatch: %v", err)
 	}
-	var env envelope
+	var env struct {
+		Success bool `json:"success"`
+	}
 	if err := json.Unmarshal([]byte(raw), &env); err != nil {
 		t.Fatalf("envelope: %v", err)
 	}
