@@ -710,6 +710,9 @@ class FFIBridge {
   static final DynamicLibrary _lib = loadLibrary();
 
   // Lookup functions
+  static final RcloneGetBackupProgress _rcloneCancelBackup = _lib
+      .lookup<NativeFunction<RcloneGetBackupProgressFunc>>('RcloneCancelBackup')
+      .asFunction<RcloneGetBackupProgress>();
   static final RcloneGetBackupProgress _rcloneGetBackupProgress = _lib
       .lookup<NativeFunction<RcloneGetBackupProgressFunc>>(
         'RcloneGetBackupProgress',
@@ -1108,6 +1111,17 @@ class FFIBridge {
     _ffiLogCall('RcloneBackup', request);
     final configJson = jsonEncode(request);
     return compute(_runAdvancedBackupInBackground, configJson);
+  }
+
+  /// Stops the running backup. A direct call like [getBackupProgress]: the
+  /// Go side only takes a short mutex.
+  static Future<Map<String, dynamic>> cancelBackup() async {
+    try {
+      return _decodeJsonResponse(_rcloneCancelBackup());
+    } catch (e, st) {
+      _ffiLogError('RcloneCancelBackup', e, st);
+      rethrow;
+    }
   }
 
   static Future<Map<String, dynamic>> getBackupProgress() async {

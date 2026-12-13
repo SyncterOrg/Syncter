@@ -83,6 +83,9 @@ class BackupQueuePanel extends ConsumerWidget {
                     job: job,
                     compact: compact,
                     onRetry: onRetryJob == null ? null : () => onRetryJob!(job),
+                    onCancel: () => ref
+                        .read(backupQueueControllerProvider.notifier)
+                        .cancel(job.id),
                   ),
                 )
                 .toList(),
@@ -97,11 +100,13 @@ class _BackupQueueJobRow extends StatelessWidget {
   final BackupQueueJob job;
   final bool compact;
   final VoidCallback? onRetry;
+  final VoidCallback onCancel;
 
   const _BackupQueueJobRow({
     required this.job,
     required this.compact,
     this.onRetry,
+    required this.onCancel,
   });
 
   @override
@@ -202,9 +207,31 @@ class _BackupQueueJobRow extends StatelessWidget {
               const SizedBox(height: 2),
               Text(transferParts.join(' · '), style: context.quietHint),
             ],
+          ] else if (job.status == BackupQueueJobStatus.waitingToRetry) ...[
+            const SizedBox(height: 8),
+            Text(job.statusMessage, style: context.quietBodySm),
           ] else if (job.isTerminal) ...[
             const SizedBox(height: 6),
             Text(job.statusMessage, style: context.quietHint),
+            if (job.status == BackupQueueJobStatus.cancelled &&
+                onRetry != null) ...[
+              const SizedBox(height: 4),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: QuietLink(label: 'Resume backup', onTap: onRetry),
+              ),
+            ],
+          ],
+          // Finalizing only saves the new version; stopping it then would
+          // waste a finished upload.
+          if (job.isPending ||
+              (job.isActive &&
+                  job.status != BackupQueueJobStatus.finalizing)) ...[
+            const SizedBox(height: 4),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: QuietLink(label: 'Cancel', onTap: onCancel),
+            ),
           ],
         ],
       ),

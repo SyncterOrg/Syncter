@@ -236,6 +236,9 @@ abstract class _RepositoryTransport {
 
   Future<BackupProgress> getBackupProgress();
 
+  /// Whether a running backup was told to stop.
+  Future<bool> cancelBackup();
+
   Future<Map<String, dynamic>> restore(
     String snapshotID,
     String dest,
@@ -597,6 +600,10 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
     _require(result, 'getBackupProgress');
     return BackupProgress.fromMap(_resultDataMap(result));
   }
+
+  @override
+  Future<bool> cancelBackup() async =>
+      (await FFIBridge.cancelBackup())['success'] == true;
 
   @override
   Future<Map<String, dynamic>> restore(
@@ -1258,6 +1265,11 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
     _require(result, 'getBackupProgress');
     return BackupProgress.fromMap(_resultDataMap(result));
   }
+
+  // shortcut: the embedded server has no cancel; a backup there runs to the
+  // end. Add one if embedded backups grow large.
+  @override
+  Future<bool> cancelBackup() async => false;
 
   @override
   Future<Map<String, dynamic>> restore(

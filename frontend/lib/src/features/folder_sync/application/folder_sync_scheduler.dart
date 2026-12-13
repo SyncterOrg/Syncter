@@ -102,6 +102,21 @@ class FolderSyncScheduler {
       if (!await _lease()) return;
       final pairs = await _pairs.enabledPairs();
       for (final pair in pairs) {
+        if (_runner.isRunning(pair.id)) continue;
+        var last = await _pairs.latestRun(pair.id);
+        if (last != null &&
+            last.status == SyncRunStatus.running &&
+            (last.heartbeatAt ?? last.startedAt).isBefore(
+              DateTime.now().subtract(const Duration(seconds: 30)),
+            )) {
+          // No heartbeat for 30 s: the app, CLI or daemon running it crashed
+          // or quit.
+          last = last.copyWith(
+            status: SyncRunStatus.interrupted,
+            finishedAt: DateTime.now(),
+          );
+          await _pairs.saveRun(last);
+        }
         if (pair.scheduleType == 'manual') continue;
         // Two-way needs an explicit first-run/resync trust choice; never
         // auto-resync in the background.
@@ -109,9 +124,9 @@ class FolderSyncScheduler {
             (pair.lastRunId == null || pair.needsResync)) {
           continue;
         }
-        if (_runner.isRunning(pair.id)) continue;
-        if (pair.scheduleType == 'interval') {
-          final last = await _pairs.latestRun(pair.id);
+        // An interrupted run resumes now; rclone skips what it already copied.
+        if (pair.scheduleType == 'interval' &&
+            last?.status != SyncRunStatus.interrupted) {
           if (last != null) {
             final dueAt = last.startedAt.add(
               Duration(minutes: pair.intervalMinutes.clamp(1, 10080)),

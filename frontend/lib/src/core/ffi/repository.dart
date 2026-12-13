@@ -118,6 +118,28 @@ class BackupRequest {
         browserUploadSessionId ?? this.browserUploadSessionId,
   );
 
+  /// Inverse of [toMap]; missing keys take the constructor defaults.
+  factory BackupRequest.fromMap(Map<String, dynamic> map) {
+    List<String> list(String key) =>
+        (map[key] as List? ?? const []).map((v) => '$v').toList();
+    return BackupRequest(
+      sources: list('sources'),
+      password: (map['password'] as String?) ?? '',
+      tags: list('tags'),
+      includePatterns: list('include_patterns'),
+      excludePatterns: list('exclude_patterns'),
+      excludePaths: list('exclude_paths'),
+      excludeIfPresent: list('exclude_if_present'),
+      skipIfUnchanged: map['skip_if_unchanged'] == true,
+      dryRun: map['dry_run'] == true,
+      oneFileSystem: map['one_file_system'] == true,
+      caseInsensitiveMatch: map['case_insensitive_match'] == true,
+      useFsSnapshot: map['use_fs_snapshot'] == true,
+      excludeLargerThan: (map['exclude_larger_than'] as String?) ?? '',
+      compression: (map['compression'] as String?) ?? 'auto',
+    );
+  }
+
   Map<String, dynamic> toMap() => {
     'sources': _normalizeStringList(sources),
     'password': password.trim(),
@@ -303,7 +325,19 @@ class FfiException implements Exception {
   final String? code;
   final int? exitCode;
 
-  const FfiException(this.message, {this.code, this.exitCode});
+  /// The engine judged the failure temporary (network drop, busy or
+  /// unplugged repository): worth retrying on its own with backoff.
+  final bool retryable;
+
+  const FfiException(
+    this.message, {
+    this.code,
+    this.exitCode,
+    this.retryable = false,
+  });
+
+  /// Stopped by [FFIRepository.cancelBackup], not a failure.
+  bool get isCancelled => code == 'CANCELLED';
 
   bool get isWrongPassword =>
       code == 'WRONG_PASSWORD' ||
@@ -335,6 +369,17 @@ class FfiException implements Exception {
     if (exitCode != null) labels.add('exit $exitCode');
     return labels.isEmpty ? message : '[${labels.join(', ')}] $message';
   }
+}
+
+/// Whether [error] is a temporary failure worth retrying on its own: the
+/// engine's judgement for engine errors, a network error otherwise.
+bool isRetryableError(Object error) {
+  if (error is FfiException) return error.retryable;
+  if (error is TimeoutException) return true;
+  final text = '$error';
+  return text.contains('SocketException') ||
+      text.contains('HandshakeException') ||
+      text.contains('ClientException');
 }
 
 int? _parseExitCode(dynamic raw) {
@@ -386,7 +431,12 @@ void _require(Map<String, dynamic> result, String context) {
         : exitCode != null
         ? '$context failed with restic exit code $exitCode'
         : '$context failed (unknown error)';
-    throw FfiException(message, code: code, exitCode: exitCode);
+    throw FfiException(
+      message,
+      code: code,
+      exitCode: exitCode,
+      retryable: result['retryable'] == true,
+    );
   }
 }
 
@@ -706,6 +756,12 @@ class FFIRepository {
 
   Future<BackupProgress> getBackupProgress() async {
     return _requireConnectedTransport('getBackupProgress').getBackupProgress();
+  }
+
+  /// Stops the running backup; [backup] then throws an [FfiException] with
+  /// [FfiException.isCancelled]. Returns false when no backup was running.
+  Future<bool> cancelBackup() async {
+    return await _transport?.cancelBackup() ?? false;
   }
 
   Future<Map<String, dynamic>> restore(

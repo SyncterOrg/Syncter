@@ -10,10 +10,12 @@ import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/notifications/local_notification_service.dart';
 import '../../dashboard/application/repository_browser_controller.dart';
 import '../../dashboard/data/activity_ledger_service.dart';
+import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/data/repository_metadata_cache_service.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../../dashboard/domain/snapshot_summary.dart';
 import '../../settings/data/sync_preferences_service.dart';
+import '../data/pending_backup_store.dart';
 import '../../sync/data/mirrored_repository_sync_service.dart';
 import '../domain/backup_plan.dart';
 
@@ -22,8 +24,10 @@ enum BackupQueueJobStatus {
   connecting,
   archiving,
   finalizing,
+  waitingToRetry,
   succeeded,
   failed,
+  cancelled,
 }
 
 extension BackupQueueJobStatusX on BackupQueueJobStatus {
@@ -37,10 +41,14 @@ extension BackupQueueJobStatusX on BackupQueueJobStatus {
         return 'Running';
       case BackupQueueJobStatus.finalizing:
         return 'Finalizing';
+      case BackupQueueJobStatus.waitingToRetry:
+        return 'Waiting to retry';
       case BackupQueueJobStatus.succeeded:
         return 'Completed';
       case BackupQueueJobStatus.failed:
         return 'Failed';
+      case BackupQueueJobStatus.cancelled:
+        return 'Cancelled';
     }
   }
 }
@@ -57,6 +65,19 @@ class BackupQueueJob {
   final String? errorMessage;
   final DateTime? finishedAt;
 
+  /// Retry temporary failures on its own. Scheduled backups leave retries
+  /// to the sync job queue, which owns their schedule.
+  final bool autoRetry;
+
+  /// Failed attempts so far.
+  final int attempt;
+
+  /// When a [BackupQueueJobStatus.waitingToRetry] job runs again.
+  final DateTime? retryAt;
+
+  /// The last failure, for callers of [BackupQueueController.runAndWait].
+  final Object? error;
+
   const BackupQueueJob({
     required this.id,
     required this.repository,
@@ -68,6 +89,10 @@ class BackupQueueJob {
     this.resultData,
     this.errorMessage,
     this.finishedAt,
+    this.autoRetry = true,
+    this.attempt = 0,
+    this.retryAt,
+    this.error,
   });
 
   BackupQueueJob copyWith({
@@ -77,6 +102,10 @@ class BackupQueueJob {
     Map<String, dynamic>? resultData,
     String? errorMessage,
     DateTime? finishedAt,
+    int? attempt,
+    DateTime? retryAt,
+    Object? error,
+    bool clearError = false,
   }) => BackupQueueJob(
     id: id,
     repository: repository,
@@ -86,8 +115,12 @@ class BackupQueueJob {
     createdAt: createdAt,
     snapshotId: snapshotId ?? this.snapshotId,
     resultData: resultData ?? this.resultData,
-    errorMessage: errorMessage ?? this.errorMessage,
+    errorMessage: clearError ? null : errorMessage ?? this.errorMessage,
     finishedAt: finishedAt ?? this.finishedAt,
+    autoRetry: autoRetry,
+    attempt: attempt ?? this.attempt,
+    retryAt: retryAt ?? this.retryAt,
+    error: error ?? this.error,
   );
 
   bool get isActive =>
@@ -97,9 +130,14 @@ class BackupQueueJob {
 
   bool get isTerminal =>
       status == BackupQueueJobStatus.succeeded ||
-      status == BackupQueueJobStatus.failed;
+      status == BackupQueueJobStatus.failed ||
+      status == BackupQueueJobStatus.cancelled;
 
   bool get isQueued => status == BackupQueueJobStatus.queued;
+
+  /// Not started yet, or waiting out a retry: cancelling needs no engine.
+  bool get isPending =>
+      isQueued || status == BackupQueueJobStatus.waitingToRetry;
 
   double get activeProgressValue {
     final value = progress.percentDone.clamp(0, 1).toDouble();
@@ -127,6 +165,10 @@ class BackupQueueJob {
   }
 
   String get statusMessage {
+    if (status == BackupQueueJobStatus.cancelled) {
+      return 'Stopped before it finished. Resume to continue; '
+          'most data already uploaded is reused.';
+    }
     if (errorMessage?.trim().isNotEmpty == true) {
       return errorMessage!.trim();
     }
@@ -171,22 +213,140 @@ final backupQueueControllerProvider =
       BackupQueueController.new,
     );
 
+/// Automatic retries of a temporary failure before a manual backup fails.
+const backupAutoRetries = 5;
+
+/// Wait before automatic retry [attempt] (1-based): 30 s, 1, 2, 4, 8 min.
+Duration backupRetryDelay(int attempt) =>
+    Duration(seconds: 30 * (1 << (attempt - 1).clamp(0, 4)));
+
+/// Thrown by [BackupQueueController.runAndWait] when the backup was cancelled.
+class BackupCancelledException implements Exception {
+  const BackupCancelledException();
+
+  @override
+  String toString() => 'Backup cancelled';
+}
+
 class BackupQueueController extends Notifier<BackupQueueState> {
   Timer? _progressTimer;
+  Timer? _retryTimer;
   bool _processing = false;
   DateTime? _lastNotificationUpdateAt;
+  FFIRepository? _activeRepo;
+  final _cancelRequested = <String>{};
+  final _waiters = <String, Completer<BackupQueueJob>>{};
 
   @override
   BackupQueueState build() {
     ref.onDispose(() {
       _progressTimer?.cancel();
+      _retryTimer?.cancel();
     });
     return const BackupQueueState();
   }
 
+  /// Queues a backup the user started. It retries temporary failures on its
+  /// own and, if the app quits first, resumes on the next launch.
   Future<String> enqueue(
     BackupRequest request, {
     required RepositoryConfig repository,
+  }) async {
+    final id = await _enqueue(request, repository, autoRetry: true);
+    if (!kIsWeb &&
+        !request.dryRun &&
+        request.browserUploadSessionId.trim().isEmpty) {
+      await _pending(
+        (store) => store.put(
+          PendingBackup(id: id, repositoryId: repository.id, request: request),
+        ),
+      );
+    }
+    return id;
+  }
+
+  /// Queues a backup and completes when it ends: with the finished job, or
+  /// by throwing its error ([BackupCancelledException] once cancelled).
+  /// Completing [cancelWhen] cancels it.
+  Future<BackupQueueJob> runAndWait(
+    BackupRequest request, {
+    required RepositoryConfig repository,
+    Future<void>? cancelWhen,
+  }) async {
+    final done = Completer<BackupQueueJob>();
+    final id = await _enqueue(
+      request,
+      repository,
+      autoRetry: false,
+      waiter: done,
+    );
+    unawaited(cancelWhen?.then((_) => cancel(id)));
+    final job = await done.future;
+    if (job.status == BackupQueueJobStatus.cancelled) {
+      throw const BackupCancelledException();
+    }
+    if (job.status == BackupQueueJobStatus.failed) {
+      throw job.error ?? StateError(job.statusMessage);
+    }
+    return job;
+  }
+
+  /// Stops a job: a pending one at once, a running one through the engine.
+  /// The partial upload is kept, so running it again resumes cheaply.
+  void cancel(String jobId) {
+    final job = _jobById(jobId);
+    if (job == null || job.isTerminal) return;
+    if (job.isPending) {
+      _updateJob(
+        jobId,
+        status: BackupQueueJobStatus.cancelled,
+        finishedAt: DateTime.now(),
+      );
+      unawaited(_settle(jobId));
+      return;
+    }
+    _cancelRequested.add(jobId);
+    unawaited(_activeRepo?.cancelBackup());
+  }
+
+  /// Re-queues manual backups that had not finished when the app last ran.
+  /// One that never got through three launches is dropped: it may be what
+  /// stopped the app.
+  Future<void> resumeInterrupted() async {
+    if (kIsWeb) return;
+    final store = ref.read(pendingBackupStoreProvider);
+    final pending = await store.load();
+    if (pending.isEmpty) return;
+    final repositories = {
+      for (final repo
+          in await ref.read(repositoryConfigServiceProvider).getRepositories())
+        repo.id: repo,
+    };
+    for (final entry in pending) {
+      await store.remove(entry.id);
+      final repository = repositories[entry.repositoryId];
+      if (repository == null || entry.launches >= 2) continue;
+      final id = await _enqueue(
+        entry.request.copyWith(password: repository.password),
+        repository,
+        autoRetry: true,
+      );
+      await store.put(
+        PendingBackup(
+          id: id,
+          repositoryId: repository.id,
+          request: entry.request,
+          launches: entry.launches + 1,
+        ),
+      );
+    }
+  }
+
+  Future<String> _enqueue(
+    BackupRequest request,
+    RepositoryConfig repository, {
+    required bool autoRetry,
+    Completer<BackupQueueJob>? waiter,
   }) async {
     if (request.sources
         .map((path) => path.trim())
@@ -211,9 +371,11 @@ class BackupQueueController extends Notifier<BackupQueueState> {
       request: request,
       status: BackupQueueJobStatus.queued,
       createdAt: DateTime.now(),
+      autoRetry: autoRetry,
     );
 
     state = state.copyWith(jobs: [...state.jobs, job]);
+    if (waiter != null) _waiters[job.id] = waiter;
 
     final notifications = ref.read(localNotificationServiceProvider);
     await notifications.showQueued(
@@ -248,9 +410,13 @@ class BackupQueueController extends Notifier<BackupQueueState> {
 
   Future<void> _processQueue() async {
     while (true) {
+      if (!ref.mounted) return;
+      final now = DateTime.now();
       BackupQueueJob? nextJob;
       for (final job in state.jobs) {
-        if (job.status == BackupQueueJobStatus.queued) {
+        if (job.isQueued ||
+            (job.status == BackupQueueJobStatus.waitingToRetry &&
+                !job.retryAt!.isAfter(now))) {
           nextJob = job;
           break;
         }
@@ -261,6 +427,39 @@ class BackupQueueController extends Notifier<BackupQueueState> {
     }
 
     _processing = false;
+    if (ref.mounted) _scheduleRetryWakeup();
+  }
+
+  /// One timer for the earliest waiting retry; no polling.
+  void _scheduleRetryWakeup() {
+    _retryTimer?.cancel();
+    final waiting = state.jobs
+        .where((job) => job.status == BackupQueueJobStatus.waitingToRetry)
+        .map((job) => job.retryAt!)
+        .toList();
+    if (waiting.isEmpty) return;
+    final next = waiting.reduce((a, b) => a.isBefore(b) ? a : b);
+    _retryTimer = Timer(next.difference(DateTime.now()), _ensureProcessing);
+  }
+
+  /// A job reached a final state: wake its waiter, forget it for resume.
+  Future<void> _settle(String jobId) async {
+    _cancelRequested.remove(jobId);
+    final job = _jobById(jobId);
+    final waiter = _waiters.remove(jobId);
+    if (job != null && waiter != null && !waiter.isCompleted) {
+      waiter.complete(job);
+    }
+    await _pending((store) => store.remove(jobId));
+  }
+
+  Future<void> _pending(Future<void> Function(PendingBackupStore) op) async {
+    try {
+      await op(ref.read(pendingBackupStoreProvider));
+    } on Object catch (error) {
+      // Resume after a restart is best effort; the backup itself goes on.
+      debugPrint('[BackupQueue] pending backup record skipped: $error');
+    }
   }
 
   Future<void> _runJob(String jobId) async {
@@ -272,6 +471,7 @@ class BackupQueueController extends Notifier<BackupQueueState> {
     final repositoryId = _jobById(jobId)?.repository.id ?? '';
 
     _setActiveJob(jobId);
+    _updateJob(jobId, clearError: true);
     await _setManualProgressPhase(
       jobId,
       status: BackupQueueJobStatus.connecting,
@@ -286,7 +486,11 @@ class BackupQueueController extends Notifier<BackupQueueState> {
       );
       final repo = session.ffiRepository;
       connectedRepository = repo;
+      _activeRepo = repo;
       final repoConfig = session.repository;
+      if (_cancelRequested.contains(jobId)) {
+        throw const FfiException('backup cancelled', code: 'CANCELLED');
+      }
 
       await _setManualProgressPhase(
         jobId,
@@ -525,65 +729,92 @@ class BackupQueueController extends Notifier<BackupQueueState> {
           .catchError((Object error) {
             debugPrint('[BackupQueue] activity ledger skipped: $error');
           });
-    } on FfiException catch (error) {
-      debugPrint('[BackupQueue] backup failed: $error');
-      final failedJob = _updateJob(
-        jobId,
-        status: BackupQueueJobStatus.failed,
-        errorMessage: uiErrorMessage(error),
-        finishedAt: DateTime.now(),
-      );
-      await notificationService.showResult(
-        notificationId: _notificationIdFor(jobId),
-        title: 'Backup failed',
-        body: failedJob.statusMessage,
-        success: false,
-      );
-      await ref
-          .read(activityLedgerServiceProvider)
-          .record(
-            repositoryId: repositoryId,
-            kind: 'backup',
-            status: 'error',
-            title: 'Backup failed',
-            detail: failedJob.statusMessage,
-          )
-          .catchError((Object error) {
-            debugPrint('[BackupQueue] activity ledger skipped: $error');
-          });
     } catch (error) {
-      debugPrint('[BackupQueue] backup failed: $error');
-      final failedJob = _updateJob(
-        jobId,
-        status: BackupQueueJobStatus.failed,
-        errorMessage: uiErrorMessage(error),
-        finishedAt: DateTime.now(),
-      );
-      await notificationService.showResult(
-        notificationId: _notificationIdFor(jobId),
-        title: 'Backup failed',
-        body: failedJob.statusMessage,
-        success: false,
-      );
-      await ref
-          .read(activityLedgerServiceProvider)
-          .record(
-            repositoryId: repositoryId,
-            kind: 'backup',
-            status: 'error',
-            title: 'Backup failed',
-            detail: failedJob.statusMessage,
-          )
-          .catchError((Object error) {
-            debugPrint('[BackupQueue] activity ledger skipped: $error');
-          });
+      if (ref.mounted) await _handleFailure(jobId, error, repositoryId);
     } finally {
       _stopProgressPolling();
-      _setActiveJob(null);
+      _activeRepo = null;
+      if (ref.mounted) _setActiveJob(null);
       if (connectedRepository != null) {
         await connectedRepository.disconnect();
       }
     }
+    if (!ref.mounted) return;
+    if (_jobById(jobId)?.isTerminal ?? true) await _settle(jobId);
+  }
+
+  /// Sorts a failed run into cancelled, waiting to retry, or failed.
+  Future<void> _handleFailure(
+    String jobId,
+    Object error,
+    String repositoryId,
+  ) async {
+    debugPrint('[BackupQueue] backup failed: $error');
+    final notificationService = ref.read(localNotificationServiceProvider);
+    final job = _jobById(jobId)!;
+    if (_cancelRequested.contains(jobId) ||
+        (error is FfiException && error.isCancelled)) {
+      _updateJob(
+        jobId,
+        status: BackupQueueJobStatus.cancelled,
+        finishedAt: DateTime.now(),
+      );
+      await notificationService.showResult(
+        notificationId: _notificationIdFor(jobId),
+        title: 'Backup cancelled',
+        body: '${job.title} stopped. Resume it to continue.',
+        success: false,
+      );
+      return;
+    }
+    final attempt = job.attempt + 1;
+    if (job.autoRetry &&
+        isRetryableError(error) &&
+        attempt <= backupAutoRetries) {
+      final delay = backupRetryDelay(attempt);
+      _updateJob(
+        jobId,
+        status: BackupQueueJobStatus.waitingToRetry,
+        attempt: attempt,
+        retryAt: DateTime.now().add(delay),
+        error: error,
+        errorMessage:
+            '${uiErrorMessage(error)} Retrying automatically in '
+            '${delay.inSeconds < 60 ? '${delay.inSeconds} seconds' : '${delay.inMinutes} min'}.',
+      );
+      await notificationService.showQueued(
+        notificationId: _notificationIdFor(jobId),
+        title: 'Backup will retry',
+        body: '${job.title}: ${uiErrorMessage(error)}',
+      );
+      return;
+    }
+    final failedJob = _updateJob(
+      jobId,
+      status: BackupQueueJobStatus.failed,
+      attempt: attempt,
+      error: error,
+      errorMessage: uiErrorMessage(error),
+      finishedAt: DateTime.now(),
+    );
+    await notificationService.showResult(
+      notificationId: _notificationIdFor(jobId),
+      title: 'Backup failed',
+      body: failedJob.statusMessage,
+      success: false,
+    );
+    await ref
+        .read(activityLedgerServiceProvider)
+        .record(
+          repositoryId: repositoryId,
+          kind: 'backup',
+          status: 'error',
+          title: 'Backup failed',
+          detail: failedJob.statusMessage,
+        )
+        .catchError((Object error) {
+          debugPrint('[BackupQueue] activity ledger skipped: $error');
+        });
   }
 
   void _startProgressPolling(String jobId, FFIRepository repo) {
@@ -610,6 +841,9 @@ class BackupQueueController extends Notifier<BackupQueueState> {
         return;
       }
 
+      // A cancel sent before the engine registered the backup is lost;
+      // repeat it until the backup stops.
+      if (_cancelRequested.contains(jobId)) unawaited(repo.cancelBackup());
       final progress = await repo.getBackupProgress();
       final latestJob = _jobById(jobId);
       if (latestJob == null ||
@@ -699,6 +933,10 @@ class BackupQueueController extends Notifier<BackupQueueState> {
     Map<String, dynamic>? resultData,
     String? errorMessage,
     DateTime? finishedAt,
+    int? attempt,
+    DateTime? retryAt,
+    Object? error,
+    bool clearError = false,
   }) {
     late BackupQueueJob updatedJob;
 
@@ -711,6 +949,10 @@ class BackupQueueController extends Notifier<BackupQueueState> {
         resultData: resultData,
         errorMessage: errorMessage,
         finishedAt: finishedAt,
+        attempt: attempt,
+        retryAt: retryAt,
+        error: error,
+        clearError: clearError,
       );
       return updatedJob;
     }).toList();

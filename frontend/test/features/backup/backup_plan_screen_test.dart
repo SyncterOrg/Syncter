@@ -40,6 +40,23 @@ class _RecordingBackupQueue extends BackupQueueController {
     requests.add(request);
     return 'job';
   }
+
+  // Scheduled runs wait for the backup to finish.
+  @override
+  Future<BackupQueueJob> runAndWait(
+    BackupRequest request, {
+    required RepositoryConfig repository,
+    Future<void>? cancelWhen,
+  }) async {
+    requests.add(request);
+    return BackupQueueJob(
+      id: 'job',
+      repository: repository,
+      request: request,
+      status: BackupQueueJobStatus.succeeded,
+      createdAt: DateTime.now(),
+    );
+  }
 }
 
 void main() {

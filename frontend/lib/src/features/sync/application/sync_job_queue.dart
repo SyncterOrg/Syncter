@@ -34,10 +34,23 @@ Duration scheduleInterval(String? cronExpression) =>
       _ => const Duration(minutes: 15),
     };
 
-/// Runs one backup of [policy]'s folders into [repository].
+/// Attempts before a failed job is given up ('dead'); mirrors
+/// go/internal/store/jobs.go. A temporary failure (network, busy or
+/// unplugged repository) keeps retrying for about four hours.
+const syncJobAttempts = 3;
+const syncJobTransientAttempts = 12;
+
+/// How often a running scheduled backup checks whether `syncter jobs cancel`
+/// paused it: one primary-key lookup.
+@visibleForTesting
+Duration syncJobPauseCheckInterval = const Duration(seconds: 3);
+
+/// Runs one backup of [policy]'s folders into [repository] and completes when
+/// it ends, throwing its error. Completing [cancelled] stops it.
 typedef ScheduledBackupRunner = Future<void> Function(
   RepositoryConfig repository,
   SyncPolicy policy,
+  Future<void> cancelled,
 );
 
 final syncJobQueueProvider = Provider<_SyncJobQueue>((ref) {
@@ -48,16 +61,17 @@ final syncJobQueueProvider = Provider<_SyncJobQueue>((ref) {
     repositoryConfigService: ref.watch(repositoryConfigServiceProvider),
     // Scheduled backups go through the same queue as "Back up now", so they
     // show progress and notifications.
-    runBackup: (repository, policy) async {
+    runBackup: (repository, policy, cancelled) async {
       await ref
           .read(backupQueueControllerProvider.notifier)
-          .enqueue(
+          .runAndWait(
             BackupRequest(
               sources: policy.syncSources,
               password: repository.password,
               skipIfUnchanged: true,
             ),
             repository: repository,
+            cancelWhen: cancelled,
           );
     },
   );
@@ -168,8 +182,11 @@ class _SyncJobQueue {
         if (_syncPolicyService.shouldSkipForBattery(policy)) continue;
         if (_syncPolicyService.shouldSkipForNetwork(policy)) continue;
         if (await _isJobActiveForRepository(entry.$1)) continue;
+        final lastJob = await _getLastJob(entry.$1);
+        // A job still queued (waiting out a retry backoff) already covers
+        // this schedule; another would only run the same backup twice.
+        if (lastJob?.status == SyncJobStatus.queued) continue;
         if (policy.trigger == SyncTrigger.scheduled) {
-          final lastJob = await _getLastJob(entry.$1);
           if (lastJob != null &&
               DateTime.now().difference(lastJob.createdAt) <
                   scheduleInterval(policy.cronExpression)) {
@@ -239,6 +256,14 @@ class _SyncJobQueue {
 
   Future<void> _executeJob(SyncJob job) async {
     _activeJobs++;
+    final cancelled = Completer<void>();
+    final pauseWatch = Timer.periodic(syncJobPauseCheckInterval, (_) async {
+      if (cancelled.isCompleted) return;
+      if ((await _getJob(job.id))?.status == SyncJobStatus.paused &&
+          !cancelled.isCompleted) {
+        cancelled.complete();
+      }
+    });
     try {
       final repositories = await _repositoryConfigService.getRepositories();
       final repo = repositories
@@ -256,7 +281,7 @@ class _SyncJobQueue {
           if (policy.syncSources.isEmpty) {
             throw StateError('Choose folders to back up first.');
           }
-          await runBackup(repo, policy);
+          await runBackup(repo, policy, cancelled.future);
           result = const SyncResult(mode: SyncMode.backup, success: true);
           break;
         case SyncMode.oneWay:
@@ -287,11 +312,21 @@ class _SyncJobQueue {
           break;
       }
       await _markJobDone(job.id, result);
+    } on BackupCancelledException {
+      // Cancelled here or by `syncter jobs cancel`: it stays paused until
+      // resumed, and is never retried on its own.
+      await _markJobPaused(job.id);
     } catch (e) {
       debugPrint('[SyncJobQueue] job ${job.id} failed: $e');
       // Retrying cannot bring a removed location back.
-      await _markJobFailed(job.id, e.toString(), retry: e is! _LocationGone);
+      await _markJobFailed(
+        job.id,
+        e.toString(),
+        retry: e is! _LocationGone,
+        transient: isRetryableError(e),
+      );
     } finally {
+      pauseWatch.cancel();
       _activeJobs--;
     }
     await _processNextJob();
@@ -401,15 +436,31 @@ class _SyncJobQueue {
     );
   }
 
+  Future<void> _markJobPaused(String id) async {
+    await (_database.update(_database.syncJobs)
+          ..where((t) => t.id.equals(id) & t.status.isIn(['queued', 'active'])))
+        .write(
+          db.SyncJobsCompanion(
+            status: const drift.Value('paused'),
+            finishedAt: drift.Value(DateTime.now().millisecondsSinceEpoch),
+          ),
+        );
+  }
+
   Future<void> _markJobFailed(
     String id,
     String errorMessage, {
     bool retry = true,
+    bool transient = false,
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     final job = await _getJob(id);
+    // A cancel wins over a failure reported after it.
+    if (job?.status == SyncJobStatus.paused) return;
     final retryCount = (job?.retryCount ?? 0) + 1;
-    final isDead = !retry || retryCount >= 3;
+    final isDead =
+        !retry ||
+        retryCount >= (transient ? syncJobTransientAttempts : syncJobAttempts);
     await (_database.update(
       _database.syncJobs,
     )..where((t) => t.id.equals(id))).write(

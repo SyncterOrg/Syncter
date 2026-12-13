@@ -57,16 +57,27 @@ class _OneRepository implements RepositoryConfigService {
 class _RecordingBackupQueue extends BackupQueueController {
   final requests = <BackupRequest>[];
 
+  /// Runs instead of a successful backup when set.
+  Future<void> Function(Future<void>? cancelWhen)? onRun;
+
   @override
   BackupQueueState build() => const BackupQueueState();
 
   @override
-  Future<String> enqueue(
+  Future<BackupQueueJob> runAndWait(
     BackupRequest request, {
     required RepositoryConfig repository,
+    Future<void>? cancelWhen,
   }) async {
     requests.add(request);
-    return 'job-${requests.length}';
+    await onRun?.call(cancelWhen);
+    return BackupQueueJob(
+      id: 'job-${requests.length}',
+      repository: repository,
+      request: request,
+      status: BackupQueueJobStatus.succeeded,
+      createdAt: DateTime.now(),
+    );
   }
 }
 
@@ -284,5 +295,84 @@ void main() {
     await container.read(syncJobQueueProvider).evaluateAllPolicies();
     expect(await statuses(), isEmpty);
     expect(engine.runs, 0);
+  });
+
+  group('scheduled backups', () {
+    late _RecordingBackupQueue backups;
+    late ProviderContainer scheduled;
+
+    setUp(() async {
+      backups = _RecordingBackupQueue();
+      scheduled = ProviderContainer(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(database),
+          syncEngineProvider.overrideWithValue(engine),
+          repositoryConfigServiceProvider.overrideWithValue(_OneRepository()),
+          backupQueueControllerProvider.overrideWith(() => backups),
+        ],
+      );
+      await scheduled
+          .read(syncPolicyServiceProvider)
+          .savePolicy(
+            'repo-1',
+            const SyncPolicy(
+              trigger: SyncTrigger.scheduled,
+              cronExpression: '@hourly',
+              syncSources: ['/Users/me/Documents'],
+            ),
+          );
+    });
+
+    tearDown(() => scheduled.dispose());
+
+    Future<({String status, int retryCount})> onlyJob() async {
+      final row = (await database.select(database.syncJobs).get()).single;
+      return (status: row.status, retryCount: row.retryCount);
+    }
+
+    test('a temporary failure keeps retrying past the normal limit, '
+        'without duplicate jobs', () async {
+      backups.onRun = (_) async => throw const FfiException(
+        'dial tcp: lookup s3: no such host',
+        code: 'BACKUP_ERROR',
+        retryable: true,
+      );
+      final queue = scheduled.read(syncJobQueueProvider);
+      for (var i = 0; i < syncJobAttempts + 1; i++) {
+        // Skip the backoff and the hourly schedule: the queued retry must
+        // stay the only job.
+        await (database.update(database.syncJobs)).write(
+          SyncJobsCompanion(
+            finishedAt: const drift.Value(0),
+            createdAt: drift.Value(
+              DateTime.now()
+                  .subtract(const Duration(hours: 2))
+                  .millisecondsSinceEpoch,
+            ),
+          ),
+        );
+        await queue.evaluateAllPolicies();
+      }
+      final job = await onlyJob();
+      expect(job.status, 'queued');
+      expect(job.retryCount, syncJobAttempts + 1);
+    });
+
+    test('`syncter jobs cancel` pauses a running backup', () async {
+      final previous = syncJobPauseCheckInterval;
+      syncJobPauseCheckInterval = const Duration(milliseconds: 5);
+      addTearDown(() => syncJobPauseCheckInterval = previous);
+      backups.onRun = (cancelWhen) async {
+        // Another process pauses the running job.
+        await (database.update(database.syncJobs))
+            .write(const SyncJobsCompanion(status: drift.Value('paused')));
+        await cancelWhen;
+        throw const BackupCancelledException();
+      };
+      await scheduled.read(syncJobQueueProvider).evaluateAllPolicies();
+      final job = await onlyJob();
+      expect(job.status, 'paused');
+      expect(job.retryCount, 0);
+    });
   });
 }

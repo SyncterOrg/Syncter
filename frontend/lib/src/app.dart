@@ -819,6 +819,10 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
           .getSettings();
       _configurePeriodicSync(preferences);
       ref.read(folderSyncSchedulerProvider).start();
+      // Backups cut short when the app last quit or crashed carry on.
+      unawaited(
+        ref.read(backupQueueControllerProvider.notifier).resumeInterrupted(),
+      );
       if (!kIsWeb &&
           (defaultTargetPlatform == TargetPlatform.macOS ||
               defaultTargetPlatform == TargetPlatform.linux ||

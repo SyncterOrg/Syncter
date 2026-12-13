@@ -188,6 +188,12 @@ class FFIBridge {
     await _invoke('configure', {'debugLogging': kDebugMode});
   }
 
+  /// Backups do not run through the Wasm engine.
+  static Future<Map<String, dynamic>> cancelBackup() async => {
+    'success': false,
+    'code': 'UNSUPPORTED_PLATFORM',
+  };
+
   /// No scheduler lock in the browser; scheduling is a desktop concern.
   static Future<bool> holdSchedulerLock() async => true;
 

@@ -147,6 +147,50 @@ void main() {
     });
   });
 
+  group('interrupted runs', () {
+    Future<List<String>> runDueAfter(SyncRunStatus status) async {
+      await pairs.save(_duePair());
+      // Ten minutes into the hourly interval: not due by the clock.
+      final started = DateTime.now().subtract(const Duration(minutes: 10));
+      await pairs.saveRun(
+        SyncRun(
+          id: 'last',
+          pairId: 'pair-1',
+          mode: SyncMode.copy,
+          status: status,
+          startedAt: started,
+          heartbeatAt: started,
+        ),
+      );
+      final runner = _RecordingRunner(pairs: pairs);
+      await FolderSyncScheduler(
+        pairs: pairs,
+        runner: runner,
+        schedulerLease: () async => true,
+      ).runDue();
+      return runner.started;
+    }
+
+    test('a run cut short by a shutdown resumes now', () async {
+      expect(await runDueAfter(SyncRunStatus.interrupted), ['pair-1']);
+    });
+
+    test(
+      'a run left running by a crash is marked interrupted and resumes',
+      () async {
+        expect(await runDueAfter(SyncRunStatus.running), ['pair-1']);
+        expect(
+          (await pairs.latestRun('pair-1'))!.status,
+          SyncRunStatus.interrupted,
+        );
+      },
+    );
+
+    test('a cancelled run waits for its interval', () async {
+      expect(await runDueAfter(SyncRunStatus.cancelled), isEmpty);
+    });
+  });
+
   group('runner foreign-run guard', () {
     late FolderSyncRunner runner;
     late _FakeBackend backend;
