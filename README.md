@@ -92,7 +92,22 @@ The vault password is prompted on a terminal; for scripts use
 Settings and vault changes work while the app is open: both sides lock the
 vault file, and the app reloads within a few seconds when the CLI writes.
 
-Folder sync pairs run from the CLI with `syncter pair run <pair>`.
+Folder sync pairs, backup policies and conflicts work without the app:
+
+```bash
+syncter connection list
+syncter pair add Photos --from ~/Pictures --to <connection>:Photos --mode copy
+syncter pair run Photos
+syncter pair conflicts Photos
+syncter pair resolve Photos <conflict> --keep local   # or --dismiss
+syncter -r <repo> policy show
+syncter -r <repo> policy set --trigger scheduled --schedule @daily --source ~/Documents
+syncter -r <repo> policy set --auto-check --auto-cleanup --keep-daily 7
+```
+
+`--auto-cleanup` deletes old versions outside the keep counts on its next
+run, so it asks for confirmation (skip with `--yes`). The old "Clean up old
+versions" switch never ran anything; it reads as off until turned on again.
 
 Run scheduled backups and folder syncs without the app:
 
@@ -100,6 +115,16 @@ Run scheduled backups and folder syncs without the app:
 syncter daemon          # keeps running until Ctrl-C or SIGTERM
 syncter daemon --once   # run due work once and exit (cron, systemd timers)
 ```
+
+The daemon (and the app, when it holds the schedules) also:
+
+- runs the weekly health check and the cleanup of old versions where a
+  backup policy turns them on;
+- backs up or syncs shortly after files change, for policies and pairs set
+  to "File change" / `onChange` (not with `--once`);
+- skips automatic runs on a low battery (below 20%) or away from a charger
+  when the policy says so. "Wi-Fi only" waits only when the sole connection
+  is cellular. Manual runs are never held back.
 
 Cancel and resume:
 

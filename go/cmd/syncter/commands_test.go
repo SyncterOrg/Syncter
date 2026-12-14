@@ -3,6 +3,7 @@ package main
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -390,5 +391,341 @@ func TestJobsCancelAndResume(t *testing.T) {
 	}
 	if _, err := runCLI(t, "jobs", "resume", "nope"); err == nil {
 		t.Error("resuming an unknown job succeeded, want an error")
+	}
+}
+
+func TestPairAddEditRemove(t *testing.T) {
+	_, path := newSandboxDB(t)
+
+	// Fixtures: one repository (so pair add resolves it without --repo) and
+	// one connection holding a secret the CLI must never print.
+	raw, err := sql.Open("sqlite3", path)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	if _, err := raw.Exec(
+		`INSERT INTO repositories (id, name, path, password, remote_name, type)
+		 VALUES (?, ?, ?, ?, ?, ?)`,
+		"repo-1", "alpha", "/srv/alpha", "", "local", "local"); err != nil {
+		raw.Close()
+		t.Fatalf("insert repository: %v", err)
+	}
+	if _, err := raw.Exec(
+		`INSERT INTO connections
+			(id, provider, display_name, rclone_config, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?)`,
+		"conn-1", "google", "Google", `{"token":"SECRET"}`,
+		int64(1), int64(1)); err != nil {
+		raw.Close()
+		t.Fatalf("insert connection: %v", err)
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+
+	srcDir := t.TempDir()
+	abs, err := filepath.Abs(srcDir)
+	if err != nil {
+		t.Fatalf("Abs: %v", err)
+	}
+	wantSources := `[{"kind":"local","connectionId":null,"remoteName":null,"path":"` +
+		abs + `","localPath":"` + abs + `"}]`
+	wantDestinations := `[{"kind":"remote","connectionId":"conn-1",` +
+		`"remoteName":"conn-1","path":"backup","localPath":null}]`
+
+	if out, err := runCLI(t, "pair", "add", "nightly",
+		"--from", srcDir, "--to", "conn-1:backup"); err != nil {
+		t.Fatalf("pair add: %v (out %q)", err, out)
+	}
+
+	openPair := func(t *testing.T, name string) store.SyncPair {
+		t.Helper()
+		st, err := store.Open(path)
+		if err != nil {
+			t.Fatalf("store.Open: %v", err)
+		}
+		defer st.Close()
+		p, err := st.SyncPair(name)
+		if err != nil {
+			t.Fatalf("SyncPair(%q): %v", name, err)
+		}
+		return p
+	}
+
+	p := openPair(t, "nightly")
+	if p.RepositoryID != "repo-1" {
+		t.Errorf("RepositoryID = %q, want repo-1", p.RepositoryID)
+	}
+	if string(p.Sources) != wantSources {
+		t.Errorf("Sources = %s, want %s", p.Sources, wantSources)
+	}
+	if string(p.Destinations) != wantDestinations {
+		t.Errorf("Destinations = %s, want %s", p.Destinations, wantDestinations)
+	}
+	// App SyncPair defaults.
+	if p.Mode != "copy" || p.ScheduleType != "onChange" || p.Status != "idle" {
+		t.Errorf("mode/schedule/status = %q/%q/%q, want copy/onChange/idle",
+			p.Mode, p.ScheduleType, p.Status)
+	}
+	if p.IntervalMinutes != 30 || p.DebounceSeconds != 5 ||
+		p.MaxDeleteCount != 100 || p.MaxDeletePercent != 10 {
+		t.Errorf("interval/debounce/maxDelete = %d/%d/%d/%v, want 30/5/100/10",
+			p.IntervalMinutes, p.DebounceSeconds, p.MaxDeleteCount, p.MaxDeletePercent)
+	}
+	if p.ConflictPolicy != "ask" || p.ConflictSuffix != ".syncter-conflict" ||
+		p.TrashPath != "_syncter-trash" || p.TrashRetentionDays != 30 ||
+		p.EncryptionMode != "required" || p.NetworkConstraint != "any" {
+		t.Errorf("pair defaults wrong: %+v", p)
+	}
+	if !p.Enabled || !p.IncludeSourceFolder || !p.TrashEnabled ||
+		!p.BatteryAware || p.ChargingOnly || p.NeedsResync {
+		t.Errorf("boolean defaults wrong: %+v", p)
+	}
+	if string(p.Filters) != "[]" {
+		t.Errorf("Filters = %s, want []", p.Filters)
+	}
+	createdAt := p.CreatedAt
+
+	// Edit touches only the flags that were passed.
+	if out, err := runCLI(t, "pair", "edit", "nightly",
+		"--interval", "60", "--schedule", "interval"); err != nil {
+		t.Fatalf("pair edit: %v (out %q)", err, out)
+	}
+	edited := openPair(t, "nightly")
+	if edited.IntervalMinutes != 60 || edited.ScheduleType != "interval" {
+		t.Errorf("interval/schedule = %d/%q, want 60/interval",
+			edited.IntervalMinutes, edited.ScheduleType)
+	}
+	if edited.Mode != "copy" || edited.DebounceSeconds != 5 ||
+		edited.Name != "nightly" || string(edited.Sources) != wantSources {
+		t.Errorf("edit changed other fields: %+v", edited)
+	}
+	if edited.CreatedAt != createdAt {
+		t.Errorf("CreatedAt = %d, want %d kept", edited.CreatedAt, createdAt)
+	}
+	if edited.UpdatedAt < p.UpdatedAt {
+		t.Errorf("UpdatedAt = %d, want >= %d", edited.UpdatedAt, p.UpdatedAt)
+	}
+
+	// Unknown destination connection fails and names the way to find ids.
+	out, err := runCLI(t, "pair", "add", "broken",
+		"--from", srcDir, "--to", "nope:backup")
+	if err == nil {
+		t.Fatalf("pair add with unknown connection succeeded (out %q)", out)
+	}
+	if !strings.Contains(err.Error(), "syncter connection list") {
+		t.Errorf("error = %q, want it to mention `syncter connection list`", err)
+	}
+
+	// Removal needs --yes, then deletes the row and writes a tombstone.
+	if _, err := runCLI(t, "pair", "remove", "nightly"); err == nil {
+		t.Fatal("pair remove without --yes succeeded, want an error")
+	} else if !strings.Contains(err.Error(), "--yes") {
+		t.Errorf("error = %q, want it to mention --yes", err)
+	}
+	if out, err := runCLI(t, "pair", "remove", "nightly", "--yes"); err != nil {
+		t.Fatalf("pair remove: %v (out %q)", err, out)
+	}
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	if _, err := st.SyncPair("nightly"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("SyncPair after remove err = %v, want ErrNotFound", err)
+	}
+	st.Close()
+	raw, err = sql.Open("sqlite3", path)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer raw.Close()
+	var tombs int
+	if err := raw.QueryRow(
+		`SELECT COUNT(*) FROM sync_pair_tombstones WHERE id = ?`,
+		edited.ID).Scan(&tombs); err != nil {
+		t.Fatalf("count tombstones: %v", err)
+	}
+	if tombs != 1 {
+		t.Errorf("tombstones = %d, want 1", tombs)
+	}
+}
+
+func TestConnectionList(t *testing.T) {
+	_, path := newSandboxDB(t)
+
+	raw, err := sql.Open("sqlite3", path)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	if _, err := raw.Exec(
+		`INSERT INTO connections
+			(id, provider, display_name, rclone_config, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?)`,
+		"conn-1", "google", "Google", `{"token":"SECRET"}`,
+		int64(1), int64(2)); err != nil {
+		raw.Close()
+		t.Fatalf("insert connection: %v", err)
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+
+	out, err := runCLI(t, "connection", "list")
+	if err != nil {
+		t.Fatalf("connection list: %v (out %q)", err, out)
+	}
+	for _, want := range []string{"conn-1", "Google", "google"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("connection list output %q missing %q", out, want)
+		}
+	}
+	if strings.Contains(out, "SECRET") {
+		t.Errorf("connection list leaked a secret: %q", out)
+	}
+	if out, err := runCLI(t, "connection", "ls"); err != nil {
+		t.Errorf("connection ls alias: %v (out %q)", err, out)
+	}
+
+	jsonOut, err := runCLI(t, "connection", "list", "--json")
+	if err != nil {
+		t.Fatalf("connection list --json: %v", err)
+	}
+	var conns []store.Connection
+	if err := json.Unmarshal([]byte(jsonOut), &conns); err != nil {
+		t.Fatalf("unmarshal %q: %v", jsonOut, err)
+	}
+	if len(conns) != 1 || conns[0].ID != "conn-1" || conns[0].RcloneConfig != "" {
+		t.Errorf("connections = %+v, want one row without rclone config", conns)
+	}
+	if strings.Contains(jsonOut, "SECRET") {
+		t.Errorf("connection list --json leaked a secret: %q", jsonOut)
+	}
+}
+
+func TestPairConflictsAndResolve(t *testing.T) {
+	_, path := newSandboxDB(t)
+
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	if err := st.SaveSyncPair(store.SyncPair{
+		ID: "pair-1", RepositoryID: "repo-1", Name: "conflicts-pair",
+		Mode: "copy", Status: "idle", EncryptionMode: "none",
+		ConflictSuffix: ".syncter-conflict",
+		Sources:        json.RawMessage(`[{"kind":"local","path":"/data/src"}]`),
+		Destinations:   json.RawMessage(`[{"kind":"local","path":"/data/dst"}]`),
+	}); err != nil {
+		st.Close()
+		t.Fatalf("SaveSyncPair: %v", err)
+	}
+	if err := st.SaveSyncPair(store.SyncPair{
+		ID: "pair-empty", RepositoryID: "repo-1", Name: "no-conflicts",
+		Mode: "copy", Status: "idle", EncryptionMode: "none",
+		Sources:      json.RawMessage(`[{"kind":"local","path":"/data/src"}]`),
+		Destinations: json.RawMessage(`[{"kind":"local","path":"/data/dst"}]`),
+	}); err != nil {
+		st.Close()
+		t.Fatalf("SaveSyncPair (empty): %v", err)
+	}
+	for _, c := range []store.SyncConflict{
+		{ID: "pair-1:path1:a.txt", PairID: "pair-1", RunID: "run-1", Path: "a.txt"},
+		{ID: "pair-1:path1:b.txt", PairID: "pair-1", RunID: "run-1", Path: "b.txt"},
+	} {
+		if err := st.SaveSyncConflict(c); err != nil {
+			st.Close()
+			t.Fatalf("SaveSyncConflict: %v", err)
+		}
+	}
+	if err := st.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+
+	// Both unresolved conflicts are listed, without a RESOLUTION column.
+	out, err := runCLI(t, "pair", "conflicts", "pair-1")
+	if err != nil {
+		t.Fatalf("pair conflicts: %v (out %q)", err, out)
+	}
+	if !strings.Contains(out, "a.txt") || !strings.Contains(out, "b.txt") {
+		t.Errorf("out = %q, want both conflict paths", out)
+	}
+	if strings.Contains(out, "RESOLUTION") {
+		t.Errorf("out = %q, want no RESOLUTION column without --all", out)
+	}
+
+	// A pair without conflicts says so.
+	out, err = runCLI(t, "pair", "conflicts", "pair-empty")
+	if err != nil {
+		t.Fatalf("pair conflicts (empty): %v (out %q)", err, out)
+	}
+	if !strings.Contains(out, "No conflicts.") {
+		t.Errorf("out = %q, want \"No conflicts.\"", out)
+	}
+
+	// Dismissing by exact path records the decision without touching files.
+	out, err = runCLI(t, "pair", "resolve", "pair-1", "a.txt", "--dismiss")
+	if err != nil {
+		t.Fatalf("pair resolve --dismiss: %v (out %q)", err, out)
+	}
+	if !strings.Contains(out, "dismissed") {
+		t.Errorf("out = %q, want it to say dismissed", out)
+	}
+
+	checkConflicts := func() []store.SyncConflict {
+		t.Helper()
+		st, err := store.Open(path)
+		if err != nil {
+			t.Fatalf("store.Open: %v", err)
+		}
+		defer st.Close()
+		list, err := st.SyncConflicts("pair-1")
+		if err != nil {
+			t.Fatalf("SyncConflicts: %v", err)
+		}
+		return list
+	}
+	list := checkConflicts()
+	if len(list) != 2 {
+		t.Fatalf("conflicts = %d, want 2", len(list))
+	}
+	if list[0].Path != "a.txt" || list[0].Resolution != "dismissed" ||
+		list[0].ResolvedAt == 0 {
+		t.Errorf("a.txt = resolution %q resolvedAt %d, want dismissed/nonzero",
+			list[0].Resolution, list[0].ResolvedAt)
+	}
+	if list[1].Resolution != "unresolved" {
+		t.Errorf("b.txt resolution = %q, want unresolved", list[1].Resolution)
+	}
+
+	// The default listing drops the dismissed conflict; --all keeps it.
+	out, err = runCLI(t, "pair", "conflicts", "pair-1")
+	if err != nil {
+		t.Fatalf("pair conflicts (after dismiss): %v (out %q)", err, out)
+	}
+	if strings.Contains(out, "a.txt") || !strings.Contains(out, "b.txt") {
+		t.Errorf("out = %q, want only b.txt", out)
+	}
+	out, err = runCLI(t, "pair", "conflicts", "pair-1", "--all")
+	if err != nil {
+		t.Fatalf("pair conflicts --all: %v (out %q)", err, out)
+	}
+	if !strings.Contains(out, "a.txt") || !strings.Contains(out, "b.txt") ||
+		!strings.Contains(out, "RESOLUTION") || !strings.Contains(out, "dismissed") {
+		t.Errorf("out = %q, want both conflicts with their resolutions", out)
+	}
+
+	// An ambiguous prefix is rejected instead of guessing.
+	if _, err := runCLI(t, "pair", "resolve", "pair-1", "pair-1",
+		"--keep", "local"); err == nil {
+		t.Error("ambiguous conflict prefix succeeded, want an error")
+	}
+	// --keep and --dismiss are mutually exclusive.
+	if _, err := runCLI(t, "pair", "resolve", "pair-1", "b.txt",
+		"--keep", "local", "--dismiss"); err == nil {
+		t.Fatal("resolve with --keep and --dismiss succeeded, want an error")
+	}
+	// Neither flag is an error too.
+	if _, err := runCLI(t, "pair", "resolve", "pair-1", "b.txt"); err == nil {
+		t.Fatal("resolve without --keep or --dismiss succeeded, want an error")
 	}
 }

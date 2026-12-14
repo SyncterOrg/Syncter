@@ -479,7 +479,7 @@ func (s *Store) SyncPolicies() (map[string]json.RawMessage, error) {
 
 // --- sync pairs ---
 
-const syncPairColumns = `id, repository_id, name, mode, enabled, schedule_type, interval_minutes, status, sources_json, destinations_json, COALESCE(last_run_id, ''), updated_at, include_source_folder, COALESCE(destination_prefix, ''), filters_json, debounce_seconds, COALESCE(conflict_policy, ''), COALESCE(conflict_suffix, ''), max_delete_count, max_delete_percent, trash_enabled, COALESCE(trash_path, ''), trash_retention_days, COALESCE(encryption_mode, ''), COALESCE(network_constraint, ''), needs_resync, created_at`
+const syncPairColumns = `id, repository_id, name, mode, enabled, schedule_type, interval_minutes, status, sources_json, destinations_json, COALESCE(last_run_id, ''), updated_at, include_source_folder, COALESCE(destination_prefix, ''), filters_json, debounce_seconds, COALESCE(conflict_policy, ''), COALESCE(conflict_suffix, ''), max_delete_count, max_delete_percent, trash_enabled, COALESCE(trash_path, ''), trash_retention_days, COALESCE(encryption_mode, ''), COALESCE(crypt_key_id, ''), COALESCE(network_constraint, ''), battery_aware, charging_only, needs_resync, created_at`
 
 // SyncPair is a scheduled sync configuration row.
 type SyncPair struct {
@@ -507,25 +507,31 @@ type SyncPair struct {
 	TrashPath           string          `json:"trashPath"`
 	TrashRetentionDays  int             `json:"trashRetentionDays"`
 	EncryptionMode      string          `json:"encryptionMode"`
+	CryptKeyID          string          `json:"cryptKeyId,omitempty"`
 	NetworkConstraint   string          `json:"networkConstraint"`
+	BatteryAware        bool            `json:"batteryAware"`
+	ChargingOnly        bool            `json:"chargingOnly"`
 	NeedsResync         bool            `json:"needsResync"`
 	CreatedAt           int64           `json:"createdAt"`
 }
 
 func scanSyncPair(row scanner) (SyncPair, error) {
 	var p SyncPair
-	var enabled, includeSourceFolder, trashEnabled, needsResync int
+	var enabled, includeSourceFolder, trashEnabled, batteryAware, chargingOnly, needsResync int
 	var sources, destinations, filters []byte
 	err := row.Scan(&p.ID, &p.RepositoryID, &p.Name, &p.Mode, &enabled,
 		&p.ScheduleType, &p.IntervalMinutes, &p.Status, &sources, &destinations,
 		&p.LastRunID, &p.UpdatedAt, &includeSourceFolder, &p.DestinationPrefix,
 		&filters, &p.DebounceSeconds, &p.ConflictPolicy, &p.ConflictSuffix,
 		&p.MaxDeleteCount, &p.MaxDeletePercent, &trashEnabled, &p.TrashPath,
-		&p.TrashRetentionDays, &p.EncryptionMode, &p.NetworkConstraint,
+		&p.TrashRetentionDays, &p.EncryptionMode, &p.CryptKeyID,
+		&p.NetworkConstraint, &batteryAware, &chargingOnly,
 		&needsResync, &p.CreatedAt)
 	p.Enabled = enabled != 0
 	p.IncludeSourceFolder = includeSourceFolder != 0
 	p.TrashEnabled = trashEnabled != 0
+	p.BatteryAware = batteryAware != 0
+	p.ChargingOnly = chargingOnly != 0
 	p.NeedsResync = needsResync != 0
 	p.Sources = json.RawMessage(sources)
 	p.Destinations = json.RawMessage(destinations)
@@ -640,6 +646,182 @@ func (s *Store) UpdateSyncPairRunState(id, status, lastRunID string, needsResync
 		return fmt.Errorf("sync pair %q: %w", id, ErrNotFound)
 	}
 	return nil
+}
+
+// pairJSONArray returns the JSON for a sync pair JSON column, defaulting to
+// an empty array when the value is empty (as the app's _encodeJson does). It
+// is a string because a []byte is stored as a BLOB, which Drift cannot read
+// from these TEXT columns: the app would skip the pair as corrupt.
+func pairJSONArray(raw json.RawMessage) string {
+	if len(strings.TrimSpace(string(raw))) == 0 {
+		return "[]"
+	}
+	return string(raw)
+}
+
+// SaveSyncPair inserts a sync pair or updates every column except id and
+// created_at when the id already exists, mirroring the app's
+// SyncPairService.save. A tombstone whose deleted_at is not older than
+// UpdatedAt wins: the write is dropped so a stale payload cannot resurrect a
+// deleted pair; otherwise the tombstone is removed first. An existing row
+// keeps its original created_at. Empty JSON columns are stored as '[]' and
+// empty CryptKeyID/LastRunID are stored as NULL.
+func (s *Store) SaveSyncPair(p SyncPair) error {
+	if err := s.checkWritable(); err != nil {
+		return err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	rollback := func(err error) error {
+		tx.Rollback()
+		return err
+	}
+
+	var deletedAt int64
+	err = tx.QueryRow(
+		`SELECT deleted_at FROM sync_pair_tombstones WHERE id = ?`, p.ID).Scan(&deletedAt)
+	switch {
+	case err == nil:
+		if p.UpdatedAt <= deletedAt {
+			// A stale run or cloud payload must not resurrect a deleted pair.
+			tx.Rollback()
+			return nil
+		}
+		if _, err := tx.Exec(
+			`DELETE FROM sync_pair_tombstones WHERE id = ?`, p.ID); err != nil {
+			return rollback(err)
+		}
+	case errors.Is(err, sql.ErrNoRows):
+		// No tombstone, the save may proceed.
+	default:
+		return rollback(err)
+	}
+
+	var createdAt int64
+	err = tx.QueryRow(
+		`SELECT created_at FROM sync_pairs WHERE id = ?`, p.ID).Scan(&createdAt)
+	switch {
+	case err == nil:
+		p.CreatedAt = createdAt
+	case errors.Is(err, sql.ErrNoRows):
+		// New pair keeps the caller's created_at.
+	default:
+		return rollback(err)
+	}
+
+	var enabled, includeSourceFolder, trashEnabled, batteryAware, chargingOnly, needsResync int
+	if p.Enabled {
+		enabled = 1
+	}
+	if p.IncludeSourceFolder {
+		includeSourceFolder = 1
+	}
+	if p.TrashEnabled {
+		trashEnabled = 1
+	}
+	if p.BatteryAware {
+		batteryAware = 1
+	}
+	if p.ChargingOnly {
+		chargingOnly = 1
+	}
+	if p.NeedsResync {
+		needsResync = 1
+	}
+	var lastRunID, cryptKeyID any
+	if p.LastRunID != "" {
+		lastRunID = p.LastRunID
+	}
+	if p.CryptKeyID != "" {
+		cryptKeyID = p.CryptKeyID
+	}
+
+	_, err = tx.Exec(`
+		INSERT INTO sync_pairs
+			(id, repository_id, name, mode, enabled, schedule_type, interval_minutes,
+			 status, sources_json, destinations_json, last_run_id, updated_at,
+			 include_source_folder, destination_prefix, filters_json, debounce_seconds,
+			 conflict_policy, conflict_suffix, max_delete_count, max_delete_percent,
+			 trash_enabled, trash_path, trash_retention_days, encryption_mode,
+			 crypt_key_id, network_constraint, battery_aware, charging_only,
+			 needs_resync, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET
+			repository_id = excluded.repository_id,
+			name = excluded.name,
+			mode = excluded.mode,
+			enabled = excluded.enabled,
+			schedule_type = excluded.schedule_type,
+			interval_minutes = excluded.interval_minutes,
+			status = excluded.status,
+			sources_json = excluded.sources_json,
+			destinations_json = excluded.destinations_json,
+			last_run_id = excluded.last_run_id,
+			updated_at = excluded.updated_at,
+			include_source_folder = excluded.include_source_folder,
+			destination_prefix = excluded.destination_prefix,
+			filters_json = excluded.filters_json,
+			debounce_seconds = excluded.debounce_seconds,
+			conflict_policy = excluded.conflict_policy,
+			conflict_suffix = excluded.conflict_suffix,
+			max_delete_count = excluded.max_delete_count,
+			max_delete_percent = excluded.max_delete_percent,
+			trash_enabled = excluded.trash_enabled,
+			trash_path = excluded.trash_path,
+			trash_retention_days = excluded.trash_retention_days,
+			encryption_mode = excluded.encryption_mode,
+			crypt_key_id = excluded.crypt_key_id,
+			network_constraint = excluded.network_constraint,
+			battery_aware = excluded.battery_aware,
+			charging_only = excluded.charging_only,
+			needs_resync = excluded.needs_resync`,
+		p.ID, p.RepositoryID, p.Name, p.Mode, enabled, p.ScheduleType,
+		p.IntervalMinutes, p.Status, pairJSONArray(p.Sources),
+		pairJSONArray(p.Destinations), lastRunID, p.UpdatedAt, includeSourceFolder,
+		p.DestinationPrefix, pairJSONArray(p.Filters), p.DebounceSeconds,
+		p.ConflictPolicy, p.ConflictSuffix, p.MaxDeleteCount, p.MaxDeletePercent,
+		trashEnabled, p.TrashPath, p.TrashRetentionDays, p.EncryptionMode,
+		cryptKeyID, p.NetworkConstraint, batteryAware, chargingOnly,
+		needsResync, p.CreatedAt)
+	if err != nil {
+		return rollback(err)
+	}
+	return tx.Commit()
+}
+
+// DeleteSyncPair removes a sync pair together with its runs and conflicts
+// and records a tombstone so a stale save cannot resurrect it, mirroring the
+// app's SyncPairService.delete. Files on disk are not touched.
+func (s *Store) DeleteSyncPair(id string, deletedAt time.Time) error {
+	if err := s.checkWritable(); err != nil {
+		return err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	rollback := func(err error) error {
+		tx.Rollback()
+		return err
+	}
+	for _, query := range []string{
+		`DELETE FROM sync_conflicts WHERE pair_id = ?`,
+		`DELETE FROM sync_runs WHERE pair_id = ?`,
+		`DELETE FROM sync_pairs WHERE id = ?`,
+	} {
+		if _, err := tx.Exec(query, id); err != nil {
+			return rollback(err)
+		}
+	}
+	if _, err := tx.Exec(`
+		INSERT INTO sync_pair_tombstones (id, deleted_at) VALUES (?, ?)
+		ON CONFLICT(id) DO UPDATE SET deleted_at = excluded.deleted_at`,
+		id, deletedAt.UnixMilli()); err != nil {
+		return rollback(err)
+	}
+	return tx.Commit()
 }
 
 // --- sync runs ---
@@ -785,7 +967,9 @@ func (s *Store) ActiveSyncRun(pairID string, staleAfter time.Duration) (SyncRun,
 	return r, true, nil
 }
 
-// SyncConflict is an unresolved file conflict recorded during a sync run.
+// SyncConflict is a file conflict recorded during a sync run. Resolution is
+// "unresolved" until the user keeps a side or dismisses it; DetectedAt is the
+// start of the run that recorded the conflict (0 when that run is gone).
 type SyncConflict struct {
 	ID             string `json:"id"`
 	PairID         string `json:"pairId"`
@@ -793,6 +977,9 @@ type SyncConflict struct {
 	Path           string `json:"path"`
 	LocalMetaJSON  string `json:"localMetaJson"`
 	RemoteMetaJSON string `json:"remoteMetaJson"`
+	Resolution     string `json:"resolution,omitempty"`
+	ResolvedAt     int64  `json:"resolvedAt,omitempty"`
+	DetectedAt     int64  `json:"detectedAt,omitempty"`
 }
 
 // SaveSyncConflict inserts a conflict or resets an existing row to the
@@ -824,6 +1011,70 @@ func (s *Store) SaveSyncConflict(c SyncConflict) error {
 			resolved_at = NULL`,
 		c.ID, c.PairID, c.RunID, c.Path, local, remote)
 	return err
+}
+
+// syncConflictColumns lists the SyncConflict columns with NULLs normalized
+// and the detecting run's start time; c and r alias sync_conflicts and
+// sync_runs.
+const syncConflictColumns = `c.id, c.pair_id, c.run_id, c.path, c.local_meta_json,
+	c.remote_meta_json, COALESCE(c.resolution, ''), COALESCE(c.resolved_at, 0),
+	COALESCE(r.started_at, 0)`
+
+func scanSyncConflict(row scanner) (SyncConflict, error) {
+	var c SyncConflict
+	err := row.Scan(&c.ID, &c.PairID, &c.RunID, &c.Path, &c.LocalMetaJSON,
+		&c.RemoteMetaJSON, &c.Resolution, &c.ResolvedAt, &c.DetectedAt)
+	return c, err
+}
+
+// SyncConflicts lists every conflict of a sync pair ordered by path, like the
+// app's conflicts().
+func (s *Store) SyncConflicts(pairID string) ([]SyncConflict, error) {
+	rows, err := s.db.Query(`
+		SELECT `+syncConflictColumns+`
+		FROM sync_conflicts c
+		LEFT JOIN sync_runs r ON r.id = c.run_id
+		WHERE c.pair_id = ?
+		ORDER BY c.path`, pairID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []SyncConflict{}
+	for rows.Next() {
+		c, err := scanSyncConflict(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ResolveSyncConflict records a conflict's resolution at the current time,
+// like the app's resolveConflict. It returns ErrNotFound (wrapped) when no
+// row matched.
+func (s *Store) ResolveSyncConflict(id, resolution string) error {
+	if err := s.checkWritable(); err != nil {
+		return err
+	}
+	res, err := s.db.Exec(
+		`UPDATE sync_conflicts SET resolution = ?, resolved_at = ? WHERE id = ?`,
+		resolution, time.Now().UnixMilli(), id)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return fmt.Errorf("sync conflict %q: %w", id, ErrNotFound)
+	}
+	return nil
 }
 
 // --- shared lookup ---

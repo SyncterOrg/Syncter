@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/appdirs"
+	"github.com/SyncterOrg/Syncter/go/internal/constraints"
 	"github.com/SyncterOrg/Syncter/go/internal/engine"
 	"github.com/SyncterOrg/Syncter/go/internal/session"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
@@ -385,6 +386,16 @@ func (r *Runner) RunDue(ctx context.Context, now time.Time) (ran int, errs []err
 					continue
 				}
 			}
+		}
+		// Only automatic runs are gated: the manual path (Run) is not.
+		// Checked last: reading the power state forks pmset on macOS.
+		rules := constraints.Rules{
+			Network:      pair.NetworkConstraint,
+			BatteryAware: pair.BatteryAware,
+			ChargingOnly: pair.ChargingOnly,
+		}
+		if _, blocked := rules.Blocked(); blocked {
+			continue
 		}
 		run, err := r.Run(ctx, pair.ID, Options{Trigger: "scheduled"})
 		if run.ID != "" {

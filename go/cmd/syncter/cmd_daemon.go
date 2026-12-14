@@ -2,18 +2,23 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/appdirs"
+	"github.com/SyncterOrg/Syncter/go/internal/constraints"
 	"github.com/SyncterOrg/Syncter/go/internal/foldersync"
 	"github.com/SyncterOrg/Syncter/go/internal/instance"
+	"github.com/SyncterOrg/Syncter/go/internal/maintenance"
 	"github.com/SyncterOrg/Syncter/go/internal/scheduler"
 	"github.com/SyncterOrg/Syncter/go/internal/session"
+	"github.com/SyncterOrg/Syncter/go/internal/watch"
 	"github.com/spf13/cobra"
 )
 
@@ -72,9 +77,54 @@ or a prompt at start.`,
 
 		queue := &scheduler.Queue{Store: st, Backup: scheduler.EngineBackup(st, v), Logf: logger.Printf}
 		runner := &foldersync.Runner{Store: st, Vault: v}
+		maint := &maintenance.Runner{
+			Store: st,
+			Ops:   maintenance.EngineOps(st, v),
+			Allowed: func(policy json.RawMessage) bool {
+				_, blocked := constraints.FromPolicy(policy).Blocked()
+				return !blocked
+			},
+			Logf: logger.Printf,
+		}
+		// File-change triggers: created unless --once, where one round
+		// runs and exits. A failed watcher only disables the triggers —
+		// the periodic round stays the fallback.
+		var trig *triggers
+		var wake <-chan struct{}
+		if !daemonOnce {
+			trig = newTriggers(st, queue, runner, logger.Printf)
+			w, err := watch.New(trig.onChange, logger.Printf)
+			if err != nil {
+				logger.Printf("file change triggers disabled: %v", err)
+				trig = nil
+			} else {
+				defer w.Close()
+				home, _ := os.UserHomeDir()
+				w.Ignore(
+					appdirs.DataDir(),
+					appdirs.CacheDir(),
+					filepath.Join(os.TempDir(), "syncter-restic"),
+					// The macOS app's container holds its own caches.
+					filepath.Join(home, "Library/Containers", appdirs.AppID),
+				)
+				trig.watcher = w
+				wake = trig.wake
+			}
+		}
 
 		var lastSync time.Time
+		// An absolute deadline: a wake runs an extra round but never
+		// postpones the periodic one.
+		nextRound := time.Now().Add(daemonBackupInterval)
 		for {
+			// Keys the app added or removed since the last round must be
+			// watched; pending changes run right away.
+			if trig != nil {
+				if err := trig.reconcile(); err != nil && ctx.Err() == nil {
+					logger.Printf("file triggers: %v", err)
+				}
+				trig.drain(ctx)
+			}
 			// The daemon's own jobs are never 'active' between rounds, so an
 			// active job left while the app is closed was orphaned by a crash.
 			if !instance.Held(dir) {
@@ -90,6 +140,9 @@ or a prompt at start.`,
 			}
 			if err := queue.Evaluate(ctx); err != nil && ctx.Err() == nil {
 				logger.Printf("scheduled backups: %v", err)
+			}
+			if err := maint.Evaluate(ctx); err != nil && ctx.Err() == nil {
+				logger.Printf("maintenance: %v", err)
 			}
 			if now := time.Now(); now.Sub(lastSync) >= daemonSyncInterval {
 				lastSync = now
@@ -108,7 +161,10 @@ or a prompt at start.`,
 			case <-ctx.Done():
 				logger.Print("stopping")
 				return nil
-			case <-time.After(daemonBackupInterval):
+			case <-wake:
+				trig.drain(ctx)
+			case <-time.After(time.Until(nextRound)):
+				nextRound = time.Now().Add(daemonBackupInterval)
 			}
 		}
 	},

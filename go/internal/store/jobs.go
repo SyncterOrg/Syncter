@@ -131,7 +131,7 @@ func (s *Store) NextQueuedSyncJob(now time.Time) (SyncJob, bool, error) {
 func (s *Store) LastSyncJob(repositoryID string) (SyncJob, bool, error) {
 	j, err := scanSyncJob(s.db.QueryRow(
 		`SELECT `+syncJobColumns+` FROM sync_jobs WHERE repository_id = ?
-		 ORDER BY created_at DESC LIMIT 1`, repositoryID))
+		 ORDER BY created_at DESC, rowid DESC LIMIT 1`, repositoryID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return SyncJob{}, false, nil
 	}
@@ -304,7 +304,7 @@ func (s *Store) RecoverOrphanedSyncJobs() (int64, error) {
 func (s *Store) SyncJobs(limit int) ([]SyncJob, error) {
 	rows, err := s.db.Query(
 		`SELECT `+syncJobColumns+` FROM sync_jobs
-		 ORDER BY created_at DESC LIMIT ?`, limit)
+		 ORDER BY created_at DESC, rowid DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
 	}

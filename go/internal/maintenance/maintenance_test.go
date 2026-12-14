@@ -1,0 +1,292 @@
+package maintenance
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/SyncterOrg/Syncter/go/internal/store"
+)
+
+const duePolicy = `{"mode":"backup","trigger":"scheduled","retention":{"autoCheck":true,"autoCleanup":true}}`
+
+type fakeOps struct {
+	calls    []string
+	checkFn  func(context.Context, store.Repository) (bool, string, error)
+	forgetFn func(context.Context, store.Repository, Retention) (int, error)
+	pruneFn  func(context.Context, store.Repository) error
+}
+
+func (f *fakeOps) Check(ctx context.Context, repo store.Repository) (bool, string, error) {
+	f.calls = append(f.calls, "check")
+	if f.checkFn != nil {
+		return f.checkFn(ctx, repo)
+	}
+	return true, "", nil
+}
+
+func (f *fakeOps) Forget(ctx context.Context, repo store.Repository, ret Retention) (int, error) {
+	f.calls = append(f.calls, "forget")
+	if f.forgetFn != nil {
+		return f.forgetFn(ctx, repo, ret)
+	}
+	return 2, nil
+}
+
+func (f *fakeOps) Prune(ctx context.Context, repo store.Repository) error {
+	f.calls = append(f.calls, "prune")
+	if f.pruneFn != nil {
+		return f.pruneFn(ctx, repo)
+	}
+	return nil
+}
+
+func newStore(t *testing.T) *store.Store {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "syncter.sqlite")
+	if err := store.Create(path, store.DefaultServerURL); err != nil {
+		t.Fatalf("store.Create: %v", err)
+	}
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() { st.Close() })
+	return st
+}
+
+func addRepository(t *testing.T, st *store.Store, id string) {
+	t.Helper()
+	if err := st.UpsertRepository(store.Repository{
+		ID: id, Name: id, Path: "/tmp/" + id, Type: "local",
+	}); err != nil {
+		t.Fatalf("UpsertRepository(%s): %v", id, err)
+	}
+}
+
+func setPolicy(t *testing.T, st *store.Store, id, raw string) {
+	t.Helper()
+	if err := st.SetPreference("sync_policy::"+id, raw); err != nil {
+		t.Fatalf("SetPreference(sync_policy::%s): %v", id, err)
+	}
+}
+
+// ledgerEntries returns the activity ledger, nil when nothing was recorded.
+func ledgerEntries(t *testing.T, st *store.Store) []map[string]any {
+	t.Helper()
+	raw, err := st.Preference("activity_ledger_v1")
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		t.Fatalf("Preference(activity_ledger_v1): %v", err)
+	}
+	var entries []map[string]any
+	if err := json.Unmarshal([]byte(raw), &entries); err != nil {
+		t.Fatalf("parse activity ledger: %v", err)
+	}
+	return entries
+}
+
+func TestParseRetention(t *testing.T) {
+	def := ParseRetention(nil)
+	if def.Hourly != 24 || def.Daily != 7 || def.Weekly != 4 ||
+		def.Monthly != 6 || def.Yearly != 2 || !def.AutoCheck ||
+		def.AutoCleanup || def.CheckIntervalHours != 168 {
+		t.Errorf("defaults = %+v, want hourly 24 daily 7 weekly 4 monthly 6 yearly 2 autoCheck autoCleanup-off 168", def)
+	}
+
+	got := ParseRetention(json.RawMessage(
+		`{"hourly":3,"keepDaily":5,"autoPrune":true,"autoCheck":false,` +
+			`"autoCleanup":true,"checkIntervalHours":24}`))
+	if got.Hourly != 3 || got.Daily != 5 || got.Yearly != 2 {
+		t.Errorf("keep counts = %+v, want hourly 3, legacy keepDaily 5, yearly default 2", got)
+	}
+	if got.AutoCheck || !got.AutoCleanup || got.CheckIntervalHours != 24 {
+		t.Errorf("switches = %+v, want autoCheck off, autoCleanup on, interval 24", got)
+	}
+}
+
+func TestEvaluateSkipsWhenNotDue(t *testing.T) {
+	st := newStore(t)
+	addRepository(t, st, "repo-1")
+	setPolicy(t, st, "repo-1", duePolicy)
+
+	last := time.Now().Add(-time.Hour)
+	if err := st.SetPreference("maintenance_last_check::repo-1",
+		strconv.FormatInt(last.UnixMilli(), 10)); err != nil {
+		t.Fatalf("SetPreference: %v", err)
+	}
+
+	ops := &fakeOps{}
+	runner := &Runner{Store: st, Ops: ops}
+	if err := runner.Evaluate(context.Background()); err != nil {
+		t.Fatalf("Evaluate: %v", err)
+	}
+	if len(ops.calls) != 0 {
+		t.Errorf("calls = %v, want none", ops.calls)
+	}
+}
+
+func TestEvaluateRunsDueMaintenance(t *testing.T) {
+	st := newStore(t)
+	addRepository(t, st, "repo-1")
+	setPolicy(t, st, "repo-1", duePolicy)
+
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	ops := &fakeOps{}
+	runner := &Runner{Store: st, Ops: ops, Now: func() time.Time { return now }}
+	if err := runner.Evaluate(context.Background()); err != nil {
+		t.Fatalf("Evaluate: %v", err)
+	}
+
+	if !slices.Equal(ops.calls, []string{"check", "forget", "prune"}) {
+		t.Fatalf("calls = %v, want [check forget prune]", ops.calls)
+	}
+	raw, err := st.Preference("maintenance_last_check::repo-1")
+	if err != nil {
+		t.Fatalf("Preference(maintenance_last_check): %v", err)
+	}
+	if want := strconv.FormatInt(now.UnixMilli(), 10); raw != want {
+		t.Errorf("preference = %q, want %q", raw, want)
+	}
+	entries := ledgerEntries(t, st)
+	if len(entries) != 1 {
+		t.Fatalf("activity entries = %d, want 1", len(entries))
+	}
+	e := entries[0]
+	if e["title"] != "Maintenance completed" || e["status"] != "success" ||
+		e["kind"] != "maintenance" || e["repositoryId"] != "repo-1" ||
+		e["detail"] != "Health check passed. Removed 2 old versions." {
+		t.Errorf("activity = %v, want Maintenance completed success", e)
+	}
+}
+
+func TestEvaluateIgnoresLegacyAutoPrune(t *testing.T) {
+	st := newStore(t)
+	addRepository(t, st, "repo-1")
+	setPolicy(t, st, "repo-1",
+		`{"mode":"backup","trigger":"scheduled","retention":{"autoPrune":true,"autoCheck":false}}`)
+
+	ops := &fakeOps{}
+	runner := &Runner{Store: st, Ops: ops}
+	if err := runner.Evaluate(context.Background()); err != nil {
+		t.Fatalf("Evaluate: %v", err)
+	}
+	if len(ops.calls) != 0 {
+		t.Errorf("calls = %v, want none: autoPrune must not enable cleanup", ops.calls)
+	}
+}
+
+func TestEvaluateSkipsManualMissingAndBusyRepositories(t *testing.T) {
+	st := newStore(t)
+	addRepository(t, st, "repo-manual")
+	addRepository(t, st, "repo-active")
+	setPolicy(t, st, "repo-manual",
+		`{"mode":"backup","trigger":"manual","retention":{"autoCheck":true,"autoCleanup":true}}`)
+	// A schedule for a location that no longer exists.
+	setPolicy(t, st, "ghost", duePolicy)
+	setPolicy(t, st, "repo-active", duePolicy)
+
+	jobID, err := st.InsertSyncJob("repo-active", "backup", "scheduled")
+	if err != nil {
+		t.Fatalf("InsertSyncJob: %v", err)
+	}
+	if claimed, err := st.ClaimSyncJob(jobID); err != nil || !claimed {
+		t.Fatalf("ClaimSyncJob = %v, %v, want true", claimed, err)
+	}
+
+	ops := &fakeOps{}
+	runner := &Runner{Store: st, Ops: ops}
+	if err := runner.Evaluate(context.Background()); err != nil {
+		t.Fatalf("Evaluate: %v", err)
+	}
+	if len(ops.calls) != 0 {
+		t.Errorf("calls = %v, want none", ops.calls)
+	}
+}
+
+func TestEvaluateStopsOnCancellation(t *testing.T) {
+	st := newStore(t)
+	addRepository(t, st, "repo-1")
+	setPolicy(t, st, "repo-1", duePolicy)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ops := &fakeOps{
+		checkFn: func(context.Context, store.Repository) (bool, string, error) {
+			cancel()
+			return true, "", nil
+		},
+	}
+	runner := &Runner{Store: st, Ops: ops}
+	if err := runner.Evaluate(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Evaluate error = %v, want context.Canceled", err)
+	}
+	if !slices.Equal(ops.calls, []string{"check"}) {
+		t.Errorf("calls = %v, want only check: Forget must not run", ops.calls)
+	}
+	if _, err := st.Preference("maintenance_last_check::repo-1"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("preference written after cancel: %v", err)
+	}
+	if entries := ledgerEntries(t, st); len(entries) != 0 {
+		t.Errorf("activity = %v, want none after cancel", entries)
+	}
+}
+
+func TestEvaluateRecordsFailureAndCleansUpAfterFailedCheck(t *testing.T) {
+	st := newStore(t)
+	addRepository(t, st, "repo-1")
+	setPolicy(t, st, "repo-1", duePolicy)
+
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	ops := &fakeOps{
+		checkFn: func(context.Context, store.Repository) (bool, string, error) {
+			return false, "", errors.New("repo is damaged")
+		},
+	}
+	runner := &Runner{Store: st, Ops: ops, Now: func() time.Time { return now }}
+	if err := runner.Evaluate(context.Background()); err != nil {
+		t.Fatalf("Evaluate: %v", err)
+	}
+
+	if !slices.Equal(ops.calls, []string{"check", "forget", "prune"}) {
+		t.Errorf("calls = %v, want [check forget prune]: a failed Check must not stop cleanup", ops.calls)
+	}
+	if raw, err := st.Preference("maintenance_last_check::repo-1"); err != nil || raw == "" {
+		t.Errorf("preference = %q, %v, want written despite the failure", raw, err)
+	}
+	entries := ledgerEntries(t, st)
+	if len(entries) != 1 {
+		t.Fatalf("activity entries = %d, want 1", len(entries))
+	}
+	e := entries[0]
+	if e["title"] != "Maintenance failed" || e["status"] != "error" ||
+		e["detail"] != "repo is damaged" {
+		t.Errorf("activity = %v, want Maintenance failed with the error", e)
+	}
+}
+
+func TestEvaluateSkipsWhenNotAllowed(t *testing.T) {
+	st := newStore(t)
+	addRepository(t, st, "repo-1")
+	setPolicy(t, st, "repo-1", duePolicy)
+
+	ops := &fakeOps{}
+	runner := &Runner{
+		Store:   st,
+		Ops:     ops,
+		Allowed: func(json.RawMessage) bool { return false },
+	}
+	if err := runner.Evaluate(context.Background()); err != nil {
+		t.Fatalf("Evaluate: %v", err)
+	}
+	if len(ops.calls) != 0 {
+		t.Errorf("calls = %v, want none", ops.calls)
+	}
+}

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/constraints"
 	"github.com/SyncterOrg/Syncter/go/internal/session"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
 	_ "github.com/mattn/go-sqlite3"
@@ -807,5 +808,56 @@ func TestRunDue(t *testing.T) {
 	pairStatus, lastRunID, _ := pairState(t, raw, "e-due")
 	if pairStatus != "idle" || lastRunID != latest.ID {
 		t.Errorf("pair = %q/%q, want idle/%s", pairStatus, lastRunID, latest.ID)
+	}
+}
+
+// TestRunDueSkipsBlockedPair covers the charging-only gate: a due interval
+// pair with charging_only=1 does not run on battery and runs on AC.
+func TestRunDueSkipsBlockedPair(t *testing.T) {
+	st, raw := newTestStore(t)
+	sources, destinations := localEndpoints()
+	insertPair(t, raw, "blocked", map[string]any{
+		"schedule_type":     "interval",
+		"interval_minutes":  30,
+		"charging_only":     1,
+		"sources_json":      sources,
+		"destinations_json": destinations,
+	})
+
+	eng := &fakeEngine{}
+	remotes := &remoteRecorder{}
+	r := newRunner(t, st, eng, remotes)
+
+	original := constraints.ReadPower
+	t.Cleanup(func() { constraints.ReadPower = original })
+
+	constraints.ReadPower = func() (constraints.Power, error) {
+		return constraints.Power{HasBattery: true, Percent: 80}, nil
+	}
+	ran, errs := r.RunDue(context.Background(), time.Now())
+	if len(errs) != 0 {
+		t.Fatalf("errs on battery = %v, want none", errs)
+	}
+	if ran != 0 || len(eng.requests) != 0 {
+		t.Errorf("ran = %d, Start calls = %d on battery, want 0 and 0",
+			ran, len(eng.requests))
+	}
+	if n := countRuns(t, raw, "blocked"); n != 0 {
+		t.Errorf("runs for blocked pair on battery = %d, want 0", n)
+	}
+
+	constraints.ReadPower = func() (constraints.Power, error) {
+		return constraints.Power{HasBattery: true, OnAC: true, Percent: 80}, nil
+	}
+	ran, errs = r.RunDue(context.Background(), time.Now())
+	if len(errs) != 0 {
+		t.Fatalf("errs on AC = %v, want none", errs)
+	}
+	if ran != 1 || len(eng.requests) != 1 {
+		t.Errorf("ran = %d, Start calls = %d on AC, want 1 and 1",
+			ran, len(eng.requests))
+	}
+	if n := countRuns(t, raw, "blocked"); n != 1 {
+		t.Errorf("runs for blocked pair on AC = %d, want 1", n)
 	}
 }

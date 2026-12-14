@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/constraints"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
 )
 
@@ -211,6 +212,54 @@ func TestEvaluateRespectsScheduleInterval(t *testing.T) {
 				t.Error("due policy did not enqueue a fresh job")
 			}
 		})
+	}
+}
+
+// TestEvaluateSkipsBlockedPolicy covers the charging-only gate: a due
+// scheduled backup waits on battery and runs once on AC.
+func TestEvaluateSkipsBlockedPolicy(t *testing.T) {
+	st, _ := newQueueStore(t)
+	addRepository(t, st, "repo-1")
+	setPolicy(t, st, "repo-1",
+		`{"mode":"backup","trigger":"scheduled","cronExpression":"@hourly","syncSources":["/data"],"chargingOnly":true}`)
+
+	runs := 0
+	q := &Queue{
+		Store: st,
+		Backup: func(context.Context, store.Repository, []string) (BackupResult, error) {
+			runs++
+			return BackupResult{SnapshotID: "snap-1"}, nil
+		},
+	}
+
+	original := constraints.ReadPower
+	t.Cleanup(func() { constraints.ReadPower = original })
+
+	constraints.ReadPower = func() (constraints.Power, error) {
+		return constraints.Power{HasBattery: true, Percent: 80}, nil
+	}
+	if err := q.Evaluate(context.Background()); err != nil {
+		t.Fatalf("Evaluate on battery: %v", err)
+	}
+	if runs != 0 {
+		t.Errorf("backup runs on battery = %d, want 0", runs)
+	}
+	jobs, err := st.SyncJobs(10)
+	if err != nil {
+		t.Fatalf("SyncJobs: %v", err)
+	}
+	if len(jobs) != 0 {
+		t.Errorf("jobs queued on battery = %d, want 0", len(jobs))
+	}
+
+	constraints.ReadPower = func() (constraints.Power, error) {
+		return constraints.Power{HasBattery: true, OnAC: true, Percent: 80}, nil
+	}
+	if err := q.Evaluate(context.Background()); err != nil {
+		t.Fatalf("Evaluate on AC: %v", err)
+	}
+	if runs != 1 {
+		t.Errorf("backup runs on AC = %d, want 1", runs)
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/constraints"
 	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/SyncterOrg/Syncter/go/internal/session"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
@@ -61,6 +62,10 @@ type Queue struct {
 	Backup BackupFunc
 	Now    func() time.Time                 // nil: time.Now
 	Logf   func(format string, args ...any) // nil: discard
+
+	// blockedLog is the last blocked reason logged per repository, so a
+	// persistent block is not repeated on every evaluation.
+	blockedLog map[string]string
 }
 
 func (q *Queue) now() time.Time {
@@ -134,6 +139,20 @@ func (q *Queue) Evaluate(ctx context.Context) error {
 			now.Sub(time.UnixMilli(last.CreatedAt)) < ScheduleInterval(p.CronExpression)) {
 			continue
 		}
+		// Only automatic runs are gated, and only once due (reading the power
+		// state forks pmset on macOS). A blocked schedule waits without
+		// enqueuing; the reason is logged only when it changes.
+		if reason, blocked := constraints.FromPolicy(policies[id]).Blocked(); blocked {
+			if q.blockedLog == nil {
+				q.blockedLog = map[string]string{}
+			}
+			if q.blockedLog[id] != reason {
+				q.logf("skipping scheduled backup for %s: %s", id, reason)
+				q.blockedLog[id] = reason
+			}
+			continue
+		}
+		delete(q.blockedLog, id)
 		if _, err := q.Store.InsertSyncJob(id, "backup", "scheduled"); err != nil {
 			return err
 		}

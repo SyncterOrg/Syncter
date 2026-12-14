@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -909,5 +910,326 @@ func TestSyncPolicies(t *testing.T) {
 	}
 	if got, ok := policies["repo-1"]; !ok || string(got) != `{"mode":"mirror"}` {
 		t.Errorf("policies[repo-1] = %s ok=%v, want {\"mode\":\"mirror\"}", got, ok)
+	}
+}
+
+func TestSaveSyncPairRoundTrip(t *testing.T) {
+	s := mustOpen(t, newTestDB(t))
+
+	in := SyncPair{
+		ID: "pair-1", RepositoryID: "repo-1", Name: "Nightly",
+		Mode: "twoWay", Enabled: false, ScheduleType: "interval",
+		IntervalMinutes: 45, Status: "idle",
+		Sources: json.RawMessage(
+			`[{"kind":"local","connectionId":null,"remoteName":null,"path":"/a","localPath":"/a"}]`),
+		Destinations: json.RawMessage(
+			`[{"kind":"remote","connectionId":"conn-1","remoteName":"conn-1","path":"b","localPath":null}]`),
+		LastRunID: "run-1", UpdatedAt: 1000,
+		IncludeSourceFolder: false, DestinationPrefix: "pfx",
+		Filters: json.RawMessage(`["*.tmp"]`), DebounceSeconds: 7,
+		ConflictPolicy: "keep", ConflictSuffix: ".x",
+		MaxDeleteCount: 5, MaxDeletePercent: 12.5,
+		TrashEnabled: false, TrashPath: "t", TrashRetentionDays: 3,
+		EncryptionMode: "none", CryptKeyID: "ck-1",
+		NetworkConstraint: "lan", BatteryAware: false, ChargingOnly: true,
+		NeedsResync: true, CreatedAt: 1000,
+	}
+	if err := s.SaveSyncPair(in); err != nil {
+		t.Fatalf("SaveSyncPair (insert): %v", err)
+	}
+	got, err := s.SyncPair("pair-1")
+	if err != nil {
+		t.Fatalf("SyncPair: %v", err)
+	}
+	if !reflect.DeepEqual(got, in) {
+		t.Errorf("round trip = %+v\nwant %+v", got, in)
+	}
+
+	// Empty JSON columns become []; empty NULL columns read back as "".
+	empty := in
+	empty.ID = "pair-2"
+	empty.Sources, empty.Destinations, empty.Filters = nil, nil, nil
+	empty.CryptKeyID, empty.LastRunID = "", ""
+	if err := s.SaveSyncPair(empty); err != nil {
+		t.Fatalf("SaveSyncPair (empty JSON): %v", err)
+	}
+	got, err = s.SyncPair("pair-2")
+	if err != nil {
+		t.Fatalf("SyncPair(pair-2): %v", err)
+	}
+	if string(got.Sources) != "[]" || string(got.Destinations) != "[]" ||
+		string(got.Filters) != "[]" {
+		t.Errorf("JSON columns = %s/%s/%s, want []/[]/[]",
+			got.Sources, got.Destinations, got.Filters)
+	}
+	if got.CryptKeyID != "" || got.LastRunID != "" {
+		t.Errorf("NULL columns = %q/%q, want empty strings",
+			got.CryptKeyID, got.LastRunID)
+	}
+
+	// A second save keeps the original created_at.
+	in.Name = "Renamed"
+	in.CreatedAt = 9999
+	in.UpdatedAt = 2000
+	if err := s.SaveSyncPair(in); err != nil {
+		t.Fatalf("SaveSyncPair (update): %v", err)
+	}
+	got, err = s.SyncPair("pair-1")
+	if err != nil {
+		t.Fatalf("SyncPair after update: %v", err)
+	}
+	if got.CreatedAt != 1000 {
+		t.Errorf("CreatedAt = %d, want the original 1000", got.CreatedAt)
+	}
+	if got.Name != "Renamed" || got.UpdatedAt != 2000 {
+		t.Errorf("after update = name %q updatedAt %d, want Renamed/2000",
+			got.Name, got.UpdatedAt)
+	}
+}
+
+func TestSaveSyncPairTombstone(t *testing.T) {
+	s := mustOpen(t, newTestDB(t))
+
+	p := SyncPair{
+		ID: "pair-1", RepositoryID: "repo-1", Name: "Nightly",
+		Mode: "copy", Status: "idle", CreatedAt: 1000, UpdatedAt: 1000,
+	}
+	if err := s.SaveSyncPair(p); err != nil {
+		t.Fatalf("SaveSyncPair: %v", err)
+	}
+	if err := s.DeleteSyncPair("pair-1", time.UnixMilli(5000)); err != nil {
+		t.Fatalf("DeleteSyncPair: %v", err)
+	}
+
+	// A stale write (UpdatedAt <= deleted_at) must not resurrect the pair.
+	p.Name = "Stale"
+	p.UpdatedAt = 5000
+	if err := s.SaveSyncPair(p); err != nil {
+		t.Fatalf("SaveSyncPair (stale): %v", err)
+	}
+	if _, err := s.SyncPair("pair-1"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("stale save resurrected the pair: err = %v", err)
+	}
+	var tombs int
+	if err := s.db.QueryRow(
+		`SELECT COUNT(*) FROM sync_pair_tombstones WHERE id = 'pair-1'`,
+	).Scan(&tombs); err != nil {
+		t.Fatalf("count tombstones: %v", err)
+	}
+	if tombs != 1 {
+		t.Errorf("tombstones = %d, want 1 kept", tombs)
+	}
+
+	// A newer write wins: the pair returns and the tombstone is removed.
+	p.Name = "Fresh"
+	p.UpdatedAt = 5001
+	if err := s.SaveSyncPair(p); err != nil {
+		t.Fatalf("SaveSyncPair (fresh): %v", err)
+	}
+	got, err := s.SyncPair("pair-1")
+	if err != nil {
+		t.Fatalf("SyncPair after fresh save: %v", err)
+	}
+	if got.Name != "Fresh" {
+		t.Errorf("Name = %q, want Fresh", got.Name)
+	}
+	if err := s.db.QueryRow(
+		`SELECT COUNT(*) FROM sync_pair_tombstones WHERE id = 'pair-1'`,
+	).Scan(&tombs); err != nil {
+		t.Fatalf("count tombstones: %v", err)
+	}
+	if tombs != 0 {
+		t.Errorf("tombstones = %d, want 0 removed", tombs)
+	}
+}
+
+func TestDeleteSyncPair(t *testing.T) {
+	s := mustOpen(t, newTestDB(t))
+
+	p := SyncPair{
+		ID: "pair-1", RepositoryID: "repo-1", Name: "Nightly",
+		Mode: "copy", Status: "idle", CreatedAt: 1, UpdatedAt: 1,
+	}
+	if err := s.SaveSyncPair(p); err != nil {
+		t.Fatalf("SaveSyncPair: %v", err)
+	}
+	if err := s.SaveSyncRun(SyncRun{
+		ID: "run-1", PairID: "pair-1", Mode: "copy", Status: "success", StartedAt: 10,
+	}); err != nil {
+		t.Fatalf("SaveSyncRun: %v", err)
+	}
+	if err := s.SaveSyncConflict(SyncConflict{
+		ID: "c-1", PairID: "pair-1", RunID: "run-1", Path: "/a.txt",
+	}); err != nil {
+		t.Fatalf("SaveSyncConflict: %v", err)
+	}
+
+	if err := s.DeleteSyncPair("pair-1", time.UnixMilli(7000)); err != nil {
+		t.Fatalf("DeleteSyncPair: %v", err)
+	}
+	if _, err := s.SyncPair("pair-1"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("SyncPair after delete err = %v, want ErrNotFound", err)
+	}
+	runs, err := s.SyncRuns("pair-1", 10)
+	if err != nil {
+		t.Fatalf("SyncRuns: %v", err)
+	}
+	if len(runs) != 0 {
+		t.Errorf("len(SyncRuns()) = %d, want 0", len(runs))
+	}
+	for _, table := range []string{"sync_runs", "sync_conflicts"} {
+		var n int
+		if err := s.db.QueryRow(
+			`SELECT COUNT(*) FROM ` + table + ` WHERE pair_id = 'pair-1'`,
+		).Scan(&n); err != nil {
+			t.Fatalf("count %s: %v", table, err)
+		}
+		if n != 0 {
+			t.Errorf("%s rows left = %d, want 0", table, n)
+		}
+	}
+	var deletedAt int64
+	if err := s.db.QueryRow(
+		`SELECT deleted_at FROM sync_pair_tombstones WHERE id = 'pair-1'`,
+	).Scan(&deletedAt); err != nil {
+		t.Fatalf("read tombstone: %v", err)
+	}
+	if deletedAt != 7000 {
+		t.Errorf("deleted_at = %d, want 7000", deletedAt)
+	}
+}
+
+// The app's Drift reads the pair JSON columns as TEXT; a BLOB row is skipped
+// as corrupt, hiding a pair the CLI created.
+func TestSaveSyncPairStoresJSONAsText(t *testing.T) {
+	s := mustOpen(t, newTestDB(t))
+	if err := s.SaveSyncPair(SyncPair{ID: "p", RepositoryID: "r", Name: "n", Mode: "copy",
+		Sources: json.RawMessage(`[{"kind":"local"}]`)}); err != nil {
+		t.Fatal(err)
+	}
+	var types string
+	if err := s.db.QueryRow(`SELECT typeof(sources_json) || typeof(destinations_json) || typeof(filters_json) FROM sync_pairs`).Scan(&types); err != nil {
+		t.Fatal(err)
+	}
+	if types != "texttexttext" {
+		t.Fatalf("column types = %s, want text", types)
+	}
+}
+
+func TestSyncConflicts(t *testing.T) {
+	s := mustOpen(t, newTestDB(t))
+	now := time.Now().UnixMilli()
+
+	// The detecting run, so DetectedAt has a source.
+	if err := s.SaveSyncRun(SyncRun{
+		ID: "run-1", PairID: "pair-1", Mode: "copy", Status: "success",
+		StartedAt: now, HeartbeatAt: now,
+	}); err != nil {
+		t.Fatalf("SaveSyncRun: %v", err)
+	}
+	// Two conflicts of pair-1 inserted out of path order, one of pair-2.
+	for _, c := range []SyncConflict{
+		{ID: "pair-1:path1:b.txt", PairID: "pair-1", RunID: "run-1", Path: "b.txt"},
+		{ID: "pair-1:path1:a.txt", PairID: "pair-1", RunID: "run-1", Path: "a.txt"},
+		{ID: "pair-2:path1:c.txt", PairID: "pair-2", RunID: "run-1", Path: "c.txt"},
+	} {
+		if err := s.SaveSyncConflict(c); err != nil {
+			t.Fatalf("SaveSyncConflict(%s): %v", c.ID, err)
+		}
+	}
+
+	got, err := s.SyncConflicts("pair-1")
+	if err != nil {
+		t.Fatalf("SyncConflicts: %v", err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("len = %d, want 2 (pair-2 excluded)", len(got))
+	}
+	if got[0].Path != "a.txt" || got[1].Path != "b.txt" {
+		t.Errorf("order = %q, %q, want a.txt, b.txt", got[0].Path, got[1].Path)
+	}
+	for _, c := range got {
+		if c.Resolution != "unresolved" || c.ResolvedAt != 0 {
+			t.Errorf("%s = resolution %q resolvedAt %d, want unresolved/0",
+				c.ID, c.Resolution, c.ResolvedAt)
+		}
+		if c.DetectedAt != now {
+			t.Errorf("%s DetectedAt = %d, want run start %d", c.ID, c.DetectedAt, now)
+		}
+		if c.RunID != "run-1" || c.LocalMetaJSON != "{}" {
+			t.Errorf("%s = run %q local %q, want run-1/{}", c.ID, c.RunID, c.LocalMetaJSON)
+		}
+	}
+
+	// A resolved conflict keeps its resolution in the listing.
+	if err := s.ResolveSyncConflict("pair-1:path1:a.txt", "local"); err != nil {
+		t.Fatalf("ResolveSyncConflict: %v", err)
+	}
+	got, err = s.SyncConflicts("pair-1")
+	if err != nil {
+		t.Fatalf("SyncConflicts (after resolve): %v", err)
+	}
+	if got[0].Resolution != "local" || got[0].ResolvedAt == 0 {
+		t.Errorf("a.txt = resolution %q resolvedAt %d, want local/nonzero",
+			got[0].Resolution, got[0].ResolvedAt)
+	}
+	if got[1].Resolution != "unresolved" {
+		t.Errorf("b.txt resolution = %q, want unresolved", got[1].Resolution)
+	}
+}
+
+func TestResolveSyncConflict(t *testing.T) {
+	path := newTestDB(t)
+	s := mustOpen(t, path)
+
+	if err := s.SaveSyncConflict(SyncConflict{
+		ID: "c-1", PairID: "pair-1", RunID: "run-1", Path: "a.txt",
+	}); err != nil {
+		t.Fatalf("SaveSyncConflict: %v", err)
+	}
+	before := time.Now().UnixMilli()
+	if err := s.ResolveSyncConflict("c-1", "dismissed"); err != nil {
+		t.Fatalf("ResolveSyncConflict: %v", err)
+	}
+	var resolution string
+	var resolvedAt int64
+	if err := s.db.QueryRow(
+		`SELECT resolution, resolved_at FROM sync_conflicts WHERE id = 'c-1'`,
+	).Scan(&resolution, &resolvedAt); err != nil {
+		t.Fatalf("read conflict: %v", err)
+	}
+	if resolution != "dismissed" {
+		t.Errorf("resolution = %q, want dismissed", resolution)
+	}
+	if resolvedAt < before || resolvedAt > time.Now().UnixMilli() {
+		t.Errorf("resolved_at = %d, want between %d and now", resolvedAt, before)
+	}
+
+	if err := s.ResolveSyncConflict("no-such-conflict", "local"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("ResolveSyncConflict(missing) err = %v, want ErrNotFound", err)
+	}
+
+	// A read-only store still reads conflicts but never writes them.
+	raw, err := sql.Open("sqlite3", path)
+	if err != nil {
+		t.Fatalf("raw open: %v", err)
+	}
+	if _, err := raw.Exec(`PRAGMA user_version = 12`); err != nil {
+		raw.Close()
+		t.Fatalf("set user_version: %v", err)
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatalf("raw close: %v", err)
+	}
+	ro, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open (newer schema): %v", err)
+	}
+	defer ro.Close()
+	if _, err := ro.SyncConflicts("pair-1"); err != nil {
+		t.Errorf("read on newer schema: %v", err)
+	}
+	if err := ro.ResolveSyncConflict("c-1", "local"); err == nil {
+		t.Error("ResolveSyncConflict on read-only store succeeded, want error")
 	}
 }
