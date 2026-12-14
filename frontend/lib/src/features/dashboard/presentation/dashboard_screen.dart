@@ -15,7 +15,6 @@ import '../../backup/presentation/backup_screen.dart';
 import '../../setup/presentation/setup_screen.dart';
 import '../../restore/presentation/restore_screen.dart';
 import '../../sync/application/sync_job_queue.dart';
-import '../../sync/domain/sync_types.dart';
 import '../../sync/presentation/sync_home_screen.dart';
 import '../../snapshot_browser/presentation/files_screen.dart';
 import '../../snapshot_browser/presentation/snapshot_browser_screen.dart';
@@ -980,10 +979,7 @@ class _BackupActions extends ConsumerWidget {
       }
       final messenger = ScaffoldMessenger.of(context);
       final queue = ref.read(syncJobQueueProvider);
-      await queue.triggerManualJob(
-        repositoryId: repository.id,
-        mode: SyncMode.backup,
-      );
+      await queue.triggerManualJob(repositoryId: repository.id);
       final latest = (await queue.getJobHistory(limit: 1)).firstOrNull;
       messenger.showSnackBar(
         SnackBar(

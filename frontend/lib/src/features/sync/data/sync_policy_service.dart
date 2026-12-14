@@ -74,7 +74,9 @@ class SyncPolicyService {
     return ids;
   }
 
-  Future<List<(String, SyncPolicy)>> getRepositoriesWithScheduledSync() async {
+  /// Every stored policy that runs on its own — anything but a manual
+  /// trigger. Folder sync pairs come back too; callers filter by mode.
+  Future<List<(String, SyncPolicy)>> getRepositoriesWithAutomaticSync() async {
     final rows = await (_database.select(_database.appPreferences)).get();
 
     final results = <(String, SyncPolicy)>[];
@@ -85,8 +87,7 @@ class SyncPolicyService {
         final policy = SyncPolicy.fromJson(
           Map<String, dynamic>.from(jsonDecode(row.value) as Map),
         );
-        if (policy.trigger == SyncTrigger.scheduled ||
-            policy.trigger == SyncTrigger.onFileChange) {
+        if (policy.trigger != SyncTrigger.manual) {
           results.add((repoId, policy));
         }
       } catch (_) {
@@ -94,16 +95,6 @@ class SyncPolicyService {
       }
     }
     return results;
-  }
-
-  bool shouldSkipForBattery(SyncPolicy policy) {
-    if (!policy.batteryAware) return false;
-    return false;
-  }
-
-  bool shouldSkipForNetwork(SyncPolicy policy) {
-    if (policy.network == NetworkConstraint.any) return false;
-    return false;
   }
 
   Future<String?> _readPreference(String key) async {

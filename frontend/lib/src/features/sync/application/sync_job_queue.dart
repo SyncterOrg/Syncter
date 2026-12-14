@@ -11,9 +11,12 @@ import '../../../core/ffi/repository.dart';
 import '../../backup/application/backup_queue_controller.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/domain/repository_config.dart';
-import '../data/sync_engine.dart';
+import '../data/device_conditions.dart';
 import '../data/sync_policy_service.dart';
+import '../../folder_sync/application/folder_sync_watcher.dart';
 import '../domain/sync_types.dart';
+import 'backup_file_trigger.dart';
+import 'maintenance_runner.dart';
 
 /// Delay before retry attempt [retryCount] of a failed sync job: 1, 2, 4 …
 /// minutes, capped at 30. Retrying immediately would hammer a provider or
@@ -57,8 +60,10 @@ final syncJobQueueProvider = Provider<_SyncJobQueue>((ref) {
   final queue = _SyncJobQueue(
     database: ref.watch(db.appDatabaseProvider),
     syncPolicyService: ref.watch(syncPolicyServiceProvider),
-    syncEngine: ref.watch(syncEngineProvider),
     repositoryConfigService: ref.watch(repositoryConfigServiceProvider),
+    maintenance: ref.watch(maintenanceRunnerProvider),
+    conditions: ref.watch(deviceConditionsProvider),
+    folderWatcherFactory: ref.watch(backupFolderWatcherFactoryProvider),
     // Scheduled backups go through the same queue as "Back up now", so they
     // show progress and notifications.
     runBackup: (repository, policy, cancelled) async {
@@ -82,9 +87,10 @@ final syncJobQueueProvider = Provider<_SyncJobQueue>((ref) {
 class _SyncJobQueue {
   final db.AppDatabase _database;
   final SyncPolicyService _syncPolicyService;
-  final SyncEngine _syncEngine;
   final RepositoryConfigService _repositoryConfigService;
+  final MaintenanceRunner? _maintenance;
   final ScheduledBackupRunner? _runBackup;
+  final DeviceConditions _conditions;
 
   Timer? _evaluationTimer;
   bool _disposed = false;
@@ -92,20 +98,43 @@ class _SyncJobQueue {
   bool _recovered = false;
   int _activeJobs = 0;
 
+  /// Why an automatic enqueue was last blocked per repository, so a
+  /// condition that does not change is logged once instead of every tick.
+  final Map<String, String> _blockedReasons = {};
+
+  /// Repositories whose "App open" backup already ran this launch: the queue
+  /// is created once per app run, so the set covers the whole session.
+  final Set<String> _appOpenDone = {};
+
+  /// Repositories whose watched folders changed since their last enqueue.
+  final Set<String> _changedRepositories = {};
+  final FolderSyncWatcher Function()? _folderWatcherFactory;
+
+  /// Watches the folders of "File change" policies while this process holds
+  /// the schedules; the daemon watches them otherwise.
+  late final BackupFileTrigger _fileTrigger = BackupFileTrigger(
+    onChange: _onFilesChanged,
+    createWatcher: _folderWatcherFactory,
+  );
+
   static const _maxConcurrentJobs = 2;
 
   _SyncJobQueue({
     required db.AppDatabase database,
     required SyncPolicyService syncPolicyService,
-    required SyncEngine syncEngine,
     required RepositoryConfigService repositoryConfigService,
+    MaintenanceRunner? maintenance,
     ScheduledBackupRunner? runBackup,
+    DeviceConditions? conditions,
+    FolderSyncWatcher Function()? folderWatcherFactory,
     Future<bool> Function()? schedulerLease,
   }) : _database = database,
        _syncPolicyService = syncPolicyService,
-       _syncEngine = syncEngine,
        _repositoryConfigService = repositoryConfigService,
+       _maintenance = maintenance,
        _runBackup = runBackup,
+       _conditions = conditions ?? DeviceConditions(),
+       _folderWatcherFactory = folderWatcherFactory,
        _lease = schedulerLease ?? FFIBridge.holdSchedulerLock;
 
   final Future<bool> Function() _lease;
@@ -140,6 +169,13 @@ class _SyncJobQueue {
   void dispose() {
     _disposed = true;
     stopPeriodicEvaluation();
+    unawaited(_fileTrigger.stop());
+  }
+
+  void _onFilesChanged(String repositoryId) {
+    _changedRepositories.add(repositoryId);
+    // Runs now, or on the next tick when an evaluation is in progress.
+    unawaited(evaluateAllPolicies());
   }
 
   Future<void> evaluateAllPolicies() async {
@@ -148,7 +184,11 @@ class _SyncJobQueue {
     if (_disposed || _evaluating) return;
     _evaluating = true;
     try {
-      if (!await _lease()) return;
+      if (!await _lease()) {
+        // The daemon holds the schedules and watches the folders itself.
+        await _fileTrigger.reconcile(const []);
+        return;
+      }
       // The daemon may own 'active' jobs until the app holds the scheduler
       // lock, so orphan recovery waits for the first successful lease. It
       // never runs while this process is executing a job: recovery would
@@ -157,35 +197,47 @@ class _SyncJobQueue {
         _recovered = true;
         await _recoverOrphanedJobs();
       }
-      final repos = await _syncPolicyService.getRepositoriesWithScheduledSync();
+      final repos = await _syncPolicyService.getRepositoriesWithAutomaticSync();
       // Lists locations even while the vault is locked.
       final locations = {
         for (final repo in await _repositoryConfigService.getRepositories())
           repo.id,
       };
+      await _fileTrigger.reconcile([
+        for (final entry in repos)
+          if (locations.contains(entry.$1)) entry,
+      ]);
       for (final entry in repos) {
         if (_activeJobs >= _maxConcurrentJobs) break;
         final policy = entry.$2;
+        // "File change" runs only after a watched folder changed.
+        final isFileChange =
+            policy.trigger == SyncTrigger.onFileChange &&
+            _changedRepositories.contains(entry.$1);
         if (policy.trigger != SyncTrigger.scheduled &&
-            policy.trigger != SyncTrigger.onAppOpen) {
+            policy.trigger != SyncTrigger.onAppOpen &&
+            !isFileChange) {
           continue;
         }
-        // shortcut: only backup schedules run on their own. One-way and
-        // two-way schedules never ran before and stay manual until that path
-        // is reviewed.
+        // "App open" backs up once per launch, not on every evaluation.
+        final isAppOpen = policy.trigger == SyncTrigger.onAppOpen;
+        if (isAppOpen && _appOpenDone.contains(entry.$1)) continue;
+        // Only backups run for a backup location; folder sync pairs cover
+        // one-way and two-way sync.
         if (policy.mode != SyncMode.backup || policy.syncSources.isEmpty) {
           continue;
         }
         // A removed location's schedule would queue a failing job every
         // interval, forever.
         if (!locations.contains(entry.$1)) continue;
-        if (_syncPolicyService.shouldSkipForBattery(policy)) continue;
-        if (_syncPolicyService.shouldSkipForNetwork(policy)) continue;
         if (await _isJobActiveForRepository(entry.$1)) continue;
         final lastJob = await _getLastJob(entry.$1);
         // A job still queued (waiting out a retry backoff) already covers
         // this schedule; another would only run the same backup twice.
-        if (lastJob?.status == SyncJobStatus.queued) continue;
+        if (lastJob?.status == SyncJobStatus.queued) {
+          if (isFileChange) _changedRepositories.remove(entry.$1);
+          continue;
+        }
         if (policy.trigger == SyncTrigger.scheduled) {
           if (lastJob != null &&
               DateTime.now().difference(lastJob.createdAt) <
@@ -193,13 +245,34 @@ class _SyncJobQueue {
             continue;
           }
         }
+        // Reading power and connectivity costs a platform call, so it comes
+        // after the cheap checks, and only for automatic enqueues: manual
+        // "Back up now" is never gated.
+        final blocked = await _conditions.blockedReason(
+          batteryAware: policy.batteryAware,
+          chargingOnly: policy.chargingOnly,
+          network: policy.network,
+        );
+        if (blocked != null) {
+          if (_blockedReasons[entry.$1] != blocked) {
+            _blockedReasons[entry.$1] = blocked;
+            debugPrint('[SyncJobQueue] skipping ${entry.$1}: $blocked');
+          }
+          continue;
+        }
+        _blockedReasons.remove(entry.$1);
         await enqueueJob(
           repositoryId: entry.$1,
           mode: policy.mode,
           triggerType: policy.trigger.name,
         );
+        if (isAppOpen) _appOpenDone.add(entry.$1);
+        if (isFileChange) _changedRepositories.remove(entry.$1);
       }
       await _processNextJob();
+      // No job running means no backup holds the repository lock, so
+      // maintenance can safely take it.
+      if (_activeJobs == 0) await _maintenance?.evaluateMaintenance();
     } catch (e, st) {
       debugPrint('[SyncJobQueue] evaluateAllPolicies error: $e\n$st');
     } finally {
@@ -285,31 +358,8 @@ class _SyncJobQueue {
           result = const SyncResult(mode: SyncMode.backup, success: true);
           break;
         case SyncMode.oneWay:
-          final srcPath = policy.syncSources.isNotEmpty
-              ? policy.syncSources.first
-              : (repo?.path ?? '');
-          final destPath = repo?.path ?? '';
-          result = policy.direction == SyncDirection.remoteToLocal
-              ? await _syncEngine.runSync(
-                  sourcePath: destPath,
-                  destPath: srcPath,
-                  deleteAtDest: policy.deleteAtDest,
-                )
-              : await _syncEngine.runSync(
-                  sourcePath: srcPath,
-                  destPath: destPath,
-                  deleteAtDest: policy.deleteAtDest,
-                );
-          break;
         case SyncMode.twoWay:
-          result = await _syncEngine.runBisync(
-            path1: policy.syncSources.isNotEmpty
-                ? policy.syncSources.first
-                : (repo?.path ?? ''),
-            path2: repo?.path ?? '',
-            conflictResolve: policy.conflictResolution,
-          );
-          break;
+          throw const _ModeRetired();
       }
       await _markJobDone(job.id, result);
     } on BackupCancelledException {
@@ -318,11 +368,12 @@ class _SyncJobQueue {
       await _markJobPaused(job.id);
     } catch (e) {
       debugPrint('[SyncJobQueue] job ${job.id} failed: $e');
-      // Retrying cannot bring a removed location back.
+      // Retrying cannot bring a removed location back, and a retired sync
+      // mode would fail the same way forever.
       await _markJobFailed(
         job.id,
         e.toString(),
-        retry: e is! _LocationGone,
+        retry: e is! _LocationGone && e is! _ModeRetired,
         transient: isRetryableError(e),
       );
     } finally {
@@ -332,13 +383,13 @@ class _SyncJobQueue {
     await _processNextJob();
   }
 
-  Future<void> triggerManualJob({
-    required String repositoryId,
-    required SyncMode mode,
-  }) async {
+  /// [mode] is ignored: a backup location only ever runs backups, so the job
+  /// is always enqueued as [SyncMode.backup]. Folder sync pairs handle
+  /// one-way and two-way sync.
+  Future<void> triggerManualJob({required String repositoryId}) async {
     await enqueueJob(
       repositoryId: repositoryId,
-      mode: mode,
+      mode: SyncMode.backup,
       triggerType: 'manual',
     );
     await _processNextJob();
@@ -545,4 +596,12 @@ class _LocationGone implements Exception {
 
   @override
   String toString() => 'This backup location is no longer available.';
+}
+
+class _ModeRetired implements Exception {
+  const _ModeRetired();
+
+  @override
+  String toString() =>
+      'One-way and two-way sync of a backup location is no longer supported. Use folder sync instead.';
 }

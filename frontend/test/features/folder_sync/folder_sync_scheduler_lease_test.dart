@@ -12,6 +12,19 @@ import 'package:syncter/src/features/folder_sync/domain/sync_endpoint.dart';
 import 'package:syncter/src/features/folder_sync/domain/sync_enums.dart';
 import 'package:syncter/src/features/folder_sync/domain/sync_pair.dart';
 import 'package:syncter/src/features/folder_sync/domain/sync_run.dart';
+import 'package:syncter/src/features/sync/data/device_conditions.dart';
+import 'package:syncter/src/features/sync/domain/sync_types.dart'
+    show NetworkConstraint;
+
+/// Never blocks: these tests are about leases and due checks.
+class _AllowConditions implements DeviceConditions {
+  @override
+  Future<String?> blockedReason({
+    required bool batteryAware,
+    required bool chargingOnly,
+    required NetworkConstraint network,
+  }) async => null;
+}
 
 /// Never touched by these tests: [FolderSyncRunner.start] is overridden.
 class _UnusedConnections implements ConnectionService {
@@ -124,6 +137,7 @@ void main() {
       final scheduler = FolderSyncScheduler(
         pairs: pairs,
         runner: runner,
+        conditions: _AllowConditions(),
         schedulerLease: () async => false,
       );
 
@@ -138,6 +152,7 @@ void main() {
       final scheduler = FolderSyncScheduler(
         pairs: pairs,
         runner: runner,
+        conditions: _AllowConditions(),
         schedulerLease: () async => true,
       );
 
@@ -166,6 +181,7 @@ void main() {
       await FolderSyncScheduler(
         pairs: pairs,
         runner: runner,
+        conditions: _AllowConditions(),
         schedulerLease: () async => true,
       ).runDue();
       return runner.started;

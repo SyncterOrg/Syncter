@@ -19,7 +19,6 @@ class SyncPolicyScreen extends ConsumerStatefulWidget {
 }
 
 class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
-  late SyncMode _mode;
   late SyncDirection _direction;
   late SyncTrigger _trigger;
   late ConflictResolution _conflictResolution;
@@ -67,7 +66,6 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
           .getPolicy(widget.repositoryId);
       if (!mounted) return;
       setState(() {
-        _mode = policy.mode;
         _direction = policy.direction;
         _trigger = policy.trigger;
         _conflictResolution = policy.conflictResolution;
@@ -113,7 +111,9 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
     });
     try {
       final policy = SyncPolicy(
-        mode: _mode,
+        // A backup location only ever runs backups; the stored direction,
+        // conflict resolution and delete-at-dest pass through unchanged.
+        mode: SyncMode.backup,
         direction: _direction,
         trigger: _trigger,
         cronExpression: _cronController.text.trim().isEmpty
@@ -127,7 +127,7 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
           keepWeekly: int.tryParse(_keepWeeklyController.text) ?? 4,
           keepMonthly: int.tryParse(_keepMonthlyController.text) ?? 6,
           keepYearly: int.tryParse(_keepYearlyController.text) ?? 2,
-          autoPrune: _retention.autoPrune,
+          autoCleanup: _retention.autoCleanup,
           autoCheck: _retention.autoCheck,
           checkIntervalHours: _retention.checkIntervalHours,
         ),
@@ -158,7 +158,7 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
     try {
       await ref
           .read(syncJobQueueProvider)
-          .triggerManualJob(repositoryId: widget.repositoryId, mode: _mode);
+          .triggerManualJob(repositoryId: widget.repositoryId);
       if (!mounted) return;
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('Sync job finished.')));
@@ -232,51 +232,9 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
             ),
             const SizedBox(height: 24),
           ],
-          const QuietSectionLabel('Sync mode'),
-          ..._choiceRows<SyncMode>(
-            value: _mode,
-            options: const [
-              ('Backup', SyncMode.backup, 'Versions'),
-              ('One-way', SyncMode.oneWay, 'Mirror files'),
-              ('Two-way', SyncMode.twoWay, 'Sync both directions'),
-            ],
-            onChanged: (value) => setState(() => _mode = value),
-          ),
-          const SizedBox(height: 32),
-          const QuietSectionLabel('Direction'),
-          ..._choiceRows<SyncDirection>(
-            value: _direction,
-            options: _mode == SyncMode.twoWay
-                ? const [
-                    (
-                      'Local to remote',
-                      SyncDirection.localToRemote,
-                      'Push changes',
-                    ),
-                    (
-                      'Remote to local',
-                      SyncDirection.remoteToLocal,
-                      'Pull changes',
-                    ),
-                    (
-                      'Both directions',
-                      SyncDirection.bidirectional,
-                      'Sync both ways',
-                    ),
-                  ]
-                : const [
-                    (
-                      'Local to remote',
-                      SyncDirection.localToRemote,
-                      'Push to remote',
-                    ),
-                    (
-                      'Remote to local',
-                      SyncDirection.remoteToLocal,
-                      'Pull from remote',
-                    ),
-                  ],
-            onChanged: (value) => setState(() => _direction = value),
+          Text(
+            'To mirror or two-way sync a folder, add a folder sync pair.',
+            style: context.quietBodySm,
           ),
           const SizedBox(height: 32),
           const QuietSectionLabel('Trigger'),
@@ -311,96 +269,96 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
               keyboardType: TextInputType.number,
             ),
           ],
-          if (_mode == SyncMode.oneWay) ...[
-            const SizedBox(height: 16),
-            _QuietToggleRow(
-              title: 'Delete at destination',
-              description:
-                  'When off, deleted source files are kept at the destination.',
-              value: _deleteAtDest,
-              onChanged: (value) => setState(() => _deleteAtDest = value),
-            ),
-          ],
-          if (_mode == SyncMode.twoWay) ...[
-            const SizedBox(height: 32),
-            const QuietSectionLabel('Conflict resolution'),
-            ..._choiceRows<ConflictResolution>(
-              value: _conflictResolution,
-              options: const [
-                ('Newer', ConflictResolution.newer, 'Keep the newer file'),
-                ('Local', ConflictResolution.local, 'Local wins'),
-                ('Remote', ConflictResolution.remote, 'Remote wins'),
-                ('Ask', ConflictResolution.manual, 'Ask each time'),
-              ],
-              onChanged: (value) => setState(() => _conflictResolution = value),
-            ),
-          ],
-          if (_mode == SyncMode.backup) ...[
-            const SizedBox(height: 32),
-            const QuietSectionLabel('Retention'),
-            const SizedBox(height: 12),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(child: _numberField(_keepHourlyController, 'Hourly')),
-                const SizedBox(width: 16),
-                Expanded(child: _numberField(_keepDailyController, 'Daily')),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(child: _numberField(_keepWeeklyController, 'Weekly')),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: _numberField(_keepMonthlyController, 'Monthly'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(child: _numberField(_keepYearlyController, 'Yearly')),
-                const SizedBox(width: 16),
-                const Expanded(child: SizedBox()),
-              ],
-            ),
-            const SizedBox(height: 16),
-            _QuietToggleRow(
-              title: 'Clean up old versions after backup',
-              value: _retention.autoPrune,
-              onChanged: (value) => setState(
+          const SizedBox(height: 32),
+          const QuietSectionLabel('Retention'),
+          const SizedBox(height: 12),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: _numberField(_keepHourlyController, 'Hourly')),
+              const SizedBox(width: 16),
+              Expanded(child: _numberField(_keepDailyController, 'Daily')),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: _numberField(_keepWeeklyController, 'Weekly')),
+              const SizedBox(width: 16),
+              Expanded(child: _numberField(_keepMonthlyController, 'Monthly')),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: _numberField(_keepYearlyController, 'Yearly')),
+              const SizedBox(width: 16),
+              const Expanded(child: SizedBox()),
+            ],
+          ),
+          const SizedBox(height: 16),
+          _QuietToggleRow(
+            title: 'Clean up old versions weekly',
+            value: _retention.autoCleanup,
+            onChanged: (value) async {
+              if (value) {
+                // Cleanup deletes versions for good: confirm before arming
+                // it.
+                final confirmed = await showDialog<bool>(
+                  context: context,
+                  builder: (ctx) => AlertDialog(
+                    title: const Text('Clean up old versions?'),
+                    content: const Text(
+                      'Versions outside these keep counts will be deleted '
+                      'at the next weekly cleanup. '
+                      'Deleted versions can\'t be restored.',
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(ctx, false),
+                        child: const Text('Cancel'),
+                      ),
+                      TextButton(
+                        onPressed: () => Navigator.pop(ctx, true),
+                        child: const Text('Turn on'),
+                      ),
+                    ],
+                  ),
+                );
+                if (confirmed != true || !mounted) return;
+              }
+              setState(
                 () => _retention = RetentionPolicy(
                   keepHourly: _retention.keepHourly,
                   keepDaily: _retention.keepDaily,
                   keepWeekly: _retention.keepWeekly,
                   keepMonthly: _retention.keepMonthly,
                   keepYearly: _retention.keepYearly,
-                  autoPrune: value,
+                  autoCleanup: value,
                   autoCheck: _retention.autoCheck,
                   checkIntervalHours: _retention.checkIntervalHours,
                 ),
+              );
+            },
+          ),
+          _QuietToggleRow(
+            title: 'Auto-check weekly',
+            value: _retention.autoCheck,
+            onChanged: (value) => setState(
+              () => _retention = RetentionPolicy(
+                keepHourly: _retention.keepHourly,
+                keepDaily: _retention.keepDaily,
+                keepWeekly: _retention.keepWeekly,
+                keepMonthly: _retention.keepMonthly,
+                keepYearly: _retention.keepYearly,
+                autoCleanup: _retention.autoCleanup,
+                autoCheck: value,
+                checkIntervalHours: _retention.checkIntervalHours,
               ),
             ),
-            _QuietToggleRow(
-              title: 'Auto-check weekly',
-              value: _retention.autoCheck,
-              onChanged: (value) => setState(
-                () => _retention = RetentionPolicy(
-                  keepHourly: _retention.keepHourly,
-                  keepDaily: _retention.keepDaily,
-                  keepWeekly: _retention.keepWeekly,
-                  keepMonthly: _retention.keepMonthly,
-                  keepYearly: _retention.keepYearly,
-                  autoPrune: _retention.autoPrune,
-                  autoCheck: value,
-                  checkIntervalHours: _retention.checkIntervalHours,
-                ),
-              ),
-            ),
-          ],
+          ),
           const SizedBox(height: 32),
           const QuietSectionLabel('Constraints'),
           _QuietToggleRow(
@@ -564,23 +522,20 @@ class _QuietChoiceRow extends StatelessWidget {
 class _QuietToggleRow extends StatelessWidget {
   const _QuietToggleRow({
     required this.title,
-    this.description,
     required this.value,
     required this.onChanged,
   });
 
   final String title;
-  final String? description;
   final bool value;
   final ValueChanged<bool> onChanged;
 
   @override
   Widget build(BuildContext context) {
-    final label = description == null ? title : '$title. $description';
     return Semantics(
       container: true,
       excludeSemantics: true,
-      label: label,
+      label: title,
       toggled: value,
       onTap: () => onChanged(!value),
       child: Container(
@@ -591,18 +546,7 @@ class _QuietToggleRow extends StatelessWidget {
         ),
         child: Row(
           children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: context.quietTitle),
-                  if (description != null) ...[
-                    const SizedBox(height: 4),
-                    Text(description!, style: context.quietBodySm),
-                  ],
-                ],
-              ),
-            ),
+            Expanded(child: Text(title, style: context.quietTitle)),
             const SizedBox(width: 12),
             Switch(value: value, onChanged: onChanged),
           ],

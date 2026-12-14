@@ -7,6 +7,8 @@ import '../data/sync_pair_service.dart';
 import '../domain/sync_enums.dart';
 import '../domain/sync_pair.dart';
 import '../../../core/ffi/bridge_platform.dart';
+import '../../sync/data/device_conditions.dart';
+import '../../sync/domain/sync_types.dart' show NetworkConstraint;
 import 'folder_sync_runner.dart';
 import 'folder_sync_watcher.dart';
 
@@ -18,15 +20,18 @@ class FolderSyncScheduler {
   FolderSyncScheduler({
     required SyncPairService pairs,
     required FolderSyncRunner runner,
+    DeviceConditions? conditions,
     Duration interval = const Duration(minutes: 15),
     Future<bool> Function()? schedulerLease,
   }) : _pairs = pairs,
        _runner = runner,
+       _conditions = conditions ?? DeviceConditions(),
        _interval = interval,
        _lease = schedulerLease ?? FFIBridge.holdSchedulerLock;
 
   final SyncPairService _pairs;
   final FolderSyncRunner _runner;
+  final DeviceConditions _conditions;
   final Duration _interval;
   final Future<bool> Function() _lease;
 
@@ -75,6 +80,7 @@ class FolderSyncScheduler {
           unawaited(() async {
             try {
               if (!await _lease()) return;
+              if (await _blocked(pair) != null) return;
               await _runner.start(pair.id, trigger: 'fileChange');
             } on Object catch (error) {
               debugPrint('[FolderSyncScheduler] watcher run failed: $error');
@@ -94,6 +100,23 @@ class FolderSyncScheduler {
     }
     return null;
   }
+
+  /// null when the pair's device rules allow a run, else a short reason.
+  Future<String?> _blocked(SyncPair pair) {
+    return _conditions.blockedReason(
+      batteryAware: pair.batteryAware,
+      chargingOnly: pair.chargingOnly,
+      network: _networkConstraint(pair.networkConstraint),
+    );
+  }
+
+  /// The pair stores its network rule as a wire string; unknown values mean
+  /// 'any', as everywhere else in the app.
+  static NetworkConstraint _networkConstraint(String value) => switch (value) {
+    'wifiOnly' => NetworkConstraint.wifiOnly,
+    'unmeteredOnly' => NetworkConstraint.unmeteredOnly,
+    _ => NetworkConstraint.any,
+  };
 
   Future<void> runDue() async {
     if (_running) return;
@@ -135,6 +158,8 @@ class FolderSyncScheduler {
           }
         }
         try {
+          // Automatic runs only: a manual start from the UI is never gated.
+          if (await _blocked(pair) != null) continue;
           await _runner.start(pair.id, trigger: 'scheduled');
         } on FolderSyncException catch (error) {
           debugPrint('[FolderSyncScheduler] ${pair.name}: ${error.message}');
@@ -157,6 +182,7 @@ FolderSyncScheduler folderSyncScheduler(Ref ref) {
   final scheduler = FolderSyncScheduler(
     pairs: ref.watch(syncPairServiceProvider),
     runner: ref.watch(folderSyncRunnerProvider),
+    conditions: ref.watch(deviceConditionsProvider),
   );
   ref.onDispose(scheduler.stop);
   return scheduler;

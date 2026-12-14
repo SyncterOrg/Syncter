@@ -98,7 +98,7 @@ void main() {
       expect(r.keepWeekly, 4);
       expect(r.keepMonthly, 6);
       expect(r.keepYearly, 2);
-      expect(r.autoPrune, false);
+      expect(r.autoCleanup, false);
       expect(r.autoCheck, true);
       expect(r.checkIntervalHours, 168);
     });
@@ -110,7 +110,7 @@ void main() {
         keepWeekly: 8,
         keepMonthly: 12,
         keepYearly: 3,
-        autoPrune: false,
+        autoCleanup: false,
         autoCheck: true,
         checkIntervalHours: 72,
       );
@@ -119,7 +119,7 @@ void main() {
       expect(restored.keepHourly, 48);
       expect(restored.keepDaily, 14);
       expect(restored.keepWeekly, 8);
-      expect(restored.autoPrune, false);
+      expect(restored.autoCleanup, false);
       expect(restored.checkIntervalHours, 72);
     });
   });

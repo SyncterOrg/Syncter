@@ -6,42 +6,29 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/database/app_database.dart';
 import 'package:syncter/src/core/ffi/repository.dart';
+import 'package:syncter/src/core/ffi/selected_repository_session.dart';
 import 'package:syncter/src/features/backup/application/backup_queue_controller.dart';
+import 'package:syncter/src/features/dashboard/data/activity_ledger_service.dart';
 import 'package:syncter/src/features/dashboard/data/repository_config_service.dart';
 import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
+import 'package:syncter/src/features/folder_sync/application/folder_sync_watcher.dart';
+import 'package:syncter/src/features/sync/application/backup_file_trigger.dart';
+import 'package:syncter/src/features/sync/application/maintenance_runner.dart';
 import 'package:syncter/src/features/sync/application/sync_job_queue.dart';
-import 'package:syncter/src/features/sync/data/sync_engine.dart';
+import 'package:syncter/src/features/sync/data/device_conditions.dart';
 import 'package:syncter/src/features/sync/data/sync_policy_service.dart';
 import 'package:syncter/src/features/sync/domain/sync_types.dart';
 
-class _BlockingSyncEngine implements SyncEngine {
-  int runs = 0;
-  bool fail = false;
-  final gate = Completer<void>();
+/// Lets a test decide when automatic runs are blocked.
+class _AllowConditions implements DeviceConditions {
+  String? reason;
 
   @override
-  Future<SyncResult> runSync({
-    required String sourcePath,
-    required String destPath,
-    bool deleteAtDest = true,
-    bool copyEmptyDirs = false,
-  }) async {
-    runs++;
-    if (fail) throw StateError('provider unavailable');
-    await gate.future;
-    return const SyncResult(mode: SyncMode.oneWay, success: true);
-  }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-class _NoRepositories implements RepositoryConfigService {
-  @override
-  Future<List<RepositoryConfig>> getRepositories() async => const [];
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+  Future<String?> blockedReason({
+    required bool batteryAware,
+    required bool chargingOnly,
+    required NetworkConstraint network,
+  }) async => reason;
 }
 
 class _OneRepository implements RepositoryConfigService {
@@ -52,6 +39,31 @@ class _OneRepository implements RepositoryConfigService {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Never reaches the native library: these tests are about job scheduling.
+class _QuietMaintenance extends MaintenanceRunner {
+  _QuietMaintenance(AppDatabase database, DeviceConditions conditions)
+    : super(
+        database: database,
+        syncPolicyService: SyncPolicyService(database: database),
+        repositoryConfigService: _OneRepository(),
+        sessions: SelectedRepositorySessionFacade(
+          _QuietFfi(),
+          _OneRepository(),
+        ),
+        activityLedger: ActivityLedgerService(database),
+        conditions: conditions,
+      );
+
+  @override
+  Future<void> evaluateMaintenance() async {}
+}
+
+class _QuietFfi implements FFIRepository {
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw StateError('maintenance connected: ${invocation.memberName}');
 }
 
 class _RecordingBackupQueue extends BackupQueueController {
@@ -81,6 +93,21 @@ class _RecordingBackupQueue extends BackupQueueController {
   }
 }
 
+/// A folder watcher the test fires by hand.
+class _FakeWatcher implements FolderSyncWatcher {
+  void Function()? onChange;
+
+  @override
+  Future<void> start({
+    required String path,
+    required Duration debounce,
+    required void Function() onChange,
+  }) async => this.onChange = onChange;
+
+  @override
+  Future<void> stop() async => onChange = null;
+}
+
 Future<void> _until(bool Function() condition) async {
   for (var i = 0; i < 200 && !condition(); i++) {
     await Future<void>.delayed(const Duration(milliseconds: 5));
@@ -89,23 +116,40 @@ Future<void> _until(bool Function() condition) async {
 
 void main() {
   late AppDatabase database;
-  late _BlockingSyncEngine engine;
+  late _RecordingBackupQueue backups;
+  late _AllowConditions conditions;
+  late Completer<void> gate;
   late ProviderContainer container;
 
-  setUp(() {
+  setUp(() async {
     database = AppDatabase.test(NativeDatabase.memory());
-    engine = _BlockingSyncEngine();
+    backups = _RecordingBackupQueue();
+    conditions = _AllowConditions();
+    gate = Completer<void>();
     container = ProviderContainer(
       overrides: [
         appDatabaseProvider.overrideWithValue(database),
-        syncEngineProvider.overrideWithValue(engine),
-        repositoryConfigServiceProvider.overrideWithValue(_NoRepositories()),
+        repositoryConfigServiceProvider.overrideWithValue(_OneRepository()),
+        backupQueueControllerProvider.overrideWith(() => backups),
+        maintenanceRunnerProvider.overrideWith(
+          (ref) => _QuietMaintenance(database, conditions),
+        ),
+        deviceConditionsProvider.overrideWithValue(conditions),
       ],
     );
+    await container
+        .read(syncPolicyServiceProvider)
+        .savePolicy(
+          'repo-1',
+          const SyncPolicy(
+            trigger: SyncTrigger.manual,
+            syncSources: ['/Users/me/Documents'],
+          ),
+        );
   });
 
   tearDown(() async {
-    if (!engine.gate.isCompleted) engine.gate.complete();
+    if (!gate.isCompleted) gate.complete();
     container.dispose();
     await database.close();
   });
@@ -115,25 +159,29 @@ void main() {
     return rows.map((row) => row.status).toList();
   }
 
+  Future<void> untilDone() async {
+    for (var i = 0; i < 200; i++) {
+      if ((await statuses()).every((status) => status != 'active')) return;
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+  }
+
   test('a running job is not picked up again by a later evaluation', () async {
+    backups.onRun = (_) => gate.future;
     final queue = container.read(syncJobQueueProvider);
 
-    unawaited(
-      queue.triggerManualJob(repositoryId: 'repo-1', mode: SyncMode.oneWay),
-    );
-    await _until(() => engine.runs == 1);
-    expect(engine.runs, 1);
+    final running = queue.triggerManualJob(repositoryId: 'repo-1');
+    await _until(() => backups.requests.length == 1);
     expect(await statuses(), ['active']);
 
-    // A periodic tick while the sync is still running must not start the same
-    // job a second time.
+    // A periodic tick while the backup is still running must not start the
+    // same job a second time.
     await queue.evaluateAllPolicies();
     await Future<void>.delayed(const Duration(milliseconds: 20));
-    expect(engine.runs, 1);
+    expect(backups.requests, hasLength(1));
 
-    engine.gate.complete();
-    await _until(() => engine.runs == 1);
-    await Future<void>.delayed(const Duration(milliseconds: 20));
+    gate.complete();
+    await running;
     expect(await statuses(), ['done']);
   });
 
@@ -144,15 +192,23 @@ void main() {
           SyncJobsCompanion.insert(
             id: 'orphan',
             repositoryId: 'repo-1',
-            syncMode: const drift.Value('oneWay'),
+            syncMode: const drift.Value('backup'),
             status: const drift.Value('active'),
             createdAt: DateTime.now().millisecondsSinceEpoch,
           ),
         );
 
     container.read(syncJobQueueProvider).startPeriodicEvaluation();
-    await _until(() => engine.runs == 1);
-    expect(engine.runs, 1, reason: 'the orphaned job should run again');
+    await _until(() => backups.requests.length == 1);
+    expect(
+      backups.requests,
+      hasLength(1),
+      reason:
+          'the orphaned job should '
+          'run again',
+    );
+    await untilDone();
+    expect(await statuses(), ['done']);
   });
 
   test('retry delays grow exponentially and are capped', () {
@@ -164,17 +220,27 @@ void main() {
   });
 
   test('a failed job waits for its backoff before retrying', () async {
-    engine.fail = true;
+    backups.onRun = (_) async => throw const FfiException(
+      'dial tcp: lookup s3: no such host',
+      code: 'BACKUP_ERROR',
+      retryable: true,
+    );
     final queue = container.read(syncJobQueueProvider);
-    await queue.triggerManualJob(repositoryId: 'repo-1', mode: SyncMode.oneWay);
-    expect(engine.runs, 1, reason: 'no immediate retry after a failure');
+    await queue.triggerManualJob(repositoryId: 'repo-1');
+    expect(
+      backups.requests,
+      hasLength(1),
+      reason:
+          'no immediate retry after '
+          'a failure',
+    );
 
     final job = (await database.select(database.syncJobs).get()).single;
     expect(job.status, 'queued');
     expect(job.retryCount, 1);
 
     await queue.evaluateAllPolicies();
-    expect(engine.runs, 1, reason: 'backoff has not elapsed');
+    expect(backups.requests, hasLength(1), reason: 'backoff has not elapsed');
 
     // Pretend the failure happened two minutes ago.
     await (database.update(
@@ -189,7 +255,11 @@ void main() {
       ),
     );
     await queue.evaluateAllPolicies();
-    expect(engine.runs, 2, reason: 'retried once the backoff elapsed');
+    expect(
+      backups.requests,
+      hasLength(2),
+      reason: 'retried once the backoff elapsed',
+    );
   });
 
   test('schedule intervals follow the cron macros the app writes', () {
@@ -205,9 +275,12 @@ void main() {
     final scheduled = ProviderContainer(
       overrides: [
         appDatabaseProvider.overrideWithValue(database),
-        syncEngineProvider.overrideWithValue(engine),
         repositoryConfigServiceProvider.overrideWithValue(_OneRepository()),
         backupQueueControllerProvider.overrideWith(() => backups),
+        maintenanceRunnerProvider.overrideWith(
+          (ref) => _QuietMaintenance(database, conditions),
+        ),
+        deviceConditionsProvider.overrideWithValue(conditions),
       ],
     );
     addTearDown(scheduled.dispose);
@@ -234,14 +307,137 @@ void main() {
     expect(backups.requests, hasLength(1));
   });
 
+  test('an app-open policy backs up once per launch', () async {
+    final backups = _RecordingBackupQueue();
+    final appOpen = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(database),
+        repositoryConfigServiceProvider.overrideWithValue(_OneRepository()),
+        backupQueueControllerProvider.overrideWith(() => backups),
+        maintenanceRunnerProvider.overrideWith(
+          (ref) => _QuietMaintenance(database, conditions),
+        ),
+        deviceConditionsProvider.overrideWithValue(conditions),
+      ],
+    );
+    addTearDown(appOpen.dispose);
+    await appOpen
+        .read(syncPolicyServiceProvider)
+        .savePolicy(
+          'repo-1',
+          const SyncPolicy(
+            trigger: SyncTrigger.onAppOpen,
+            syncSources: ['/Users/me/Documents'],
+          ),
+        );
+    final queue = appOpen.read(syncJobQueueProvider);
+
+    await queue.evaluateAllPolicies();
+    expect(backups.requests, hasLength(1));
+
+    // The same launch must not back up a second time.
+    await queue.evaluateAllPolicies();
+    expect(backups.requests, hasLength(1));
+    expect(await statuses(), ['done']);
+  });
+
+  test('a file-change policy backs up once after its folder changes', () async {
+    final backups = _RecordingBackupQueue();
+    final watchers = <_FakeWatcher>[];
+    final onChange = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(database),
+        repositoryConfigServiceProvider.overrideWithValue(_OneRepository()),
+        backupQueueControllerProvider.overrideWith(() => backups),
+        maintenanceRunnerProvider.overrideWith(
+          (ref) => _QuietMaintenance(database, conditions),
+        ),
+        deviceConditionsProvider.overrideWithValue(conditions),
+        backupFolderWatcherFactoryProvider.overrideWithValue(() {
+          final watcher = _FakeWatcher();
+          watchers.add(watcher);
+          return watcher;
+        }),
+      ],
+    );
+    addTearDown(onChange.dispose);
+    await onChange
+        .read(syncPolicyServiceProvider)
+        .savePolicy(
+          'repo-1',
+          const SyncPolicy(
+            trigger: SyncTrigger.onFileChange,
+            syncSources: ['/Users/me/Documents'],
+          ),
+        );
+    final queue = onChange.read(syncJobQueueProvider);
+
+    // Watching starts, but nothing changed yet.
+    await queue.evaluateAllPolicies();
+    expect(watchers, hasLength(1));
+    expect(backups.requests, isEmpty);
+
+    watchers.single.onChange!();
+    await _until(() => backups.requests.isNotEmpty);
+    await untilDone();
+    expect(backups.requests, hasLength(1));
+    final jobs = await database.select(database.syncJobs).get();
+    expect(jobs.single.triggerType, 'onFileChange');
+
+    // No new change: the next evaluation leaves it alone.
+    await queue.evaluateAllPolicies();
+    expect(backups.requests, hasLength(1));
+    expect(watchers, hasLength(1));
+  });
+
+  test('a scheduled backup waits while device conditions block it', () async {
+    final blocked = _AllowConditions();
+    final waiting = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(database),
+        repositoryConfigServiceProvider.overrideWithValue(_OneRepository()),
+        backupQueueControllerProvider.overrideWith(() => backups),
+        maintenanceRunnerProvider.overrideWith(
+          (ref) => _QuietMaintenance(database, blocked),
+        ),
+        deviceConditionsProvider.overrideWithValue(blocked),
+      ],
+    );
+    addTearDown(waiting.dispose);
+    await waiting
+        .read(syncPolicyServiceProvider)
+        .savePolicy(
+          'repo-1',
+          const SyncPolicy(
+            trigger: SyncTrigger.scheduled,
+            cronExpression: '@hourly',
+            syncSources: ['/Users/me/Documents'],
+          ),
+        );
+    final queue = waiting.read(syncJobQueueProvider);
+
+    blocked.reason = 'waiting for a charger';
+    await queue.evaluateAllPolicies();
+    expect(await statuses(), isEmpty, reason: 'a blocked run enqueues nothing');
+    expect(backups.requests, isEmpty);
+
+    blocked.reason = null;
+    await queue.evaluateAllPolicies();
+    expect(await statuses(), ['done']);
+    expect(backups.requests, hasLength(1));
+  });
+
   test('a removed location\'s schedule queues no backups', () async {
     final backups = _RecordingBackupQueue();
     final scheduled = ProviderContainer(
       overrides: [
         appDatabaseProvider.overrideWithValue(database),
-        syncEngineProvider.overrideWithValue(engine),
         repositoryConfigServiceProvider.overrideWithValue(_OneRepository()),
         backupQueueControllerProvider.overrideWith(() => backups),
+        maintenanceRunnerProvider.overrideWith(
+          (ref) => _QuietMaintenance(database, conditions),
+        ),
+        deviceConditionsProvider.overrideWithValue(conditions),
       ],
     );
     addTearDown(scheduled.dispose);
@@ -294,7 +490,27 @@ void main() {
         );
     await container.read(syncJobQueueProvider).evaluateAllPolicies();
     expect(await statuses(), isEmpty);
-    expect(engine.runs, 0);
+    expect(backups.requests, isEmpty);
+  });
+
+  test('a leftover one-way job dies with a folder-sync hint', () async {
+    await database
+        .into(database.syncJobs)
+        .insert(
+          SyncJobsCompanion.insert(
+            id: 'legacy',
+            repositoryId: 'repo-1',
+            syncMode: const drift.Value('oneWay'),
+            status: const drift.Value('queued'),
+            createdAt: DateTime.now().millisecondsSinceEpoch,
+          ),
+        );
+
+    await container.read(syncJobQueueProvider).evaluateAllPolicies();
+    final row = (await database.select(database.syncJobs).get()).single;
+    expect(row.status, 'dead');
+    expect(row.errorMessage, contains('folder sync'));
+    expect(backups.requests, isEmpty, reason: 'nothing may sync a repository');
   });
 
   group('scheduled backups', () {
@@ -306,9 +522,12 @@ void main() {
       scheduled = ProviderContainer(
         overrides: [
           appDatabaseProvider.overrideWithValue(database),
-          syncEngineProvider.overrideWithValue(engine),
           repositoryConfigServiceProvider.overrideWithValue(_OneRepository()),
           backupQueueControllerProvider.overrideWith(() => backups),
+          maintenanceRunnerProvider.overrideWith(
+            (ref) => _QuietMaintenance(database, conditions),
+          ),
+          deviceConditionsProvider.overrideWithValue(conditions),
         ],
       );
       await scheduled

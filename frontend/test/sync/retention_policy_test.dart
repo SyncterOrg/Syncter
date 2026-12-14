@@ -10,7 +10,7 @@ void main() {
         keepWeekly: 3,
         keepMonthly: 4,
         keepYearly: 5,
-        autoPrune: false,
+        autoCleanup: false,
         autoCheck: false,
         checkIntervalHours: 24,
       );
@@ -21,7 +21,7 @@ void main() {
         'weekly': 3,
         'monthly': 4,
         'yearly': 5,
-        'autoPrune': false,
+        'autoCleanup': false,
         'autoCheck': false,
         'checkIntervalHours': 24,
       });
@@ -39,7 +39,7 @@ void main() {
         keepWeekly: 8,
         keepMonthly: 12,
         keepYearly: 3,
-        autoPrune: false,
+        autoCleanup: false,
         autoCheck: false,
         checkIntervalHours: 72,
       );
@@ -51,7 +51,7 @@ void main() {
       expect(restored.keepWeekly, policy.keepWeekly);
       expect(restored.keepMonthly, policy.keepMonthly);
       expect(restored.keepYearly, policy.keepYearly);
-      expect(restored.autoPrune, policy.autoPrune);
+      expect(restored.autoCleanup, policy.autoCleanup);
       expect(restored.autoCheck, policy.autoCheck);
       expect(restored.checkIntervalHours, policy.checkIntervalHours);
     });
@@ -63,7 +63,7 @@ void main() {
         'keepWeekly': 13,
         'keepMonthly': 14,
         'keepYearly': 15,
-        'autoPrune': false,
+        'autoCleanup': false,
         'autoCheck': false,
         'checkIntervalHours': 96,
       });
@@ -73,7 +73,7 @@ void main() {
       expect(restored.keepWeekly, 13);
       expect(restored.keepMonthly, 14);
       expect(restored.keepYearly, 15);
-      expect(restored.autoPrune, false);
+      expect(restored.autoCleanup, false);
       expect(restored.autoCheck, false);
       expect(restored.checkIntervalHours, 96);
     });
@@ -99,9 +99,9 @@ void main() {
       expect(restored.keepYearly, 5);
     });
 
-    test('missing autoPrune defaults off', () {
+    test('missing autoCleanup defaults off', () {
       final restored = RetentionPolicy.fromJson({});
-      expect(restored.autoPrune, false);
+      expect(restored.autoCleanup, false);
     });
   });
 }

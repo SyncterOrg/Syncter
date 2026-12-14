@@ -1,0 +1,94 @@
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:syncter/src/core/database/app_database.dart';
+import 'package:syncter/src/features/sync/presentation/sync_policy_screen.dart';
+
+void main() {
+  late AppDatabase database;
+  late ProviderContainer container;
+
+  setUp(() {
+    database = AppDatabase.test(NativeDatabase.memory());
+    container = ProviderContainer(
+      overrides: [appDatabaseProvider.overrideWithValue(database)],
+    );
+  });
+
+  tearDown(() async {
+    container.dispose();
+    await database.close();
+  });
+
+  /// Pumps the screen and waits for the loaded form.
+  Future<void> openScreen(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(900, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          home: SyncPolicyScreen(repositoryId: 'repo-1'),
+        ),
+      ),
+    );
+    // Loading reads the policy from the database; wait for the form.
+    for (var i = 0; i < 60 && find.text('Save').evaluate().isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 25)),
+      );
+      await tester.pump();
+    }
+    expect(find.text('Save'), findsOneWidget);
+  }
+
+  /// The retention switches come first in the form; the first one is the
+  /// cleanup switch.
+  Switch cleanupSwitch(WidgetTester tester) =>
+      tester.widget<Switch>(find.byType(Switch).first);
+
+  testWidgets('a backup location offers backups only', (tester) async {
+    await openScreen(tester);
+
+    expect(find.text('One-way'), findsNothing);
+    expect(find.text('Two-way'), findsNothing);
+    expect(find.text('Direction'), findsNothing);
+    expect(find.text('Conflict resolution'), findsNothing);
+    expect(
+      find.text('To mirror or two-way sync a folder, add a folder sync pair.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('turning cleanup on asks for confirmation first', (tester) async {
+    await openScreen(tester);
+    expect(find.text('Clean up old versions weekly'), findsOneWidget);
+
+    await tester.tap(find.byType(Switch).first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Clean up old versions?'), findsOneWidget);
+    expect(cleanupSwitch(tester).value, isFalse);
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Clean up old versions?'), findsNothing);
+    expect(cleanupSwitch(tester).value, isFalse);
+  });
+
+  testWidgets('Turn on arms the weekly cleanup', (tester) async {
+    await openScreen(tester);
+
+    await tester.tap(find.byType(Switch).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Turn on'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Clean up old versions?'), findsNothing);
+    expect(cleanupSwitch(tester).value, isTrue);
+  });
+}

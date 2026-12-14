@@ -132,10 +132,7 @@ class _BackupPlanScreenState extends ConsumerState<BackupPlanScreen> {
         // Runs through the scheduler so the schedule counts it as this
         // period's backup instead of starting another one a minute later.
         final queue = ref.read(syncJobQueueProvider);
-        await queue.triggerManualJob(
-          repositoryId: repositoryId,
-          mode: SyncMode.backup,
-        );
+        await queue.triggerManualJob(repositoryId: repositoryId);
         final latest = (await queue.getJobHistory(limit: 1)).firstOrNull;
         if (latest?.errorMessage != null) {
           throw StateError(latest!.errorMessage!);

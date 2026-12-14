@@ -153,7 +153,7 @@ class RetentionPolicy {
   final int keepWeekly;
   final int keepMonthly;
   final int keepYearly;
-  final bool autoPrune;
+  final bool autoCleanup;
   final bool autoCheck;
   final int checkIntervalHours;
 
@@ -163,7 +163,7 @@ class RetentionPolicy {
     this.keepWeekly = 4,
     this.keepMonthly = 6,
     this.keepYearly = 2,
-    this.autoPrune = false,
+    this.autoCleanup = false,
     this.autoCheck = true,
     this.checkIntervalHours = 168,
   });
@@ -175,7 +175,8 @@ class RetentionPolicy {
       keepWeekly: _readInt(json, 'weekly', 'keepWeekly', 4),
       keepMonthly: _readInt(json, 'monthly', 'keepMonthly', 6),
       keepYearly: _readInt(json, 'yearly', 'keepYearly', 2),
-      autoPrune: json['autoPrune'] == true,
+      // The old autoPrune key never ran anything; users who set it must turn cleanup on again before versions are deleted.
+      autoCleanup: json['autoCleanup'] == true,
       autoCheck: json['autoCheck'] != false,
       checkIntervalHours: (json['checkIntervalHours'] as num?)?.toInt() ?? 168,
     );
@@ -187,7 +188,7 @@ class RetentionPolicy {
     'weekly': keepWeekly,
     'monthly': keepMonthly,
     'yearly': keepYearly,
-    'autoPrune': autoPrune,
+    'autoCleanup': autoCleanup,
     'autoCheck': autoCheck,
     'checkIntervalHours': checkIntervalHours,
   };
