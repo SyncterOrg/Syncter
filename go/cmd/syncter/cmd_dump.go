@@ -22,6 +22,7 @@ var dumpCmd = &cobra.Command{
 	Short: "Extract one file from a snapshot",
 	Args:  cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		defer cancelOnInterrupt()()
 		out := dumpOut
 		if out == "" {
 			out = filepath.Base(args[1])

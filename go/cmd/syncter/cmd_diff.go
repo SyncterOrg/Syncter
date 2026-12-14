@@ -10,6 +10,7 @@ var diffCmd = &cobra.Command{
 	Short: "Compare two snapshots",
 	Args:  cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		defer cancelOnInterrupt()()
 		s, err := openRepo(repoFlag)
 		if err != nil {
 			return err

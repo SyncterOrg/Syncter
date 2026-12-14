@@ -44,6 +44,7 @@ var methods = map[string]method{
 	"RcloneGetSyncProgress":                 mNone(engine.RcloneGetSyncProgress),
 	"RcloneListSnapshots":                   mNone(engine.RcloneListSnapshots),
 	"ResticCopyCancel":                      mNone(engine.ResticCopyCancel),
+	"SyncterCancelOperation":                mStrings(1, engine.CancelOperation),
 	"ResticCopyProgress":                    mNone(engine.ResticCopyProgress),
 	"WebDAVStop":                            mNone(engine.WebDAVStop),
 

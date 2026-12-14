@@ -13,6 +13,7 @@ import (
 
 	"github.com/SyncterOrg/Syncter/go/internal/backend"
 	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
+	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
 	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/restic/restic/pkg/client_adapter"
 )
@@ -41,8 +42,6 @@ var copyProgress = struct {
 	Active bool
 	Stats  client_adapter.CopyStats
 }{}
-var copyCancelMu sync.Mutex
-var copyCancel context.CancelFunc
 
 func setCopyProgress(stats client_adapter.CopyStats) {
 	copyProgressMu.Lock()
@@ -104,21 +103,11 @@ func openCopyRepository(ctx context.Context, remote, path, password string) (*cl
 	return repo, nil
 }
 
-func runResticCopy(req *resticCopyRequest) (*resticCopyResponse, error) {
+func runResticCopy(ctx context.Context, req *resticCopyRequest) (*resticCopyResponse, error) {
 	if !beginCopy() {
 		return nil, fmt.Errorf("another snapshot copy is already running")
 	}
 	defer endCopy()
-	ctx, cancel := context.WithCancel(context.Background())
-	copyCancelMu.Lock()
-	copyCancel = cancel
-	copyCancelMu.Unlock()
-	defer func() {
-		cancel()
-		copyCancelMu.Lock()
-		copyCancel = nil
-		copyCancelMu.Unlock()
-	}()
 	if strings.TrimSpace(req.SourcePath) == "" || strings.TrimSpace(req.DestinationPath) == "" {
 		return nil, fmt.Errorf("source_path and destination_path are required")
 	}
@@ -250,13 +239,9 @@ func runResticCopy(req *resticCopyRequest) (*resticCopyResponse, error) {
 }
 
 func ResticCopyCancel() string {
-	copyCancelMu.Lock()
-	cancel := copyCancel
-	copyCancelMu.Unlock()
-	if cancel == nil {
+	if opcancel.Cancel(opcancel.Copy) == 0 {
 		return encodeResponse(false, nil, "no copy is running", "NOT_RUNNING")
 	}
-	cancel()
 	return encodeResponse(true, map[string]bool{"cancelled": true}, "", "")
 }
 
@@ -269,7 +254,7 @@ func ResticCopyProgress() string {
 	}, "", "")
 }
 
-func ResticCopy(inputJSON string) string {
+func ResticCopy(inputJSON string) (out string) {
 	if inputJSON == "" {
 		return encodeResponse(false, nil, "request JSON is required", "INVALID_INPUT")
 	}
@@ -277,7 +262,9 @@ func ResticCopy(inputJSON string) string {
 	if err := json.Unmarshal([]byte(inputJSON), &req); err != nil {
 		return encodeResponse(false, nil, fmt.Sprintf("invalid copy request: %v", err), "INVALID_INPUT")
 	}
-	response, err := runResticCopy(&req)
+	ctx, done := operation(opcancel.Copy)
+	defer func() { out = done(out) }()
+	response, err := runResticCopy(ctx, &req)
 	if err != nil {
 		return encodeResponse(false, nil, err.Error(), "COPY_FAILED")
 	}

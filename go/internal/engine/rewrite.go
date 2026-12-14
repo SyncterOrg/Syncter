@@ -8,11 +8,12 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
 	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
-func RcloneRewriteSnapshot(inputJSON string) string {
+func RcloneRewriteSnapshot(inputJSON string) (out string) {
 	startedAt := time.Now()
 	var req struct {
 		repoTarget
@@ -30,7 +31,8 @@ func RcloneRewriteSnapshot(inputJSON string) string {
 		return encodeResponse(false, nil, "exclude_paths is required", "INVALID_INPUT")
 	}
 
-	ctx := context.Background()
+	ctx, done := operation(opcancel.Rewrite)
+	defer func() { out = done(out) }()
 	ctx = req.repoTarget.context(ctx)
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {

@@ -24,6 +24,7 @@ var restoreCmd = &cobra.Command{
 	Short: "Restore a snapshot into a directory",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		defer cancelOnInterrupt()()
 		switch restoreOverwrite {
 		case "always", "if-changed", "if-newer", "never":
 		default:

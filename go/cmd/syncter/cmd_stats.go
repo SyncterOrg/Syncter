@@ -10,6 +10,7 @@ var statsCmd = &cobra.Command{
 	Short: "Show repository statistics",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		defer cancelOnInterrupt()()
 		s, err := openRepo(repoFlag)
 		if err != nil {
 			return err

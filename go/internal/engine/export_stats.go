@@ -3,12 +3,12 @@
 package engine
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
+	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
 	"github.com/SyncterOrg/Syncter/go/internal/rclone"
 )
 
@@ -24,10 +24,11 @@ import (
 //
 //	total_uncompressed_size_bytes, compression_space_saving,
 //	compression_ratio}
-func RcloneGetRepoStats(inputJSON string) string {
+func RcloneGetRepoStats(inputJSON string) (out string) {
 	startedAt := time.Now()
 	raw := inputJSON
-	ctx := context.Background()
+	ctx, done := operation(opcancel.Stats)
+	defer func() { out = done(out) }()
 
 	var req struct {
 		repoTarget

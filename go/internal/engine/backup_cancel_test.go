@@ -14,13 +14,13 @@ import (
 	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 )
 
-func TestBackupCancelThenResume(t *testing.T) {
+// useTestRepository connects the engine to a new local repository (password
+// "pw") for the test and returns it, its directory and an empty source dir.
+func useTestRepository(t *testing.T) (*backend.RcloneBackend, string, string) {
+	t.Helper()
 	ctx := context.Background()
 	root := t.TempDir()
 	source := t.TempDir()
-	if err := os.WriteFile(filepath.Join(source, "file"), []byte("backup content"), 0600); err != nil {
-		t.Fatal(err)
-	}
 	be, err := backend.NewRcloneBackend(ctx, "", root)
 	if err != nil {
 		t.Fatal(err)
@@ -41,6 +41,15 @@ func TestBackupCancelThenResume(t *testing.T) {
 		repoGeneration++
 		cachedRepo, cachedRepoPwd, cachedRepoCompression, cachedKeyHint = nil, "", "", ""
 	})
+	return be, root, source
+}
+
+func TestBackupCancelThenResume(t *testing.T) {
+	ctx := context.Background()
+	be, root, source := useTestRepository(t)
+	if err := os.WriteFile(filepath.Join(source, "file"), []byte("backup content"), 0600); err != nil {
+		t.Fatal(err)
+	}
 
 	var idle struct{ Code string }
 	_ = json.Unmarshal([]byte(RcloneCancelBackup()), &idle)

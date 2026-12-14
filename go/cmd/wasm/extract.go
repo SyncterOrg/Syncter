@@ -15,6 +15,7 @@ import (
 	"strings"
 	"syscall/js"
 
+	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
 	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/restic/restic/pkg/client_adapter"
 )
@@ -449,7 +450,7 @@ func extractSingleFileFromTreeToObjectURL(ctx context.Context, repo *client_adap
 	return objectURL, "", nil
 }
 
-func extractSelectionFromJSON(payload string) string {
+func extractSelectionFromJSON(payload string) (out string) {
 	var req struct {
 		SnapshotID string   `json:"snapshotID"`
 		Paths      []string `json:"paths"`
@@ -466,6 +467,8 @@ func extractSelectionFromJSON(payload string) string {
 	}
 
 	ctx := context.Background()
+	ctx, done := cancellable(ctx, opcancel.Extract)
+	defer func() { out = done(out) }()
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {
 		return encodeResticErrorJSON(err, err.Error(), "REPO_ERROR")
@@ -576,7 +579,7 @@ func extractSelectionFromJSON(payload string) string {
 	}, "", "")
 }
 
-func extractSnapshotArchiveFromJSON(payload string) string {
+func extractSnapshotArchiveFromJSON(payload string) (out string) {
 	var req struct {
 		SnapshotID string `json:"snapshotID"`
 		Password   string `json:"password"`
@@ -589,6 +592,8 @@ func extractSnapshotArchiveFromJSON(payload string) string {
 	}
 
 	ctx := context.Background()
+	ctx, done := cancellable(ctx, opcancel.Restore)
+	defer func() { out = done(out) }()
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {
 		return encodeResticErrorJSON(err, err.Error(), "REPO_ERROR")
@@ -682,7 +687,7 @@ func extractSnapshotArchiveFromJSON(payload string) string {
 	}, "", "")
 }
 
-func restoreSnapshotToDirectoryFromJSON(payload string) string {
+func restoreSnapshotToDirectoryFromJSON(payload string) (out string) {
 	var req struct {
 		SnapshotID           string `json:"snapshotID"`
 		Password             string `json:"password"`
@@ -710,6 +715,8 @@ func restoreSnapshotToDirectoryFromJSON(payload string) string {
 	}
 
 	ctx := context.Background()
+	ctx, done := cancellable(ctx, opcancel.Restore)
+	defer func() { out = done(out) }()
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {
 		return encodeResticErrorJSON(err, err.Error(), "REPO_ERROR")

@@ -9,11 +9,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
 	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
-func diffSnapshotsFromJSON(payload string) string {
+func diffSnapshotsFromJSON(payload string) (out string) {
 	startedAt := time.Now()
 	var req struct {
 		SnapshotID1 string `json:"snapshotId1"`
@@ -28,6 +29,8 @@ func diffSnapshotsFromJSON(payload string) string {
 	}
 
 	ctx := context.Background()
+	ctx, done := cancellable(ctx, opcancel.Diff)
+	defer func() { out = done(out) }()
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {
 		return encodeResticErrorJSON(err, err.Error(), "REPO_ERROR")
@@ -63,7 +66,7 @@ func diffSnapshotsFromJSON(payload string) string {
 	}, "", "")
 }
 
-func forgetSnapshotsFromJSON(payload string) string {
+func forgetSnapshotsFromJSON(payload string) (out string) {
 	startedAt := time.Now()
 	var req struct {
 		SnapshotIDs []string `json:"snapshotIds"`
@@ -77,6 +80,8 @@ func forgetSnapshotsFromJSON(payload string) string {
 	}
 
 	ctx := context.Background()
+	ctx, done := cancellable(ctx, opcancel.Forget)
+	defer func() { out = done(out) }()
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {
 		return encodeResticErrorJSON(err, err.Error(), "REPO_ERROR")
@@ -92,7 +97,7 @@ func forgetSnapshotsFromJSON(payload string) string {
 	return encodeResponseJSON(true, map[string]interface{}{"forgotten": forgotten}, "", "")
 }
 
-func forgetByPolicyFromJSON(payload string) string {
+func forgetByPolicyFromJSON(payload string) (out string) {
 	startedAt := time.Now()
 	var req struct {
 		Password string `json:"password"`
@@ -128,6 +133,8 @@ func forgetByPolicyFromJSON(payload string) string {
 	}
 
 	ctx := context.Background()
+	ctx, done := cancellable(ctx, opcancel.Forget)
+	defer func() { out = done(out) }()
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {
 		return encodeResticErrorJSON(err, err.Error(), "REPO_ERROR")
@@ -147,7 +154,7 @@ func forgetByPolicyFromJSON(payload string) string {
 	return encodeResponseJSON(true, result, "", "")
 }
 
-func rewriteSnapshotFromJSON(payload string) string {
+func rewriteSnapshotFromJSON(payload string) (out string) {
 	startedAt := time.Now()
 	var req struct {
 		SnapshotID   string   `json:"snapshotId"`
@@ -165,6 +172,8 @@ func rewriteSnapshotFromJSON(payload string) string {
 	}
 
 	ctx := context.Background()
+	ctx, done := cancellable(ctx, opcancel.Rewrite)
+	defer func() { out = done(out) }()
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {
 		return encodeResticErrorJSON(err, err.Error(), "REPO_ERROR")
@@ -188,7 +197,7 @@ func rewriteSnapshotFromJSON(payload string) string {
 	}, "", "")
 }
 
-func pruneFromJSON(payload string) string {
+func pruneFromJSON(payload string) (out string) {
 	startedAt := time.Now()
 	// Serves both "prune" and "pruneAdvanced"; the advanced fields are
 	// optional.
@@ -217,6 +226,8 @@ func pruneFromJSON(payload string) string {
 	}
 
 	ctx := context.Background()
+	ctx, done := cancellable(ctx, opcancel.Prune)
+	defer func() { out = done(out) }()
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {
 		return encodeResticErrorJSON(err, fmt.Sprintf("Failed to open repository: %v", err), "REPO_OPEN_ERROR")

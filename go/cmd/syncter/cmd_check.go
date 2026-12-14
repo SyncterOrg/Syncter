@@ -17,6 +17,7 @@ var checkCmd = &cobra.Command{
 	Short: "Verify repository consistency",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		defer cancelOnInterrupt()()
 		s, err := openRepo(repoFlag)
 		if err != nil {
 			return err

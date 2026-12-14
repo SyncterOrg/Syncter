@@ -12,6 +12,7 @@ import (
 
 	"github.com/SyncterOrg/Syncter/go/internal/backend"
 	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
+	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
 	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 )
 
@@ -89,7 +90,7 @@ func ResticRepositoryLayout() string {
 // standard restic layout: {"password": "…", "confirm": true}. Devices on
 // Syncter versions without standard-layout support can no longer open the
 // repository afterwards, hence the explicit confirmation.
-func ResticUpgradeRepositoryLayout(inputJSON string) string {
+func ResticUpgradeRepositoryLayout(inputJSON string) (out string) {
 	var req struct {
 		Password string `json:"password"`
 		Confirm  bool   `json:"confirm"`
@@ -124,7 +125,8 @@ func ResticUpgradeRepositoryLayout(inputJSON string) string {
 		layoutUpgrade.mu.Unlock()
 	}()
 
-	ctx := context.Background()
+	ctx, done := operation(opcancel.Layout)
+	defer func() { out = done(out) }()
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {
 		return encodeResticError(err, err.Error(), "REPO_ERROR")

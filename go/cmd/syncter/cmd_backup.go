@@ -5,9 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/signal"
 	"path/filepath"
-	"syscall"
 	"time"
 
 	"charm.land/lipgloss/v2"
@@ -61,16 +59,14 @@ var backupCmd = &cobra.Command{
 		}
 		req["compression"] = compression
 
-		// Ctrl-C stops the backup cleanly (the repository lock is released);
-		// a second Ctrl-C exits at once.
-		ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
-		defer stop()
-		go func() { <-ctx.Done(); stop() }()
+		// Ctrl-C stops the backup cleanly: what is uploaded is saved and the
+		// repository lock released. A second Ctrl-C exits at once.
+		defer cancelOnInterrupt()()
 
 		prog := newProgressLine()
 		rawCh := make(chan string, 1)
 		go func() {
-			rawCh <- engine.RcloneBackupAdvancedContext(ctx, mustJSON(req))
+			rawCh <- engine.RcloneBackupAdvancedContext(cmd.Context(), mustJSON(req))
 		}()
 		ticker := time.NewTicker(500 * time.Millisecond)
 		defer ticker.Stop()
@@ -90,7 +86,7 @@ var backupCmd = &cobra.Command{
 		var ee *engineError
 		if errors.As(err, &ee) && ee.Code == "CANCELLED" && !jsonFlag {
 			lipgloss.Fprintln(os.Stderr, dimStyle.Render(
-				"Run the same command again to resume: most data already uploaded is reused."))
+				"Run the same command again to resume: data already uploaded is reused."))
 		}
 		if err != nil {
 			return err

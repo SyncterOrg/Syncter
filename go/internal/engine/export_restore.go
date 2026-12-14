@@ -3,7 +3,6 @@
 package engine
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -11,6 +10,7 @@ import (
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
+	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
@@ -85,11 +85,12 @@ func restoreValidationCode(err error) string {
 	return "INVALID_INPUT"
 }
 
-func runRestore(req restoreRequest) string {
+func runRestore(req restoreRequest) (out string) {
 	sID := strings.TrimSpace(req.SnapshotID)
 	dst := strings.TrimSpace(req.Destination)
 	pwd := req.Password
-	ctx := context.Background()
+	ctx, done := operation(opcancel.Restore)
+	defer func() { out = done(out) }()
 	ctx = req.repoTarget.context(ctx)
 
 	if err := validateRestoreRequest(req); err != nil {

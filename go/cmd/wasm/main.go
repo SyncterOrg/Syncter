@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/backend"
+	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
 	"github.com/SyncterOrg/Syncter/go/internal/rclone"
 	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	fsconfig "github.com/rclone/rclone/fs/config"
@@ -42,6 +43,32 @@ const wasmOperationTimeout = 45 * time.Second
 
 func operationContext() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), wasmOperationTimeout)
+}
+
+// cancellable registers an operation under kind so "cancelOperation" can stop
+// it (calls run on their own goroutines); done reports a failure that cancel
+// caused as CANCELLED.
+func cancellable(parent context.Context, kind string) (context.Context, func(string) string) {
+	return opcancel.Operation(parent, kind, func() string {
+		return encodeResponseJSON(false, nil, kind+" cancelled", "CANCELLED")
+	})
+}
+
+// cancelOperationFromJSON stops the running operations of {"kind": ...}, or
+// all of them for an empty kind.
+func cancelOperationFromJSON(payload string) string {
+	var req struct {
+		Kind string `json:"kind"`
+	}
+	if strings.TrimSpace(payload) != "" {
+		if err := json.Unmarshal([]byte(payload), &req); err != nil {
+			return encodeResponseJSON(false, nil, fmt.Sprintf("invalid request: %v", err), "INVALID_INPUT")
+		}
+	}
+	if n := opcancel.Cancel(strings.TrimSpace(req.Kind)); n > 0 {
+		return encodeResponseJSON(true, map[string]int{"cancelled": n}, "", "")
+	}
+	return encodeResponseJSON(false, nil, "nothing to cancel", "NOT_RUNNING")
 }
 
 func main() {
@@ -146,6 +173,8 @@ func invoke(method, payload string) (result string) {
 		return rewriteSnapshotFromJSON(payload)
 	case "check":
 		return checkFromJSON(payload)
+	case "cancelOperation":
+		return cancelOperationFromJSON(payload)
 	case "configure":
 		return configureFromJSON(payload)
 	case "repositoryLayout":
@@ -321,7 +350,7 @@ func getSnapshotSummariesBatchFromJSON(payload string) string {
 	return encodeResponseJSON(true, summaries, "", "")
 }
 
-func checkFromJSON(payload string) string {
+func checkFromJSON(payload string) (out string) {
 	req, err := decodeRequest(payload)
 	if err != nil {
 		return encodeResponseJSON(false, nil, fmt.Sprintf("invalid check request: %v", err), "INVALID_INPUT")
@@ -336,6 +365,8 @@ func checkFromJSON(payload string) string {
 
 	ctx, cancel := operationContext()
 	defer cancel()
+	ctx, done := cancellable(ctx, opcancel.Check)
+	defer func() { out = done(out) }()
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {
 		return encodeResticErrorJSON(err, fmt.Sprintf("failed to open repo: %v", err), "REPO_ERROR")
@@ -462,7 +493,7 @@ func listDirFromJSON(payload string) string {
 	return encodeResponseJSON(true, directoryDataForTree(requestedTreeID, tree), "", "")
 }
 
-func extractFileFromJSON(payload string, trackProgress bool) string {
+func extractFileFromJSON(payload string, trackProgress bool) (out string) {
 	req, err := decodeRequest(payload)
 	if err != nil {
 		return encodeResponseJSON(false, nil, fmt.Sprintf("invalid extract request: %v", err), "INVALID_INPUT")
@@ -479,6 +510,8 @@ func extractFileFromJSON(payload string, trackProgress bool) string {
 
 	ctx, cancel := operationContext()
 	defer cancel()
+	ctx, done := cancellable(ctx, opcancel.Extract)
+	defer func() { out = done(out) }()
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {
 		return encodeResticErrorJSON(err, err.Error(), "REPO_ERROR")
@@ -520,7 +553,7 @@ func getExtractProgressJSON() string {
 	return encodeResponseJSON(true, state, "", "")
 }
 
-func getRepoStatsFromJSON(payload string) string {
+func getRepoStatsFromJSON(payload string) (out string) {
 	req, err := decodeRequest(payload)
 	if err != nil {
 		return encodeResponseJSON(false, nil, fmt.Sprintf("invalid stats request: %v", err), "INVALID_INPUT")
@@ -528,6 +561,8 @@ func getRepoStatsFromJSON(payload string) string {
 
 	ctx, cancel := operationContext()
 	defer cancel()
+	ctx, done := cancellable(ctx, opcancel.Stats)
+	defer func() { out = done(out) }()
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {
 		return encodeResticErrorJSON(err, err.Error(), "REPO_ERROR")

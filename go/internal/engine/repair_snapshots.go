@@ -3,11 +3,11 @@
 package engine
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
 
+	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
@@ -20,7 +20,7 @@ type repairSnapshotsRequest struct {
 	Confirm     bool     `json:"confirm"`
 }
 
-func ResticRepairSnapshots(inputJSON string) string {
+func ResticRepairSnapshots(inputJSON string) (out string) {
 	if inputJSON == "" {
 		return encodeResponse(false, nil, "request JSON is required", "INVALID_INPUT")
 	}
@@ -32,7 +32,8 @@ func ResticRepairSnapshots(inputJSON string) string {
 		return encodeResponse(false, nil, "forget requires confirm", "CONFIRM_REQUIRED")
 	}
 
-	ctx := context.Background()
+	ctx, done := operation(opcancel.Repair)
+	defer func() { out = done(out) }()
 	ctx = req.repoTarget.context(ctx)
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {

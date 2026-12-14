@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
+	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
 	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/restic/restic/pkg/client_adapter"
 )
@@ -122,18 +123,13 @@ func runBackup(parent context.Context, req backupRequest) string {
 	}
 	defer backupMu.Unlock()
 
-	ctx, cancel := context.WithCancel(parent)
-	defer cancel()
-	backupCancelMu.Lock()
-	backupCancel = cancel
-	backupCancelMu.Unlock()
-	defer func() {
-		backupCancelMu.Lock()
-		backupCancel = nil
-		backupCancelMu.Unlock()
-	}()
+	ctx, release := opcancel.Start(parent, opcancel.Backup)
+	defer release()
 	return runBackupWith(ctx, req)
 }
+
+// testBackupFileDone, when set by a test, runs after each file is backed up.
+var testBackupFileDone func()
 
 // backupCancelled reports a backup stopped by RcloneCancelBackup or its
 // caller's context, as distinct from a failure.
@@ -143,7 +139,14 @@ func backupCancelled() string {
 }
 
 func runBackupWith(ctx context.Context, req backupRequest) string {
-	cancelCtx := ctx // ctx later becomes the lock's context, which also ends on lock loss
+	// Until the archiver starts, a cancel aborts at once. From then on it stops
+	// the archiver gracefully (SnapshotOptions.Stop): what is uploaded gets
+	// written and indexed, so running the backup again reuses all of it.
+	cancelCtx := ctx
+	work, abort := context.WithCancel(context.WithoutCancel(ctx))
+	defer abort()
+	stopAborting := context.AfterFunc(cancelCtx, abort)
+	ctx = work // later the lock's context, which also ends on lock loss
 	beginBackupProgress("starting")
 	snapshotTime := time.Now()
 	hostname, hostErr := os.Hostname()
@@ -281,6 +284,9 @@ func runBackupWith(ctx context.Context, req backupRequest) string {
 				progress.FilesDone++
 				progress.BytesDone += s.DataSize
 			})
+			if testBackupFileDone != nil {
+				testBackupFileDone()
+			}
 		}
 	}
 
@@ -302,6 +308,10 @@ func runBackupWith(ctx context.Context, req backupRequest) string {
 		}
 		finishBackupProgress("failed", nil)
 		return encodeResticError(err, fmt.Sprintf("failed to find parent snapshot: %v", err), "BACKUP_ERROR")
+	}
+
+	if !stopAborting() {
+		return backupCancelled()
 	}
 
 	snapshotDone := make(chan struct{})
@@ -338,6 +348,7 @@ func runBackupWith(ctx context.Context, req backupRequest) string {
 		Excludes:        snapshotExcludes,
 		ParentSnapshot:  parentSnapshot,
 		SkipIfUnchanged: req.SkipIfUnchanged,
+		Stop:            cancelCtx,
 	})
 	close(snapshotDone)
 	if err != nil && cancelCtx.Err() != nil {

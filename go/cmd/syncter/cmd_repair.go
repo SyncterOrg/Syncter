@@ -22,6 +22,7 @@ var repairIndexCmd = &cobra.Command{
 	Short: "Rebuild the repository index",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		defer cancelOnInterrupt()()
 		if err := confirmFlag(repairYes, "repair index rewrites the repository index"); err != nil {
 			return err
 		}
@@ -45,6 +46,7 @@ var repairSnapshotsCmd = &cobra.Command{
 	Short: "Repair damaged snapshots",
 	Args:  cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		defer cancelOnInterrupt()()
 		if !repairDryRun {
 			if err := confirmFlag(repairYes, "repair snapshots rewrites snapshot data"); err != nil {
 				return err

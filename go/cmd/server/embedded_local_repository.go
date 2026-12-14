@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/backend"
+	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
 	"github.com/SyncterOrg/Syncter/go/internal/rclone"
 	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/golang-jwt/jwt/v4"
@@ -116,12 +117,38 @@ func (s *SyncServer) handleEmbeddedLocalRepositoryOperation(w http.ResponseWrite
 		}
 	}
 
-	result, status := s.executeEmbeddedLocalRepositoryOperation(
-		r.Context(),
-		strings.TrimSpace(r.PathValue("operation")),
-		payload,
-	)
+	operation := strings.TrimSpace(r.PathValue("operation"))
+	ctx := r.Context()
+	kind := embeddedLocalOperationKinds[operation]
+	if kind != "" {
+		var release func()
+		ctx, release = opcancel.Start(ctx, kind)
+		defer release()
+	}
+	result, status := s.executeEmbeddedLocalRepositoryOperation(ctx, operation, payload)
+	if kind != "" && opcancel.ByUser(ctx) && result["success"] != true {
+		result = embeddedLocalResponseWithExitCode(false, nil, kind+" cancelled", "CANCELLED", client_adapter.ResticExitInterrupted)
+		status = http.StatusOK
+	}
 	s.writeEmbeddedLocalRepositoryJSON(w, status, result)
+}
+
+// embeddedLocalOperationKinds maps the long-running operations to the kind
+// "cancelOperation" stops them by.
+var embeddedLocalOperationKinds = map[string]string{
+	"backup":                  opcancel.Backup,
+	"restore":                 opcancel.Restore,
+	"upgradeRepositoryLayout": opcancel.Layout,
+	"check":                   opcancel.Check,
+	"prune":                   opcancel.Prune,
+	"extractFile":             opcancel.Extract,
+	"extractFileWithProgress": opcancel.Extract,
+	"extractSelection":        opcancel.Extract,
+	"diffSnapshots":           opcancel.Diff,
+	"forgetSnapshots":         opcancel.Forget,
+	"forgetByPolicy":          opcancel.Forget,
+	"rewriteSnapshot":         opcancel.Rewrite,
+	"getRepoStats":            opcancel.Stats,
 }
 
 func (s *SyncServer) canAccessEmbeddedLocalRepository(r *http.Request) bool {
@@ -180,6 +207,18 @@ func (s *SyncServer) executeEmbeddedLocalRepositoryOperation(
 			"remote": "local",
 			"path":   strings.TrimSpace(req.Path),
 		}, "", "", client_adapter.ResticExitSuccess), http.StatusOK
+
+	case "cancelOperation":
+		var req struct {
+			Kind string `json:"kind"`
+		}
+		if err := decodeEmbeddedLocalPayload(payload, &req); err != nil {
+			return embeddedLocalInvalidInput(err), http.StatusBadRequest
+		}
+		if n := opcancel.Cancel(strings.TrimSpace(req.Kind)); n > 0 {
+			return embeddedLocalResponseWithExitCode(true, map[string]int{"cancelled": n}, "", "", client_adapter.ResticExitSuccess), http.StatusOK
+		}
+		return embeddedLocalResponseWithExitCode(false, nil, "nothing to cancel", "NOT_RUNNING", client_adapter.ResticExitFailure), http.StatusOK
 
 	case "disconnect":
 		return embeddedLocalResponseWithExitCode(true, map[string]bool{"disconnected": true}, "", "", client_adapter.ResticExitSuccess), http.StatusOK
@@ -830,6 +869,13 @@ func normalizeEmbeddedLocalPaths(values []string) ([]string, error) {
 }
 
 func runEmbeddedLocalBackup(ctx context.Context, path string, req embeddedLocalBackupRequest) map[string]interface{} {
+	// As in the engine: until the archiver starts a cancel aborts at once;
+	// then it stops the archiver gracefully, keeping what was uploaded.
+	cancelCtx := ctx
+	work, abort := context.WithCancel(context.WithoutCancel(ctx))
+	defer abort()
+	stopAborting := context.AfterFunc(cancelCtx, abort)
+	ctx = work
 	beginEmbeddedLocalBackupProgress("starting")
 	snapshotTime := time.Now()
 	hostname, hostErr := os.Hostname()
@@ -935,6 +981,11 @@ func runEmbeddedLocalBackup(ctx context.Context, path string, req embeddedLocalB
 		}
 	}
 
+	if !stopAborting() {
+		finishEmbeddedLocalBackupProgress("cancelled", nil)
+		return embeddedLocalResponseWithExitCode(false, nil, "backup cancelled", "CANCELLED", client_adapter.ResticExitInterrupted)
+	}
+
 	snapshotDone := make(chan struct{})
 	go func() {
 		ticker := time.NewTicker(30 * time.Second)
@@ -968,6 +1019,7 @@ func runEmbeddedLocalBackup(ctx context.Context, path string, req embeddedLocalB
 		Excludes:        snapshotExcludes,
 		ParentSnapshot:  parentSnapshot,
 		SkipIfUnchanged: req.SkipIfUnchanged,
+		Stop:            cancelCtx,
 	})
 	close(snapshotDone)
 	if err != nil {

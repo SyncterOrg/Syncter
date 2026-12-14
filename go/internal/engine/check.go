@@ -3,10 +3,10 @@
 package engine
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 
+	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
 	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 )
 
@@ -31,14 +31,15 @@ func ResticCheckAdvanced(inputJSON string) string {
 	return runCheck(req)
 }
 
-func runCheck(req resticCheckRequest) string {
+func runCheck(req resticCheckRequest) (out string) {
 	repoStateMu.RLock()
 	connected := currentRcloneBackend != nil
 	repoStateMu.RUnlock()
 	if !connected && req.Path == "" {
 		return encodeResponse(false, nil, "no backend connected", "NOT_CONNECTED")
 	}
-	ctx := context.Background()
+	ctx, done := operation(opcancel.Check)
+	defer func() { out = done(out) }()
 	ctx = req.repoTarget.context(ctx)
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {

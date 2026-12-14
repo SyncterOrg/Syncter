@@ -24,6 +24,7 @@ var forgetCmd = &cobra.Command{
 	Use:   "forget [snapshot...]",
 	Short: "Remove snapshots, by id or by keep-policy",
 	RunE: func(cmd *cobra.Command, args []string) error {
+		defer cancelOnInterrupt()()
 		policyMode := forgetKeepLast > 0 || forgetKeepHourly > 0 || forgetKeepDaily > 0 ||
 			forgetKeepWeekly > 0 || forgetKeepMonthly > 0 || forgetKeepYearly > 0
 

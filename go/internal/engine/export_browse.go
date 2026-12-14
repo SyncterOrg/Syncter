@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
+	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
 	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/restic/restic/pkg/client_adapter"
 )
@@ -80,11 +81,12 @@ func RcloneListDir(snapshotID string, browseDir string, password string) string 
 	return encodeResponse(true, directoryDataForTree(requestedTreeID, tree), "", "")
 }
 
-func RcloneExtractFile(snapshotID string, filePath string, password string) string {
+func RcloneExtractFile(snapshotID string, filePath string, password string) (out string) {
 	sID := snapshotID
 	fPath := filePath
 	pwd := password
-	ctx := context.Background()
+	ctx, done := operation(opcancel.Extract)
+	defer func() { out = done(out) }()
 
 	// Fast path: return previously extracted file if it still exists on disk.
 	if cached, ok := lookupExtractedFile(sID, fPath); ok {
@@ -119,7 +121,7 @@ func RcloneExtractFile(snapshotID string, filePath string, password string) stri
 // RESTORE / EXTRACT WITH PROGRESS
 // ============================================================================
 
-func RcloneExtractFileWithProgress(inputJSON string) string {
+func RcloneExtractFileWithProgress(inputJSON string) (out string) {
 	startedAt := time.Now()
 	var req struct {
 		repoTarget
@@ -132,7 +134,8 @@ func RcloneExtractFileWithProgress(inputJSON string) string {
 		return encodeResponse(false, nil, fmt.Sprintf("json: %v", err), "INVALID_INPUT")
 	}
 
-	ctx := context.Background()
+	ctx, done := operation(opcancel.Extract)
+	defer func() { out = done(out) }()
 	ctx = req.repoTarget.context(ctx)
 	sID := req.SnapshotID
 	fPath := req.FilePath
@@ -234,7 +237,7 @@ func RcloneGetExtractProgress() string {
 	return encodeResponse(true, state, "", "")
 }
 
-func RcloneExtractSelection(inputJSON string) string {
+func RcloneExtractSelection(inputJSON string) (out string) {
 	var req struct {
 		repoTarget
 		SnapshotID string   `json:"snapshot_id"`
@@ -246,7 +249,8 @@ func RcloneExtractSelection(inputJSON string) string {
 		return encodeResponse(false, nil, fmt.Sprintf("json: %v", err), "INVALID_INPUT")
 	}
 
-	ctx := context.Background()
+	ctx, done := operation(opcancel.Extract)
+	defer func() { out = done(out) }()
 	ctx = req.repoTarget.context(ctx)
 
 	repo, err := initRepo(ctx, req.Password)

@@ -103,19 +103,25 @@ syncter daemon --once   # run due work once and exit (cron, systemd timers)
 
 Cancel and resume:
 
-- Ctrl-C on `syncter backup` stops the backup and releases the repository
-  lock. Run the same command again to resume; most data already uploaded is
-  reused. Restic saves its index every few minutes, so up to about 10
-  minutes of upload can be redone. `syncter check` reports the unused pack
-  files a cancel leaves as non-critical; `syncter prune` removes them.
+- Ctrl-C on `syncter backup` stops reading files, saves what was already
+  uploaded and releases the repository lock. Run the same command again to
+  resume: the uploaded data is reused.
+- Ctrl-C stops every other long command the same way (`check`, `prune`,
+  `restore`, `dump`, `repair`, `forget`, `diff`, `stats`, `call`): it releases
+  the lock and exits 130. A second Ctrl-C exits at once.
+- A killed or crashed backup cannot save its last uploads. `syncter check`
+  reports the unused pack files it leaves as non-critical; `syncter prune`
+  removes them.
 - Stopping the daemon (Ctrl-C or SIGTERM) interrupts the running backup or
   sync. It is not counted as a failure, and resumes on the next start. A
   second Ctrl-C exits at once.
 - `syncter jobs list` shows scheduled jobs. `syncter jobs cancel <id>` stops
   one, whether the app or the daemon runs it. `syncter jobs resume <id>`
   queues a cancelled or failed job again.
-- The app has Cancel and Resume on its backup queue. A backup cut short by
-  quitting or a crash resumes on the next launch.
+- The app has Cancel and Resume on its backup queue, and Cancel on
+  restores, downloads, health checks, cleanups, repairs, format upgrades,
+  copies and version removal. A backup cut short by quitting or a crash
+  resumes on the next launch.
 
 Failures that usually clear up on their own (network drops, sleep and wake,
 a busy repository, an unplugged backup drive) retry with backoff for about

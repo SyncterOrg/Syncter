@@ -19,6 +19,7 @@ var callCmd = &cobra.Command{
 	Short: "Call an engine method directly",
 	Args:  cobra.RangeArgs(0, 2),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		defer cancelOnInterrupt()()
 		if callListFlag {
 			names := make([]string, 0, len(methods))
 			for name := range methods {

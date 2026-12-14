@@ -3,10 +3,10 @@
 package engine
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 
+	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
 	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 )
 
@@ -50,14 +50,15 @@ func ResticPruneAdvanced(inputJSON string) string {
 	return runPrune(req)
 }
 
-func runPrune(req pruneRequest) string {
+func runPrune(req pruneRequest) (out string) {
 	ops := req.toOps()
 	// Validate before opening the repository.
 	if err := ops.Validate(); err != nil {
 		return encodeResponse(false, nil, err.Error(), resticops.Code(err, "INVALID_OPTIONS"))
 	}
 
-	ctx := context.Background()
+	ctx, done := operation(opcancel.Prune)
+	defer func() { out = done(out) }()
 	ctx = req.repoTarget.context(ctx)
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {

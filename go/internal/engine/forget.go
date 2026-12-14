@@ -3,11 +3,11 @@
 package engine
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
 	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/restic/restic/pkg/client_adapter"
 )
@@ -21,7 +21,7 @@ func forgetSnapshotCacheEntries(ids []string) {
 	snapshotCacheMu.Unlock()
 }
 
-func RcloneForgetSnapshots(inputJSON string) string {
+func RcloneForgetSnapshots(inputJSON string) (out string) {
 	startedAt := time.Now()
 	var req struct {
 		repoTarget
@@ -35,7 +35,8 @@ func RcloneForgetSnapshots(inputJSON string) string {
 		return encodeResponse(false, nil, "snapshot_ids is required", "INVALID_INPUT")
 	}
 
-	ctx := context.Background()
+	ctx, done := operation(opcancel.Forget)
+	defer func() { out = done(out) }()
 	ctx = req.repoTarget.context(ctx)
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {
@@ -53,7 +54,7 @@ func RcloneForgetSnapshots(inputJSON string) string {
 	return encodeResponse(true, map[string]interface{}{"forgotten": forgotten}, "", "")
 }
 
-func RcloneForgetByPolicy(inputJSON string) string {
+func RcloneForgetByPolicy(inputJSON string) (out string) {
 	startedAt := time.Now()
 	var req struct {
 		repoTarget
@@ -89,7 +90,8 @@ func RcloneForgetByPolicy(inputJSON string) string {
 		return encodeResponse(false, nil, err.Error(), resticops.Code(err, "EMPTY_POLICY"))
 	}
 
-	ctx := context.Background()
+	ctx, done := operation(opcancel.Forget)
+	defer func() { out = done(out) }()
 	ctx = req.repoTarget.context(ctx)
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {

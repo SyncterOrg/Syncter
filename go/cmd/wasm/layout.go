@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
+	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
 	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 )
 
@@ -42,7 +43,7 @@ func repositoryLayoutJSON() string {
 	return encodeResponseJSON(true, status, "", "")
 }
 
-func upgradeRepositoryLayoutFromJSON(payload string) string {
+func upgradeRepositoryLayoutFromJSON(payload string) (out string) {
 	var req struct {
 		Password string `json:"password"`
 		Confirm  bool   `json:"confirm"`
@@ -61,6 +62,8 @@ func upgradeRepositoryLayoutFromJSON(payload string) string {
 	}
 	// Not operationContext: moving every pack can outlast its timeout.
 	ctx := context.Background()
+	ctx, done := cancellable(ctx, opcancel.Layout)
+	defer func() { out = done(out) }()
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {
 		return encodeResticErrorJSON(err, err.Error(), "REPO_ERROR")

@@ -16,6 +16,7 @@ var pruneCmd = &cobra.Command{
 	Short: "Reclaim unused space in the repository",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		defer cancelOnInterrupt()()
 		s, err := openRepo(repoFlag)
 		if err != nil {
 			return err

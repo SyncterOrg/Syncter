@@ -3,7 +3,6 @@
 package engine
 
 import (
-	"context"
 	"sync"
 	"time"
 
@@ -26,8 +25,6 @@ var (
 	errRepositoryNotInitialized = resticops.ErrRepositoryNotInitialized
 
 	backupMu         sync.Mutex
-	backupCancelMu   sync.Mutex
-	backupCancel     context.CancelFunc // set while a backup runs
 	backupProgressMu sync.RWMutex
 	backupProgress   = newIdleBackupProgress()
 )

@@ -231,6 +231,11 @@ func RcloneRegisterRemote(inputJSON *C.char) *C.char {
 	return C.CString(engine.RcloneRegisterRemote(C.GoString(inputJSON)))
 }
 
+//export SyncterCancelOperation
+func SyncterCancelOperation(kind *C.char) *C.char {
+	return C.CString(engine.CancelOperation(C.GoString(kind)))
+}
+
 //export ResticCopyCancel
 func ResticCopyCancel() *C.char {
 	return C.CString(engine.ResticCopyCancel())

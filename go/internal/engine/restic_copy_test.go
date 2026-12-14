@@ -31,7 +31,7 @@ func TestResticCopyEmptyRepositories(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	response, err := runResticCopy(&resticCopyRequest{
+	response, err := runResticCopy(context.Background(), &resticCopyRequest{
 		SourcePath:          srcPath,
 		SourcePassword:      "source-pw",
 		DestinationPath:     dstPath,

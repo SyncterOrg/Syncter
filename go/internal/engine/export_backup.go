@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+
+	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
 )
 
 // ============================================================================
@@ -35,16 +37,12 @@ func RcloneBackupAdvancedContext(ctx context.Context, inputJSON string) string {
 }
 
 // RcloneCancelBackup stops the running backup and releases its repository
-// lock. Restic saves its index every few minutes during a backup, so running
-// the same backup again reuses the data already uploaded.
+// lock. The data already uploaded is written and indexed first, so running
+// the same backup again reuses it.
 func RcloneCancelBackup() string {
-	backupCancelMu.Lock()
-	cancel := backupCancel
-	backupCancelMu.Unlock()
-	if cancel == nil {
+	if opcancel.Cancel(opcancel.Backup) == 0 {
 		return encodeResponse(false, nil, "no backup is running", "NOT_RUNNING")
 	}
-	cancel()
 	return encodeResponse(true, map[string]bool{"cancelled": true}, "", "")
 }
 

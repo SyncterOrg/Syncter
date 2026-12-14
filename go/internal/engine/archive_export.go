@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
 	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/restic/restic/pkg/client_adapter"
 )
@@ -124,7 +125,7 @@ func writeSnapshotNodeContent(
 	})
 }
 
-func RcloneExportSnapshotArchive(inputJSON string) string {
+func RcloneExportSnapshotArchive(inputJSON string) (out string) {
 	var req struct {
 		repoTarget
 		SnapshotID string `json:"snapshot_id"`
@@ -141,7 +142,8 @@ func RcloneExportSnapshotArchive(inputJSON string) string {
 		return encodeResponse(false, nil, "output_path is required", "INVALID_INPUT")
 	}
 
-	ctx := context.Background()
+	ctx, done := operation(opcancel.Restore)
+	defer func() { out = done(out) }()
 	ctx = req.repoTarget.context(ctx)
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {
@@ -182,7 +184,13 @@ func RcloneExportSnapshotArchive(inputJSON string) string {
 	if err != nil {
 		return encodeResponse(false, nil, fmt.Sprintf("create archive: %v", err), "IO_ERROR")
 	}
-	defer func() { _ = archiveFile.Close() }()
+	complete := false
+	defer func() {
+		_ = archiveFile.Close()
+		if !complete {
+			_ = os.Remove(req.OutputPath) // a cancelled or failed export would look usable
+		}
+	}()
 
 	resetExtractProgress()
 	updateExtractProgress(0, fileCount, 0, totalBytes)
@@ -223,6 +231,7 @@ func RcloneExportSnapshotArchive(inputJSON string) string {
 		setExtractProgressInactive()
 		return encodeResponse(false, nil, fmt.Sprintf("zip finalize: %v", err), "IO_ERROR")
 	}
+	complete = true
 
 	setExtractProgressInactive()
 	return encodeResponse(true, map[string]interface{}{

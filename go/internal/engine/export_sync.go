@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
+	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
 	"github.com/rclone/rclone/fs"
 	"github.com/rclone/rclone/fs/operations"
 	rclonesync "github.com/rclone/rclone/fs/sync"
@@ -160,14 +161,15 @@ func resolveFs(ctx context.Context, fsPath string) (fs.Fs, error) {
 	return f, nil
 }
 
-func RcloneSync(inputJSON string) string {
+func RcloneSync(inputJSON string) (response string) {
 	var req syncRequest
 	req.DeleteMode = "delete"
 	if err := json.Unmarshal([]byte(inputJSON), &req); err != nil {
 		return encodeResponse(false, nil, fmt.Sprintf("invalid sync request: %v", err), "INVALID_INPUT")
 	}
 
-	ctx := context.Background()
+	ctx, finish := operation(opcancel.Transfer)
+	defer func() { response = finish(response) }()
 
 	srcFs, err := resolveFs(ctx, req.SourcePath)
 	if err != nil {
@@ -266,7 +268,7 @@ func listAllFiles(ctx context.Context, srcFs fs.Fs, prefix string) ([]fileEntry,
 	return entries, nil
 }
 
-func RcloneBisync(inputJSON string) string {
+func RcloneBisync(inputJSON string) (response string) {
 	var req bisyncRequest
 	if err := json.Unmarshal([]byte(inputJSON), &req); err != nil {
 		return encodeResponse(false, nil, fmt.Sprintf("invalid bisync request: %v", err), "INVALID_INPUT")
@@ -280,7 +282,8 @@ func RcloneBisync(inputJSON string) string {
 	debuglog.Printf("[DEBUG RcloneBisync] path1=%q path2=%q conflict=%s",
 		req.Path1, req.Path2, conflictResolve)
 
-	ctx := context.Background()
+	ctx, finish := operation(opcancel.Transfer)
+	defer func() { response = finish(response) }()
 
 	path1Fs, err := resolveFs(ctx, req.Path1)
 	if err != nil {

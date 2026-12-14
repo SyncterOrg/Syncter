@@ -3,18 +3,19 @@
 package engine
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
-func RcloneDiffSnapshots(inputJSON string) string {
+func RcloneDiffSnapshots(inputJSON string) (out string) {
 	startedAt := time.Now()
 	raw := inputJSON
-	ctx := context.Background()
+	ctx, done := operation(opcancel.Diff)
+	defer func() { out = done(out) }()
 
 	var req struct {
 		repoTarget

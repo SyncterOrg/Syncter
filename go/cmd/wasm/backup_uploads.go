@@ -17,6 +17,7 @@ import (
 	"syscall/js"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
 	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/restic/restic/pkg/client_adapter"
 )
@@ -480,14 +481,20 @@ func backupFromJSON(payload string) string {
 	return runBrowserBackup(req, session)
 }
 
-func runBrowserBackup(req backupRequest, session *browserUploadSession) string {
+func runBrowserBackup(req backupRequest, session *browserUploadSession) (response string) {
 	// Only one backup can update the shared repository and progress state.
 	if !backupMu.TryLock() {
 		return encodeResponseJSON(false, nil, "a backup is already running", "BACKUP_BUSY")
 	}
 	defer backupMu.Unlock()
 
-	ctx := context.Background()
+	cancelCtx, finish := cancellable(context.Background(), opcancel.Backup)
+	defer func() { response = finish(response) }()
+	// As in the engine: until the archiver starts a cancel aborts at once;
+	// then it stops the archiver gracefully, keeping what was uploaded.
+	ctx, abort := context.WithCancel(context.WithoutCancel(cancelCtx))
+	defer abort()
+	stopAborting := context.AfterFunc(cancelCtx, abort)
 	beginBackupProgress("starting")
 	snapshotTime := time.Now().UTC()
 	hostname := "browser-upload"
@@ -598,6 +605,10 @@ func runBrowserBackup(req backupRequest, session *browserUploadSession) string {
 		}
 	}
 
+	if !stopAborting() {
+		finishBackupProgress("cancelled", nil)
+		return encodeResponseJSON(false, nil, "backup cancelled", "CANCELLED")
+	}
 	snapshot, id, _, err := archiver.Snapshot(ctx, sources, client_adapter.SnapshotOptions{
 		Time:            snapshotTime,
 		BackupStart:     snapshotTime,
@@ -607,6 +618,7 @@ func runBrowserBackup(req backupRequest, session *browserUploadSession) string {
 		Excludes:        snapshotExcludes,
 		ParentSnapshot:  parentSnapshot,
 		SkipIfUnchanged: req.SkipIfUnchanged,
+		Stop:            cancelCtx,
 	})
 	if err != nil {
 		finishBackupProgress("failed", nil)
