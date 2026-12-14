@@ -10,6 +10,7 @@ import '../../../core/ffi/selected_repository_session.dart';
 import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/app_icons.dart';
+import '../../../core/widgets/cancellable_progress.dart';
 import '../../../core/widgets/quiet_ui.dart';
 import '../../dashboard/application/repository_browser_controller.dart';
 import '../../dashboard/data/repository_config_service.dart';
@@ -44,6 +45,9 @@ class _RepositorySettingsScreenState
   String? _healthResult;
 
   bool _isPruning = false;
+
+  /// The repository running a health check or cleanup, to cancel it.
+  FFIRepository? _maintenanceFfi;
   String? _pruneResult;
 
   List<RepositoryKeyInfo> _keys = const [];
@@ -226,13 +230,11 @@ class _RepositorySettingsScreenState
                       : 'Status: $_healthResult'),
             trailingChevron: false,
             trailing: _isCheckingHealth
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      semanticsLabel: 'Running backup health check',
-                    ),
+                ? _BusyWithCancel(
+                    busyLabel: 'Running backup health check',
+                    cancelLabel: 'Cancel health check',
+                    onCancel: () =>
+                        _maintenanceFfi?.cancelOperation(EngineOperation.check),
                   )
                 : _QuietRowAction(
                     label: 'Check',
@@ -259,13 +261,11 @@ class _RepositorySettingsScreenState
                 : (_pruneResult ?? 'Reclaim unused space.'),
             trailingChevron: false,
             trailing: _isPruning
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      semanticsLabel: 'Cleaning up old versions',
-                    ),
+                ? _BusyWithCancel(
+                    busyLabel: 'Cleaning up old versions',
+                    cancelLabel: 'Cancel cleanup',
+                    onCancel: () =>
+                        _maintenanceFfi?.cancelOperation(EngineOperation.prune),
                   )
                 : _QuietRowAction(
                     label: 'Clean up',
@@ -477,6 +477,7 @@ class _RepositorySettingsScreenState
       final session = await ref
           .read(selectedRepositorySessionFacadeProvider)
           .connectRepository(_repository);
+      _maintenanceFfi = session.ffiRepository;
 
       final result = await session.ffiRepository.check(
         session.repository.password,
@@ -548,11 +549,18 @@ class _RepositorySettingsScreenState
       final session = await ref
           .read(selectedRepositorySessionFacadeProvider)
           .connectRepository(_repository);
-      final result = await session.ffiRepository.repairSnapshots(
-        password: session.repository.password,
-        dryRun: settings.dryRun,
-        forget: settings.forget,
-        confirm: settings.forget,
+      if (!mounted) return;
+      final ffi = session.ffiRepository;
+      final result = await showCancellableProgress(
+        context,
+        title: 'Repairing versions',
+        task: ffi.repairSnapshots(
+          password: session.repository.password,
+          dryRun: settings.dryRun,
+          forget: settings.forget,
+          confirm: settings.forget,
+        ),
+        onCancel: () => ffi.cancelOperation(EngineOperation.repair),
       );
       final results = result['results'];
       final count = results is List ? results.length : 0;
@@ -692,6 +700,7 @@ class _RepositorySettingsScreenState
         builder: (_) => _LayoutUpgradeProgressDialog(
           upgrade: ffi.upgradeRepositoryLayout(session.repository.password),
           poll: ffi.upgradeRepositoryLayoutProgress,
+          onCancel: () => ffi.cancelOperation(EngineOperation.layout),
         ),
       );
       if (!mounted || result == null) return;
@@ -996,6 +1005,7 @@ class _RepositorySettingsScreenState
       final session = await ref
           .read(selectedRepositorySessionFacadeProvider)
           .connectRepository(_repository);
+      _maintenanceFfi = session.ffiRepository;
 
       await session.ffiRepository.prune(
         session.repository.password,
@@ -1018,10 +1028,12 @@ class _RepositorySettingsScreenState
       debugPrint('[RepositorySettings] prune failed: $error');
       setState(() {
         _isPruning = false;
-        _pruneResult = uiErrorMessage(
-          error,
-          fallback: 'Could not finish the cleanup. Please try again.',
-        );
+        _pruneResult = isCancelledError(error)
+            ? 'Cleanup cancelled. Unused data stays until the next cleanup.'
+            : uiErrorMessage(
+                error,
+                fallback: 'Could not finish the cleanup. Please try again.',
+              );
       });
     }
   }
@@ -1487,10 +1499,12 @@ class _LayoutUpgradeProgressDialog extends StatefulWidget {
   const _LayoutUpgradeProgressDialog({
     required this.upgrade,
     required this.poll,
+    required this.onCancel,
   });
 
   final Future<Map<String, dynamic>> upgrade;
   final Future<Map<String, dynamic>> Function() poll;
+  final Future<void> Function() onCancel;
 
   @override
   State<_LayoutUpgradeProgressDialog> createState() =>
@@ -1504,6 +1518,7 @@ class _LayoutUpgradeProgressDialogState
   int _total = 0;
   int _moved = 0;
   String? _error;
+  bool _cancelling = false;
 
   @override
   void initState() {
@@ -1515,7 +1530,7 @@ class _LayoutUpgradeProgressDialogState
         })
         .catchError((Object error) {
           _timer?.cancel();
-          if (mounted) setState(() => _error = error.toString());
+          if (mounted) setState(() => _error = uiErrorMessage(error));
         });
   }
 
@@ -1567,7 +1582,17 @@ class _LayoutUpgradeProgressDialogState
               ],
       ),
       actions: _error == null
-          ? const []
+          ? [
+              TextButton(
+                onPressed: _cancelling
+                    ? null
+                    : () {
+                        setState(() => _cancelling = true);
+                        widget.onCancel();
+                      },
+                child: Text(_cancelling ? 'Cancelling…' : 'Cancel'),
+              ),
+            ]
           : [
               TextButton(
                 onPressed: () => Navigator.pop(context),
@@ -2062,6 +2087,42 @@ class _PruneDialogState extends State<_PruneDialog> {
             );
           },
           child: Text(_dryRun ? 'Preview cleanup' : 'Clean up'),
+        ),
+      ],
+    );
+  }
+}
+
+/// A row's spinner while its operation runs, with a Cancel link.
+class _BusyWithCancel extends StatelessWidget {
+  const _BusyWithCancel({
+    required this.busyLabel,
+    required this.cancelLabel,
+    required this.onCancel,
+  });
+
+  final String busyLabel;
+  final String cancelLabel;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox(
+          width: 16,
+          height: 16,
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            semanticsLabel: busyLabel,
+          ),
+        ),
+        const SizedBox(width: 12),
+        _QuietRowAction(
+          label: 'Cancel',
+          semanticsLabel: cancelLabel,
+          onTap: onCancel,
         ),
       ],
     );

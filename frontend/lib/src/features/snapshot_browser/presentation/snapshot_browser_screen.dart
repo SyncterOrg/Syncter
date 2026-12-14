@@ -700,7 +700,11 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     ref.read(extractProgressControllerProvider.notifier).startPolling();
 
     // Show a loader dialog while extracting.
-    final dismissDialog = showExtractingDialog(context, name);
+    final dismissDialog = showExtractingDialog(
+      context,
+      name,
+      onCancel: _cancelExtract,
+    );
 
     try {
       await _ensureConnected();
@@ -789,6 +793,10 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       'svg',
     }.contains(ext);
   }
+
+  /// Stops the running download; its call then fails as cancelled.
+  Future<void> _cancelExtract() =>
+      _ffiRepository.cancelOperation(EngineOperation.extract);
 
   Future<void> _ensureConnected() {
     if (_disposed) {
@@ -2422,7 +2430,11 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     }
     setState(() => _extracting.add(fullPath));
     ref.read(extractProgressControllerProvider.notifier).startPolling();
-    final dismiss = showExtractingDialog(context, name);
+    final dismiss = showExtractingDialog(
+      context,
+      name,
+      onCancel: _cancelExtract,
+    );
 
     try {
       await _ensureConnected();
@@ -2483,7 +2495,11 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     }
     setState(() => _extracting.add(fullPath));
     ref.read(extractProgressControllerProvider.notifier).startPolling();
-    final dismiss = showExtractingDialog(context, '$name.zip');
+    final dismiss = showExtractingDialog(
+      context,
+      '$name.zip',
+      onCancel: _cancelExtract,
+    );
 
     try {
       await _ensureConnected();
@@ -3042,6 +3058,8 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
               semanticsLabel: 'Downloading selected files',
             ),
             const SizedBox(height: 8),
+            QuietLink(label: 'Cancel', onTap: _cancelExtract),
+            const SizedBox(height: 8),
             Text(
               _buildExtractProgressSummary(
                 extractProgress,
@@ -3269,7 +3287,11 @@ class _PathSegment extends StatelessWidget {
 /// navigator: inside the Backup tab's nested navigator,
 /// `Navigator.of(context)` would pop the page behind the dialog instead.
 @visibleForTesting
-VoidCallback showExtractingDialog(BuildContext context, String fileName) {
+VoidCallback showExtractingDialog(
+  BuildContext context,
+  String fileName, {
+  Future<void> Function()? onCancel,
+}) {
   if (!context.mounted) return () {};
   final navigator = Navigator.of(context, rootNavigator: true);
   var open = true;
@@ -3277,7 +3299,7 @@ VoidCallback showExtractingDialog(BuildContext context, String fileName) {
     context: context,
     useRootNavigator: true,
     barrierDismissible: false,
-    builder: (_) => _ExtractingDialog(fileName: fileName),
+    builder: (_) => _ExtractingDialog(fileName: fileName, onCancel: onCancel),
   ).then((_) => open = false);
   return () {
     if (!open) return;
@@ -3288,7 +3310,8 @@ VoidCallback showExtractingDialog(BuildContext context, String fileName) {
 
 class _ExtractingDialog extends ConsumerWidget {
   final String fileName;
-  const _ExtractingDialog({required this.fileName});
+  final Future<void> Function()? onCancel;
+  const _ExtractingDialog({required this.fileName, this.onCancel});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -3336,6 +3359,10 @@ class _ExtractingDialog extends ConsumerWidget {
           ],
         ],
       ),
+      actions: [
+        if (onCancel != null)
+          TextButton(onPressed: onCancel, child: const Text('Cancel')),
+      ],
     );
   }
 }

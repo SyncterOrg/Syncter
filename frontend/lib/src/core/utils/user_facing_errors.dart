@@ -4,10 +4,18 @@
 /// as malfunction on privacy-critical screens. Full technical detail stays in
 /// logs (providers and controllers already debugPrint the raw error) and in
 /// the optional "Details" disclosure built on [uiErrorDetails].
+/// Whether [error] is the user stopping an operation (engine code CANCELLED),
+/// not a failure. Go's own "context canceled" is spelled differently.
+bool isCancelledError(Object error) =>
+    error.toString().toLowerCase().contains('cancelled');
+
 String uiErrorMessage(
   Object error, {
   String fallback = 'Something went wrong. Please try again.',
 }) {
+  if (isCancelledError(error)) {
+    return 'Cancelled.';
+  }
   final text = error.toString().toLowerCase();
   if (text.contains('timeout') || text.contains('timed out')) {
     return 'That took too long and timed out. Check your connection and try again.';

@@ -12,6 +12,7 @@ import '../../../core/platform/extracted_file_actions.dart';
 import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/transfer_formatters.dart';
+import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/error_view.dart';
 import '../../../core/widgets/quiet_ui.dart';
@@ -153,6 +154,14 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
     VoidCallback? retry,
   }) {
     if (!mounted) return;
+    if (error != null && isCancelledError(error)) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(
+          content: Text('Cancelled. Files already restored stay in place.'),
+        ),
+      );
+      return;
+    }
     setState(() {
       _operationErrorTitle = title;
       _operationError = error;
@@ -1411,6 +1420,12 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
                 progress: progress,
                 transferSpeed: transferSpeed,
                 action: currentAction,
+              ),
+              const SizedBox(height: 12),
+              QuietLink(
+                label: 'Cancel',
+                onTap: () =>
+                    ref.read(restoreControllerProvider.notifier).cancel(),
               ),
             ],
             const SizedBox(height: 24),

@@ -1124,6 +1124,17 @@ class FFIBridge {
     }
   }
 
+  /// Stops the running engine operations of [kind] (an [EngineOperation]
+  /// value, or '' for all). A direct call: the Go side only takes a mutex.
+  static Future<Map<String, dynamic>> cancelOperation(String kind) async {
+    try {
+      return _callSyncFFI('SyncterCancelOperation', kind);
+    } catch (e, st) {
+      _ffiLogError('SyncterCancelOperation', e, st);
+      rethrow;
+    }
+  }
+
   static Future<Map<String, dynamic>> getBackupProgress() async {
     try {
       final resultPtr = _rcloneGetBackupProgress();

@@ -52,4 +52,33 @@ void main() {
       expect(find.text('Browser page'), findsOneWidget);
     },
   );
+
+  testWidgets('extracting dialog Cancel stops the download', (tester) async {
+    var cancels = 0;
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showExtractingDialog(
+                  context,
+                  'photo.jpg',
+                  onCancel: () async => cancels++,
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pump();
+    expect(cancels, 1);
+  });
 }

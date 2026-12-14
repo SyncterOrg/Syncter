@@ -1,6 +1,7 @@
 import 'package:path/path.dart' as p;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import '../../../core/ffi/repository.dart';
 import '../../../core/ffi/selected_repository_session.dart';
 
 part 'restore_controller.g.dart';
@@ -27,9 +28,18 @@ String formatRestoreSubfolderStamp(DateTime time) {
 
 @riverpod
 class RestoreController extends _$RestoreController {
+  /// The repository running a restore or download, for [cancel].
+  FFIRepository? _running;
+
   @override
   FutureOr<void> build() {
     // Initial state is idle
+  }
+
+  /// Stops the running restore, download or export. Its call then fails with
+  /// a cancelled [FfiException]; files already written stay in place.
+  Future<void> cancel() async {
+    await _running?.cancelOperation(EngineOperation.restore);
   }
 
   /// Restores [snapshotID] into [destPath].
@@ -56,6 +66,7 @@ class RestoreController extends _$RestoreController {
             missingRepositoryMessage:
                 'No backup configured. Please choose a backup first.',
           );
+      _running = session.ffiRepository;
       await session.ffiRepository.restore(
         snapshotID,
         destPath,
@@ -81,6 +92,7 @@ class RestoreController extends _$RestoreController {
             missingRepositoryMessage:
                 'No backup configured. Please choose a backup first.',
           );
+      _running = session.ffiRepository;
       final result = await session.ffiRepository.extractSnapshotArchive(
         snapshotId: snapshotID,
         password: password,
@@ -113,6 +125,7 @@ class RestoreController extends _$RestoreController {
             missingRepositoryMessage:
                 'No backup configured. Please choose a backup first.',
           );
+      _running = session.ffiRepository;
       final result = await session.ffiRepository.restoreSnapshotToDirectory(
         snapshotId: snapshotId,
         password: password,
@@ -140,6 +153,7 @@ class RestoreController extends _$RestoreController {
             missingRepositoryMessage:
                 'No backup configured. Please choose a backup first.',
           );
+      _running = session.ffiRepository;
       final result = await session.ffiRepository.exportSnapshotArchive(
         snapshotId: snapshotId,
         password: password,

@@ -70,7 +70,7 @@ class _FakeFacade implements SelectedRepositorySessionFacade {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-/// Every method of these returns Future<void>.
+/// Every method of these returns `Future<void>`.
 class _Quiet implements LocalNotificationService, ActivityLedgerService {
   @override
   dynamic noSuchMethod(Invocation invocation) => Future<void>.value();

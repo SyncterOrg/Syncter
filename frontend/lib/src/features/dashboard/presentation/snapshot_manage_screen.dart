@@ -36,6 +36,9 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
   final Set<String> _selectedIds = {};
   bool _busy = false;
 
+  /// The repository and operation kind behind [_busy], for Cancel.
+  (FFIRepository, String)? _running;
+
   // Retention policy fields
   int _keepLast = 0;
   int _keepDaily = 0;
@@ -115,6 +118,7 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
     setState(() => _busy = true);
     try {
       final ffi = await _thisRepository();
+      _running = (ffi, EngineOperation.forget);
       await ffi.forgetSnapshots(
         snapshotIds: _selectedIds.toList(),
         password: _password,
@@ -166,6 +170,7 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
 
   Future<bool> _confirmPolicyRemoval(Map<String, dynamic> policy) async {
     final ffi = await _thisRepository();
+    _running = (ffi, EngineOperation.forget);
     setState(() => _busy = true);
     var removed = 0;
     try {
@@ -248,6 +253,7 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
     setState(() => _busy = true);
     try {
       final ffi = await _thisRepository();
+      _running = (ffi, EngineOperation.forget);
       final result = await ffi.forgetByPolicy(
         password: _password,
         policy: policy,
@@ -344,6 +350,7 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
     setState(() => _busy = true);
     try {
       final ffi = await _thisRepository();
+      _running = (ffi, EngineOperation.rewrite);
       await ffi.rewriteSnapshot(
         snapshotId: snapshot.id,
         excludePaths: paths,
@@ -416,7 +423,24 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
           ],
           Expanded(
             child: _busy
-                ? const Center(child: CircularProgressIndicator())
+                ? Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const CircularProgressIndicator(),
+                        const SizedBox(height: 16),
+                        QuietLink(
+                          label: 'Cancel',
+                          onTap: () {
+                            final running = _running;
+                            if (running != null) {
+                              running.$1.cancelOperation(running.$2);
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                  )
                 : ListView(
                     padding: const EdgeInsets.only(bottom: 32),
                     children: [

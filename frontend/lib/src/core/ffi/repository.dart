@@ -336,7 +336,7 @@ class FfiException implements Exception {
     this.retryable = false,
   });
 
-  /// Stopped by [FFIRepository.cancelBackup], not a failure.
+  /// Stopped by the user ([FFIRepository.cancelOperation]), not a failure.
   bool get isCancelled => code == 'CANCELLED';
 
   bool get isWrongPassword =>
@@ -373,6 +373,23 @@ class FfiException implements Exception {
 
 /// Whether [error] is a temporary failure worth retrying on its own: the
 /// engine's judgement for engine errors, a network error otherwise.
+/// Kinds of engine operation [FFIRepository.cancelOperation] stops. They
+/// match the Go side's opcancel constants.
+abstract final class EngineOperation {
+  static const backup = 'backup';
+  static const restore = 'restore'; // restore to a folder, archive export
+  static const extract = 'extract'; // files and selections from the browser
+  static const check = 'check';
+  static const prune = 'prune';
+  static const repair = 'repair';
+  static const forget = 'forget';
+  static const rewrite = 'rewrite';
+  static const layout = 'layout';
+  static const copy = 'copy';
+  static const diff = 'diff';
+  static const stats = 'stats';
+}
+
 bool isRetryableError(Object error) {
   if (error is FfiException) return error.retryable;
   if (error is TimeoutException) return true;
@@ -762,6 +779,14 @@ class FFIRepository {
   /// [FfiException.isCancelled]. Returns false when no backup was running.
   Future<bool> cancelBackup() async {
     return await _transport?.cancelBackup() ?? false;
+  }
+
+  /// Stops running operations of [kind] (an [EngineOperation]): each stops
+  /// at its next checkpoint, releases the repository lock and throws an
+  /// [FfiException] with [FfiException.isCancelled]. Returns false when none
+  /// was running.
+  Future<bool> cancelOperation(String kind) async {
+    return await _transport?.cancelOperation(kind) ?? false;
   }
 
   Future<Map<String, dynamic>> restore(

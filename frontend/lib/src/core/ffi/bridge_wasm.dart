@@ -188,11 +188,14 @@ class FFIBridge {
     await _invoke('configure', {'debugLogging': kDebugMode});
   }
 
-  /// Backups do not run through the Wasm engine.
-  static Future<Map<String, dynamic>> cancelBackup() async => {
-    'success': false,
-    'code': 'UNSUPPORTED_PLATFORM',
-  };
+  /// Stops a browser-upload backup; other backups do not run in the browser.
+  static Future<Map<String, dynamic>> cancelBackup() =>
+      cancelOperation('backup');
+
+  /// Stops the running Wasm operations of [kind] ('' for all). Each call runs
+  /// on its own goroutine, so this reaches one that is in progress.
+  static Future<Map<String, dynamic>> cancelOperation(String kind) =>
+      _invoke('cancelOperation', {'kind': kind});
 
   /// No scheduler lock in the browser; scheduling is a desktop concern.
   static Future<bool> holdSchedulerLock() async => true;
