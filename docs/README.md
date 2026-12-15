@@ -17,7 +17,7 @@ These docs describe the implementation that is currently in this repository.
 - [Platform E2E](./platform-e2e.md) — Android/iOS/macOS/web verification commands and FFI setup
 - [Performance](./performance.md) — action map, engine and app-driven benchmarks against real remotes, optimisations and the remaining floor
 - [Self-Hosted CI Runner](./self-hosted-runner.md) — Linux runner on `user@192.0.2.17`, labels, service, coverage, and APK artifacts
-- [Design deliverable (FigCraft / Figma)](./design-figcraft.md) — design system, all flows, wireframes, mobile/desktop screens and landing page
+- [Design deliverable (FigCraft)](./design-figcraft.md) — Screen tone design system, flows, prototype, wireframes, every phone/desktop screen and state, landing page and handoff
 - [Three-tab implementation map](./three-tab-implementation.md) — Files / Backup / Settings shell, action map and known limits
 - [App UI audit](./audits/app-ui-inventory.md) — complete screen/action/dialog/state sweep and missing-state plan
 - [Design coverage audit](./audits/design-coverage.md) — frame inventory, missing screens, cover-to-landing watermark anatomy
