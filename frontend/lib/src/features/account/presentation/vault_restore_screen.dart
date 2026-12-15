@@ -3,12 +3,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/vault/vault_providers.dart';
 import '../../../core/widgets/quiet_ui.dart';
+import '../../../core/widgets/tone/tone_field.dart';
+import '../../../core/widgets/tone/tone_illustration.dart';
+import '../../../core/widgets/tone/tone_link.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../auth/data/sync_client_service.dart';
 import '../../auth/presentation/mfa_login_screen.dart';
 import '../../recovery/data/recovery_providers.dart';
 import '../../recovery/presentation/cloud_recovery_flow_screen.dart';
+import 'gate_ui.dart';
+import 'vault_message.dart';
 
 /// New-device flow: sign in to the account, fetch the encrypted vault from the
 /// server, install it locked, then let the normal vault unlock screen ask for
@@ -24,6 +29,7 @@ class _VaultRestoreScreenState extends ConsumerState<VaultRestoreScreen> {
   final _email = TextEditingController();
   final _password = TextEditingController();
   bool _busy = false;
+  bool _obscured = true;
   String? _error;
 
   @override
@@ -88,45 +94,53 @@ class _VaultRestoreScreenState extends ConsumerState<VaultRestoreScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return QuietPage(
-      maxWidth: 440,
+    return ToneGateScaffold(
+      title: 'Set up from your account',
+      subtitle: 'Sign in on this device, then unlock your backups.',
+      onBack: () => Navigator.maybePop(context),
+      art: ToneIllustrationSubject.signin,
+      headerArt: ToneIllustrationSubject.signin,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          QuietHeader(
-            title: 'Set up from your account',
-            subtitle: 'Sign in on this device, then unlock your backups.',
-            onBack: () => Navigator.maybePop(context),
-          ),
-          const SizedBox(height: 28),
-          TextField(
+          ToneField(
+            fieldKey: const ValueKey('vault.restore.email'),
             controller: _email,
+            label: 'Email',
+            enabled: !_busy,
             keyboardType: TextInputType.emailAddress,
-            decoration: const InputDecoration(labelText: 'Email'),
+            autocorrect: false,
           ),
           const SizedBox(height: 14),
-          TextField(
+          ToneField(
+            fieldKey: const ValueKey('vault.restore.password'),
             controller: _password,
-            obscureText: true,
-            decoration: const InputDecoration(labelText: 'Account password'),
-          ),
-          if (_error != null) ...[
-            const SizedBox(height: 14),
-            Text(
-              _error!,
-              style: context.quietBodySm.copyWith(
-                color: Theme.of(context).colorScheme.error,
-              ),
+            label: 'Account password',
+            enabled: !_busy,
+            obscureText: _obscured,
+            autocorrect: false,
+            textInputAction: TextInputAction.done,
+            onFieldSubmitted: (_) => _restore(),
+            trailing: ToneEyeButton(
+              obscured: _obscured,
+              onPressed: () => setState(() => _obscured = !_obscured),
             ),
+          ),
+          const SizedBox(height: 14),
+          if (_error != null) ...[
+            VaultMessage(message: _error!, isError: true),
+            const SizedBox(height: 12),
           ],
-          const SizedBox(height: 20),
           QuietPrimaryButton(
-            label: _busy ? 'Restoring…' : 'Restore vault',
+            label: 'Restore vault',
+            busy: _busy,
             onPressed: _busy ? null : _restore,
           ),
-          const SizedBox(height: 12),
-          QuietLink(
+          const SizedBox(height: 10),
+          ToneLink(
+            fontWeight: FontWeight.w500,
             label: 'Use Cloud Recovery instead',
+            chevron: true,
             onTap: _busy
                 ? null
                 : () => Navigator.of(context).push(

@@ -5,14 +5,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/vault/vault_providers.dart';
 import '../../../core/widgets/quiet_ui.dart';
+import '../../../core/widgets/tone/tone_checkbox.dart';
+import '../../../core/widgets/tone/tone_illustration.dart';
+import '../../../core/widgets/tone/tone_link.dart';
+import '../../../core/widgets/tone/tone_text.dart';
+import 'gate_ui.dart';
 import 'passkey_vault_setup_screen.dart';
-import 'vault_restore_screen.dart';
-import 'vault_checkbox_row.dart';
 import 'vault_errors.dart';
 import 'vault_keys.dart';
 import 'vault_message.dart';
 import 'vault_password_field.dart';
 import 'vault_recovery_kit_screen.dart';
+import 'vault_restore_screen.dart';
 
 /// First run: choose the one password that unlocks every backup on this
 /// device.
@@ -98,26 +102,20 @@ class _VaultCreateScreenState extends ConsumerState<VaultCreateScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return QuietPage(
-      maxWidth: 440,
-      vertical: 56,
+    return ToneGateScaffold(
+      title: 'Create your Syncter password',
+      subtitle: 'One password unlocks all your backups on this device.',
+      wordmark: true,
+      art: ToneIllustrationSubject.first,
+      headerArt: ToneIllustrationSubject.first,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const QuietWordmark(),
-          const SizedBox(height: 52),
-          Text('Create your Syncter password', style: context.quietDisplay),
-          const SizedBox(height: 10),
-          Text(
-            'One password unlocks all your backups on this device.',
-            style: context.quietBodySm.copyWith(fontSize: 14),
-          ),
-          const SizedBox(height: 32),
           Form(
             key: _formKey,
             autovalidateMode: AutovalidateMode.onUserInteraction,
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 VaultPasswordField(
                   fieldKey: VaultKeys.createPassword,
@@ -127,7 +125,7 @@ class _VaultCreateScreenState extends ConsumerState<VaultCreateScreen> {
                   autofillHints: const [AutofillHints.newPassword],
                   validator: _validatePassword,
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 14),
                 VaultPasswordField(
                   fieldKey: VaultKeys.createConfirm,
                   controller: _confirmController,
@@ -139,10 +137,10 @@ class _VaultCreateScreenState extends ConsumerState<VaultCreateScreen> {
                   onFieldSubmitted: (_) => _submit(),
                 ),
                 const SizedBox(height: 18),
-                VaultCheckboxRow(
+                ToneCheckboxRow(
                   value: _withRecovery,
                   checkboxKey: VaultKeys.createRecovery,
-                  title: 'Add a recovery code (optional)',
+                  label: 'Add a recovery code (optional)',
                   subtitle: 'You can add one later.',
                   onChanged: _submitting
                       ? (_) {}
@@ -152,7 +150,7 @@ class _VaultCreateScreenState extends ConsumerState<VaultCreateScreen> {
                   const SizedBox(height: 16),
                   VaultMessage(message: _error!, isError: true),
                 ],
-                const SizedBox(height: 24),
+                const SizedBox(height: 16),
                 QuietPrimaryButton(
                   key: VaultKeys.createSubmit,
                   // A local password, not an account: "account" means
@@ -164,26 +162,28 @@ class _VaultCreateScreenState extends ConsumerState<VaultCreateScreen> {
               ],
             ),
           ),
+          const SizedBox(height: 20),
           if (!_withRecovery) ...[
-            const SizedBox(height: 20),
-            Text(
+            const ToneHint(
               "No recovery code? You can still use your password. We can't "
               'reset it.',
-              style: context.quietHint,
             ),
+            const SizedBox(height: 4),
           ],
-          const SizedBox(height: 8),
-          QuietLink(
+          ToneLink(
+            fontWeight: FontWeight.w500,
             label: 'Use a passkey instead',
+            chevron: true,
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
                 builder: (_) => const PasskeyVaultSetupScreen(),
               ),
             ),
           ),
-          const SizedBox(height: 8),
-          QuietLink(
+          ToneLink(
+            fontWeight: FontWeight.w500,
             label: 'I already use Syncter on another device',
+            chevron: true,
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
                 builder: (_) => const VaultRestoreScreen(),

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/database/app_database.dart';
+import 'package:syncter/src/core/widgets/tone/tone_toggle.dart';
 import 'package:syncter/src/features/sync/presentation/sync_policy_screen.dart';
 
 void main() {
@@ -36,19 +37,26 @@ void main() {
       ),
     );
     // Loading reads the policy from the database; wait for the form.
-    for (var i = 0; i < 60 && find.text('Save').evaluate().isEmpty; i++) {
+    for (var i = 0; i < 60 && find.text('SAVE').evaluate().isEmpty; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 25)),
       );
       await tester.pump();
     }
-    expect(find.text('Save'), findsOneWidget);
+    expect(find.text('SAVE'), findsOneWidget);
   }
 
   /// The retention switches come first in the form; the first one is the
   /// cleanup switch.
-  Switch cleanupSwitch(WidgetTester tester) =>
-      tester.widget<Switch>(find.byType(Switch).first);
+  ToneToggle cleanupSwitch(WidgetTester tester) =>
+      tester.widget<ToneToggle>(find.byType(ToneToggle).first);
+
+  testWidgets('Sync rules is the screen title', (tester) async {
+    await openScreen(tester);
+
+    expect(find.text('Sync rules'), findsOneWidget);
+    expect(find.text('Sync'), findsNothing);
+  });
 
   testWidgets('a backup location offers backups only', (tester) async {
     await openScreen(tester);
@@ -67,13 +75,21 @@ void main() {
     await openScreen(tester);
     expect(find.text('Clean up old versions weekly'), findsOneWidget);
 
-    await tester.tap(find.byType(Switch).first);
+    await tester.tap(find.byType(ToneToggle).first);
     await tester.pumpAndSettle();
 
     expect(find.text('Clean up old versions?'), findsOneWidget);
+    expect(find.text('Hourly'), findsWidgets);
+    expect(
+      find.text(
+        "Versions outside these keep counts will be deleted at the next "
+        "weekly cleanup. Deleted versions can't be restored.",
+      ),
+      findsOneWidget,
+    );
     expect(cleanupSwitch(tester).value, isFalse);
 
-    await tester.tap(find.text('Cancel'));
+    await tester.tap(find.text('CANCEL'));
     await tester.pumpAndSettle();
 
     expect(find.text('Clean up old versions?'), findsNothing);
@@ -83,9 +99,9 @@ void main() {
   testWidgets('Turn on arms the weekly cleanup', (tester) async {
     await openScreen(tester);
 
-    await tester.tap(find.byType(Switch).first);
+    await tester.tap(find.byType(ToneToggle).first);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Turn on'));
+    await tester.tap(find.text('TURN ON'));
     await tester.pumpAndSettle();
 
     expect(find.text('Clean up old versions?'), findsNothing);

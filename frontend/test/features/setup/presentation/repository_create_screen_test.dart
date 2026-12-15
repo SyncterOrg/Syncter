@@ -35,14 +35,14 @@ void main() {
       expect(find.text('Existing backup password'), findsNothing);
       expect(find.byKey(AppTestKeys.repositoryPassword), findsNothing);
       expect(find.textContaining('random encryption key'), findsOneWidget);
-      expect(find.text('Create backup'), findsOneWidget);
+      expect(find.text('CREATE BACKUP'), findsOneWidget);
 
       await tester.tap(find.text('Connect an existing backup'));
       await tester.pump();
 
       expect(find.text('Existing backup password'), findsOneWidget);
       expect(find.byKey(AppTestKeys.repositoryPassword), findsOneWidget);
-      expect(find.text('Connect existing backup'), findsOneWidget);
+      expect(find.text('CONNECT EXISTING BACKUP'), findsOneWidget);
     },
   );
 }

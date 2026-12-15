@@ -1,0 +1,305 @@
+// GENERATED CODE - DO NOT MODIFY BY HAND
+
+part of 'activity_jobs.dart';
+
+// **************************************************************************
+// RiverpodGenerator
+// **************************************************************************
+
+// GENERATED CODE - DO NOT MODIFY BY HAND
+// ignore_for_file: type=lint, type=warning
+/// Jobs registered directly by long operations (such as
+/// `showCancellableProgress`) and by runners without a Riverpod state.
+
+@ProviderFor(RegisteredActivityJobs)
+final registeredActivityJobsProvider = RegisteredActivityJobsProvider._();
+
+/// Jobs registered directly by long operations (such as
+/// `showCancellableProgress`) and by runners without a Riverpod state.
+final class RegisteredActivityJobsProvider
+    extends $NotifierProvider<RegisteredActivityJobs, List<ActivityJob>> {
+  /// Jobs registered directly by long operations (such as
+  /// `showCancellableProgress`) and by runners without a Riverpod state.
+  RegisteredActivityJobsProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'registeredActivityJobsProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$registeredActivityJobsHash();
+
+  @$internal
+  @override
+  RegisteredActivityJobs create() => RegisteredActivityJobs();
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(List<ActivityJob> value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<List<ActivityJob>>(value),
+    );
+  }
+}
+
+String _$registeredActivityJobsHash() =>
+    r'2550602dc50dd2f86dca6ec4037e4dc4e940e483';
+
+/// Jobs registered directly by long operations (such as
+/// `showCancellableProgress`) and by runners without a Riverpod state.
+
+abstract class _$RegisteredActivityJobs extends $Notifier<List<ActivityJob>> {
+  List<ActivityJob> build();
+  @$mustCallSuper
+  @override
+  WhenComplete runBuild() {
+    final ref = this.ref as $Ref<List<ActivityJob>, List<ActivityJob>>;
+    final element =
+        ref.element
+            as $ClassProviderElement<
+              AnyNotifier<List<ActivityJob>, List<ActivityJob>>,
+              List<ActivityJob>,
+              Object?,
+              Object?
+            >;
+    return element.handleCreate(ref, build);
+  }
+}
+
+/// Folder sync pairs are tracked by [FolderSyncRunner] without a state
+/// provider. Watch the run ledger for a running run; only while one exists
+/// sample the runner on a 2 s tick and keep the active pairs as jobs.
+
+@ProviderFor(FolderSyncActivityJobs)
+final folderSyncActivityJobsProvider = FolderSyncActivityJobsProvider._();
+
+/// Folder sync pairs are tracked by [FolderSyncRunner] without a state
+/// provider. Watch the run ledger for a running run; only while one exists
+/// sample the runner on a 2 s tick and keep the active pairs as jobs.
+final class FolderSyncActivityJobsProvider
+    extends $NotifierProvider<FolderSyncActivityJobs, List<ActivityJob>> {
+  /// Folder sync pairs are tracked by [FolderSyncRunner] without a state
+  /// provider. Watch the run ledger for a running run; only while one exists
+  /// sample the runner on a 2 s tick and keep the active pairs as jobs.
+  FolderSyncActivityJobsProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'folderSyncActivityJobsProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$folderSyncActivityJobsHash();
+
+  @$internal
+  @override
+  FolderSyncActivityJobs create() => FolderSyncActivityJobs();
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(List<ActivityJob> value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<List<ActivityJob>>(value),
+    );
+  }
+}
+
+String _$folderSyncActivityJobsHash() =>
+    r'24098f86b0d46c816e6a3b1a869c11a27ec4939b';
+
+/// Folder sync pairs are tracked by [FolderSyncRunner] without a state
+/// provider. Watch the run ledger for a running run; only while one exists
+/// sample the runner on a 2 s tick and keep the active pairs as jobs.
+
+abstract class _$FolderSyncActivityJobs extends $Notifier<List<ActivityJob>> {
+  List<ActivityJob> build();
+  @$mustCallSuper
+  @override
+  WhenComplete runBuild() {
+    final ref = this.ref as $Ref<List<ActivityJob>, List<ActivityJob>>;
+    final element =
+        ref.element
+            as $ClassProviderElement<
+              AnyNotifier<List<ActivityJob>, List<ActivityJob>>,
+              List<ActivityJob>,
+              Object?,
+              Object?
+            >;
+    return element.handleCreate(ref, build);
+  }
+}
+
+/// The maintenance step currently running, observed from the runner's
+/// notifier so a check or cleanup appears in N1/N1+/N3 while it runs.
+
+@ProviderFor(MaintenanceActivity)
+final maintenanceActivityProvider = MaintenanceActivityProvider._();
+
+/// The maintenance step currently running, observed from the runner's
+/// notifier so a check or cleanup appears in N1/N1+/N3 while it runs.
+final class MaintenanceActivityProvider
+    extends $NotifierProvider<MaintenanceActivity, MaintenanceJob?> {
+  /// The maintenance step currently running, observed from the runner's
+  /// notifier so a check or cleanup appears in N1/N1+/N3 while it runs.
+  MaintenanceActivityProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'maintenanceActivityProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$maintenanceActivityHash();
+
+  @$internal
+  @override
+  MaintenanceActivity create() => MaintenanceActivity();
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(MaintenanceJob? value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<MaintenanceJob?>(value),
+    );
+  }
+}
+
+String _$maintenanceActivityHash() =>
+    r'92dc67b22ab5fdbc9a6197f5b4593c3e5095b2b8';
+
+/// The maintenance step currently running, observed from the runner's
+/// notifier so a check or cleanup appears in N1/N1+/N3 while it runs.
+
+abstract class _$MaintenanceActivity extends $Notifier<MaintenanceJob?> {
+  MaintenanceJob? build();
+  @$mustCallSuper
+  @override
+  WhenComplete runBuild() {
+    final ref = this.ref as $Ref<MaintenanceJob?, MaintenanceJob?>;
+    final element =
+        ref.element
+            as $ClassProviderElement<
+              AnyNotifier<MaintenanceJob?, MaintenanceJob?>,
+              MaintenanceJob?,
+              Object?,
+              Object?
+            >;
+    return element.handleCreate(ref, build);
+  }
+}
+
+/// All running and queued jobs, running ones first.
+
+@ProviderFor(ActivityJobs)
+final activityJobsProvider = ActivityJobsProvider._();
+
+/// All running and queued jobs, running ones first.
+final class ActivityJobsProvider
+    extends $NotifierProvider<ActivityJobs, List<ActivityJob>> {
+  /// All running and queued jobs, running ones first.
+  ActivityJobsProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'activityJobsProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$activityJobsHash();
+
+  @$internal
+  @override
+  ActivityJobs create() => ActivityJobs();
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(List<ActivityJob> value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<List<ActivityJob>>(value),
+    );
+  }
+}
+
+String _$activityJobsHash() => r'747790b505da44eb127ffdf576a21b144e1a7a4b';
+
+/// All running and queued jobs, running ones first.
+
+abstract class _$ActivityJobs extends $Notifier<List<ActivityJob>> {
+  List<ActivityJob> build();
+  @$mustCallSuper
+  @override
+  WhenComplete runBuild() {
+    final ref = this.ref as $Ref<List<ActivityJob>, List<ActivityJob>>;
+    final element =
+        ref.element
+            as $ClassProviderElement<
+              AnyNotifier<List<ActivityJob>, List<ActivityJob>>,
+              List<ActivityJob>,
+              Object?,
+              Object?
+            >;
+    return element.handleCreate(ref, build);
+  }
+}
+
+/// Number of running and queued jobs, for the Activity badge.
+
+@ProviderFor(activeJobCount)
+final activeJobCountProvider = ActiveJobCountProvider._();
+
+/// Number of running and queued jobs, for the Activity badge.
+
+final class ActiveJobCountProvider extends $FunctionalProvider<int, int, int>
+    with $Provider<int> {
+  /// Number of running and queued jobs, for the Activity badge.
+  ActiveJobCountProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'activeJobCountProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$activeJobCountHash();
+
+  @$internal
+  @override
+  $ProviderElement<int> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  int create(Ref ref) {
+    return activeJobCount(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(int value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<int>(value),
+    );
+  }
+}
+
+String _$activeJobCountHash() => r'cc70e602298427bf80508531ea005e9bdb987931';

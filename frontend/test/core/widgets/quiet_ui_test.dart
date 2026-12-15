@@ -12,10 +12,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: QuietHeader(
-            title: 'Settings',
-            onBack: () => backs++,
-          ),
+          body: QuietHeader(title: 'Settings', onBack: () => backs++),
         ),
       ),
     );
@@ -58,5 +55,41 @@ void main() {
       isSemantics(label: 'Account', isHeader: true),
     );
     semantics.dispose();
+  });
+
+  testWidgets('desktop QuietPage starts the column at window x = 120', (
+    tester,
+  ) async {
+    const contentKey = ValueKey('quiet.page.content');
+    for (final size in const [
+      Size(1440, 900),
+      Size(1100, 800),
+      Size(900, 800),
+      Size(760, 800),
+    ]) {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Row(
+            children: [
+              const SizedBox(width: 72),
+              Expanded(
+                child: QuietPage(
+                  maxWidth: 1200,
+                  scrollable: false,
+                  child: const Align(
+                    alignment: Alignment.topLeft,
+                    child: SizedBox(key: contentKey, width: 400, height: 40),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+      expect(tester.getTopLeft(find.byKey(contentKey)).dx, 120);
+    }
   });
 }

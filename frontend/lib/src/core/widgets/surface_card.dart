@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../theme/app_theme.dart';
 import '../theme/app_tokens.dart';
+import 'tone/tone_tokens.dart';
 
-/// A flat content card built from the monochrome surface language.
+/// A flat content card built from the Screen tone surface language.
 ///
-/// 12 px radius, a 1 px pre-blended hairline edge, no shadow. When [onTap] is
-/// provided the card becomes a keyboard- and pointer-operable control:
+/// 16 px radius, the tone surface fill and a 1 px translucent hairline edge,
+/// no shadow. When [onTap] is provided the card becomes a keyboard- and
+/// pointer-operable control:
 ///
 /// * hover: 4% [ColorScheme.onSurface] fill and an edge shift from 8% → 16%
 ///   (dark) / 32% → 40% (light)
@@ -61,26 +64,26 @@ class _SurfaceCardState extends State<SurfaceCard> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
+    final mono = context.mono;
     final isDark = theme.brightness == Brightness.dark;
     final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 
     final highlighted = _interactive && (_hovered || _focused);
-    final restingFill = colorScheme.surface;
+    final restingFill = mono.surface;
     final hoverFill = Color.alphaBlend(
-      colorScheme.onSurface.withValues(alpha: 0.04),
+      mono.ink.withValues(alpha: 0.04),
       restingFill,
     );
     final fill = highlighted ? hoverFill : restingFill;
     final hoverEdge = Color.alphaBlend(
-      colorScheme.onSurface.withValues(
+      mono.ink.withValues(
         alpha: isDark ? AppEdge.hoverDarkAlpha : AppEdge.hoverLightAlpha,
       ),
-      // Blend against the resting canvas, not the hover fill, so the painted
+      // Blend against the resting surface, not the hover fill, so the painted
       // edge lands on the exact 16% / 40% step.
       restingFill,
     );
-    final edge = highlighted ? hoverEdge : colorScheme.outlineVariant;
+    final edge = highlighted ? hoverEdge : mono.line;
     final duration = reduceMotion ? Duration.zero : AppMotion.standard;
 
     return Semantics(
@@ -120,7 +123,7 @@ class _SurfaceCardState extends State<SurfaceCard> {
         },
         child: AppFocusRing(
           focused: _interactive && _focused,
-          radius: 12,
+          radius: ToneRadius.card,
           child: AnimatedOpacity(
             duration: duration,
             curve: AppMotion.standardCurve,
@@ -136,7 +139,7 @@ class _SurfaceCardState extends State<SurfaceCard> {
                 clipBehavior: Clip.antiAlias,
                 decoration: BoxDecoration(
                   color: fill,
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(ToneRadius.card),
                   border: Border.all(color: edge),
                 ),
                 child: widget.child,
@@ -151,7 +154,7 @@ class _SurfaceCardState extends State<SurfaceCard> {
 
 /// A compact [SurfaceCard] for list rows and dense settings surfaces.
 ///
-/// Uses the same 12 px radius, hairline edge, hover fill, focus ring and
+/// Uses the same 16 px radius, hairline edge, hover fill, focus ring and
 /// disabled behavior as [SurfaceCard], with a default padding of
 /// `horizontal: 16, vertical: 12` and a standard leading / title / subtitle /
 /// trailing row.

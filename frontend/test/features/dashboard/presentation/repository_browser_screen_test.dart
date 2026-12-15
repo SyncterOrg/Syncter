@@ -41,6 +41,8 @@ void main() {
           (ref) async => repository.id,
         ),
         repositoryStatsProvider(repository).overrideWith((ref) async => stats),
+        repositorySnapshotsProvider(repository)
+            .overrideWith((ref) async => const []),
         recentFilesProvider(repository).overrideWith((ref) async => const []),
       ],
     );
@@ -56,8 +58,8 @@ void main() {
       );
 
       expect(find.text('Backups'), findsOneWidget);
-      // The status card names the selected location; the list names it too.
-      expect(find.text(repository.name), findsNWidgets(2));
+      // The list names the selected location; the wide pane names it too.
+      expect(find.text(repository.name), findsWidgets);
       expect(find.textContaining('2 versions'), findsOneWidget);
       expect(find.text('Active'), findsNothing);
       expect(find.text('Selected'), findsNothing);
@@ -116,7 +118,7 @@ void main() {
       expect(find.textContaining(repository.path), findsOneWidget);
       expect(find.text('36%'), findsOneWidget);
       expect(find.text('4.0 GB'), findsOneWidget);
-      expect(find.text('Versions'), findsOneWidget);
+      expect(find.text('VERSIONS'), findsOneWidget);
       expect(find.text('/home/alex/Documents'), findsOneWidget);
       expect(find.textContaining('2 versions'), findsWidgets);
       final snapshotActions = tester.getSemantics(

@@ -6,8 +6,7 @@ void main() {
   group('repositoryTransportKindFor', () {
     test('webEmbedded + empty remote returns embeddedLocal', () {
       expect(
-        repositoryTransportKindFor(
-            variant: AppVariant.webEmbedded, remote: ''),
+        repositoryTransportKindFor(variant: AppVariant.webEmbedded, remote: ''),
         RepositoryTransportKind.embeddedLocal,
       );
     });
@@ -15,7 +14,9 @@ void main() {
     test('webEmbedded + "local" returns embeddedLocal', () {
       expect(
         repositoryTransportKindFor(
-            variant: AppVariant.webEmbedded, remote: 'local'),
+          variant: AppVariant.webEmbedded,
+          remote: 'local',
+        ),
         RepositoryTransportKind.embeddedLocal,
       );
     });
@@ -23,7 +24,9 @@ void main() {
     test('webEmbedded + "LOCAL" returns embeddedLocal', () {
       expect(
         repositoryTransportKindFor(
-            variant: AppVariant.webEmbedded, remote: 'LOCAL'),
+          variant: AppVariant.webEmbedded,
+          remote: 'LOCAL',
+        ),
         RepositoryTransportKind.embeddedLocal,
       );
     });
@@ -31,7 +34,9 @@ void main() {
     test('webEmbedded + "  local  " returns embeddedLocal', () {
       expect(
         repositoryTransportKindFor(
-            variant: AppVariant.webEmbedded, remote: '  local  '),
+          variant: AppVariant.webEmbedded,
+          remote: '  local  ',
+        ),
         RepositoryTransportKind.embeddedLocal,
       );
     });
@@ -39,7 +44,9 @@ void main() {
     test('webEmbedded + non-local returns bridge', () {
       expect(
         repositoryTransportKindFor(
-            variant: AppVariant.webEmbedded, remote: 's3-bucket'),
+          variant: AppVariant.webEmbedded,
+          remote: 's3-bucket',
+        ),
         RepositoryTransportKind.bridge,
       );
     });
@@ -47,7 +54,9 @@ void main() {
     test('webStandalone + empty returns bridge', () {
       expect(
         repositoryTransportKindFor(
-            variant: AppVariant.webStandalone, remote: ''),
+          variant: AppVariant.webStandalone,
+          remote: '',
+        ),
         RepositoryTransportKind.bridge,
       );
     });
@@ -55,7 +64,9 @@ void main() {
     test('webStandalone + "local" returns bridge', () {
       expect(
         repositoryTransportKindFor(
-            variant: AppVariant.webStandalone, remote: 'local'),
+          variant: AppVariant.webStandalone,
+          remote: 'local',
+        ),
         RepositoryTransportKind.bridge,
       );
     });

@@ -29,7 +29,7 @@ void main() {
 
     expect(find.text('Files'), findsOneWidget);
     expect(find.text('No backups yet'), findsOneWidget);
-    expect(find.text('Set up a backup'), findsOneWidget);
+    expect(find.text('SET UP A BACKUP'), findsOneWidget);
   });
 
   testWidgets('Files shows a calm empty state for a backup without versions', (
@@ -52,6 +52,6 @@ void main() {
 
     expect(find.text('Files'), findsOneWidget);
     expect(find.text('No files yet'), findsOneWidget);
-    expect(find.text('Go to Backup'), findsOneWidget);
+    expect(find.text('GO TO BACKUP'), findsOneWidget);
   });
 }

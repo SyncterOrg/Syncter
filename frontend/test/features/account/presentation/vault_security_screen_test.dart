@@ -29,6 +29,9 @@ void main() {
           findsOneWidget,
         );
 
+        await tester.tap(find.text('Change password'));
+        await tester.pumpAndSettle();
+
         await enterVaultText(
           tester,
           VaultKeys.securityNewPassword,
@@ -48,6 +51,9 @@ void main() {
 
         expect(find.text('Password changed.'), findsOneWidget);
         expect(tester.takeException(), isNull);
+
+        await tester.tap(find.text('CANCEL').last);
+        await tester.pumpAndSettle();
 
         await tapVaultKey(tester, VaultKeys.securityLock);
         await tester.pump();
@@ -85,19 +91,22 @@ void main() {
         expect(find.text('Set up. Keep it somewhere safe.'), findsOneWidget);
 
         await tapVaultKey(tester, VaultKeys.securityRecoveryAction);
-        await pumpUntil(
-          tester,
-          () => find.text('Remove recovery code?').evaluate().isNotEmpty,
-          reason: 'The remove confirmation did not open.',
+        await tester.pump();
+
+        // D-01 is an A3 undo: the row changes at once and the commit waits
+        // for the five-second toast to expire.
+        expect(find.text('Recovery code removed'), findsOneWidget);
+        expect(
+          find.text('Not set up. You can add one anytime.'),
+          findsOneWidget,
         );
-        await tester.tap(find.byKey(VaultKeys.securityConfirmRemove));
+        expect(vault.hasRecovery, isTrue);
+
+        await tester.pump(const Duration(seconds: 5));
         await pumpUntil(
           tester,
-          () => find
-              .text('Not set up. You can add one anytime.')
-              .evaluate()
-              .isNotEmpty,
-          reason: 'Removing the recovery code did not update the status.',
+          () => !vault.hasRecovery,
+          reason: 'Removing the recovery code did not commit.',
         );
 
         expect(vault.hasRecovery, isFalse);
@@ -105,6 +114,83 @@ void main() {
           find.text('Not set up. You can add one anytime.'),
           findsOneWidget,
         );
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('undo keeps the recovery code', (tester) async {
+        final vault = await newVaultService();
+        await vault.create(password: vaultTestPassword);
+        await pumpVaultScreen(
+          tester,
+          vault: vault,
+          screen: const VaultSecurityScreen(),
+          size: size,
+        );
+
+        await tapVaultKey(tester, VaultKeys.securityRecoveryAction);
+        await pumpUntil(
+          tester,
+          () => find.byType(VaultRecoveryKitScreen).evaluate().isNotEmpty,
+          reason: 'Enabling recovery did not show the kit.',
+        );
+        await tapVaultKey(tester, VaultKeys.recoverySaved);
+        await tapVaultKey(tester, VaultKeys.recoveryContinue);
+        await tester.pumpAndSettle();
+
+        await tapVaultKey(tester, VaultKeys.securityRecoveryAction);
+        await tester.pump();
+        expect(find.text('Recovery code removed'), findsOneWidget);
+
+        await tester.tap(find.text('UNDO'));
+        await tester.pump(const Duration(milliseconds: 300));
+
+        expect(vault.hasRecovery, isTrue);
+        expect(find.text('Set up. Keep it somewhere safe.'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('removal commits once after leaving the screen', (
+        tester,
+      ) async {
+        final vault = await newVaultService();
+        await vault.create(password: vaultTestPassword);
+        await pumpPushedVaultScreen(
+          tester,
+          vault: vault,
+          screen: const VaultSecurityScreen(),
+          size: size,
+        );
+
+        await tapVaultKey(tester, VaultKeys.securityRecoveryAction);
+        await pumpUntil(
+          tester,
+          () => find.byType(VaultRecoveryKitScreen).evaluate().isNotEmpty,
+          reason: 'Enabling recovery did not show the kit.',
+        );
+        await tapVaultKey(tester, VaultKeys.recoverySaved);
+        await tapVaultKey(tester, VaultKeys.recoveryContinue);
+        await tester.pumpAndSettle();
+
+        await tapVaultKey(tester, VaultKeys.securityRecoveryAction);
+        await tester.pump();
+        expect(find.text('Recovery code removed'), findsOneWidget);
+        expect(vault.hasRecovery, isTrue);
+
+        // Leaving the screen during the undo window must still commit the
+        // confirmed removal when the toast expires.
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.byType(VaultSecurityScreen), findsNothing);
+
+        await tester.pump(const Duration(seconds: 5));
+        await pumpUntil(
+          tester,
+          () => !vault.hasRecovery,
+          reason: 'Leaving the screen dropped the recovery-code removal.',
+        );
+
+        await tester.pump(const Duration(seconds: 5));
+        expect(vault.hasRecovery, isFalse);
         expect(tester.takeException(), isNull);
       });
     });

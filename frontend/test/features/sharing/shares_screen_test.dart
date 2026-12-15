@@ -10,7 +10,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final database = AppDatabase();
 
-  Future<void> pumpShares(
+  Future<_FakeSharingService> pumpShares(
     WidgetTester tester, {
     required List<Map<String, dynamic>> rows,
     Object? error,
@@ -28,6 +28,7 @@ void main() {
     // waiting on the database's long-lived timers in pumpAndSettle.
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
+    return service;
   }
 
   testWidgets('shows a designed empty state instead of a blank list', (
@@ -51,11 +52,22 @@ void main() {
     );
     expect(find.text('Could not load shares'), findsOneWidget);
     expect(find.text('Sign in before sharing.'), findsOneWidget);
-    expect(find.text('Try again'), findsOneWidget);
+    expect(find.text('TRY AGAIN'), findsOneWidget);
   });
 
-  testWidgets('asks before revoking an owner share', (tester) async {
-    await pumpShares(
+  testWidgets('an empty share link shows the inline field error', (
+    tester,
+  ) async {
+    await pumpShares(tester, rows: const []);
+    await tester.tap(find.text('OPEN LINK'));
+    await tester.pump();
+    expect(find.text('Enter a share link.'), findsOneWidget);
+  });
+
+  testWidgets('revoking a share removes it at once and offers Undo', (
+    tester,
+  ) async {
+    final service = await pumpShares(
       tester,
       rows: const [
         {
@@ -67,28 +79,225 @@ void main() {
         },
       ],
     );
+
     await tester.tap(find.text('Revoke'));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Revoke this share?'), findsOneWidget);
-    expect(find.text('Cancel'), findsOneWidget);
-    await tester.tap(find.text('Cancel'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
+
+    // The UI acts at once: no confirm dialog, the row is gone and the
+    // irreversible call has not run yet.
     expect(find.text('Revoke this share?'), findsNothing);
+    expect(find.text('Q3-report.pdf'), findsNothing);
+    expect(find.text('Share revoked.'), findsOneWidget);
+    expect(service.revokedIds, isEmpty);
+
+    await tester.tap(find.text('UNDO'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('Q3-report.pdf'), findsOneWidget);
+    expect(service.revokedIds, isEmpty);
+
+    // Undo cancelled the commit for good, not just until the window ends.
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(service.revokedIds, isEmpty);
+  });
+
+  testWidgets('the revoke commits when the Undo toast expires', (tester) async {
+    final service = await pumpShares(
+      tester,
+      rows: const [
+        {
+          'id': 'share-1',
+          'file_path': 'Q3-report.pdf',
+          'kind': 'public',
+          'revoked_at': null,
+          'owner': true,
+        },
+      ],
+    );
+
+    await tester.tap(find.text('Revoke'));
+    await tester.pump();
+    expect(service.revokedIds, isEmpty);
+
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(service.revokedIds, ['share-1']);
+    expect(find.text('Q3-report.pdf'), findsNothing);
+    expect(find.text('Share revoked.'), findsNothing);
+  });
+
+  testWidgets('leaving the screen before the window still commits once', (
+    tester,
+  ) async {
+    final service = _FakeSharingService(
+      database,
+      rows: const [
+        {
+          'id': 'share-1',
+          'file_path': 'Q3-report.pdf',
+          'kind': 'public',
+          'revoked_at': null,
+          'owner': true,
+        },
+      ],
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [sharingServiceProvider.overrideWithValue(service)],
+        child: MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: TextButton(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const SharesScreen(),
+                    ),
+                  ),
+                  child: const Text('Open shares'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open shares'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Revoke'));
+    await tester.pump();
+    expect(service.revokedIds, isEmpty);
+
+    tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+    // Finish the pop transition only: pumpAndSettle would run the toast
+    // animation to its 5 s expiry and commit before we can observe it.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 900));
+    await tester.pump();
+    expect(find.text('Shares'), findsNothing);
+    expect(service.revokedIds, isEmpty);
+
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(service.revokedIds, ['share-1']);
+
+    // No second commit when the already-dismissed screen stays gone.
+    await tester.pump(const Duration(seconds: 2));
+    expect(service.revokedIds, ['share-1']);
+  });
+
+  testWidgets('a second revoke in the window commits once per share', (
+    tester,
+  ) async {
+    final service = await pumpShares(
+      tester,
+      rows: const [
+        {
+          'id': 'share-1',
+          'file_path': 'Q3-report.pdf',
+          'kind': 'public',
+          'revoked_at': null,
+          'owner': true,
+        },
+        {
+          'id': 'share-2',
+          'file_path': 'Taxes 2025.pdf',
+          'kind': 'public',
+          'revoked_at': null,
+          'owner': true,
+        },
+      ],
+    );
+
+    await tester.tap(find.text('Revoke').first);
+    await tester.pump();
+    expect(find.text('Q3-report.pdf'), findsNothing);
+    await tester.tap(find.text('Revoke').first);
+    await tester.pump();
+    expect(find.text('Taxes 2025.pdf'), findsNothing);
+    expect(service.revokedIds, isEmpty);
+
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(service.revokedIds, hasLength(2));
+    expect(service.revokedIds.toSet(), {'share-1', 'share-2'});
+  });
+
+  testWidgets('a pending revoke is not revived by another revoke reloading', (
+    tester,
+  ) async {
+    final service = await pumpShares(
+      tester,
+      rows: const [
+        {
+          'id': 'share-1',
+          'file_path': 'Q3-report.pdf',
+          'kind': 'public',
+          'revoked_at': null,
+          'owner': true,
+        },
+        {
+          'id': 'share-2',
+          'file_path': 'Taxes 2025.pdf',
+          'kind': 'public',
+          'revoked_at': null,
+          'owner': true,
+        },
+      ],
+    );
+
+    await tester.tap(find.text('Revoke').first);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text('Revoke').first);
+    await tester.pump();
+
+    // The first revoke commits and reloads the list; the reload still
+    // contains share-2 on the server, but its Undo window is open, so it
+    // must stay hidden.
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(service.revokedIds, ['share-1']);
+    expect(find.text('Taxes 2025.pdf'), findsNothing);
+
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(service.revokedIds, hasLength(2));
+    expect(service.revokedIds.toSet(), {'share-1', 'share-2'});
+    expect(find.text('Taxes 2025.pdf'), findsNothing);
   });
 }
 
 class _FakeSharingService extends SharingService {
-  _FakeSharingService(AppDatabase database, {required this.rows, this.error})
-    : super(SyncClientService(database: database));
+  _FakeSharingService(
+    AppDatabase database, {
+    required List<Map<String, dynamic>> rows,
+    this.error,
+  }) : _rows = [...rows],
+       super(SyncClientService(database: database));
 
-  final List<Map<String, dynamic>> rows;
+  List<Map<String, dynamic>> _rows;
   final Object? error;
+  final List<String> revokedIds = [];
 
   @override
   Future<List<Map<String, dynamic>>> listShares() async {
     if (error != null) throw error!;
-    return rows;
+    return _rows;
+  }
+
+  @override
+  Future<void> revokeShare(String id) async {
+    revokedIds.add(id);
+    _rows = _rows.where((row) => row['id'] != id).toList();
   }
 }

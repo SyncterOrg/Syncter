@@ -42,13 +42,8 @@ void main() {
       child: const DashboardScreen(embedded: true),
     );
 
-    expect(
-      find.descendant(
-        of: find.byType(QuietHeader),
-        matching: find.text('No backups yet'),
-      ),
-      findsOneWidget,
-    );
+    expect(find.text('Backup'), findsOneWidget);
+    expect(find.text('No backups yet'), findsNWidgets(2));
     expect(tester.takeException(), isNull);
   });
 
@@ -155,7 +150,7 @@ void main() {
     );
 
     expect(find.text('No activity yet'), findsOneWidget);
-    expect(find.text('Back up now'), findsOneWidget);
+    expect(find.text('BACK UP NOW'), findsOneWidget);
     final button = tester.widget<QuietPrimaryButton>(
       find.byType(QuietPrimaryButton),
     );

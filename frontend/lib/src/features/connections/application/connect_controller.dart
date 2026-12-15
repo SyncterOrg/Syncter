@@ -11,8 +11,8 @@ import '../../../core/oauth/oauth_constants.dart';
 import '../../../core/oauth/oauth_loopback_server.dart';
 import '../../auth/data/sync_client_service.dart';
 import '../../settings/data/sync_preferences_service.dart';
-import '../../setup/data/pending_oauth_session_service.dart';
 import '../../setup/data/oauth_service.dart';
+import '../../setup/data/pending_oauth_session_service.dart';
 import '../data/connection_service.dart';
 import '../domain/connection.dart';
 

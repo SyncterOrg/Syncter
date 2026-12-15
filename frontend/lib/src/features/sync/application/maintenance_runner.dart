@@ -8,9 +8,9 @@ import '../../../core/ffi/selected_repository_session.dart';
 import '../../dashboard/data/activity_ledger_service.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/domain/repository_config.dart';
-import '../domain/sync_types.dart';
 import '../data/device_conditions.dart';
 import '../data/sync_policy_service.dart';
+import '../domain/sync_types.dart';
 
 final maintenanceRunnerProvider = Provider<MaintenanceRunner>((ref) {
   return MaintenanceRunner(
@@ -23,6 +23,25 @@ final maintenanceRunnerProvider = Provider<MaintenanceRunner>((ref) {
   );
 });
 
+/// Which maintenance step is running, for the activity layer (N1/N1+/N3).
+enum MaintenanceJobKind { check, cleanup, prune }
+
+/// The maintenance step currently running, as the activity layer draws it.
+@immutable
+class MaintenanceJob {
+  const MaintenanceJob({
+    required this.repository,
+    required this.kind,
+    required this.startedAt,
+    required this.cancellable,
+  });
+
+  final RepositoryConfig repository;
+  final MaintenanceJobKind kind;
+  final DateTime startedAt;
+  final bool cancellable;
+}
+
 /// Runs the retention policy's "Auto-check weekly" and "Clean up old
 /// versions" switches, mirroring go/internal/maintenance.
 class MaintenanceRunner {
@@ -32,6 +51,13 @@ class MaintenanceRunner {
   final SelectedRepositorySessionFacade _sessions;
   final ActivityLedgerService _activityLedger;
   final DeviceConditions _conditions;
+
+  /// The step currently running, or null when idle.
+  final ValueNotifier<MaintenanceJob?> currentJob =
+      ValueNotifier<MaintenanceJob?>(null);
+
+  FFIRepository? _currentFfi;
+  MaintenanceJobKind? _currentKind;
 
   MaintenanceRunner({
     required AppDatabase database,
@@ -46,6 +72,35 @@ class MaintenanceRunner {
        _sessions = sessions,
        _activityLedger = activityLedger,
        _conditions = conditions;
+
+  /// Stops the step [currentJob] names, if any. The step then fails with a
+  /// cancelled [FfiException] and nothing is written for this repository.
+  Future<void> cancelCurrent() async {
+    final ffi = _currentFfi;
+    final kind = _currentKind;
+    if (ffi == null || kind == null) return;
+    await ffi.cancelOperation(switch (kind) {
+      MaintenanceJobKind.check => EngineOperation.check,
+      MaintenanceJobKind.cleanup => EngineOperation.forget,
+      MaintenanceJobKind.prune => EngineOperation.prune,
+    });
+  }
+
+  void _beginStep(RepositoryConfig config, MaintenanceJobKind kind) {
+    _currentKind = kind;
+    currentJob.value = MaintenanceJob(
+      repository: config,
+      kind: kind,
+      startedAt: DateTime.now(),
+      cancellable: true,
+    );
+  }
+
+  void _endRun() {
+    _currentFfi = null;
+    _currentKind = null;
+    currentJob.value = null;
+  }
 
   Future<void> evaluateMaintenance() async {
     try {
@@ -111,6 +166,7 @@ class MaintenanceRunner {
     try {
       if (retention.autoCheck) {
         checkRan = true;
+        _beginStep(config, MaintenanceJobKind.check);
         final data = await step(
           () => _call(config, (repo, password) => repo.check(password)),
         );
@@ -122,6 +178,7 @@ class MaintenanceRunner {
       }
       if (retention.autoCleanup) {
         cleanupRan = true;
+        _beginStep(config, MaintenanceJobKind.cleanup);
         final data = await step(
           () => _call(
             config,
@@ -142,6 +199,7 @@ class MaintenanceRunner {
         if (forgetSucceeded) {
           // There is no UI field for the prune threshold yet; 5% is the
           // engine default.
+          _beginStep(config, MaintenanceJobKind.prune);
           await step(
             () => _call(config, (repo, password) => repo.prune(password, '5')),
           );
@@ -149,6 +207,8 @@ class MaintenanceRunner {
       }
     } on FfiException {
       return true;
+    } finally {
+      _endRun();
     }
 
     // Written on success and on failure alike: a broken repository is
@@ -193,6 +253,7 @@ class MaintenanceRunner {
     // repository another screen connected last, so every step uses this
     // repository's own handle.
     final session = await _sessions.connectRepository(config);
+    _currentFfi = session.ffiRepository;
     return action(session.ffiRepository, config.password);
   }
 

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/theme/app_theme.dart';
+import 'package:syncter/src/core/widgets/tone/tone_button.dart';
 import 'package:syncter/src/core/vault/vault_models.dart';
 import 'package:syncter/src/core/vault/vault_providers.dart';
 import 'package:syncter/src/core/vault/vault_service.dart';
@@ -52,6 +53,51 @@ Future<void> pumpVaultScreen(
     ),
   );
   await tester.pump();
+}
+
+/// Pushes [screen] above a host page so the test can leave the screen while
+/// an undo toast is counting down.
+Future<void> pumpPushedVaultScreen(
+  WidgetTester tester, {
+  required VaultService vault,
+  required Widget screen,
+  required Size size,
+  List<Override> overrides = const [],
+}) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = size;
+  addTearDown(() {
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
+  });
+
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [vaultServiceProvider.overrideWithValue(vault), ...overrides],
+      child: MaterialApp(
+        theme: AppThemeBuilder.build(
+          preset: AppThemeCatalog.presets.first,
+          brightness: Brightness.dark,
+        ),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: TextButton(
+                key: const ValueKey('host.open'),
+                onPressed: () =>
+                    Navigator.of(context)
+                        .push(MaterialPageRoute<void>(builder: (_) => screen)),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pump();
+  await tester.tap(find.byKey(const ValueKey('host.open')));
+  await tester.pumpAndSettle();
 }
 
 VaultGateController vaultController(WidgetTester tester) {
@@ -104,8 +150,8 @@ Future<void> tapVaultKey(WidgetTester tester, Key key) async {
 }
 
 bool primaryButtonEnabled(WidgetTester tester, Key key) {
-  final button = tester.widget<FilledButton>(
-    find.descendant(of: find.byKey(key), matching: find.byType(FilledButton)),
+  final button = tester.widget<ToneButton>(
+    find.descendant(of: find.byKey(key), matching: find.byType(ToneButton)),
   );
   return button.onPressed != null;
 }

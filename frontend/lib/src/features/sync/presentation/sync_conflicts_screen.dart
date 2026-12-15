@@ -1,10 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/appearance_settings.dart';
 import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/accessible_modal.dart';
 import '../../../core/widgets/quiet_ui.dart';
+import '../../../core/widgets/tone/tone_banner.dart';
+import '../../../core/widgets/tone/tone_illustration.dart';
+import '../../../core/widgets/tone/tone_link.dart';
+import '../../../core/widgets/tone/tone_section_header.dart';
+import '../../../core/widgets/tone/tone_sheet.dart';
+import '../../../core/widgets/tone/tone_toast.dart';
+import '../../../core/widgets/tone/tone_tokens.dart';
+import '../../activity/presentation/desktop_sidebar.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../../settings/data/backup_defaults_service.dart';
 import '../../settings/data/sync_preferences_service.dart';
@@ -26,52 +35,77 @@ class SyncConflictsScreen extends ConsumerWidget {
     );
     final settingsConflictsAsync = ref.watch(syncedSettingsConflictsProvider);
 
+    final wide = MediaQuery.sizeOf(context).width >= 760;
+    final repository = wide ? sidebarSelectedRepository(ref) : null;
+    final main = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        QuietHeader(
+          title: 'Sync conflicts',
+          subtitle: 'Choose which version to keep.',
+          onBack: () => Navigator.of(context).maybePop(),
+          actions: [
+            ToneLink(
+              color: context.mono.ink,
+              label: 'Refresh',
+              semanticLabel: 'Refresh conflicts',
+              onTap: () => _refresh(ref),
+            ),
+          ],
+        ),
+        const SizedBox(height: 24),
+        repositoryConflictsAsync.when(
+          data: (repositoryConflicts) => settingsConflictsAsync.when(
+            data: (settingsConflicts) => _buildContent(
+              context,
+              ref,
+              repositoryConflicts: repositoryConflicts,
+              settingsConflicts: settingsConflicts,
+            ),
+            loading: () => _loading(context, 'Loading settings conflicts'),
+            error: (error, _) => _loadError(context, ref, error),
+          ),
+          loading: () => _loading(context, 'Loading backup conflicts'),
+          error: (error, _) => _loadError(context, ref, error),
+        ),
+      ],
+    );
+    if (!wide) return QuietPage(maxWidth: 760, child: main);
+
     return QuietPage(
-      maxWidth: 720,
-      child: Column(
+      maxWidth: 1200,
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          QuietHeader(
-            title: 'Sync conflicts',
-            subtitle: 'Choose which version to keep.',
-            onBack: () => Navigator.of(context).maybePop(),
-            actions: [
-              Semantics(
-                button: true,
-                label: 'Refresh conflicts',
-                excludeSemantics: true,
-                onTap: () => _refresh(ref),
-                child: QuietLink(label: 'Refresh', onTap: () => _refresh(ref)),
-              ),
-            ],
-          ),
-          const SizedBox(height: 32),
-          repositoryConflictsAsync.when(
-            data: (repositoryConflicts) => settingsConflictsAsync.when(
-              data: (settingsConflicts) => _buildContent(
-                context,
-                ref,
-                repositoryConflicts: repositoryConflicts,
-                settingsConflicts: settingsConflicts,
-              ),
-              loading: () => _loading('Loading settings conflicts'),
-              error: (error, _) => _loadError(context, ref, error),
-            ),
-            loading: () => _loading('Loading backup conflicts'),
-            error: (error, _) => _loadError(context, ref, error),
+          Expanded(child: main),
+          const SizedBox(width: 40),
+          SizedBox(
+            width: 400,
+            child: repository == null
+                ? const SizedBox.shrink()
+                : DesktopSidebarColumn(
+                    children: [
+                      SidebarActivitySection(repository: repository),
+                      SidebarBackupSettingsSection(repository: repository),
+                    ],
+                  ),
           ),
         ],
       ),
     );
   }
 
-  Widget _loading(String message) {
+  Widget _loading(BuildContext context, String message) {
     return AccessibleStatus(
       message: message,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 24),
         child: Center(
-          child: CircularProgressIndicator(semanticsLabel: message),
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            color: context.mono.muted,
+            semanticsLabel: message,
+          ),
         ),
       ),
     );
@@ -85,10 +119,12 @@ class SyncConflictsScreen extends ConsumerWidget {
 
     return AccessibleStatus(
       message: 'Could not load sync conflicts. $message',
-      child: QuietEmptyState(
+      child: ToneEmptyState(
+        subject: ToneIllustrationSubject.error,
         title: 'Could not load sync conflicts',
         body: message,
-        action: QuietLink(label: 'Retry', onTap: () => _refresh(ref)),
+        actionLabel: 'Retry',
+        onAction: () => _refresh(ref),
       ),
     );
   }
@@ -100,33 +136,40 @@ class SyncConflictsScreen extends ConsumerWidget {
     required List<SyncedSettingsConflict> settingsConflicts,
   }) {
     if (repositoryConflicts.isEmpty && settingsConflicts.isEmpty) {
-      return QuietEmptyState(
-        title: 'No conflicts waiting',
-        body: 'A conflict appears when the same backup location or setting was changed on two devices before they synced.',
-        action: QuietLink(label: 'Check again', onTap: () => _refresh(ref)),
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 24),
+        child: ToneEmptyState(
+          subject: ToneIllustrationSubject.done,
+          title: 'No conflicts waiting',
+          body: 'A conflict appears when the same backup location or setting was changed on two devices before they synced.',
+          actionLabel: 'Check again',
+          onAction: () => _refresh(ref),
+        ),
       );
     }
 
     final children = <Widget>[];
 
     if (settingsConflicts.isNotEmpty) {
-      children.add(const QuietSectionLabel('Settings'));
-      for (final conflict in settingsConflicts) {
-        children.add(_SettingsConflictRow(conflict: conflict));
+      children.add(const ToneSectionLabel('Settings'));
+      for (var i = 0; i < settingsConflicts.length; i++) {
+        if (i > 0) children.add(const SizedBox(height: 12));
+        children.add(_SettingsConflictRow(conflict: settingsConflicts[i]));
       }
     }
     if (repositoryConflicts.isNotEmpty) {
       if (children.isNotEmpty) {
-        children.add(const SizedBox(height: 40));
+        children.add(const SizedBox(height: 28));
       }
-      children.add(const QuietSectionLabel('Backups'));
-      for (final conflict in repositoryConflicts) {
-        children.add(_RepositoryConflictRow(conflict: conflict));
+      children.add(const ToneSectionLabel('Backups'));
+      for (var i = 0; i < repositoryConflicts.length; i++) {
+        if (i > 0) children.add(const SizedBox(height: 12));
+        children.add(_RepositoryConflictRow(conflict: repositoryConflicts[i]));
       }
     }
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: children,
     );
   }
@@ -140,6 +183,33 @@ DateTime? _syncedAt(int seconds) {
   ).toLocal();
 }
 
+/// `Synced 2026-12-14 09:12` — minute precision, matching the design copy.
+String _formatSyncedAt(DateTime value) {
+  String two(int number) => number.toString().padLeft(2, '0');
+  return 'Synced ${value.year}-${two(value.month)}-${two(value.day)} '
+      '${two(value.hour)}:${two(value.minute)}';
+}
+
+class _ConflictCard extends StatelessWidget {
+  const _ConflictCard({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final mono = context.mono;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: mono.surface,
+        border: Border.all(color: mono.line),
+        borderRadius: BorderRadius.circular(ToneRadius.card),
+      ),
+      child: child,
+    );
+  }
+}
+
 class _RepositoryConflictRow extends ConsumerWidget {
   final MirroredRepositoryConflict conflict;
 
@@ -148,25 +218,35 @@ class _RepositoryConflictRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final updatedAt = _syncedAt(conflict.updatedAt);
-
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 20),
-      decoration: BoxDecoration(
-        border: Border(top: BorderSide(color: context.quietHair)),
+    final reviewRows = [
+      ToneReviewRow('This device', conflict.localRepository.name),
+      ToneReviewRow(
+        'Synced version',
+        '${conflict.serverRepository.name} · v${conflict.serverVersion}',
       ),
+    ];
+
+    return _ConflictCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(conflict.serverRepository.name, style: context.quietTitle),
-          const SizedBox(height: 5),
+          Text(conflict.serverRepository.name, style: context.toneRowTitle),
+          const SizedBox(height: 2),
           Text(
             '${conflict.provider} · ${conflict.remoteName} · '
             'v${conflict.serverVersion}',
-            style: context.quietBodySm,
+            style: context.toneBody.copyWith(fontSize: 12.5),
           ),
           if (updatedAt != null) ...[
-            const SizedBox(height: 3),
-            Text('Synced $updatedAt', style: context.quietHint),
+            const SizedBox(height: 2),
+            Text(
+              _formatSyncedAt(updatedAt),
+              style: context.toneBody.copyWith(
+                fontSize: 11.5,
+                height: 16 / 11.5,
+                color: context.mono.faint,
+              ),
+            ),
           ],
           const SizedBox(height: 16),
           _VersionCompare(
@@ -179,7 +259,7 @@ class _RepositoryConflictRow extends ConsumerWidget {
               repository: conflict.serverRepository,
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           _ConflictActions(
             onResolved: () {
               ref.invalidate(mirroredRepositoryConflictsProvider);
@@ -198,6 +278,7 @@ class _RepositoryConflictRow extends ConsumerWidget {
                 confirmBody:
                     'This replaces the synced backup "${conflict.serverRepository.name}" with the details on this device. Other devices will receive these details next time they sync.',
                 confirmLabel: 'Use this device',
+                reviewRows: reviewRows,
               ),
               _ConflictChoice(
                 label: 'Use synced version',
@@ -208,6 +289,7 @@ class _RepositoryConflictRow extends ConsumerWidget {
                 confirmTitle: 'Use the synced version?',
                 confirmBody: 'This replaces the backup location details stored on this device with the synced version. Changes made on this device will be lost.',
                 confirmLabel: 'Use synced version',
+                reviewRows: reviewRows,
               ),
               _ConflictChoice(
                 label: 'Dismiss',
@@ -232,24 +314,34 @@ class _SettingsConflictRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final updatedAt = _syncedAt(conflict.updatedAt);
-
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 20),
-      decoration: BoxDecoration(
-        border: Border(top: BorderSide(color: context.quietHair)),
+    final reviewRows = [
+      ToneReviewRow('This device', conflict.title),
+      ToneReviewRow(
+        'Synced version',
+        '${conflict.title} · v${conflict.serverVersion}',
       ),
+    ];
+
+    return _ConflictCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(conflict.title, style: context.quietTitle),
-          const SizedBox(height: 5),
+          Text(conflict.title, style: context.toneRowTitle),
+          const SizedBox(height: 2),
           Text(
             '${conflict.kind} · v${conflict.serverVersion}',
-            style: context.quietBodySm,
+            style: context.toneBody.copyWith(fontSize: 12.5),
           ),
           if (updatedAt != null) ...[
-            const SizedBox(height: 3),
-            Text('Synced $updatedAt', style: context.quietHint),
+            const SizedBox(height: 2),
+            Text(
+              _formatSyncedAt(updatedAt),
+              style: context.toneBody.copyWith(
+                fontSize: 11.5,
+                height: 16 / 11.5,
+                color: context.mono.faint,
+              ),
+            ),
           ],
           const SizedBox(height: 16),
           _VersionCompare(
@@ -268,7 +360,7 @@ class _SettingsConflictRow extends ConsumerWidget {
               ),
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           _ConflictActions(
             onResolved: () {
               ref.invalidate(syncedSettingsConflictsProvider);
@@ -289,6 +381,7 @@ class _SettingsConflictRow extends ConsumerWidget {
                 confirmBody:
                     'This replaces the synced copy of "${conflict.title}" so other devices pick up these settings the next time they sync.',
                 confirmLabel: 'Keep this device',
+                reviewRows: reviewRows,
               ),
               _ConflictChoice(
                 label: 'Use synced version',
@@ -300,6 +393,7 @@ class _SettingsConflictRow extends ConsumerWidget {
                 confirmBody:
                     'This applies the synced "${conflict.title}" settings on this device. Current settings on this device will be replaced.',
                 confirmLabel: 'Use synced settings',
+                reviewRows: reviewRows,
               ),
               _ConflictChoice(
                 label: 'Dismiss',
@@ -323,6 +417,7 @@ class _ConflictChoice {
   final String? confirmTitle;
   final String? confirmBody;
   final String? confirmLabel;
+  final List<ToneReviewRow> reviewRows;
 
   const _ConflictChoice({
     required this.label,
@@ -331,11 +426,13 @@ class _ConflictChoice {
     this.confirmTitle,
     this.confirmBody,
     this.confirmLabel,
+    this.reviewRows = const [],
   });
 }
 
-/// Runs conflict resolution actions, confirms anything that overwrites a
-/// version, and keeps failures inline in a live region instead of a snackbar.
+/// Runs conflict resolution actions, reviews anything that overwrites a
+/// version in a review sheet, and keeps failures inline in a live region
+/// instead of a toast.
 class _ConflictActions extends StatefulWidget {
   final List<_ConflictChoice> choices;
   final VoidCallback onResolved;
@@ -358,24 +455,15 @@ class _ConflictActionsState extends State<_ConflictActions> {
     if (_busy) return;
 
     if (askForConfirmation && choice.confirmTitle != null) {
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: Text(choice.confirmTitle!),
-          content: Text(choice.confirmBody ?? ''),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: Text(choice.confirmLabel ?? 'Continue'),
-            ),
-          ],
-        ),
+      final confirmed = await showReviewSheet(
+        context,
+        title: choice.confirmTitle!,
+        subtitle: choice.confirmBody,
+        rows: choice.reviewRows,
+        commitLabel: choice.confirmLabel ?? 'Continue',
+        cancelLabel: 'Cancel',
       );
-      if (!mounted || confirmed != true) return;
+      if (!mounted || !confirmed) return;
     }
 
     setState(() {
@@ -388,8 +476,11 @@ class _ConflictActionsState extends State<_ConflictActions> {
       await choice.action();
       widget.onResolved();
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(choice.successMessage)));
+      showToneToast(
+        context,
+        message: choice.successMessage,
+        type: ToneToastType.success,
+      );
     } catch (error) {
       debugPrint('[SyncConflicts] action failed: $error');
       if (!mounted) return;
@@ -406,16 +497,17 @@ class _ConflictActionsState extends State<_ConflictActions> {
 
   @override
   Widget build(BuildContext context) {
+    final mono = context.mono;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Wrap(
-          spacing: 20,
-          runSpacing: 0,
+          spacing: 14,
+          runSpacing: 2,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             for (final choice in widget.choices)
-              QuietLink(
+              _ConflictActionButton(
                 label: choice.label,
                 onTap: _busy ? null : () => _run(choice),
               ),
@@ -424,11 +516,12 @@ class _ConflictActionsState extends State<_ConflictActions> {
               Semantics(
                 liveRegion: true,
                 label: 'Applying conflict resolution',
-                child: const SizedBox(
+                child: SizedBox(
                   width: 16,
                   height: 16,
                   child: CircularProgressIndicator(
                     strokeWidth: 2,
+                    color: mono.muted,
                     semanticsLabel: 'Applying conflict resolution',
                   ),
                 ),
@@ -437,7 +530,7 @@ class _ConflictActionsState extends State<_ConflictActions> {
           ],
         ),
         if (_error != null) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           AccessibleStatus(
             message: 'Could not complete that action. $_error',
             child: Row(
@@ -446,13 +539,15 @@ class _ConflictActionsState extends State<_ConflictActions> {
                 Expanded(
                   child: Text(
                     _error!,
-                    style: context.quietBodySm.copyWith(
-                      color: Theme.of(context).colorScheme.error,
+                    style: context.toneBody.copyWith(
+                      fontSize: 12.5,
+                      color: mono.danger,
                     ),
                   ),
                 ),
                 const SizedBox(width: 12),
-                QuietLink(
+                ToneLink(
+                  color: context.mono.ink,
                   label: 'Try again',
                   onTap: _busy
                       ? null
@@ -472,6 +567,42 @@ class _ConflictActionsState extends State<_ConflictActions> {
   }
 }
 
+class _ConflictActionButton extends StatelessWidget {
+  const _ConflictActionButton({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final mono = context.mono;
+    return Semantics(
+      button: true,
+      enabled: onTap != null,
+      label: label,
+      onTap: onTap,
+      excludeSemantics: true,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(6),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontFamily: 'Inter',
+              fontSize: 13,
+              height: 18 / 13,
+              fontWeight: FontWeight.w600,
+              color: onTap == null ? mono.faint : mono.ink,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _VersionCompare extends StatelessWidget {
   const _VersionCompare({required this.local, required this.synced});
 
@@ -480,23 +611,13 @@ class _VersionCompare extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        if (constraints.maxWidth < 520) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [local, const SizedBox(height: 16), synced],
-          );
-        }
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(child: local),
-            const SizedBox(width: 28),
-            Expanded(child: synced),
-          ],
-        );
-      },
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(child: local),
+        const SizedBox(width: 24),
+        Expanded(child: synced),
+      ],
     );
   }
 }
@@ -509,15 +630,33 @@ class _SettingsSummary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final mono = context.mono;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(title, style: context.quietLabel),
+        Text(
+          title,
+          style: TextStyle(
+            fontFamily: 'Inter',
+            fontSize: 12,
+            height: 16 / 12,
+            fontWeight: FontWeight.w600,
+            color: mono.ink,
+          ),
+        ),
         const SizedBox(height: 6),
         for (final line in lines)
           Padding(
             padding: const EdgeInsets.only(bottom: 2),
-            child: Text(line, style: context.quietBodySm),
+            child: Text(
+              line,
+              style: TextStyle(
+                fontFamily: 'Inter',
+                fontSize: 12,
+                height: 17 / 12,
+                color: mono.muted,
+              ),
+            ),
           ),
       ],
     );
@@ -569,15 +708,31 @@ class _RepositorySummary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final mono = context.mono;
+    TextStyle lineStyle() => TextStyle(
+      fontFamily: 'Inter',
+      fontSize: 12,
+      height: 17 / 12,
+      color: mono.muted,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(title, style: context.quietLabel),
+        Text(
+          title,
+          style: TextStyle(
+            fontFamily: 'Inter',
+            fontSize: 12,
+            height: 16 / 12,
+            fontWeight: FontWeight.w600,
+            color: mono.ink,
+          ),
+        ),
         const SizedBox(height: 6),
-        Text('Name: ${repository.name}', style: context.quietBodySm),
-        Text('Path: ${repository.path}', style: context.quietBodySm),
-        Text('Remote: ${repository.remoteName}', style: context.quietBodySm),
-        Text('Type: ${repository.type}', style: context.quietBodySm),
+        Text('Name: ${repository.name}', style: lineStyle()),
+        Text('Path: ${repository.path}', style: lineStyle()),
+        Text('Remote: ${repository.remoteName}', style: lineStyle()),
+        Text('Type: ${repository.type}', style: lineStyle()),
       ],
     );
   }

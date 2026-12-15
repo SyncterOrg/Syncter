@@ -49,6 +49,50 @@ void main() {
         expect(tester.takeException(), isNull);
       });
 
+      testWidgets('fields keep their 52 px box and text across focus', (
+        tester,
+      ) async {
+        final vault = await newVaultService();
+        await pumpVaultScreen(
+          tester,
+          vault: vault,
+          screen: const VaultCreateScreen(),
+          size: size,
+        );
+
+        // The drawn field box is the designed 52 px, not just its paint.
+        expect(tester.getSize(find.byKey(VaultKeys.createPassword)).height, 52);
+
+        // Focusing paints the dot halo without rebuilding the editable field,
+        // so text typed after another control took focus still arrives.
+        await tapVaultKey(tester, VaultKeys.createRecovery);
+        await enterVaultText(
+          tester,
+          VaultKeys.createPassword,
+          vaultTestPassword,
+        );
+        await enterVaultText(
+          tester,
+          VaultKeys.createConfirm,
+          vaultTestPassword,
+        );
+        expect(
+          tester
+              .widget<TextFormField>(find.byKey(VaultKeys.createPassword))
+              .controller
+              ?.text,
+          vaultTestPassword,
+        );
+        expect(
+          tester
+              .widget<TextFormField>(find.byKey(VaultKeys.createConfirm))
+              .controller
+              ?.text,
+          vaultTestPassword,
+        );
+        expect(tester.takeException(), isNull);
+      });
+
       testWidgets('creates a password-only account by default', (tester) async {
         final vault = await newVaultService();
         await pumpVaultScreen(
@@ -126,7 +170,11 @@ void main() {
 
         final code = vaultController(tester).pendingRecoveryCode;
         expect(code, isNotNull);
-        expect(find.text(code!), findsOneWidget);
+        final groups = code!.split('-');
+        final grouped = groups.length > 5
+            ? '${groups.take(5).join('-')}\n${groups.skip(5).join('-')}'
+            : code;
+        expect(find.text(grouped), findsOneWidget);
         expect(find.textContaining('only way back'), findsOneWidget);
         expect(
           find.text(

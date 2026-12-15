@@ -3,17 +3,27 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/vault/vault_providers.dart';
-import '../../recovery/data/recovery_providers.dart';
-import '../../../core/widgets/app_icons.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/user_facing_errors.dart';
+import '../../../core/vault/passkey_vault_service.dart';
+import '../../../core/vault/vault_providers.dart';
+import '../../../core/vault/vault_service.dart';
+import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/quiet_ui.dart';
+import '../../../core/widgets/tone/tone_button.dart';
+import '../../../core/widgets/tone/tone_card.dart';
+import '../../../core/widgets/tone/tone_field.dart';
+import '../../../core/widgets/tone/tone_pushed_header.dart';
+import '../../../core/widgets/tone/tone_row.dart';
+import '../../../core/widgets/tone/tone_sheet.dart';
+import '../../../core/widgets/tone/tone_toast.dart';
+import '../../../core/widgets/tone/tone_toggle.dart';
+import '../../recovery/data/recovery_providers.dart';
+import '../../recovery/data/vault_sync_service.dart';
 import 'vault_errors.dart';
 import 'vault_keys.dart';
 import 'vault_message.dart';
-import 'vault_password_field.dart';
 import 'vault_recovery_kit_screen.dart';
-import '../../../core/vault/passkey_vault_service.dart';
 
 /// Vault administration: status, password change, recovery code and locking.
 ///
@@ -28,19 +38,18 @@ class VaultSecurityScreen extends ConsumerStatefulWidget {
 }
 
 class _VaultSecurityScreenState extends ConsumerState<VaultSecurityScreen> {
-  final _formKey = GlobalKey<FormState>();
   final _newPasswordController = TextEditingController();
   final _confirmController = TextEditingController();
-  bool _changingPassword = false;
   bool _recoveryBusy = false;
   bool _passkeyBusy = false;
   bool _backgroundUnlock = false;
+  bool _recoveryRemovedPending = false;
   String? _passwordMessage;
   String? _passwordError;
   String? _recoveryError;
   String? _passkeyError;
 
-  bool get _busy => _changingPassword || _recoveryBusy || _passkeyBusy;
+  bool get _busy => _recoveryBusy || _passkeyBusy || _recoveryRemovedPending;
 
   @override
   void initState() {
@@ -102,34 +111,142 @@ class _VaultSecurityScreenState extends ConsumerState<VaultSecurityScreen> {
     return null;
   }
 
-  Future<void> _changePassword() async {
+  Future<void> _openChangePasswordSheet() async {
     if (_busy) return;
+    _newPasswordController.clear();
+    _confirmController.clear();
+    _passwordMessage = null;
+    _passwordError = null;
 
-    setState(() {
-      _passwordMessage = null;
-      _passwordError = null;
-    });
-    if (!(_formKey.currentState?.validate() ?? false)) {
-      return;
-    }
+    final unlocked =
+        ref.read(vaultGateControllerProvider) == VaultGateState.unlocked;
+    var obscureNew = true;
+    var obscureConfirm = true;
+    var busy = false;
+    String? newError;
+    String? confirmError;
+    String? sheetError;
+    String? sheetMessage;
 
-    setState(() => _changingPassword = true);
-    try {
-      await ref
-          .read(vaultGateControllerProvider.notifier)
-          .changePassword(_newPasswordController.text);
-      if (!mounted) return;
-      _formKey.currentState?.reset();
-      setState(() => _passwordMessage = 'Password changed.');
-      unawaited(_syncVault());
-    } on Object catch (error) {
-      if (!mounted) return;
-      setState(() => _passwordError = vaultPasswordChangeErrorCopy(error));
-    } finally {
-      if (mounted) {
-        setState(() => _changingPassword = false);
-      }
-    }
+    await showToneSheet<void>(
+      context,
+      title: 'Change password',
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, setSheetState) {
+          Future<void> submit() async {
+            if (busy) return;
+            final newValue = (_validateNewPassword(
+              _newPasswordController.text,
+            ));
+            final confirmValue = (_validateConfirmation(
+              _confirmController.text,
+            ));
+            setSheetState(() {
+              newError = newValue;
+              confirmError = confirmValue;
+            });
+            if (newValue != null || confirmValue != null) return;
+            setSheetState(() {
+              busy = true;
+              sheetError = null;
+              sheetMessage = null;
+            });
+            try {
+              await ref
+                  .read(vaultGateControllerProvider.notifier)
+                  .changePassword(_newPasswordController.text);
+              if (!mounted) return;
+              _newPasswordController.clear();
+              _confirmController.clear();
+              setSheetState(() {
+                busy = false;
+                sheetMessage = 'Password changed.';
+              });
+              unawaited(_syncVault());
+            } on Object catch (error) {
+              if (!mounted) return;
+              setSheetState(() {
+                busy = false;
+                sheetError = vaultPasswordChangeErrorCopy(error);
+              });
+            }
+          }
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ToneField(
+                controller: _newPasswordController,
+                fieldKey: VaultKeys.securityNewPassword,
+                label: 'New password',
+                note: 'At least 12 characters.',
+                errorText: newError,
+                obscureText: obscureNew,
+                enabled: unlocked && !busy,
+                autofillHints: const [AutofillHints.newPassword],
+                textInputAction: TextInputAction.next,
+                trailing: IconButton(
+                  tooltip: obscureNew ? 'Show password' : 'Hide password',
+                  onPressed: () =>
+                      setSheetState(() => obscureNew = !obscureNew),
+                  icon: QuietGlyph(
+                    'eye',
+                    size: 18,
+                    color: sheetContext.mono.muted,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              ToneField(
+                controller: _confirmController,
+                fieldKey: VaultKeys.securityConfirmPassword,
+                label: 'Confirm new password',
+                errorText: confirmError,
+                obscureText: obscureConfirm,
+                enabled: unlocked && !busy,
+                autofillHints: const [AutofillHints.newPassword],
+                textInputAction: TextInputAction.done,
+                trailing: IconButton(
+                  tooltip: obscureConfirm ? 'Show password' : 'Hide password',
+                  onPressed: () =>
+                      setSheetState(() => obscureConfirm = !obscureConfirm),
+                  icon: QuietGlyph(
+                    'eye',
+                    size: 18,
+                    color: sheetContext.mono.muted,
+                  ),
+                ),
+                onFieldSubmitted: (_) => submit(),
+              ),
+              if (sheetError != null) ...[
+                const SizedBox(height: 12),
+                VaultMessage(message: sheetError!, isError: true),
+              ],
+              if (sheetMessage != null) ...[
+                const SizedBox(height: 12),
+                VaultMessage(message: sheetMessage!),
+              ],
+              const SizedBox(height: 20),
+              ToneButton(
+                key: VaultKeys.securityChangePassword,
+                label: 'Change password',
+                loading: busy,
+                expand: true,
+                onPressed: unlocked ? submit : null,
+              ),
+              const SizedBox(height: 8),
+              ToneButton(
+                label: 'Cancel',
+                kind: ToneButtonKind.quiet,
+                expand: true,
+                onPressed: busy ? null : () => Navigator.of(sheetContext).pop(),
+              ),
+            ],
+          );
+        },
+      ),
+    );
   }
 
   Future<void> _enableRecovery() async {
@@ -221,45 +338,62 @@ class _VaultSecurityScreenState extends ConsumerState<VaultSecurityScreen> {
     }
   }
 
-  Future<void> _confirmDisableRecovery() async {
+  void _removeRecoveryWithUndo() {
     if (_busy) return;
-
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Remove recovery code?'),
-        content: const Text(
-          'After this, only your Syncter password can unlock your backups. '
-          "Syncter can't reset it.",
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            key: VaultKeys.securityConfirmRemove,
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Remove'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-
+    final disableRecovery = ref
+        .read(vaultGateControllerProvider.notifier)
+        .disableRecovery;
+    final vault = ref.read(vaultServiceProvider);
+    final syncService = ref.read(vaultSyncServiceProvider);
     setState(() {
-      _recoveryBusy = true;
+      _recoveryRemovedPending = true;
       _recoveryError = null;
     });
+    unawaited(
+      showUndoToast(
+        context,
+        message: 'Recovery code removed',
+        icon: 'trash',
+        duration: const Duration(seconds: 5),
+        onCommit: () => unawaited(
+          _commitRemoveRecovery(
+            disableRecovery: disableRecovery,
+            vault: vault,
+            syncService: syncService,
+          ),
+        ),
+        onUndo: () {
+          if (mounted) setState(() => _recoveryRemovedPending = false);
+        },
+      ),
+    );
+  }
+
+  Future<void> _commitRemoveRecovery({
+    required Future<void> Function() disableRecovery,
+    required VaultService vault,
+    required VaultSyncService syncService,
+  }) async {
+    if (mounted) {
+      setState(() {
+        _recoveryBusy = true;
+        _recoveryError = null;
+      });
+    }
     try {
-      await ref.read(vaultGateControllerProvider.notifier).disableRecovery();
-      if (!mounted) return;
-      setState(() => _recoveryBusy = false);
-      unawaited(_syncVault());
+      await disableRecovery();
+      if (mounted) {
+        setState(() {
+          _recoveryBusy = false;
+          _recoveryRemovedPending = false;
+        });
+      }
+      unawaited(_syncVaultRecord(vault, syncService));
     } on Object catch (error) {
       if (!mounted) return;
       setState(() {
         _recoveryBusy = false;
+        _recoveryRemovedPending = false;
         _recoveryError = vaultRecoveryErrorCopy(error, enabling: false);
       });
     }
@@ -267,10 +401,18 @@ class _VaultSecurityScreenState extends ConsumerState<VaultSecurityScreen> {
 
   Future<void> _syncVault() async {
     final vault = ref.read(vaultServiceProvider);
+    final syncService = ref.read(vaultSyncServiceProvider);
+    await _syncVaultRecord(vault, syncService);
+  }
+
+  Future<void> _syncVaultRecord(
+    VaultService vault,
+    VaultSyncService syncService,
+  ) async {
     final record = vault.currentRecord;
     if (!vault.isUnlocked || record == null) return;
     try {
-      await ref.read(vaultSyncServiceProvider).upload(record);
+      await syncService.upload(record);
     } on Object {
       // The local vault is authoritative; upload retries on next sign-in.
     }
@@ -294,6 +436,7 @@ class _VaultSecurityScreenState extends ConsumerState<VaultSecurityScreen> {
     final unlocked = gateState == VaultGateState.unlocked;
     final canPop = Navigator.of(context).canPop();
     final busy = _busy;
+    final effectiveHasRecovery = hasRecovery && !_recoveryRemovedPending;
 
     final status = switch (gateState) {
       VaultGateState.uninitialized => 'Not set up',
@@ -301,84 +444,88 @@ class _VaultSecurityScreenState extends ConsumerState<VaultSecurityScreen> {
       VaultGateState.unlocked => 'Unlocked',
     };
 
-    final recoveryAction = hasRecovery
-        ? _confirmDisableRecovery
+    final recoveryAction = effectiveHasRecovery
+        ? _removeRecoveryWithUndo
         : _enableRecovery;
 
     return QuietPage(
       maxWidth: 560,
       vertical: 56,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          QuietHeader(
+          TonePushedHeader(
             title: 'Syncter password',
             subtitle: 'One password protects every backup on this device.',
             onBack: canPop ? () => Navigator.of(context).maybePop() : null,
           ),
-          const SizedBox(height: 32),
-          const QuietSectionLabel('Vault'),
-          QuietRow(
-            title: status,
-            subtitle: unlocked
-                ? 'Ready to back up and restore.'
-                : 'Unlock your backups to manage them.',
-            leading: QuietGlyph('lock', size: 18, color: context.quietMuted),
-            trailingChevron: false,
-          ),
-          QuietRow(
-            title: 'Recovery code',
-            subtitle: hasRecovery
-                ? 'Set up. Keep it somewhere safe.'
-                : 'Not set up. You can add one anytime.',
-            leading: QuietGlyph('key', size: 18, color: context.quietMuted),
-            trailing: QuietLink(
-              key: VaultKeys.securityRecoveryAction,
-              label: hasRecovery ? 'Remove' : 'Add',
-              onTap: unlocked && !busy ? recoveryAction : null,
-            ),
-            trailingChevron: false,
-          ),
-          QuietRow(
-            title: 'Passkey',
-            subtitle: hasPasskey
-                ? (passkeyOnly
-                      ? 'This vault unlocks only with a passkey. Set a password '
-                            'before removing it.'
-                      : 'This device can unlock with its passkey.')
-                : 'Not set up. Add a passkey for this device.',
-            leading: QuietGlyph('key', size: 18, color: context.quietMuted),
-            trailing: QuietLink(
-              key: VaultKeys.securityPasskeyAction,
-              label: hasPasskey ? 'Remove' : 'Add',
-              onTap: unlocked && !busy && !passkeyOnly
-                  ? (hasPasskey ? _removePasskey : _addPasskey)
-                  : null,
-            ),
-            trailingChevron: false,
-          ),
-          QuietRow(
-            title: 'Background sync key',
-            subtitle: _backgroundUnlock
-                ? 'Stored in Keychain/Keystore. Best-effort background sync.'
-                : 'Off. Background sync cannot decrypt backups.',
-            leading: QuietGlyph('key', size: 18, color: context.quietMuted),
-            trailing: Switch(
-              value: _backgroundUnlock,
-              onChanged: unlocked && !busy ? _toggleBackgroundUnlock : null,
-            ),
-            trailingChevron: false,
-          ),
-          QuietRow(
-            title: 'Lock now',
-            subtitle: 'Return to the unlock screen.',
-            leading: QuietGlyph('lock', size: 18, color: context.quietMuted),
-            trailing: QuietLink(
-              key: VaultKeys.securityLock,
-              label: 'Lock',
-              onTap: unlocked && !busy ? _lock : null,
-            ),
-            trailingChevron: false,
+          const SizedBox(height: 24),
+          ToneGroup(
+            label: 'Vault',
+            children: [
+              ToneListRow(
+                title: status,
+                subtitle: unlocked
+                    ? 'Ready to back up and restore.'
+                    : 'Unlock your backups to manage them.',
+                leading: const ToneRowGlyph('lock'),
+                trailingChevron: false,
+              ),
+              ToneListRow(
+                title: 'Recovery code',
+                subtitle: effectiveHasRecovery
+                    ? 'Set up. Keep it somewhere safe.'
+                    : 'Not set up. You can add one anytime.',
+                leading: const ToneRowGlyph('key'),
+                trailingChevron: false,
+                trailing: ToneRowAction(
+                  key: VaultKeys.securityRecoveryAction,
+                  label: effectiveHasRecovery ? 'Remove' : 'Add',
+                  onTap: unlocked && !busy ? recoveryAction : null,
+                ),
+              ),
+              ToneListRow(
+                title: 'Passkey',
+                subtitle: hasPasskey
+                    ? (passkeyOnly
+                          ? 'This vault unlocks only with a passkey. Set a password '
+                                'before removing it.'
+                          : 'This device can unlock with its passkey.')
+                    : 'Not set up. Add a passkey for this device.',
+                leading: const ToneRowGlyph('key'),
+                trailingChevron: false,
+                trailing: ToneRowAction(
+                  key: VaultKeys.securityPasskeyAction,
+                  label: hasPasskey ? 'Remove' : 'Add',
+                  onTap: unlocked && !busy && !passkeyOnly
+                      ? (hasPasskey ? _removePasskey : _addPasskey)
+                      : null,
+                ),
+              ),
+              ToneListRow(
+                title: 'Background sync key',
+                subtitle: _backgroundUnlock
+                    ? 'Stored in Keychain/Keystore. Best-effort background sync.'
+                    : 'Off. Background sync cannot decrypt backups.',
+                leading: const ToneRowGlyph('key'),
+                trailingChevron: false,
+                trailing: ToneToggle(
+                  value: _backgroundUnlock,
+                  onChanged: unlocked && !busy ? _toggleBackgroundUnlock : null,
+                ),
+              ),
+              ToneListRow(
+                title: 'Lock now',
+                subtitle: 'Return to the unlock screen.',
+                leading: const ToneRowGlyph('lock'),
+                trailingChevron: false,
+                trailing: ToneRowAction(
+                  key: VaultKeys.securityLock,
+                  label: 'Lock',
+                  onTap: unlocked && !busy ? _lock : null,
+                ),
+              ),
+            ],
           ),
           if (_recoveryError != null) ...[
             const SizedBox(height: 12),
@@ -388,53 +535,24 @@ class _VaultSecurityScreenState extends ConsumerState<VaultSecurityScreen> {
             const SizedBox(height: 12),
             VaultMessage(message: _passkeyError!, isError: true),
           ],
+          if (_passwordError != null) ...[
+            const SizedBox(height: 12),
+            VaultMessage(message: _passwordError!, isError: true),
+          ],
+          if (_passwordMessage != null) ...[
+            const SizedBox(height: 12),
+            VaultMessage(message: _passwordMessage!),
+          ],
           const SizedBox(height: 44),
-          const QuietSectionLabel('Change password'),
-          const SizedBox(height: 12),
-          Form(
-            key: _formKey,
-            autovalidateMode: AutovalidateMode.onUserInteraction,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                VaultPasswordField(
-                  fieldKey: VaultKeys.securityNewPassword,
-                  controller: _newPasswordController,
-                  label: 'New password',
-                  helper: 'At least 12 characters.',
-                  enabled: unlocked && !busy,
-                  autofillHints: const [AutofillHints.newPassword],
-                  validator: _validateNewPassword,
-                ),
-                const SizedBox(height: 20),
-                VaultPasswordField(
-                  fieldKey: VaultKeys.securityConfirmPassword,
-                  controller: _confirmController,
-                  label: 'Confirm new password',
-                  enabled: unlocked && !busy,
-                  textInputAction: TextInputAction.done,
-                  autofillHints: const [AutofillHints.newPassword],
-                  validator: _validateConfirmation,
-                  onFieldSubmitted: (_) => _changePassword(),
-                ),
-                if (_passwordError != null) ...[
-                  const SizedBox(height: 16),
-                  VaultMessage(message: _passwordError!, isError: true),
-                ],
-                if (_passwordMessage != null) ...[
-                  const SizedBox(height: 16),
-                  VaultMessage(message: _passwordMessage!),
-                ],
-                const SizedBox(height: 24),
-                QuietPrimaryButton(
-                  key: VaultKeys.securityChangePassword,
-                  label: 'Change password',
-                  busy: _changingPassword,
-                  onPressed: unlocked && !busy ? _changePassword : null,
-                ),
-              ],
-            ),
+          ToneGroup(
+            children: [
+              ToneListRow(
+                title: 'Change password',
+                onTap: _openChangePasswordSheet,
+              ),
+            ],
           ),
+          const SizedBox(height: 48),
         ],
       ),
     );

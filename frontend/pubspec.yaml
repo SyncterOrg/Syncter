@@ -117,6 +117,7 @@ flutter:
     - assets/icons/ui/
     - assets/icons/ui-color/
     - assets/icons/providers/
+    - assets/illustrations/
 
   # Bundled fonts for offline availability across all platforms.
   fonts:

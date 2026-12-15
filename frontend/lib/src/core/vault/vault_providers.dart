@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'vault_models.dart';
 import 'passkey_vault_service.dart';
+import 'vault_models.dart';
 import 'vault_service.dart';
 
 /// Overridden in `main()` with the platform-specific vault instance.

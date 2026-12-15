@@ -5,10 +5,20 @@ import 'package:syncter/src/features/dashboard/application/snapshot_version_cont
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/quiet_ui.dart';
+import '../../../core/widgets/tone/tone_banner.dart';
+import '../../../core/widgets/tone/tone_card.dart';
+import '../../../core/widgets/tone/tone_icon.dart';
+import '../../../core/widgets/tone/tone_illustration.dart';
+import '../../../core/widgets/tone/tone_pushed_header.dart';
+import '../../../core/widgets/tone/tone_row.dart';
+import '../../../core/widgets/tone/tone_section_header.dart';
+import '../../../core/widgets/tone/tone_skeleton.dart';
+import '../../../core/widgets/tone/tone_tokens.dart';
 import '../../snapshot_browser/presentation/snapshot_browser_screen.dart';
 import '../domain/diff_result.dart';
 import '../domain/repository_config.dart';
 import '../domain/snapshot_summary.dart';
+import 'tone_ui.dart';
 
 class SnapshotDiffScreen extends ConsumerWidget {
   final RepositoryConfig repository;
@@ -31,42 +41,185 @@ class SnapshotDiffScreen extends ConsumerWidget {
         snapshotId2: snapshotNew.id,
       ),
     );
+    final wide = MediaQuery.sizeOf(context).width >= 760;
+    final accent = ToneRole.device.accent(Theme.of(context).brightness);
+
+    final content = diffAsync.when(
+      data: (diff) => _DiffContent(diff: diff),
+      loading: () => Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const ToneIllustration(ToneIllustrationSubject.files, size: 220),
+            const SizedBox(height: 20),
+            SizedBox(
+              width: 44,
+              height: 44,
+              child: CircularProgressIndicator(strokeWidth: 4, color: accent),
+            ),
+          ],
+        ),
+      ),
+      error: (error, _) => SingleChildScrollView(
+        child: ToneEmptyState(
+          subject: ToneIllustrationSubject.error,
+          title: 'Could not compute diff',
+          body: uiErrorMessage(
+            error,
+            fallback: 'The versions could not be compared. Try again.',
+          ),
+        ),
+      ),
+    );
 
     return QuietPage(
-      maxWidth: 880,
+      maxWidth: 1160,
       vertical: 48,
       scrollable: false,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          QuietHeader(
+          TonePushedHeader(
             title: 'Compare versions',
             subtitle:
                 '${formatVersionTime(context, snapshotOld.time)} → '
                 '${formatVersionTime(context, snapshotNew.time)} · '
                 '${repository.name}',
-            compactTitle: true,
             onBack: () => Navigator.of(context).maybePop(),
           ),
-          const SizedBox(height: 32),
+          const SizedBox(height: 24),
           Expanded(
-            child: diffAsync.when(
-              data: (diff) => _DiffContent(diff: diff),
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (error, _) => SingleChildScrollView(
-                child: QuietEmptyState(
-                  title: 'Could not compute diff',
-                  body: uiErrorMessage(
-                    error,
-                    fallback: 'The versions could not be compared. Try again.',
-                  ),
-                ),
-              ),
-            ),
+            child: wide
+                ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: content),
+                      const SizedBox(width: 40),
+                      SizedBox(
+                        width: 400,
+                        child: diffAsync.isLoading
+                            ? const Column(
+                                children: [
+                                  ToneSkeleton(rows: 3),
+                                  SizedBox(height: 20),
+                                  ToneSkeleton(rows: 3),
+                                ],
+                              )
+                            : _ComparedSidebar(
+                                repository: repository,
+                                snapshotOld: snapshotOld,
+                                snapshotNew: snapshotNew,
+                              ),
+                      ),
+                    ],
+                  )
+                : content,
           ),
         ],
       ),
     );
+  }
+}
+
+class _ComparedSidebar extends StatelessWidget {
+  const _ComparedSidebar({
+    required this.repository,
+    required this.snapshotOld,
+    required this.snapshotNew,
+  });
+
+  final RepositoryConfig repository;
+  final SnapshotSummary snapshotOld;
+  final SnapshotSummary snapshotNew;
+
+  @override
+  Widget build(BuildContext context) {
+    final mono = context.mono;
+    final isLocal = repository.type == 'local';
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const ToneSectionHeader('Versions compared'),
+          const SizedBox(height: 8),
+          ToneGroupCard(
+            children: [
+              ToneListRow(
+                title: formatVersionTime(context, snapshotNew.time),
+                subtitle: _sub(context, snapshotNew, latest: true),
+                showChevron: false,
+                minHeight: 64,
+              ),
+              ToneListRow(
+                title: formatVersionTime(context, snapshotOld.time),
+                subtitle: _sub(context, snapshotOld, latest: false),
+                showChevron: false,
+                minHeight: 64,
+              ),
+            ],
+          ),
+          const SizedBox(height: 24),
+          const ToneSectionHeader('Backup'),
+          const SizedBox(height: 8),
+          ToneCard(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: [
+                ToneTile(
+                  role: isLocal ? ToneRole.device : ToneRole.cloud,
+                  icon: isLocal ? 'laptop' : 'cloud',
+                  size: 40,
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(repository.name, style: context.toneRowTitle),
+                      const SizedBox(height: 2),
+                      Text(
+                        repository.path,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: context.toneBody.copyWith(
+                          fontSize: 12.5,
+                          color: mono.muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 24),
+          const ToneSectionHeader('Backup settings'),
+          const SizedBox(height: 8),
+          ToneBackupSettingsCard(repository: repository),
+        ],
+      ),
+    );
+  }
+
+  String _sub(
+    BuildContext context,
+    SnapshotSummary snapshot, {
+    required bool latest,
+  }) {
+    final parts = <String>[
+      if (latest) 'Latest',
+      _relative(snapshot.time),
+      ...snapshot.tags,
+    ];
+    return parts.join(' · ');
+  }
+
+  String _relative(DateTime time) {
+    final diff = DateTime.now().difference(time);
+    if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
+    if (diff.inHours < 24) return '${diff.inHours}h ago';
+    if (diff.inDays < 7) return '${diff.inDays}d ago';
+    return '${time.year}-${time.month.toString().padLeft(2, '0')}-${time.day.toString().padLeft(2, '0')}';
   }
 }
 
@@ -77,50 +230,54 @@ class _DiffContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final mono = context.mono;
     final addedBytes = diff.stats.added.bytes;
     final removedBytes = diff.stats.removed.bytes;
+    final summaryStyle = TextStyle(
+      fontFamily: 'Inter',
+      fontSize: 13.5,
+      height: 20 / 13.5,
+      color: mono.ink,
+    );
 
     return ListView(
       padding: const EdgeInsets.only(bottom: 32),
       children: [
         Wrap(
-          spacing: 16,
+          spacing: 20,
           runSpacing: 6,
           children: [
-            Text(
-              '${diff.stats.changedFiles} changed',
-              style: context.quietBodySm,
-            ),
-            Text(
-              '+${diff.stats.added.files} added',
-              style: context.quietBodySm,
-            ),
-            Text(
-              '-${diff.stats.removed.files} removed',
-              style: context.quietBodySm,
-            ),
+            Text('${diff.stats.changedFiles} changed', style: summaryStyle),
+            Text('+${diff.stats.added.files} added', style: summaryStyle),
+            Text('-${diff.stats.removed.files} removed', style: summaryStyle),
           ],
         ),
         if (addedBytes > 0 || removedBytes > 0) ...[
           const SizedBox(height: 8),
           Text(
             '+${_formatBytes(addedBytes)} / -${_formatBytes(removedBytes)}',
-            style: context.codeTextStyle(context.quietHint),
+            style: context.codeTextStyle(
+              context.toneBody.copyWith(fontSize: 12),
+              color: mono.muted,
+            ),
           ),
         ],
         const SizedBox(height: 24),
         if (diff.changes.isEmpty)
-          const QuietEmptyState(
+          const ToneEmptyState(
+            subject: ToneIllustrationSubject.files,
             title: 'No file changes',
             body: 'These versions contain the same files.',
           )
         else ...[
-          const QuietSectionLabel('Files'),
-          for (var index = 0; index < diff.changes.length; index++)
-            _DiffChangeRow(
-              change: diff.changes[index],
-              isLast: index == diff.changes.length - 1,
-            ),
+          const ToneSectionHeader('Files'),
+          const SizedBox(height: 8),
+          ToneGroupCard(
+            dividerIndent: 16,
+            children: [
+              for (final change in diff.changes) _DiffChangeRow(change: change),
+            ],
+          ),
         ],
       ],
     );
@@ -138,72 +295,72 @@ class _DiffContent extends StatelessWidget {
 
 class _DiffChangeRow extends StatelessWidget {
   final DiffChange change;
-  final bool isLast;
 
-  const _DiffChangeRow({required this.change, required this.isLast});
+  const _DiffChangeRow({required this.change});
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final (symbol, color, label) = _modifierInfo(context, colorScheme);
+    final mono = context.mono;
+    final brightness = Theme.of(context).brightness;
+    final (symbol, color, label) = _modifierInfo(context, brightness);
 
     return Semantics(
       container: true,
       label: '$label ${change.path}',
       excludeSemantics: true,
-      child: Container(
+      child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 48),
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        decoration: BoxDecoration(
-          border: Border(
-            top: BorderSide(color: context.quietHair),
-            bottom: isLast
-                ? BorderSide(color: context.quietHair)
-                : BorderSide.none,
-          ),
-        ),
-        child: Row(
-          children: [
-            SizedBox(
-              width: 20,
-              child: Text(
-                symbol,
-                style: context.codeTextStyle(
-                  context.quietBodySm.copyWith(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 28,
+                child: Text(
+                  symbol,
+                  style: context.codeTextStyle(
+                    TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: color,
+                    ),
                   ),
-                  color: color,
                 ),
               ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                change.path,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: context.codeTextStyle(context.quietBodySm),
+              Expanded(
+                child: Text(
+                  change.path,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.codeTextStyle(
+                    TextStyle(fontSize: 13, color: mono.ink),
+                  ),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
 
-  (String, Color, String) _modifierInfo(BuildContext context, ColorScheme cs) {
+  (String, Color, String) _modifierInfo(
+    BuildContext context,
+    Brightness brightness,
+  ) {
+    final mono = context.mono;
+    final rose = ToneRole.rose.accent(brightness);
     switch (change.modifier) {
       case '+':
-        return ('+', context.quietMuted, 'Added');
+        return ('+', mono.muted, 'Added');
       case '-':
-        return ('-', cs.error, 'Removed');
+        return ('-', rose, 'Removed');
       case 'U':
-        return ('~', context.quietMuted, 'Modified');
+        return ('~', mono.muted, 'Modified');
       case 'T':
-        return ('T', context.quietMuted, 'Type changed');
+        return ('T', mono.muted, 'Type changed');
       default:
-        return (change.modifier, context.quietMuted, change.modifier);
+        return (change.modifier, mono.muted, change.modifier);
     }
   }
 }

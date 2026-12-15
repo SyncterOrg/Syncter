@@ -5,9 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/ffi/repository.dart';
 import '../../../core/ffi/selected_repository_session.dart';
+import '../../../core/notifications/local_notification_service.dart';
 import '../../../core/platform/folder_display.dart';
 import '../../../core/utils/user_facing_errors.dart';
-import '../../../core/notifications/local_notification_service.dart';
 import '../../dashboard/application/repository_browser_controller.dart';
 import '../../dashboard/data/activity_ledger_service.dart';
 import '../../dashboard/data/repository_config_service.dart';
@@ -15,8 +15,8 @@ import '../../dashboard/data/repository_metadata_cache_service.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../../dashboard/domain/snapshot_summary.dart';
 import '../../settings/data/sync_preferences_service.dart';
-import '../data/pending_backup_store.dart';
 import '../../sync/data/mirrored_repository_sync_service.dart';
+import '../data/pending_backup_store.dart';
 import '../domain/backup_plan.dart';
 
 enum BackupQueueJobStatus {

@@ -6,8 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/ffi/selected_repository_session.dart';
 import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/vault/vault_providers.dart';
-import '../data/repository_metadata_cache_service.dart';
+import '../../settings/application/pending_repository_removal_provider.dart';
 import '../data/repository_config_service.dart';
+import '../data/repository_metadata_cache_service.dart';
 import '../domain/repository_config.dart';
 import '../domain/snapshot_summary.dart';
 
@@ -17,7 +18,15 @@ final repositoriesProvider = FutureProvider<List<RepositoryConfig>>((
   // Backup passwords live in the vault and read as empty while it is locked;
   // reload once it unlocks so no screen keeps the empty copies.
   ref.watch(vaultGateControllerProvider);
-  return ref.watch(repositoryConfigServiceProvider).getRepositories();
+  final pendingRemoval = ref.watch(pendingRepositoryRemovalProvider);
+  final repositories = await ref
+      .watch(repositoryConfigServiceProvider)
+      .getRepositories();
+  if (pendingRemoval.isEmpty) return repositories;
+  return [
+    for (final repository in repositories)
+      if (!pendingRemoval.contains(repository.id)) repository,
+  ];
 });
 
 /// Bounds concurrent slow repository traversals (getRepoStats) so a

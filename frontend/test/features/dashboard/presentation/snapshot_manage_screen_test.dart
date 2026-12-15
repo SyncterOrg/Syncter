@@ -1,0 +1,369 @@
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:syncter/src/core/database/app_database.dart';
+import 'package:syncter/src/core/ffi/repository.dart';
+import 'package:syncter/src/core/ffi/selected_repository_session.dart';
+import 'package:syncter/src/core/theme/app_theme.dart';
+import 'package:syncter/src/core/widgets/tone/tone_sheet.dart';
+import 'package:syncter/src/features/dashboard/application/repository_browser_controller.dart';
+import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
+import 'package:syncter/src/features/dashboard/domain/snapshot_group.dart';
+import 'package:syncter/src/features/dashboard/domain/snapshot_summary.dart';
+import 'package:syncter/src/features/dashboard/presentation/snapshot_manage_screen.dart';
+import 'package:syncter/src/core/widgets/tone/tone_checkbox.dart';
+
+const _repository = RepositoryConfig(
+  id: 'local-repository',
+  name: 'MacBook Pro',
+  path: '/Users/maa/Backups',
+  password: 'test-password',
+);
+
+class _FakeRepo implements FFIRepository {
+  int forgetCalls = 0;
+  List<String> forgottenIds = [];
+  final List<List<String>> forgottenBatches = [];
+  int rewriteCalls = 0;
+  List<String>? rewrittenPaths;
+  int applyCalls = 0;
+  int previewCalls = 0;
+  List<String> removedIds = ['snapshot-new', 'snapshot-old'];
+
+  @override
+  Future<List<String>> forgetSnapshots({
+    required List<String> snapshotIds,
+    required String password,
+  }) async {
+    forgetCalls++;
+    forgottenIds = List.of(snapshotIds);
+    forgottenBatches.add(List.of(snapshotIds));
+    return snapshotIds;
+  }
+
+  @override
+  Future<Map<String, dynamic>> forgetByPolicy({
+    required String password,
+    required Map<String, dynamic> policy,
+    Map<String, bool>? groupBy,
+    bool dryRun = false,
+  }) async {
+    if (dryRun) {
+      previewCalls++;
+    } else {
+      applyCalls++;
+    }
+    return {'removed': List<String>.of(removedIds), 'dry_run': dryRun};
+  }
+
+  @override
+  Future<Map<String, dynamic>> rewriteSnapshot({
+    required String snapshotId,
+    required List<String> excludePaths,
+    required String password,
+  }) async {
+    rewriteCalls++;
+    rewrittenPaths = List.of(excludePaths);
+    return {'status': 'ok'};
+  }
+
+  @override
+  Future<bool> cancelOperation(String kind) async => true;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeFacade implements SelectedRepositorySessionFacade {
+  _FakeFacade(this.repo);
+
+  final _FakeRepo repo;
+
+  @override
+  Future<ConnectedSelectedRepository> connectRepository(
+    RepositoryConfig repository, {
+    String? serializedRemoteConfig,
+  }) async => ConnectedSelectedRepository(
+    repository: repository,
+    ffiRepository: repo,
+    effectiveRemote: 'local',
+  );
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+void main() {
+  final snapshots = [
+    SnapshotSummary(
+      id: 'snapshot-new',
+      time: DateTime(2026, 8, 10, 9),
+      paths: const ['/Users/maa/Pictures'],
+      hostname: 'MacBook Pro',
+    ),
+    SnapshotSummary(
+      id: 'snapshot-old',
+      time: DateTime(2026, 8, 3, 9),
+      paths: const ['/Users/maa/Pictures'],
+      hostname: 'MacBook Pro',
+    ),
+  ];
+  final group = SnapshotGroup.groupSnapshots(snapshots).first;
+
+  Future<(ProviderContainer, _FakeRepo, AppDatabase)> pump(
+    WidgetTester tester, {
+    bool pushed = false,
+  }) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    final database = AppDatabase.test(NativeDatabase.memory());
+    addTearDown(database.close);
+    final fake = _FakeRepo();
+    final container = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(database),
+        selectedRepositorySessionFacadeProvider.overrideWithValue(
+          _FakeFacade(fake),
+        ),
+        repositorySnapshotsProvider(_repository)
+            .overrideWith((ref) async => snapshots),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: AppThemeBuilder.build(
+            preset: AppThemeCatalog.presets.first,
+            brightness: Brightness.dark,
+          ),
+          home: pushed
+              ? Builder(
+                  builder: (context) => Scaffold(
+                    body: Center(
+                      child: ElevatedButton(
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => SnapshotManageScreen(
+                              repository: _repository,
+                              group: group,
+                            ),
+                          ),
+                        ),
+                        child: const Text('Open manage'),
+                      ),
+                    ),
+                  ),
+                )
+              : SnapshotManageScreen(repository: _repository, group: group),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    if (pushed) {
+      await tester.tap(find.text('Open manage'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+    return (container, fake, database);
+  }
+
+  testWidgets('D-23 delete acts at once and Undo prevents the forget call', (
+    tester,
+  ) async {
+    final fake = (await pump(tester)).$2;
+    expect(find.byType(ToneCheckbox), findsNWidgets(2));
+
+    await tester.tap(find.byType(ToneCheckbox).first);
+    await tester.pump();
+    expect(find.text('Delete 1'), findsOneWidget);
+
+    await tester.tap(find.text('Delete 1'));
+    await tester.pump();
+    expect(find.byType(ToneCheckbox), findsNWidgets(1));
+    expect(find.text('Versions deleted'), findsOneWidget);
+    expect(fake.forgetCalls, 0);
+
+    await tester.tap(find.text('UNDO'));
+    await tester.pump();
+    expect(fake.forgetCalls, 0);
+    expect(find.byType(ToneCheckbox), findsNWidgets(2));
+  });
+
+  testWidgets('D-23 delete commits the forget after the Undo window expires', (
+    tester,
+  ) async {
+    final fake = (await pump(tester)).$2;
+
+    await tester.tap(find.byType(ToneCheckbox).first);
+    await tester.pump();
+    await tester.tap(find.text('Delete 1'));
+    await tester.pump();
+    expect(find.text('Versions deleted'), findsOneWidget);
+    expect(fake.forgetCalls, 0);
+
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(fake.forgetCalls, 1);
+    expect(fake.forgottenIds, ['snapshot-new']);
+  });
+
+  testWidgets('D-25 exclude paths opens an input sheet then a review sheet', (
+    tester,
+  ) async {
+    final fake = (await pump(tester)).$2;
+
+    await tester.tap(find.byTooltip('Rewrite (exclude paths)').first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.text('Exclude paths'), findsOneWidget);
+    expect(
+      find.text('One path per line, e.g.: /home/user/.cache /tmp'),
+      findsOneWidget,
+    );
+    final sheetField = find.descendant(
+      of: find.byKey(toneSheetKey),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(sheetField, '/tmp\n/cache');
+    await tester.tap(find.text('REWRITE'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.text('Rewrite this version?'), findsOneWidget);
+    expect(
+      find.text('Paths are removed from this version only.'),
+      findsOneWidget,
+    );
+    expect(find.text('Excludes'), findsOneWidget);
+    expect(find.text('2 paths'), findsOneWidget);
+
+    await tester.tap(find.text('NOT NOW'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(fake.rewriteCalls, 0);
+
+    await tester.tap(find.byTooltip('Rewrite (exclude paths)').first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.enterText(
+      find.descendant(
+        of: find.byKey(toneSheetKey),
+        matching: find.byType(TextField),
+      ),
+      '/tmp\n/cache',
+    );
+    await tester.tap(find.text('REWRITE'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('REWRITE').last);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(fake.rewriteCalls, 1);
+    expect(fake.rewrittenPaths, ['/tmp', '/cache']);
+    expect(find.text('Version rewritten'), findsOneWidget);
+  });
+
+  testWidgets('D-24 retention review sheet and undo toast', (tester) async {
+    final fake = (await pump(tester)).$2;
+
+    await tester.enterText(find.byType(TextFormField).first, '1');
+    await tester.pump();
+    await tester.tap(find.text('APPLY POLICY'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.text('Remove 2 version(s)?'), findsOneWidget);
+    expect(find.text('Versions removed'), findsOneWidget);
+    expect(find.text('2 versions'), findsOneWidget);
+    expect(fake.previewCalls, 1);
+    expect(fake.applyCalls, 0);
+
+    await tester.tap(find.text('NOT NOW'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(fake.applyCalls, 0);
+
+    await tester.tap(find.text('APPLY POLICY'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('REMOVE'));
+    await tester.pump();
+    expect(find.text('Removed 2 version(s)'), findsOneWidget);
+    expect(find.byType(ToneCheckbox), findsNothing);
+    expect(fake.applyCalls, 0);
+    await tester.tap(find.text('UNDO'));
+    await tester.pump();
+    expect(fake.applyCalls, 0);
+    expect(find.byType(ToneCheckbox), findsNWidgets(2));
+
+    await tester.tap(find.text('APPLY POLICY'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('REMOVE'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(fake.applyCalls, 1);
+  });
+
+  testWidgets('D-23 leaving the screen during the window still deletes', (
+    tester,
+  ) async {
+    final fake = (await pump(tester, pushed: true)).$2;
+    await tester.tap(find.byType(ToneCheckbox).first);
+    await tester.pump();
+    await tester.tap(find.text('Delete 1'));
+    await tester.pump();
+    expect(find.text('Versions deleted'), findsOneWidget);
+    expect(fake.forgetCalls, 0);
+
+    tester.state<NavigatorState>(find.byType(Navigator)).pop();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(fake.forgetCalls, 1);
+    expect(fake.forgottenIds, ['snapshot-new']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'D-23 a second delete during the window neither loses nor doubles',
+    (tester) async {
+      final fake = (await pump(tester)).$2;
+      await tester.tap(find.byType(ToneCheckbox).first);
+      await tester.pump();
+      await tester.tap(find.text('Delete 1'));
+      await tester.pump();
+      expect(find.byType(ToneCheckbox), findsNWidgets(1));
+
+      await tester.tap(find.byType(ToneCheckbox).first);
+      await tester.pump();
+      await tester.tap(find.text('Delete 1'));
+      await tester.pump();
+      expect(find.byType(ToneCheckbox), findsNothing);
+      expect(fake.forgetCalls, 0);
+
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(fake.forgetCalls, 2);
+      expect(fake.forgottenBatches.expand((ids) => ids).toList()..sort(), [
+        'snapshot-new',
+        'snapshot-old',
+      ]);
+    },
+  );
+}

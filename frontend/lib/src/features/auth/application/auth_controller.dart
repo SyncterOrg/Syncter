@@ -110,9 +110,17 @@ class AuthController extends _$AuthController {
   }
 
   Future<void> logout() async {
+    final previous = state;
     state = const AsyncValue.loading();
-    await ref.read(authRepositoryProvider).logout();
-    state = const AsyncValue.data(null);
+    try {
+      await ref.read(authRepositoryProvider).logout();
+      state = const AsyncValue.data(null);
+    } on Object {
+      // A failed sign-out keeps the session: restore the signed-in view so
+      // the user can retry instead of being left in a loading state.
+      state = previous;
+      rethrow;
+    }
   }
 }
 

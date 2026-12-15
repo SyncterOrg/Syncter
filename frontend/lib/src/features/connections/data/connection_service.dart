@@ -1,6 +1,6 @@
 import 'package:drift/drift.dart' as drift;
-import 'package:uuid/uuid.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../../core/database/app_database.dart' as db;
 import '../domain/connection.dart';

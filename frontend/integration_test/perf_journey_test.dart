@@ -14,6 +14,7 @@ import 'package:syncter/main.dart' as app;
 import 'package:syncter/src/app.dart';
 import 'package:syncter/src/core/widgets/app_test_keys.dart';
 import 'package:syncter/src/core/widgets/quiet_ui.dart';
+import 'package:syncter/src/core/widgets/tone/tone_toast.dart';
 import 'package:syncter/src/core/widgets/three_tab_shell.dart';
 import 'package:syncter/src/features/auth/data/sync_client_service.dart';
 import 'package:syncter/src/features/connections/data/connection_service.dart';
@@ -24,6 +25,7 @@ import 'package:syncter/src/features/dashboard/data/repository_config_service.da
 import 'package:syncter/src/features/dashboard/presentation/repository_detail_screen.dart';
 import 'package:syncter/src/features/folder_sync/data/sync_pair_service.dart';
 import 'package:syncter/src/features/folder_sync/domain/sync_enums.dart';
+import 'package:syncter/src/features/folder_sync/presentation/folder_sync_pair_edit_screen.dart';
 import 'package:syncter/src/features/sync/data/sync_policy_service.dart';
 
 import 'support/vault_bootstrap.dart';
@@ -212,7 +214,7 @@ void main() {
             find.text('Choose a folder'),
             timeout: const Duration(minutes: 2),
           );
-          await _tap(tester, find.text('Root'));
+          await _tap(tester, find.text('Root (top level)'));
         }
         // Done when the first-run plan shows, or the location is saved and
         // the setup screens have closed.
@@ -251,18 +253,18 @@ void main() {
           find.descendant(of: detail, matching: find.byType(QuietBackRow)),
         );
         await _waitFor(tester, detail, gone: true);
-        await _tap(tester, find.text('Choose what to back up'));
+        await _tap(tester, find.text('CHOOSE WHAT TO BACK UP'));
       }
-      await _tap(tester, find.text('Add a folder'));
+      await _tap(tester, find.text('ADD A FOLDER'));
       await _waitFor(tester, find.textContaining(runId));
-      if (find.text('Continue').evaluate().isNotEmpty) {
-        await _tap(tester, find.text('Continue'));
+      if (find.text('CONTINUE').evaluate().isNotEmpty) {
+        await _tap(tester, find.text('CONTINUE'));
       }
       final start = find.byWidgetPredicate(
         (w) =>
             w is Text &&
-            (w.data == 'Start first backup' ||
-                w.data == 'Save and back up now'),
+            (w.data == 'START FIRST BACKUP' ||
+                w.data == 'SAVE AND BACK UP NOW'),
         description: 'start backup button',
       );
       await _waitFor(tester, start);
@@ -275,10 +277,10 @@ void main() {
 
       // ── Back up again with nothing changed ────────────────────────────────
       await _openTab(tester, 'Backup');
-      await _waitFor(tester, find.text('Back up now'));
+      await _waitFor(tester, find.text('BACK UP NOW'));
       phases.reset();
       await measure('backup: unchanged (tap to done)', () async {
-        await _tap(tester, find.text('Back up now'));
+        await _tap(tester, find.text('BACK UP NOW'));
         await _waitForJob(tester, container, count: 2);
       });
       timings.addAll(phases.take('backup: unchanged'));
@@ -336,10 +338,11 @@ void main() {
       await _waitFor(tester, selected);
       final label = (selected.evaluate().first.widget as Text).data!;
       await measure('files: download $label (tap to ready)', () async {
-        await _tap(tester, find.text('Download'));
+        await _tap(tester, find.text('DOWNLOAD'));
+        // HO-4 #93: the prepared download is a tone success toast now.
         await _waitFor(
           tester,
-          find.byType(SnackBar),
+          find.text('Prepared download for $label'),
           timeout: const Duration(minutes: 10),
         );
       });
@@ -353,10 +356,10 @@ void main() {
       // ── Back up after edits ───────────────────────────────────────────────
       _mutateDataset(dataset);
       await _openTab(tester, 'Backup');
-      await _waitFor(tester, find.text('Back up now'));
+      await _waitFor(tester, find.text('BACK UP NOW'));
       phases.reset();
       await measure('backup: 15 files changed (tap to done)', () async {
-        await _tap(tester, find.text('Back up now'));
+        await _tap(tester, find.text('BACK UP NOW'));
         await _waitForJob(tester, container, count: 3);
       });
       timings.addAll(phases.take('backup: 15 files changed'));
@@ -387,8 +390,8 @@ void main() {
       );
       await _tap(tester, find.text('On change + 15-minute check'));
       await _tap(tester, find.text('Manual only').last);
-      await _scrollTo(tester, find.text('Save pair'));
-      await _tap(tester, find.text('Save pair'));
+      await _scrollTo(tester, find.byKey(folderSyncSavePairKey));
+      await _tap(tester, find.byKey(folderSyncSavePairKey));
       await _waitFor(tester, find.byTooltip('Run now'));
       final pair = (await pairs.forRepository(repo.id)).single;
       for (final step in [
@@ -411,7 +414,7 @@ void main() {
       await _tap(tester, find.text('Clean up'));
       await _waitFor(tester, find.text('Clean Up Backup'));
       await measure('maintenance: clean up (tap to done)', () async {
-        await _tap(tester, find.text('Clean up').last);
+        await _tap(tester, find.text('CLEAN UP').last);
         await _waitFor(
           tester,
           find.text('Cleanup completed successfully'),
@@ -628,9 +631,9 @@ Future<void> _waitForSyncRun(
 Future<void> _setFilesLayout(WidgetTester tester, String layout) async {
   await _tap(tester, find.byTooltip('View, sort and filter'));
   await _tap(tester, find.text(layout));
-  await _scrollTo(tester, find.text('Apply')); // the sheet's list is lazy
-  await _tap(tester, find.text('Apply'));
-  await _waitFor(tester, find.text('Apply'), gone: true);
+  await _scrollTo(tester, find.text('APPLY')); // the sheet's list is lazy
+  await _tap(tester, find.text('APPLY'));
+  await _waitFor(tester, find.text('APPLY'), gone: true);
 }
 
 /// Types into the text field with this hint or label.
@@ -670,11 +673,11 @@ Future<void> _scrollTo(
   await _waitFor(tester, finder);
 }
 
-/// A message bar (e.g. "Prepared download") covers the bottom tab bar.
+/// A floating tone toast covers the bottom tab bar until it expires.
 Future<void> _waitForMessages(WidgetTester tester) async {
   final deadline = DateTime.now().add(const Duration(seconds: 30));
   while (DateTime.now().isBefore(deadline) &&
-      find.byType(SnackBar).evaluate().isNotEmpty) {
+      find.byType(ToneToast).evaluate().isNotEmpty) {
     await tester.pump(const Duration(milliseconds: 100));
   }
 }

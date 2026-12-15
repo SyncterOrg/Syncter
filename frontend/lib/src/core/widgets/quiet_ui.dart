@@ -1,21 +1,24 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
+import '../theme/app_theme.dart';
 import 'app_icons.dart';
+import 'tone/tone_button.dart';
+import 'tone/tone_illustration.dart';
 
 /// Shared quiet UI primitives. Every screen composes these instead of AppBars,
 /// cards and ad-hoc typography. See DESIGN.md v3 for the rules.
 extension QuietTheme on BuildContext {
-  ColorScheme get _cs => Theme.of(this).colorScheme;
-
-  Color get quietInk => _cs.onSurface;
-  Color get quietMuted => _cs.onSurface.withValues(alpha: 0.60);
-  Color get quietFaint => _cs.onSurface.withValues(alpha: 0.38);
+  // The quiet ink steps map one-to-one onto the Screen tone tokens (60 / 55 /
+  // 38% ink over the canvas is the design's muted / subtle / faint).
+  Color get quietInk => mono.ink;
+  Color get quietMuted => mono.muted;
+  Color get quietFaint => mono.faint;
 
   /// Text tier for hints and section labels: 55% ink passes WCAG AA (4.5:1) in both themes.
-  Color get quietSubtle => _cs.onSurface.withValues(alpha: 0.55);
-  Color get quietHair => _cs.onSurface.withValues(alpha: 0.09);
-  Color get quietCanvas => _cs.surface;
+  Color get quietSubtle => mono.subtle;
+  Color get quietHair => mono.line;
+  Color get quietCanvas => mono.canvas;
 
   TextStyle get quietDisplay => TextStyle(
     fontFamily: 'Inter',
@@ -107,15 +110,15 @@ class QuietPage extends StatelessWidget {
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) {
-            // Real available width (the window minus the desktop rail): below
-            // maxWidth + 48 the centred column would touch the edges, so keep
-            // the compact gutter instead.
-            final wide = constraints.maxWidth >= maxWidth + 48;
+            // On desktop the content column starts at a fixed 48 px from the
+            // body's left edge (the 72 px desktop rail puts it at window x =
+            // 120, as every desktop board draws it). Phones keep the compact
+            // centred column.
+            final desktop = MediaQuery.sizeOf(context).width >= 760;
             Widget content = Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: wide ? 0 : 24,
-                vertical: wide ? vertical : 32,
-              ),
+              padding: desktop
+                  ? EdgeInsets.symmetric(vertical: vertical)
+                  : const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
               child: child,
             );
 
@@ -123,16 +126,19 @@ class QuietPage extends StatelessWidget {
               content = SingleChildScrollView(child: content);
             }
 
-            return Center(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: maxWidth),
-                child: Column(
-                  children: [
-                    Expanded(child: content),
-                    if (bottom != null) bottom!,
-                  ],
-                ),
+            final column = ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: maxWidth),
+              child: Column(
+                children: [
+                  Expanded(child: content),
+                  if (bottom != null) bottom!,
+                ],
               ),
+            );
+            if (!desktop) return Center(child: column);
+            return Padding(
+              padding: const EdgeInsets.only(left: 48, right: 24),
+              child: Align(alignment: Alignment.topLeft, child: column),
             );
           },
         ),
@@ -467,29 +473,13 @@ class QuietPrimaryButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 50,
-      width: double.infinity,
-      child: FilledButton(
-        onPressed: busy ? null : onPressed,
-        child: busy
-            ? SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: Theme.of(context).colorScheme.onPrimary,
-                ),
-              )
-            : Text(
-                label,
-                style: const TextStyle(
-                  fontFamily: 'Inter',
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-      ),
+    // Same 50 px full-width primary button, now drawn in the Screen tone
+    // style (role gradient, caps mono label, dot glow).
+    return ToneButton(
+      label: label,
+      onPressed: busy ? null : onPressed,
+      loading: busy,
+      expand: true,
     );
   }
 }
@@ -546,6 +536,12 @@ class QuietWordmark extends StatelessWidget {
   }
 }
 
+/// Empty state in the Quiet layout: an optional illustration (or icon), a
+/// title, a body and one action widget.
+///
+/// New screens should prefer `ToneEmptyState`, which lays the same pieces out
+/// in the design's centred arrangement; this widget keeps the historical
+/// left-aligned, widget-based API so existing call sites compile unchanged.
 class QuietEmptyState extends StatelessWidget {
   const QuietEmptyState({
     super.key,
@@ -553,12 +549,17 @@ class QuietEmptyState extends StatelessWidget {
     required this.body,
     this.action,
     this.icon,
+    this.illustration,
   });
 
   final String title;
   final String body;
   final Widget? action;
   final Widget? icon;
+
+  /// Screen tone illustration shown above the title when given; takes
+  /// precedence over [icon].
+  final ToneIllustrationSubject? illustration;
 
   @override
   Widget build(BuildContext context) {
@@ -568,7 +569,13 @@ class QuietEmptyState extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (icon != null) ...[icon!, const SizedBox(height: 24)],
+          if (illustration != null) ...[
+            ToneIllustration(illustration!, size: 160),
+            const SizedBox(height: 24),
+          ] else if (icon != null) ...[
+            icon!,
+            const SizedBox(height: 24),
+          ],
           Text(title, style: ink.quietTitle.copyWith(fontSize: 18)),
           const SizedBox(height: 8),
           Text(body, style: ink.quietBodySm),

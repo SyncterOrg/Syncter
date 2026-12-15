@@ -1,17 +1,25 @@
 import 'dart:convert';
 
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/time_formatters.dart';
 import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/quiet_ui.dart';
+import '../../../core/widgets/tone/tone_button.dart';
+import '../../../core/widgets/tone/tone_card.dart';
+import '../../../core/widgets/tone/tone_icon.dart';
+import '../../../core/widgets/tone/tone_progress.dart';
+import '../../../core/widgets/tone/tone_row.dart';
+import '../../../core/widgets/tone/tone_section_header.dart';
+import '../../../core/widgets/tone/tone_sheet.dart';
+import '../../../core/widgets/tone/tone_toast.dart';
+import '../../../core/widgets/tone/tone_tokens.dart';
 import '../../dashboard/domain/repository_config.dart';
+import '../../sync/presentation/sync_tone_ui.dart';
 import '../application/folder_sync_runner.dart';
-import '../application/folder_sync_scheduler.dart';
-import '../data/folder_sync_metadata_sync_service.dart';
 import '../data/sync_pair_service.dart';
 import '../domain/sync_conflict.dart';
 import '../domain/sync_enums.dart';
@@ -80,10 +88,10 @@ class _FolderSyncPairDetailScreenState
           );
       await _load();
     } on FolderSyncException catch (error) {
-      _show(error.message);
+      _showError(error.message);
       await _load();
     } on Object catch (error) {
-      _show(
+      _showError(
         uiErrorMessage(
           error,
           fallback: 'Folder sync could not be completed. Try again.',
@@ -94,29 +102,20 @@ class _FolderSyncPairDetailScreenState
     }
   }
 
-  Future<String?> _chooseResyncSide() async {
-    return showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('First two-way run'),
-        content: const Text(
+  Future<String?> _chooseResyncSide() {
+    return showToneSheet<String>(
+      context,
+      title: 'First two-way run',
+      subtitle:
           'Choose which side wins files that changed on both sides during the '
           'initial resync. Later runs use the pair conflict policy.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop('newer'),
-            child: const Text('Newer wins'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop('path1'),
-            child: const Text('Local wins'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop('path2'),
-            child: const Text('Remote wins'),
-          ),
-        ],
+      builder: (sheetContext) => _ResyncChoiceSheet(
+        pairName: _pair.name,
+        modeLabel: _modeLabel(_pair.mode),
+        lastRunLabel: _lastRun == null
+            ? 'No runs yet'
+            : '${_statusWord(_lastRun!.status)} · '
+                  '${_RunsList._formatRunDate(_lastRun!.startedAt)}',
       ),
     );
   }
@@ -127,7 +126,7 @@ class _FolderSyncPairDetailScreenState
       await ref.read(folderSyncRunnerProvider).cancel(_pair.id);
       await _load();
     } on Object catch (error) {
-      _show(
+      _showError(
         uiErrorMessage(
           error,
           fallback: 'Folder sync could not be completed. Try again.',
@@ -138,54 +137,15 @@ class _FolderSyncPairDetailScreenState
     }
   }
 
-  Future<void> _delete() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Delete sync pair?'),
-        content: const Text(
-          'This removes the pair and its local run history. Files already on '
-          'the backend are not deleted.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
-    try {
-      await ref.read(syncPairServiceProvider).delete(_pair.id);
-      await ref.read(folderSyncSchedulerProvider).refresh();
-      unawaited(
-        ref.read(folderSyncMetadataSyncServiceProvider).sync().catchError((
-          Object error,
-        ) {
-          debugPrint('[FolderSyncPairDetail] metadata sync failed: $error');
-          return const FolderSyncMetadataSyncResult(cloudUnavailable: true);
-        }),
-      );
-      if (mounted) Navigator.of(context).pop();
-    } on Object catch (error) {
-      _show(
-        uiErrorMessage(
-          error,
-          fallback: 'The sync pair could not be deleted. Try again.',
-        ),
-      );
-    }
+  void _delete() {
+    // D-29 → A3: the caller removes the row at once and shows the Undo toast;
+    // only its expiry commits the delete.
+    Navigator.of(context).pop(true);
   }
 
-  void _show(String message) {
+  void _showError(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    showToneToast(context, message: message, type: ToneToastType.error);
   }
 
   @override
@@ -201,9 +161,9 @@ class _FolderSyncPairDetailScreenState
         : _pair.destinations.first.path;
 
     return QuietPage(
-      maxWidth: 760,
+      maxWidth: 1192,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           QuietHeader(
             title: _pair.name,
@@ -212,75 +172,149 @@ class _FolderSyncPairDetailScreenState
             onBack: () => Navigator.of(context).maybePop(),
           ),
           const SizedBox(height: 24),
-          _Fact(label: 'Source', value: source),
-          _Fact(label: 'Destination', value: destination),
-          _Fact(
-            label: 'Include source folder',
-            value: _pair.includeSourceFolder ? 'Yes' : 'No',
-          ),
-          _Fact(
-            label: 'Max deletes',
-            value: _pair.maxDeleteCount == 0
-                ? 'Unlimited'
-                : _pair.maxDeleteCount.toString(),
-          ),
-          _Fact(
-            label: 'Trash',
-            value: _pair.trashEnabled
-                ? '${_pair.trashRetentionDays}-day retention'
-                : 'Off',
-          ),
-          _Fact(label: 'Encryption', value: _pair.encryptionMode),
-          const SizedBox(height: 20),
-          if (_lastRun != null) _RunSummary(run: _lastRun!),
-          const SizedBox(height: 20),
-          _ConflictsList(pairId: _pair.id),
-          const SizedBox(height: 20),
-          Row(
-            children: [
-              if (running)
-                FilledButton.icon(
-                  onPressed: _busy ? null : _cancel,
-                  icon: const QuietIcon('square', size: 18),
-                  label: const Text('Cancel'),
-                )
-              else
-                FilledButton.icon(
-                  onPressed: _busy ? null : () => _run(),
-                  icon: const QuietIcon('play', size: 18),
-                  label: const Text('Run now'),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final wide = constraints.maxWidth >= 860;
+              final details = <Widget>[
+                ToneGroupCard(
+                  children: [
+                    SyncFactRow(label: 'Source', value: source),
+                    SyncFactRow(label: 'Destination', value: destination),
+                    SyncFactRow(
+                      label: 'Include source folder',
+                      value: _pair.includeSourceFolder ? 'Yes' : 'No',
+                    ),
+                    SyncFactRow(
+                      label: 'Max deletes',
+                      value: _pair.maxDeleteCount == 0
+                          ? 'Unlimited'
+                          : _pair.maxDeleteCount.toString(),
+                    ),
+                    SyncFactRow(
+                      label: 'Trash',
+                      value: _pair.trashEnabled
+                          ? '${_pair.trashRetentionDays}-day retention'
+                          : 'Off',
+                    ),
+                    SyncFactRow(
+                      label: 'Encryption',
+                      value: _pair.encryptionMode,
+                    ),
+                  ],
                 ),
-              const SizedBox(width: 12),
-              OutlinedButton(
-                onPressed: _busy || running ? null : () => _run(dryRun: true),
-                child: const Text('Dry run'),
-              ),
-              const Spacer(),
-              TextButton(
-                onPressed: _busy
-                    ? null
-                    : () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => FolderSyncPairEditScreen(
-                            repository: widget.repository,
-                            pair: _pair,
-                          ),
-                        ),
-                      ),
-                child: const Text('Edit'),
-              ),
-              TextButton(
-                onPressed: _busy ? null : _delete,
-                child: const Text('Delete'),
-              ),
-            ],
+                if (_lastRun != null) ...[
+                  const SizedBox(height: 16),
+                  _RunSummary(run: _lastRun!),
+                ],
+                if (!wide) ...[
+                  const SizedBox(height: 20),
+                  _ConflictsList(pairId: _pair.id),
+                ],
+                const SizedBox(height: 20),
+                _buildActions(running),
+                const SizedBox(height: 8),
+                _buildEditDelete(),
+                const SizedBox(height: 28),
+                const ToneSectionLabel('Recent runs'),
+                _RunsList(pairId: _pair.id),
+              ];
+
+              if (!wide) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: details,
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 520,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: details,
+                    ),
+                  ),
+                  const SizedBox(width: 32),
+                  Expanded(child: _ConflictsList(pairId: _pair.id)),
+                ],
+              );
+            },
           ),
-          const SizedBox(height: 28),
-          const QuietSectionLabel('Recent runs'),
-          _RunsList(pairId: _pair.id),
           const SizedBox(height: 32),
         ],
       ),
+    );
+  }
+
+  Widget _buildActions(bool running) {
+    return Row(
+      children: [
+        Expanded(
+          child: running
+              ? ToneButton(
+                  label: 'Cancel',
+                  icon: 'square',
+                  expand: true,
+                  onPressed: _busy ? null : _cancel,
+                )
+              : ToneButton(
+                  label: 'Run now',
+                  icon: 'play',
+                  expand: true,
+                  onPressed: _busy ? null : () => _run(),
+                ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: ToneButton(
+            label: 'Dry run',
+            kind: ToneButtonKind.secondary,
+            expand: true,
+            onPressed: _busy || running ? null : () => _run(dryRun: true),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildEditDelete() {
+    return ToneGroupCard(
+      children: [
+        ToneListRow(
+          title: 'Edit pair',
+          leading: ToneIcon(
+            'pencil',
+            size: 20,
+            role: ToneRole.device,
+            color: context.mono.ink,
+          ),
+          showChevron: true,
+          height: 56,
+          onTap: _busy
+              ? null
+              : () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => FolderSyncPairEditScreen(
+                      repository: widget.repository,
+                      pair: _pair,
+                    ),
+                  ),
+                ),
+        ),
+        ToneListRow(
+          title: 'Delete pair',
+          leading: ToneIcon(
+            'trash',
+            size: 20,
+            role: ToneRole.rose,
+            color: ToneRole.rose.accent(Theme.of(context).brightness),
+          ),
+          danger: true,
+          height: 56,
+          onTap: _busy ? null : _delete,
+        ),
+      ],
     );
   }
 
@@ -303,6 +337,119 @@ class _FolderSyncPairDetailScreenState
     SyncPairStatus.error => 'Error',
     SyncPairStatus.disabled => 'Disabled',
   };
+}
+
+class _ResyncChoiceSheet extends StatefulWidget {
+  const _ResyncChoiceSheet({
+    required this.pairName,
+    required this.modeLabel,
+    required this.lastRunLabel,
+  });
+
+  final String pairName;
+  final String modeLabel;
+  final String lastRunLabel;
+
+  @override
+  State<_ResyncChoiceSheet> createState() => _ResyncChoiceSheetState();
+}
+
+class _ResyncChoiceSheetState extends State<_ResyncChoiceSheet> {
+  String _choice = 'newer';
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ToneGroupCard(
+          children: [
+            SyncFactRow(label: 'Pair', value: widget.pairName),
+            SyncFactRow(label: 'Mode', value: widget.modeLabel),
+            SyncFactRow(label: 'Last run', value: widget.lastRunLabel),
+          ],
+        ),
+        const SizedBox(height: 8),
+        ToneGroupCard(
+          children: [
+            _ResyncOptionRow(
+              label: 'Newer wins',
+              selected: _choice == 'newer',
+              onTap: () => setState(() => _choice = 'newer'),
+            ),
+            _ResyncOptionRow(
+              label: 'Local wins',
+              selected: _choice == 'path1',
+              onTap: () => setState(() => _choice = 'path1'),
+            ),
+            _ResyncOptionRow(
+              label: 'Remote wins',
+              selected: _choice == 'path2',
+              onTap: () => setState(() => _choice = 'path2'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        ToneButton(
+          label: 'Run now',
+          expand: true,
+          onPressed: () => Navigator.of(context).pop(_choice),
+        ),
+        const SizedBox(height: 8),
+        ToneButton(
+          label: 'Cancel',
+          kind: ToneButtonKind.quiet,
+          expand: true,
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+      ],
+    );
+  }
+}
+
+class _ResyncOptionRow extends StatelessWidget {
+  const _ResyncOptionRow({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final mono = context.mono;
+    return quietTappable(
+      onTap: onTap,
+      selected: selected,
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 52),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontFamily: 'Inter',
+                  fontSize: 14.5,
+                  height: 20 / 14.5,
+                  color: mono.ink,
+                ),
+              ),
+            ),
+            if (selected) ...[
+              const SizedBox(width: 12),
+              QuietGlyph('check', size: 17, color: mono.ink),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _ConflictsList extends ConsumerStatefulWidget {
@@ -343,26 +490,29 @@ class _ConflictsListState extends ConsumerState<_ConflictsList> {
           .resolveConflict(widget.pairId, conflict, choice);
       _reload();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Conflict resolved: $choice kept.')),
+        showToneToast(
+          context,
+          message: 'Conflict resolved: $choice kept.',
+          type: ToneToastType.success,
         );
       }
     } on FolderSyncException catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.message)));
+        showToneToast(
+          context,
+          message: error.message,
+          type: ToneToastType.error,
+        );
       }
     } on Object catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              uiErrorMessage(
-                error,
-                fallback: 'The conflict could not be resolved. Try again.',
-              ),
-            ),
+        showToneToast(
+          context,
+          message: uiErrorMessage(
+            error,
+            fallback: 'The conflict could not be resolved. Try again.',
           ),
+          type: ToneToastType.error,
         );
       }
     }
@@ -377,44 +527,37 @@ class _ConflictsListState extends ConsumerState<_ConflictsList> {
             .where((conflict) => conflict.resolution == 'unresolved')
             .toList(growable: false);
         return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const QuietSectionLabel('Conflicts'),
+            const ToneSectionLabel('Conflicts'),
             if (conflicts.isEmpty)
-              Text('No unresolved conflicts.', style: context.quietBodySm)
+              Text(
+                'No unresolved conflicts.',
+                style: context.toneBody.copyWith(fontSize: 13),
+              )
             else
-              for (final conflict in conflicts)
-                QuietRow(
-                  title: conflict.path,
-                  subtitle:
-                      '${_side(conflict)} · ${conflict.resolution} · '
-                      'resolve in the backend, then dismiss',
-                  trailing: PopupMenuButton<String>(
-                    tooltip: 'Resolve conflict',
-                    onSelected: (choice) {
-                      if (choice == 'dismiss') {
-                        _dismiss(conflict);
-                      } else {
-                        _resolve(conflict, choice);
-                      }
-                    },
-                    itemBuilder: (context) => const [
-                      PopupMenuItem(value: 'local', child: Text('Keep local')),
-                      PopupMenuItem(
-                        value: 'remote',
-                        child: Text('Keep remote'),
-                      ),
-                      PopupMenuItem(value: 'dismiss', child: Text('Dismiss')),
-                    ],
-                  ),
-                ),
+              ToneGroupCard(
+                children: [
+                  for (final conflict in conflicts)
+                    _ConflictRow(
+                      conflict: conflict,
+                      onSelected: (choice) {
+                        if (choice == 'dismiss') {
+                          _dismiss(conflict);
+                        } else {
+                          _resolve(conflict, choice);
+                        }
+                      },
+                    ),
+                ],
+              ),
           ],
         );
       },
     );
   }
 
-  String _side(SyncConflict conflict) {
+  static String _side(SyncConflict conflict) {
     try {
       final decoded = jsonDecode(conflict.localMetaJson);
       if (decoded is Map && decoded['side'] != null) {
@@ -423,27 +566,110 @@ class _ConflictsListState extends ConsumerState<_ConflictsList> {
     } catch (_) {
       // fall through
     }
-    return 'unknown side';
+    return 'unknown';
+  }
+
+  static String _capitalize(String value) {
+    if (value.isEmpty) return value;
+    return '${value[0].toUpperCase()}${value.substring(1)}';
   }
 }
 
-class _Fact extends StatelessWidget {
-  const _Fact({required this.label, required this.value});
+class _ConflictRow extends StatelessWidget {
+  const _ConflictRow({required this.conflict, required this.onSelected});
 
-  final String label;
-  final String value;
+  final SyncConflict conflict;
+  final ValueChanged<String> onSelected;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+    final mono = context.mono;
+    final side = _ConflictsListState._capitalize(
+      _ConflictsListState._side(conflict),
+    );
+    final resolution = _ConflictsListState._capitalize(conflict.resolution);
+    return Container(
+      constraints: const BoxConstraints(minHeight: 84),
+      padding: const EdgeInsets.fromLTRB(16, 12, 10, 12),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(width: 170, child: Text(label, style: context.quietHint)),
-          Expanded(child: Text(value, style: context.quietBodySm)),
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(conflict.path, style: context.toneRowTitle),
+                const SizedBox(height: 2),
+                Text(
+                  '$side side · $resolution',
+                  style: context.toneBody.copyWith(
+                    fontSize: 12.5,
+                    height: 17 / 12.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          PopupMenuButton<String>(
+            tooltip: 'Resolve conflict',
+            padding: EdgeInsets.zero,
+            onSelected: onSelected,
+            color: mono.tab,
+            elevation: 8,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(ToneRadius.floating),
+              side: BorderSide(color: mono.line),
+            ),
+            constraints: const BoxConstraints(minWidth: 240),
+            icon: QuietIcon('ellipsis', size: 20, color: mono.ink),
+            itemBuilder: (context) => const [
+              PopupMenuItem(
+                value: 'local',
+                height: 44,
+                child: _ConflictMenuItem(icon: 'laptop', label: 'Keep local'),
+              ),
+              PopupMenuItem(
+                value: 'remote',
+                height: 44,
+                child: _ConflictMenuItem(icon: 'cloud', label: 'Keep remote'),
+              ),
+              PopupMenuItem(
+                value: 'dismiss',
+                height: 44,
+                child: _ConflictMenuItem(icon: 'x', label: 'Dismiss'),
+              ),
+            ],
+          ),
         ],
       ),
+    );
+  }
+}
+
+class _ConflictMenuItem extends StatelessWidget {
+  const _ConflictMenuItem({required this.icon, required this.label});
+
+  final String icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final mono = context.mono;
+    return Row(
+      children: [
+        QuietGlyph(icon, size: 18, color: mono.ink),
+        const SizedBox(width: 12),
+        Text(
+          label,
+          style: TextStyle(
+            fontFamily: 'Inter',
+            fontSize: 14.5,
+            height: 20 / 14.5,
+            color: mono.ink,
+          ),
+        ),
+      ],
     );
   }
 }
@@ -455,6 +681,7 @@ class _RunSummary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final mono = context.mono;
     Map<String, dynamic> data = const {};
     try {
       final decoded = jsonDecode(run.statsJson);
@@ -464,36 +691,51 @@ class _RunSummary extends StatelessWidget {
     }
     final files = data['filesDone'] ?? data['filesTransferred'] ?? 0;
     final bytes = data['bytesDone'] ?? data['bytesTransferred'] ?? 0;
+    final running = run.status == SyncRunStatus.running;
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        border: Border.all(color: context.quietHair),
-        borderRadius: BorderRadius.circular(10),
+        color: mono.surface,
+        border: Border.all(color: mono.line),
+        borderRadius: BorderRadius.circular(ToneRadius.card),
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            'Last run · ${run.status.wireValue}',
-            style: context.quietTitleSm,
-          ),
-          const SizedBox(height: 6),
+          Text('Last run · ${_runTitle(run)}', style: context.toneRowTitle),
+          const SizedBox(height: 2),
           Text(
             '$files files · ${_formatBytes(bytes)}',
-            style: context.quietBodySm,
+            style: context.toneBody.copyWith(fontSize: 13),
           ),
           if (run.errorMessage != null) ...[
             const SizedBox(height: 8),
             Text(
               run.errorMessage!,
-              style: context.quietBodySm.copyWith(
-                color: Theme.of(context).colorScheme.error,
+              style: context.toneBody.copyWith(
+                fontSize: 12.5,
+                color: mono.danger,
               ),
+            ),
+          ],
+          if (running) ...[
+            const SizedBox(height: 8),
+            ToneProgressBar(
+              indeterminate: true,
+              role: ToneRole.violet,
+              backgroundColor: mono.surface,
             ),
           ],
         ],
       ),
     );
+  }
+
+  static String _runTitle(SyncRun run) {
+    if (run.dryRun && run.status == SyncRunStatus.success) {
+      return 'Dry run succeeded';
+    }
+    return _statusWord(run.status);
   }
 
   static String _formatBytes(Object? value) {
@@ -519,19 +761,46 @@ class _RunsList extends ConsumerWidget {
       builder: (context, snapshot) {
         final runs = snapshot.data ?? const <SyncRun>[];
         if (runs.isEmpty) {
-          return Text('No runs yet.', style: context.quietBodySm);
+          return Text(
+            'No runs yet.',
+            style: context.toneBody.copyWith(fontSize: 13),
+          );
         }
-        return Column(
+        return ToneGroupCard(
           children: [
             for (final run in runs)
-              QuietRow(
-                title: run.status.wireValue,
-                subtitle: run.startedAt.toLocal().toString(),
-                trailing: Text(run.mode.wireValue, style: context.quietHint),
+              ToneListRow(
+                title: run.dryRun
+                    ? 'Dry run · ${_statusWord(run.status)}'
+                    : _statusWord(run.status),
+                subtitle: _formatRunDate(run.startedAt),
+                trailing: Text(
+                  _modeLabel(run.mode),
+                  style: context.toneBody.copyWith(fontSize: 13),
+                ),
+                height: 56,
               ),
           ],
         );
       },
     );
   }
+
+  static String _modeLabel(SyncMode mode) => switch (mode) {
+    SyncMode.copy => 'Copy',
+    SyncMode.mirror => 'Mirror',
+    SyncMode.move => 'Move',
+    SyncMode.twoWay => 'Two-way',
+  };
+
+  static String _formatRunDate(DateTime value) => formatFriendlyDateTime(value);
 }
+
+String _statusWord(SyncRunStatus status) => switch (status) {
+  SyncRunStatus.queued => 'Queued',
+  SyncRunStatus.running => 'Running',
+  SyncRunStatus.success => 'Succeeded',
+  SyncRunStatus.failed => 'Failed',
+  SyncRunStatus.cancelled => 'Cancelled',
+  SyncRunStatus.interrupted => 'Interrupted',
+};

@@ -1,7 +1,7 @@
 import 'dart:convert';
 
-import 'vault_crypto.dart';
 import 'background_vault_store.dart';
+import 'vault_crypto.dart';
 import 'vault_models.dart';
 import 'vault_store.dart';
 

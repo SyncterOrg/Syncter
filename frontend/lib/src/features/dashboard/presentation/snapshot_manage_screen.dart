@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -6,8 +8,25 @@ import '../../../core/ffi/selected_repository_session.dart';
 import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/user_facing_errors.dart';
-import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/quiet_ui.dart';
+import '../../../core/widgets/tone/tone_banner.dart';
+import '../../../core/widgets/tone/tone_button.dart';
+import '../../../core/widgets/tone/tone_card.dart';
+import '../../../core/widgets/tone/tone_checkbox.dart';
+import '../../../core/widgets/tone/tone_field.dart';
+import '../../../core/widgets/tone/tone_icon_button.dart';
+import '../../../core/widgets/tone/tone_illustration.dart';
+import '../../../core/widgets/tone/tone_link.dart';
+import '../../../core/widgets/tone/tone_progress.dart';
+import '../../../core/widgets/tone/tone_pushed_header.dart';
+import '../../../core/widgets/tone/tone_row.dart';
+import '../../../core/widgets/tone/tone_section_header.dart';
+import '../../../core/widgets/tone/tone_sheet.dart';
+import '../../../core/widgets/tone/tone_sidebar.dart';
+import '../../../core/widgets/tone/tone_text.dart';
+import '../../../core/widgets/tone/tone_toast.dart';
+import '../../../core/widgets/tone/tone_tokens.dart';
+import '../../activity/presentation/desktop_sidebar.dart';
 import '../../snapshot_browser/presentation/snapshot_browser_screen.dart';
 import '../application/repository_browser_controller.dart';
 import '../data/repository_metadata_cache_service.dart';
@@ -47,11 +66,13 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
   int _keepYearly = 0;
 
   late List<SnapshotSummary> _versions;
+  late int _initialVersionCount;
 
   @override
   void initState() {
     super.initState();
     _versions = List.of(widget.group.versions);
+    _initialVersionCount = widget.group.versions.length;
   }
 
   String get _password => widget.repository.password;
@@ -75,74 +96,126 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
       RepositoryCapabilities.unsupportedMutationReason;
 
   Future<void> _invalidateRepositoryStats() async {
-    await ref
-        .read(repositoryMetadataStoreProvider)
-        .removeRepositoryStats(widget.repository.id);
-    ref.invalidate(repositoryStatsProvider(widget.repository));
+    final container = ProviderScope.containerOf(context, listen: false);
+    final store = ref.read(repositoryMetadataStoreProvider);
+    await _invalidateRepositoryStatsWith(container, store, widget.repository);
   }
 
-  // ── Forget selected ───────────────────────────────────────────────────
+  Future<void> _invalidateRepositoryStatsWith(
+    ProviderContainer container,
+    RepositoryMetadataStore store,
+    RepositoryConfig repository,
+  ) async {
+    await store.removeRepositoryStats(repository.id);
+    try {
+      container.invalidate(repositoryStatsProvider(repository));
+    } on Object catch (error) {
+      debugPrint('[SnapshotManageScreen] stats invalidation skipped: $error');
+    }
+  }
+
+  void _invalidateSnapshotsWith(
+    ProviderContainer container,
+    RepositoryConfig repository,
+  ) {
+    try {
+      container.invalidate(repositorySnapshotsProvider(repository));
+    } on Object catch (error) {
+      debugPrint(
+        '[SnapshotManageScreen] snapshots invalidation skipped: $error',
+      );
+    }
+  }
+
+  void _restoreVersions(List<SnapshotSummary> removed) {
+    for (final snapshot in removed) {
+      if (_versions.every((item) => item.id != snapshot.id)) {
+        _versions.add(snapshot);
+      }
+    }
+    _versions.sort((a, b) => b.time.compareTo(a.time));
+  }
+
+  // ── Forget selected (D-23 → A3 undo) ─────────────────────────────────
 
   Future<void> _forgetSelected() async {
     if (!_canManageSnapshots) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(_manageSnapshotsReason)));
+      showToneToast(
+        context,
+        message: _manageSnapshotsReason,
+        type: ToneToastType.warning,
+      );
       return;
     }
     if (_selectedIds.isEmpty) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Delete versions?'),
-        content: Text(
-          'This will permanently remove ${_selectedIds.length} version(s). '
-          'This cannot be undone.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(ctx).colorScheme.error,
-            ),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
+    final ids = _selectedIds.toList();
+    final removed = _versions
+        .where((version) => _selectedIds.contains(version.id))
+        .toList();
+    final facade = ref.read(selectedRepositorySessionFacadeProvider);
+    final container = ProviderScope.containerOf(context, listen: false);
+    final store = ref.read(repositoryMetadataStoreProvider);
+    final repository = widget.repository;
+    final password = repository.password;
 
-    setState(() => _busy = true);
-    try {
-      final ffi = await _thisRepository();
-      _running = (ffi, EngineOperation.forget);
-      await ffi.forgetSnapshots(
-        snapshotIds: _selectedIds.toList(),
-        password: _password,
-      );
-      await _invalidateRepositoryStats();
-      if (!mounted) return;
-      setState(() {
-        _versions.removeWhere((v) => _selectedIds.contains(v.id));
-        _selectedIds.clear();
-      });
-      ref.invalidate(repositorySnapshotsProvider(widget.repository));
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Versions deleted')));
-    } on Exception catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            uiErrorMessage(
-              e,
-              fallback: 'The versions could not be loaded. Try again.',
-            ),
+    // A3: the UI acts at once; the irreversible call waits for the toast
+    // window to expire, and Undo puts the rows back without touching storage.
+    setState(() {
+      _selectedIds.clear();
+      _versions.removeWhere((version) => ids.contains(version.id));
+    });
+    await showUndoToast(
+      context,
+      message: 'Versions deleted',
+      icon: 'trash',
+      duration: const Duration(seconds: 5),
+      onUndo: () {
+        if (!mounted) return;
+        setState(() => _restoreVersions(removed));
+      },
+      onCommit: () {
+        unawaited(
+          _commitForget(
+            ids,
+            removed,
+            facade,
+            container,
+            store,
+            repository,
+            password,
           ),
+        );
+      },
+    );
+  }
+
+  Future<void> _commitForget(
+    List<String> ids,
+    List<SnapshotSummary> removed,
+    SelectedRepositorySessionFacade facade,
+    ProviderContainer container,
+    RepositoryMetadataStore store,
+    RepositoryConfig repository,
+    String password,
+  ) async {
+    if (mounted) setState(() => _busy = true);
+    try {
+      final ffi = (await facade.connectRepository(repository)).ffiRepository;
+      _running = (ffi, EngineOperation.forget);
+      await ffi.forgetSnapshots(snapshotIds: ids, password: password);
+      await _invalidateRepositoryStatsWith(container, store, repository);
+      _invalidateSnapshotsWith(container, repository);
+    } on Exception catch (e) {
+      _invalidateSnapshotsWith(container, repository);
+      if (!mounted) return;
+      setState(() => _restoreVersions(removed));
+      showToneToast(
+        context,
+        message: uiErrorMessage(
+          e,
+          fallback: 'The versions could not be loaded. Try again.',
         ),
+        type: ToneToastType.error,
       );
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -168,11 +241,36 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
         : (removedRaw as num?)?.toInt() ?? 0;
   }
 
-  Future<bool> _confirmPolicyRemoval(Map<String, dynamic> policy) async {
-    final ffi = await _thisRepository();
+  List<String> _removedIds(Map<String, dynamic> result) {
+    final removedRaw = result['removed'];
+    if (removedRaw is List) {
+      return removedRaw.map((item) => item.toString()).toList();
+    }
+    return const [];
+  }
+
+  Future<(FFIRepository, List<String>, int)?> _confirmPolicyRemoval(
+    Map<String, dynamic> policy,
+  ) async {
+    FFIRepository ffi;
+    try {
+      ffi = await _thisRepository();
+    } on Exception catch (e) {
+      if (!mounted) return null;
+      showToneToast(
+        context,
+        message: uiErrorMessage(
+          e,
+          fallback: 'The retention preview failed. Nothing was removed.',
+        ),
+        type: ToneToastType.error,
+      );
+      return null;
+    }
     _running = (ffi, EngineOperation.forget);
-    setState(() => _busy = true);
+    if (mounted) setState(() => _busy = true);
     var removed = 0;
+    var removedIds = <String>[];
     try {
       final preview = await ffi.forgetByPolicy(
         password: _password,
@@ -180,103 +278,217 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
         dryRun: true,
       );
       removed = _removedCount(preview);
+      removedIds = _removedIds(preview);
     } on Exception catch (e) {
-      if (!mounted) return false;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            uiErrorMessage(
-              e,
-              fallback: 'The retention preview failed. Nothing was removed.',
-            ),
-          ),
+      if (!mounted) return null;
+      showToneToast(
+        context,
+        message: uiErrorMessage(
+          e,
+          fallback: 'The retention preview failed. Nothing was removed.',
         ),
+        type: ToneToastType.error,
       );
-      return false;
+      return null;
     } finally {
       if (mounted) setState(() => _busy = false);
     }
 
-    if (!mounted) return false;
+    if (!mounted) return null;
     if (removed == 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No versions match this policy')),
+      showToneToast(
+        context,
+        message: 'No versions match this policy',
+        type: ToneToastType.info,
       );
-      return false;
+      return null;
     }
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Remove $removed version(s)?'),
-        content: Text(
+    // D-24: review sheet (keep rows + Versions removed), then commit.
+    final confirmed = await showToneSheet<bool>(
+      context,
+      title: 'Remove $removed version(s)?',
+      subtitle:
           'This retention policy will permanently remove $removed version(s). '
           'This cannot be undone.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
+      builder: (sheetContext) {
+        final rows = <Widget>[
+          if (_keepLast > 0)
+            ToneValueRow(label: 'Keep last', value: '$_keepLast'),
+          if (_keepDaily > 0)
+            ToneValueRow(label: 'Keep daily', value: '$_keepDaily'),
+          if (_keepWeekly > 0)
+            ToneValueRow(label: 'Keep weekly', value: '$_keepWeekly'),
+          if (_keepMonthly > 0)
+            ToneValueRow(label: 'Keep monthly', value: '$_keepMonthly'),
+          if (_keepYearly > 0)
+            ToneValueRow(label: 'Keep yearly', value: '$_keepYearly'),
+          ToneValueRow(
+            label: 'Versions removed',
+            value: '$removed versions',
+            danger: true,
           ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(ctx).colorScheme.error,
+        ];
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ToneGroupCard(children: rows),
+            const SizedBox(height: 24),
+            ToneButton(
+              label: 'Remove',
+              kind: ToneButtonKind.danger,
+              expand: true,
+              onPressed: () => Navigator.of(sheetContext).pop(true),
             ),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Remove'),
-          ),
-        ],
-      ),
+            const SizedBox(height: 8),
+            ToneButton(
+              label: 'Not now',
+              kind: ToneButtonKind.quiet,
+              expand: true,
+              onPressed: () => Navigator.of(sheetContext).pop(false),
+            ),
+          ],
+        );
+      },
     );
-    return confirmed == true;
+    if (confirmed != true) return null;
+    return (ffi, removedIds, removed);
   }
 
   Future<void> _applyPolicy({required bool dryRun}) async {
     if (!_canManageSnapshots) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(_manageSnapshotsReason)));
+      showToneToast(
+        context,
+        message: _manageSnapshotsReason,
+        type: ToneToastType.warning,
+      );
       return;
     }
     final policy = _retentionPolicyMap();
     if (policy.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Set at least one retention value')),
+      showToneToast(
+        context,
+        message: 'Set at least one retention value',
+        type: ToneToastType.warning,
       );
       return;
     }
 
-    if (!dryRun) {
-      final confirmed = await _confirmPolicyRemoval(policy);
-      if (!confirmed || !mounted) return;
+    if (dryRun) {
+      await _runForgetByPolicy(policy: policy, dryRun: true);
+      return;
     }
 
-    setState(() => _busy = true);
+    final confirmed = await _confirmPolicyRemoval(policy);
+    if (confirmed == null || !mounted) return;
+    final (ffi, removedIds, removed) = confirmed;
+    final container = ProviderScope.containerOf(context, listen: false);
+    final store = ref.read(repositoryMetadataStoreProvider);
+    final repository = widget.repository;
+    final password = repository.password;
+    final removedVersions = removedIds.isEmpty
+        ? const <SnapshotSummary>[]
+        : _versions
+              .where((version) => removedIds.contains(version.id))
+              .toList();
+    if (removedVersions.isNotEmpty) {
+      final ids = removedVersions.map((version) => version.id).toSet();
+      setState(() => _versions.removeWhere((v) => ids.contains(v.id)));
+    }
+    // A3 undo toast: the irreversible retention run waits for the 5 s window.
+    await showUndoToast(
+      context,
+      message: 'Removed $removed version(s)',
+      icon: 'trash',
+      duration: const Duration(seconds: 5),
+      onUndo: () {
+        if (!mounted) return;
+        setState(() => _restoreVersions(removedVersions));
+      },
+      onCommit: () {
+        unawaited(
+          _applyPolicyWithFfi(
+            policy: policy,
+            dryRun: false,
+            ffi: ffi,
+            container: container,
+            store: store,
+            repository: repository,
+            password: password,
+            optimisticRemoved: removedVersions,
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _runForgetByPolicy({
+    required Map<String, dynamic> policy,
+    required bool dryRun,
+  }) async {
+    FFIRepository ffi;
     try {
-      final ffi = await _thisRepository();
+      ffi = await _thisRepository();
+    } on Exception catch (e) {
+      if (!mounted) return;
+      showToneToast(
+        context,
+        message: uiErrorMessage(
+          e,
+          fallback: 'The versions could not be loaded. Try again.',
+        ),
+        type: ToneToastType.error,
+      );
+      return;
+    }
+    if (!mounted) return;
+    final container = ProviderScope.containerOf(context, listen: false);
+    final store = ref.read(repositoryMetadataStoreProvider);
+    final repository = widget.repository;
+    await _applyPolicyWithFfi(
+      policy: policy,
+      dryRun: dryRun,
+      ffi: ffi,
+      container: container,
+      store: store,
+      repository: repository,
+      password: repository.password,
+    );
+  }
+
+  Future<void> _applyPolicyWithFfi({
+    required Map<String, dynamic> policy,
+    required bool dryRun,
+    required FFIRepository ffi,
+    required ProviderContainer container,
+    required RepositoryMetadataStore store,
+    required RepositoryConfig repository,
+    required String password,
+    List<SnapshotSummary> optimisticRemoved = const [],
+  }) async {
+    if (mounted) setState(() => _busy = true);
+    try {
       _running = (ffi, EngineOperation.forget);
       final result = await ffi.forgetByPolicy(
-        password: _password,
+        password: password,
         policy: policy,
         dryRun: dryRun,
       );
-      if (!mounted) return;
       final removed = _removedCount(result);
       if (dryRun) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Dry run: $removed version(s) would be removed'),
-          ),
+        if (!mounted) return;
+        showToneToast(
+          context,
+          message: 'Dry run: $removed version(s) would be removed',
+          type: ToneToastType.info,
         );
       } else {
-        await _invalidateRepositoryStats();
+        await _invalidateRepositoryStatsWith(container, store, repository);
+        _invalidateSnapshotsWith(container, repository);
         if (!mounted) return;
-        ref.invalidate(repositorySnapshotsProvider(widget.repository));
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Removed $removed version(s)')));
-        // Refresh local list
-        final snapshotsAsync = await ref.read(
-          repositorySnapshotsProvider(widget.repository).future,
+        final snapshotsAsync = await container.read(
+          repositorySnapshotsProvider(repository).future,
         );
         if (mounted) {
           setState(() {
@@ -288,64 +500,88 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
         }
       }
     } on Exception catch (e) {
+      _invalidateSnapshotsWith(container, repository);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            uiErrorMessage(
-              e,
-              fallback: 'The versions could not be loaded. Try again.',
-            ),
-          ),
+      if (optimisticRemoved.isNotEmpty) {
+        setState(() => _restoreVersions(optimisticRemoved));
+      }
+      showToneToast(
+        context,
+        message: uiErrorMessage(
+          e,
+          fallback: 'The versions could not be loaded. Try again.',
         ),
+        type: ToneToastType.error,
       );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  // ── Rewrite ───────────────────────────────────────────────────────────
+  // ── Rewrite (D-25: input sheet, then review sheet) ───────────────────
 
   Future<void> _rewriteSnapshot(SnapshotSummary snapshot) async {
     if (!_canManageSnapshots) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(_manageSnapshotsReason)));
+      showToneToast(
+        context,
+        message: _manageSnapshotsReason,
+        type: ToneToastType.warning,
+      );
       return;
     }
-    final controller = TextEditingController();
-    final paths = await showDialog<List<String>>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Exclude paths'),
-        content: TextField(
-          controller: controller,
-          maxLines: 5,
-          decoration: const InputDecoration(
-            hintText: 'One path per line, e.g.:\n/home/user/.cache\n/tmp',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final lines = controller.text
-                  .split('\n')
-                  .map((l) => l.trim())
-                  .where((l) => l.isNotEmpty)
-                  .toList();
-              Navigator.pop(ctx, lines);
-            },
-            child: const Text('Rewrite'),
-          ),
-        ],
-      ),
+    final paths = await showToneSheet<List<String>>(
+      context,
+      title: 'Exclude paths',
+      subtitle: 'One path per line, e.g.: /home/user/.cache /tmp',
+      builder: (_) => const _ExcludePathsSheet(),
     );
-    controller.dispose();
     if (paths == null || paths.isEmpty || !mounted) return;
+
+    final confirmed = await showToneSheet<bool>(
+      context,
+      title: 'Rewrite this version?',
+      subtitle: 'Paths are removed from this version only.',
+      builder: (sheetContext) {
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ToneGroupCard(
+              children: [
+                ToneValueRow(
+                  label: 'Version',
+                  value: formatVersionTime(sheetContext, snapshot.time),
+                ),
+                ToneValueRow(
+                  label: 'Excludes',
+                  value:
+                      '${paths.length} ${paths.length == 1 ? 'path' : 'paths'}',
+                ),
+                ToneValueRow(
+                  label: 'From',
+                  value: widget.group.displayLabel,
+                  chevron: true,
+                ),
+              ],
+            ),
+            const SizedBox(height: 24),
+            ToneButton(
+              label: 'Rewrite',
+              expand: true,
+              onPressed: () => Navigator.of(sheetContext).pop(true),
+            ),
+            const SizedBox(height: 8),
+            ToneButton(
+              label: 'Not now',
+              kind: ToneButtonKind.quiet,
+              expand: true,
+              onPressed: () => Navigator.of(sheetContext).pop(false),
+            ),
+          ],
+        );
+      },
+    );
+    if (confirmed != true || !mounted) return;
 
     setState(() => _busy = true);
     try {
@@ -359,19 +595,20 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
       await _invalidateRepositoryStats();
       if (!mounted) return;
       ref.invalidate(repositorySnapshotsProvider(widget.repository));
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Version rewritten')));
+      showToneToast(
+        context,
+        message: 'Version rewritten',
+        type: ToneToastType.success,
+      );
     } on Exception catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            uiErrorMessage(
-              e,
-              fallback: 'The version could not be rewritten. Try again.',
-            ),
-          ),
+      showToneToast(
+        context,
+        message: uiErrorMessage(
+          e,
+          fallback: 'The version could not be rewritten. Try again.',
         ),
+        type: ToneToastType.error,
       );
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -382,157 +619,198 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     final canManageSnapshots = _canManageSnapshots;
     final versionCount = _versions.length;
     final versionLabel = versionCount == 1 ? 'version' : 'versions';
+    final wide = MediaQuery.sizeOf(context).width >= 760;
 
-    return QuietPage(
-      maxWidth: 720,
-      vertical: 48,
-      scrollable: false,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          QuietHeader(
-            title: 'Manage versions',
-            subtitle: '$versionCount $versionLabel · ${widget.repository.name}',
-            compactTitle: true,
-            onBack: () => Navigator.of(context).maybePop(),
-            actions: [
-              if (_selectedIds.isNotEmpty)
-                TextButton(
-                  onPressed: _busy ? null : _forgetSelected,
-                  style: TextButton.styleFrom(
-                    foregroundColor: cs.error,
-                    textStyle: context.quietLinkStyle.copyWith(color: cs.error),
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
+    final cancelButton = _running == null
+        ? null
+        : ToneButton(
+            label: 'Cancel',
+            kind: ToneButtonKind.quiet,
+            compact: true,
+            onPressed: () {
+              final running = _running;
+              if (running != null) {
+                running.$1.cancelOperation(running.$2);
+              }
+            },
+          );
+
+    final versionsSection = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_busy)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: ToneCard(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ToneProgressBar(
+                    indeterminate: true,
+                    role: ToneRole.device,
+                    height: 4,
+                    semanticLabel: 'Working',
                   ),
-                  child: Text('Delete ${_selectedIds.length}'),
+                  if (cancelButton != null) ...[
+                    const SizedBox(height: 10),
+                    Align(alignment: Alignment.centerLeft, child: cancelButton),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        const ToneSectionHeader('Versions'),
+        const SizedBox(height: 12),
+        if (versionCount == 0)
+          const ToneEmptyState(
+            subject: ToneIllustrationSubject.first,
+            title: 'No versions',
+            body: 'This backup has no versions.',
+          )
+        else
+          ToneGroupCard(
+            children: [
+              for (var index = 0; index < versionCount; index++)
+                _ManageVersionRow(
+                  version: _versions[index],
+                  dateLabel: _formatSnapshotDate(_versions[index].time),
+                  selected: _selectedIds.contains(_versions[index].id),
+                  enabled: canManageSnapshots,
+                  onSelected: (value) {
+                    setState(() {
+                      final id = _versions[index].id;
+                      if (value == true) {
+                        _selectedIds.add(id);
+                      } else {
+                        _selectedIds.remove(id);
+                      }
+                    });
+                  },
+                  onRewrite: () => _rewriteSnapshot(_versions[index]),
                 ),
             ],
           ),
-          const SizedBox(height: 36),
-          if (!canManageSnapshots) ...[
-            Text(
-              _manageSnapshotsReason,
-              style: context.quietBodySm.copyWith(color: cs.error),
-            ),
-            const SizedBox(height: 24),
-          ],
-          Expanded(
-            child: _busy
-                ? Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const CircularProgressIndicator(),
-                        const SizedBox(height: 16),
-                        QuietLink(
-                          label: 'Cancel',
-                          onTap: () {
-                            final running = _running;
-                            if (running != null) {
-                              running.$1.cancelOperation(running.$2);
-                            }
-                          },
-                        ),
-                      ],
-                    ),
-                  )
-                : ListView(
-                    padding: const EdgeInsets.only(bottom: 32),
-                    children: [
-                      const QuietSectionLabel('Versions'),
-                      if (versionCount == 0)
-                        const QuietEmptyState(
-                          title: 'No versions',
-                          body: 'This backup has no versions.',
-                        )
-                      else
-                        for (var index = 0; index < versionCount; index++)
-                          _ManageVersionRow(
-                            version: _versions[index],
-                            dateLabel: _formatSnapshotDate(
-                              _versions[index].time,
-                            ),
-                            selected: _selectedIds.contains(
-                              _versions[index].id,
-                            ),
-                            enabled: canManageSnapshots,
-                            isLast: index == versionCount - 1,
-                            onSelected: (value) {
-                              setState(() {
-                                final id = _versions[index].id;
-                                if (value == true) {
-                                  _selectedIds.add(id);
-                                } else {
-                                  _selectedIds.remove(id);
-                                }
-                              });
-                            },
-                            onRewrite: () => _rewriteSnapshot(_versions[index]),
-                          ),
-                      const SizedBox(height: 40),
+      ],
+    );
 
-                      // ── Retention policy ─────────────────────────────────
-                      const QuietSectionLabel('Retention policy'),
-                      Text(
-                        'Applying a policy permanently deletes versions outside it.',
-                        style: context.quietHint,
-                      ),
-                      const SizedBox(height: 16),
-                      _PolicyField(
-                        label: 'Keep last',
-                        value: _keepLast,
-                        onChanged: (v) => setState(() => _keepLast = v),
-                      ),
-                      _PolicyField(
-                        label: 'Keep daily',
-                        value: _keepDaily,
-                        onChanged: (v) => setState(() => _keepDaily = v),
-                      ),
-                      _PolicyField(
-                        label: 'Keep weekly',
-                        value: _keepWeekly,
-                        onChanged: (v) => setState(() => _keepWeekly = v),
-                      ),
-                      _PolicyField(
-                        label: 'Keep monthly',
-                        value: _keepMonthly,
-                        onChanged: (v) => setState(() => _keepMonthly = v),
-                      ),
-                      _PolicyField(
-                        label: 'Keep yearly',
-                        value: _keepYearly,
-                        onChanged: (v) => setState(() => _keepYearly = v),
-                      ),
-                      const SizedBox(height: 20),
-                      QuietLink(
-                        label: 'Dry run first',
-                        onTap: canManageSnapshots
-                            ? () => _applyPolicy(dryRun: true)
-                            : null,
-                      ),
-                      const SizedBox(height: 8),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: SizedBox(
-                          width: 240,
-                          child: QuietPrimaryButton(
-                            label: 'Apply policy',
-                            busy: _busy,
-                            onPressed: canManageSnapshots
-                                ? () => _applyPolicy(dryRun: false)
-                                : null,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+    final retentionSection = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const ToneSectionHeader('Retention policy'),
+        const SizedBox(height: 8),
+        const ToneNote(
+          'Applying a policy permanently deletes versions outside it.',
+        ),
+        const SizedBox(height: 20),
+        ToneGroupCard(
+          children: [
+            _PolicyField(
+              label: 'Keep last',
+              value: _keepLast,
+              onChanged: (v) => setState(() => _keepLast = v),
+            ),
+            _PolicyField(
+              label: 'Keep daily',
+              value: _keepDaily,
+              onChanged: (v) => setState(() => _keepDaily = v),
+            ),
+            _PolicyField(
+              label: 'Keep weekly',
+              value: _keepWeekly,
+              onChanged: (v) => setState(() => _keepWeekly = v),
+            ),
+            _PolicyField(
+              label: 'Keep monthly',
+              value: _keepMonthly,
+              onChanged: (v) => setState(() => _keepMonthly = v),
+            ),
+            _PolicyField(
+              label: 'Keep yearly',
+              value: _keepYearly,
+              onChanged: (v) => setState(() => _keepYearly = v),
+            ),
+          ],
+        ),
+        const SizedBox(height: 18),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: ToneLink(
+            label: 'Dry run first',
+            color: ToneRole.device.accent(Theme.of(context).brightness),
+            onTap: canManageSnapshots ? () => _applyPolicy(dryRun: true) : null,
           ),
-        ],
+        ),
+        const SizedBox(height: 16),
+        ToneButton(
+          label: 'Apply policy',
+          expand: true,
+          loading: _busy,
+          onPressed: canManageSnapshots
+              ? () => _applyPolicy(dryRun: false)
+              : null,
+        ),
+      ],
+    );
+
+    return QuietPage(
+      maxWidth: 1160,
+      vertical: 48,
+      scrollable: false,
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TonePushedHeader(
+              title: 'Manage versions',
+              subtitle:
+                  '$versionCount $versionLabel · ${widget.repository.name}',
+              onBack: () => Navigator.of(context).maybePop(),
+              trailing: _selectedIds.isNotEmpty
+                  ? ToneAccentLink(
+                      label: 'Delete ${_selectedIds.length}',
+                      role: ToneRole.rose,
+                      onTap: _busy ? null : _forgetSelected,
+                    )
+                  : null,
+            ),
+            const SizedBox(height: 20),
+            if (!canManageSnapshots) ...[
+              ToneBanner(
+                role: ToneRole.amber,
+                title: _manageSnapshotsReason,
+                icon: 'triangle-alert',
+              ),
+              const SizedBox(height: 20),
+            ],
+            if (wide)
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: versionsSection),
+                  const SizedBox(width: 40),
+                  SizedBox(
+                    width: 400,
+                    child: _versions.length < _initialVersionCount
+                        ? _ManageSidebar(
+                            repository: widget.repository,
+                            versionCount: _versions.length,
+                          )
+                        : retentionSection,
+                  ),
+                ],
+              )
+            else ...[
+              versionsSection,
+              const SizedBox(height: 32),
+              retentionSection,
+            ],
+            const SizedBox(height: 40),
+          ],
+        ),
       ),
     );
   }
@@ -544,12 +822,38 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
   }
 }
 
+class _ManageSidebar extends StatelessWidget {
+  const _ManageSidebar({required this.repository, required this.versionCount});
+
+  final RepositoryConfig repository;
+  final int versionCount;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SidebarActivitySection(repository: repository, limit: 2),
+        const SizedBox(height: 24),
+        ToneSidebarSection(
+          title: 'Backup',
+          child: SidebarBackupContextCard(
+            repository: repository,
+            versionCount: versionCount,
+          ),
+        ),
+        const SizedBox(height: 24),
+        SidebarBackupSettingsSection(repository: repository),
+      ],
+    );
+  }
+}
+
 class _ManageVersionRow extends StatelessWidget {
   final SnapshotSummary version;
   final String dateLabel;
   final bool selected;
   final bool enabled;
-  final bool isLast;
   final ValueChanged<bool?> onSelected;
   final VoidCallback onRewrite;
 
@@ -558,48 +862,135 @@ class _ManageVersionRow extends StatelessWidget {
     required this.dateLabel,
     required this.selected,
     required this.enabled,
-    required this.isLast,
     required this.onSelected,
     required this.onRewrite,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        border: Border(
-          top: BorderSide(color: context.quietHair),
-          bottom: isLast
-              ? BorderSide(color: context.quietHair)
-              : BorderSide.none,
-        ),
-      ),
-      child: CheckboxListTile(
-        value: selected,
-        onChanged: enabled ? onSelected : null,
-        controlAffinity: ListTileControlAffinity.leading,
-        contentPadding: EdgeInsets.zero,
-        visualDensity: VisualDensity.compact,
-        title: Text(
-          formatVersionTime(context, version.time),
-          style: context.codeTextStyle(
-            context.quietBodySm.copyWith(
-              fontSize: 13.5,
-              fontWeight: FontWeight.w600,
-              color: context.quietInk,
+    final mono = context.mono;
+    return Semantics(
+      container: true,
+      button: true,
+      checked: selected,
+      enabled: enabled,
+      label: '${formatVersionTime(context, version.time)}, $dateLabel',
+      onTap: enabled ? () => onSelected(!selected) : null,
+      excludeSemantics: true,
+      child: InkWell(
+        onTap: enabled ? () => onSelected(!selected) : null,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 56),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 10, 8),
+            child: Row(
+              children: [
+                ToneCheckbox(
+                  value: selected,
+                  onChanged: enabled ? (value) => onSelected(value) : null,
+                  semanticLabel: formatVersionTime(context, version.time),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        formatVersionTime(context, version.time),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: context.codeTextStyle(
+                          TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: mono.ink,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        dateLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: context.toneBody.copyWith(fontSize: 12.5),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                ToneIconButton(
+                  icon: 'pencil',
+                  tooltip: 'Rewrite (exclude paths)',
+                  onPressed: enabled ? onRewrite : null,
+                ),
+              ],
             ),
           ),
         ),
-        subtitle: Text(
-          dateLabel,
-          style: context.quietBodySm.copyWith(fontSize: 12.5),
-        ),
-        secondary: IconButton(
-          tooltip: 'Rewrite (exclude paths)',
-          icon: QuietIcon('pencil', size: 18, color: context.quietMuted),
-          onPressed: enabled ? onRewrite : null,
-        ),
       ),
+    );
+  }
+}
+
+class _ExcludePathsSheet extends StatefulWidget {
+  const _ExcludePathsSheet();
+
+  @override
+  State<_ExcludePathsSheet> createState() => _ExcludePathsSheetState();
+}
+
+class _ExcludePathsSheetState extends State<_ExcludePathsSheet> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          controller: _controller,
+          maxLines: 4,
+          autofocus: true,
+          style: TextStyle(
+            fontFamily: 'Inter',
+            fontSize: 15,
+            height: 20 / 15,
+            color: context.mono.ink,
+          ),
+          decoration: toneInputDecoration(
+            context,
+            hintText: 'One path per line, e.g.:\n/home/user/.cache\n/tmp',
+          ),
+        ),
+        const SizedBox(height: 24),
+        ToneButton(
+          label: 'Rewrite',
+          expand: true,
+          onPressed: () {
+            final lines = _controller.text
+                .split('\n')
+                .map((l) => l.trim())
+                .where((l) => l.isNotEmpty)
+                .toList();
+            Navigator.of(context).pop(lines);
+          },
+        ),
+        const SizedBox(height: 8),
+        ToneButton(
+          label: 'Cancel',
+          kind: ToneButtonKind.quiet,
+          expand: true,
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+      ],
     );
   }
 }
@@ -619,52 +1010,65 @@ class _PolicyField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      constraints: const BoxConstraints(minHeight: 56),
-      padding: const EdgeInsets.symmetric(vertical: 10),
-      decoration: BoxDecoration(
-        border: Border(top: BorderSide(color: context.quietHair)),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(label, style: context.quietBody.copyWith(fontSize: 14)),
-          ),
-          const SizedBox(width: 16),
-          SizedBox(
-            width: 88,
-            child: TextFormField(
-              initialValue: value == 0 ? '' : value.toString(),
-              keyboardType: TextInputType.number,
-              textAlign: TextAlign.end,
-              style: context.quietBodySm.copyWith(
-                fontSize: 14,
-                color: context.quietInk,
-              ),
-              decoration: InputDecoration(
-                hintText: '0',
-                isDense: true,
-                hintStyle: context.quietHint,
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 10,
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide(color: context.quietHair),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide(color: context.quietMuted),
+    final mono = context.mono;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 42),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontFamily: 'Inter',
+                  fontSize: 14.5,
+                  height: 20 / 14.5,
+                  fontWeight: FontWeight.w500,
+                  color: mono.ink,
                 ),
               ),
-              onChanged: (text) {
-                final n = int.tryParse(text) ?? 0;
-                onChanged(n);
-              },
             ),
-          ),
-        ],
+            const SizedBox(width: 16),
+            SizedBox(
+              width: 72,
+              child: Semantics(
+                label: label,
+                child: TextFormField(
+                  initialValue: value == 0 ? '' : value.toString(),
+                  keyboardType: TextInputType.number,
+                  textAlign: TextAlign.right,
+                  style: TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 14,
+                    height: 20 / 14,
+                    color: mono.ink,
+                  ),
+                  decoration: InputDecoration(
+                    hintText: '0',
+                    isDense: true,
+                    hintStyle: TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 14,
+                      color: mono.faint,
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 8,
+                    ),
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                  ),
+                  onChanged: (text) {
+                    final n = int.tryParse(text) ?? 0;
+                    onChanged(n);
+                  },
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

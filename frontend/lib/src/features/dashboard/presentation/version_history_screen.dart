@@ -1,15 +1,28 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/quiet_ui.dart';
+import '../../../core/widgets/tone/tone_banner.dart';
+import '../../../core/widgets/tone/tone_card.dart';
+import '../../../core/widgets/tone/tone_illustration.dart';
+import '../../../core/widgets/tone/tone_link.dart';
+import '../../../core/widgets/tone/tone_pushed_header.dart';
+import '../../../core/widgets/tone/tone_row.dart';
+import '../../../core/widgets/tone/tone_section_header.dart';
+import '../../../core/widgets/tone/tone_sidebar.dart';
+import '../../../core/widgets/tone/tone_text.dart';
+import '../../../core/widgets/tone/tone_tokens.dart';
+import '../../activity/presentation/desktop_sidebar.dart';
+import '../../snapshot_browser/presentation/snapshot_browser_screen.dart';
 import '../domain/repository_config.dart';
 import '../domain/snapshot_group.dart';
 import '../domain/snapshot_summary.dart';
-import '../../snapshot_browser/presentation/snapshot_browser_screen.dart';
 import 'snapshot_diff_screen.dart';
 import 'snapshot_manage_screen.dart';
 
-class VersionHistoryScreen extends StatelessWidget {
+class VersionHistoryScreen extends ConsumerWidget {
   final RepositoryConfig repository;
   final SnapshotGroup group;
 
@@ -20,11 +33,125 @@ class VersionHistoryScreen extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final versions = group.versions;
     final host = group.hostname.trim().isEmpty
         ? repository.name
         : group.hostname;
+    final mono = context.mono;
+    final wide = MediaQuery.sizeOf(context).width >= 760;
+
+    void browse(SnapshotSummary snapshot) {
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => SnapshotBrowserScreen(
+            snapshotID: snapshot.id,
+            password: repository.password,
+            snapshotLabel: formatVersionTime(context, snapshot.time),
+            repository: repository,
+          ),
+        ),
+      );
+    }
+
+    final list = versions.isEmpty
+        ? const SingleChildScrollView(
+            child: ToneEmptyState(
+              subject: ToneIllustrationSubject.first,
+              title: 'No versions',
+              body: 'This backup has no versions yet.',
+            ),
+          )
+        : ListView(
+            padding: const EdgeInsets.only(bottom: 32),
+            children: [
+              ToneGroupCard(
+                children: [
+                  for (var index = 0; index < versions.length; index++)
+                    _VersionRow(
+                      snapshot: versions[index],
+                      isLatest: index == 0,
+                      onBrowse: () => browse(versions[index]),
+                      onDiff: index > 0
+                          ? () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => SnapshotDiffScreen(
+                                    repository: repository,
+                                    snapshotOld: versions[index],
+                                    snapshotNew: versions[index - 1],
+                                  ),
+                                ),
+                              );
+                            }
+                          : null,
+                    ),
+                ],
+              ),
+            ],
+          );
+
+    final header = TonePushedHeader(
+      title: group.displayLabel,
+      subtitle: host,
+      onBack: () => Navigator.of(context).maybePop(),
+      trailing: ToneLink(
+        label: 'Manage',
+        color: mono.ink,
+        fontSize: 14,
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) =>
+                SnapshotManageScreen(repository: repository, group: group),
+          ),
+        ),
+      ),
+    );
+
+    if (wide) {
+      return QuietPage(
+        maxWidth: 1160,
+        vertical: 48,
+        scrollable: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            header,
+            const SizedBox(height: 32),
+            Expanded(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const ToneSectionHeader('Versions'),
+                        const SizedBox(height: 12),
+                        Expanded(child: list),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 40),
+                  SizedBox(
+                    width: 400,
+                    child: versions.isEmpty
+                        ? _VersionHistorySidebar(repository: repository)
+                        : SingleChildScrollView(
+                            child: _SelectedVersionPane(
+                              repository: repository,
+                              snapshot: versions.first,
+                              onBrowse: () => browse(versions.first),
+                            ),
+                          ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
 
     return QuietPage(
       maxWidth: 720,
@@ -33,77 +160,33 @@ class VersionHistoryScreen extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          QuietHeader(
-            title: group.displayLabel,
-            subtitle: host,
-            compactTitle: true,
-            onBack: () => Navigator.of(context).maybePop(),
-            actions: [
-              QuietLink(
-                label: 'Manage',
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => SnapshotManageScreen(
-                      repository: repository,
-                      group: group,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 40),
-          const QuietSectionLabel('Versions'),
-          Expanded(
-            child: versions.isEmpty
-                ? const QuietEmptyState(
-                    title: 'No versions',
-                    body: 'This backup has no versions yet.',
-                  )
-                : ListView.builder(
-                    padding: const EdgeInsets.only(bottom: 32),
-                    itemCount: versions.length,
-                    itemBuilder: (context, index) {
-                      final snapshot = versions[index];
-                      final hasOlder = index + 1 < versions.length;
-                      final versionLabel = formatVersionTime(
-                        context,
-                        snapshot.time,
-                      );
+          header,
+          const SizedBox(height: 32),
+          const ToneSectionHeader('Versions'),
+          const SizedBox(height: 12),
+          Expanded(child: list),
+        ],
+      ),
+    );
+  }
+}
 
-                      return _VersionRow(
-                        snapshot: snapshot,
-                        isLatest: index == 0,
-                        isLast: index == versions.length - 1,
-                        onBrowse: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => SnapshotBrowserScreen(
-                                snapshotID: snapshot.id,
-                                password: repository.password,
-                                snapshotLabel: versionLabel,
-                                repository: repository,
-                              ),
-                            ),
-                          );
-                        },
-                        onDiff: hasOlder
-                            ? () {
-                                final older = versions[index + 1];
-                                Navigator.of(context).push(
-                                  MaterialPageRoute(
-                                    builder: (_) => SnapshotDiffScreen(
-                                      repository: repository,
-                                      snapshotOld: older,
-                                      snapshotNew: snapshot,
-                                    ),
-                                  ),
-                                );
-                              }
-                            : null,
-                      );
-                    },
-                  ),
+class _VersionHistorySidebar extends StatelessWidget {
+  const _VersionHistorySidebar({required this.repository});
+
+  final RepositoryConfig repository;
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SidebarActivitySection(repository: repository, limit: 3),
+          const SizedBox(height: 24),
+          ToneSidebarSection(
+            title: 'Backup',
+            child: SidebarBackupContextCard(repository: repository),
           ),
         ],
       ),
@@ -111,82 +194,180 @@ class VersionHistoryScreen extends StatelessWidget {
   }
 }
 
+class _SelectedVersionPane extends StatelessWidget {
+  const _SelectedVersionPane({
+    required this.repository,
+    required this.snapshot,
+    required this.onBrowse,
+  });
+
+  final RepositoryConfig repository;
+  final SnapshotSummary snapshot;
+  final VoidCallback onBrowse;
+
+  @override
+  Widget build(BuildContext context) {
+    final mono = context.mono;
+    final details = <String>[_VersionRow._formatTime(snapshot.time)];
+    if (snapshot.tags.isNotEmpty) {
+      details.add(snapshot.tags.join(' · '));
+    }
+    final paths = snapshot.paths;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const ToneSectionHeader('Selected version'),
+        const SizedBox(height: 8),
+        ToneCard(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: Text(
+                      formatVersionTime(context, snapshot.time),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.toneRowTitle,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    'LATEST',
+                    style: context.toneSectionLabel.copyWith(
+                      fontSize: 9.5,
+                      color: mono.muted,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                details.join(' · '),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: context.toneBody.copyWith(fontSize: 12.5),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                repository.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: context.toneBody.copyWith(fontSize: 13, color: mono.ink),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 24),
+        const ToneSectionHeader('Files'),
+        const SizedBox(height: 8),
+        if (paths.isEmpty)
+          const ToneNote('This version has no listed paths.')
+        else
+          ToneGroupCard(
+            children: [
+              for (final path in paths)
+                ToneListRow(
+                  title: path,
+                  minHeight: 56,
+                  showChevron: true,
+                  onTap: onBrowse,
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+}
+
 class _VersionRow extends StatelessWidget {
   final SnapshotSummary snapshot;
   final bool isLatest;
-  final bool isLast;
   final VoidCallback onBrowse;
   final VoidCallback? onDiff;
 
   const _VersionRow({
     required this.snapshot,
     required this.isLatest,
-    required this.isLast,
     required this.onBrowse,
     this.onDiff,
   });
 
   @override
   Widget build(BuildContext context) {
+    final mono = context.mono;
     final versionLabel = formatVersionTime(context, snapshot.time);
     final details = <String>[_formatTime(snapshot.time)];
     if (snapshot.tags.isNotEmpty) {
       details.add(snapshot.tags.join(' · '));
     }
+    final accent = ToneRole.device.accent(Theme.of(context).brightness);
 
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onBrowse,
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 56),
-          padding: const EdgeInsets.symmetric(vertical: 14),
-          decoration: BoxDecoration(
-            border: Border(
-              top: BorderSide(color: context.quietHair),
-              bottom: isLast
-                  ? BorderSide(color: context.quietHair)
-                  : BorderSide.none,
-            ),
-          ),
+    return InkWell(
+      onTap: onBrowse,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 64),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
           child: Row(
             children: [
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Row(
                       children: [
-                        Text(
-                          versionLabel,
-                          style: context.quietBodySm.copyWith(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
-                            color: context.quietInk,
+                        Flexible(
+                          child: Text(
+                            versionLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontFamily: 'Inter',
+                              fontSize: 13.5,
+                              height: 18 / 13.5,
+                              fontWeight: FontWeight.w600,
+                              color: mono.ink,
+                            ),
                           ),
                         ),
                         if (isLatest) ...[
                           const SizedBox(width: 10),
-                          Text('Latest', style: context.quietHint),
+                          Text(
+                            'LATEST',
+                            style: context.toneSectionLabel.copyWith(
+                              fontSize: 9.5,
+                              color: mono.muted,
+                            ),
+                          ),
                         ],
                       ],
                     ),
-                    const SizedBox(height: 5),
+                    const SizedBox(height: 4),
                     Text(
                       details.join(' · '),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: context.quietBodySm.copyWith(fontSize: 12.5),
+                      style: context.toneBody.copyWith(fontSize: 12.5),
                     ),
                   ],
                 ),
               ),
               if (onDiff != null) ...[
-                const SizedBox(width: 12),
-                QuietLink(label: 'Compare', onTap: onDiff),
+                const SizedBox(width: 8),
+                ToneLink(
+                  label: 'Compare',
+                  onTap: onDiff,
+                  color: accent,
+                  fontSize: 12.5,
+                ),
               ],
-              const SizedBox(width: 8),
-              QuietGlyph('chevron-right', size: 15, color: context.quietFaint),
+              const SizedBox(width: 6),
+              QuietGlyph('chevron-right', size: 16, color: mono.faint),
             ],
           ),
         ),

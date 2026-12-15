@@ -4,7 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/vault/passkey_vault_service.dart';
 import '../../../core/vault/vault_providers.dart';
 import '../../../core/widgets/quiet_ui.dart';
+import '../../../core/widgets/tone/tone_field.dart';
+import '../../../core/widgets/tone/tone_illustration.dart';
+import '../../../core/widgets/tone/tone_link.dart';
 import '../../recovery/presentation/cloud_recovery_flow_screen.dart';
+import 'gate_ui.dart';
 import 'vault_errors.dart';
 import 'vault_keys.dart';
 import 'vault_message.dart';
@@ -105,65 +109,47 @@ class _VaultUnlockScreenState extends ConsumerState<VaultUnlockScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return QuietPage(
-      maxWidth: 400,
-      vertical: 56,
+    return ToneGateScaffold(
+      title: 'Unlock your backups',
+      subtitle: _recoveryMode
+          ? 'Enter the recovery code you saved.'
+          : 'Enter your Syncter password.',
+      wordmark: true,
+      art: ToneIllustrationSubject.locked,
+      headerArt: ToneIllustrationSubject.locked,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const QuietWordmark(),
-          const SizedBox(height: 52),
-          Text('Unlock your backups', style: context.quietDisplay),
-          const SizedBox(height: 10),
-          Text(
-            _recoveryMode
-                ? 'Enter the recovery code you saved.'
-                : 'Enter your Syncter password.',
-            style: context.quietBodySm.copyWith(fontSize: 14),
-          ),
-          const SizedBox(height: 36),
           Form(
             key: _formKey,
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (_recoveryMode)
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const QuietFieldLabel('Recovery code'),
-                      const SizedBox(height: 8),
-                      TextFormField(
-                        key: VaultKeys.unlockRecoveryCode,
-                        controller: _codeController,
-                        enabled: !_busy,
-                        autofocus: true,
-                        autocorrect: false,
-                        enableSuggestions: false,
-                        textCapitalization: TextCapitalization.characters,
-                        style: context.quietBody.copyWith(
-                          fontSize: 14,
-                          fontFamily: 'JetBrains Mono',
-                          letterSpacing: 0.4,
-                          color: context.quietInk,
-                        ),
-                        decoration: const InputDecoration(),
-                        textInputAction: TextInputAction.done,
-                        onFieldSubmitted: (_) => _submit(),
-                        validator: (value) {
-                          if (value == null || value.trim().isEmpty) {
-                            return 'Enter your recovery code.';
-                          }
-                          return null;
-                        },
-                      ),
-                    ],
+                  ToneField(
+                    fieldKey: VaultKeys.unlockRecoveryCode,
+                    controller: _codeController,
+                    label: 'Recovery code',
+                    enabled: !_busy,
+                    autofocus: true,
+                    autocorrect: false,
+                    textCapitalization: TextCapitalization.characters,
+                    textInputAction: TextInputAction.done,
+                    monospace: true,
+                    onFieldSubmitted: (_) => _submit(),
+                    validator: (value) {
+                      if (value == null || value.trim().isEmpty) {
+                        return 'Enter your recovery code.';
+                      }
+                      return null;
+                    },
                   )
                 else
                   VaultPasswordField(
                     fieldKey: VaultKeys.unlockPassword,
                     controller: _passwordController,
                     label: 'Password',
+                    errorText: _recoveryMode ? null : _error,
                     autofocus: true,
                     enabled: !_busy,
                     textInputAction: TextInputAction.done,
@@ -176,8 +162,8 @@ class _VaultUnlockScreenState extends ConsumerState<VaultUnlockScreen> {
                     },
                     onFieldSubmitted: (_) => _submit(),
                   ),
-                if (_error != null) ...[
-                  const SizedBox(height: 16),
+                if (_error != null && _recoveryMode) ...[
+                  const SizedBox(height: 12),
                   VaultMessage(message: _error!, isError: true),
                 ],
                 const SizedBox(height: 24),
@@ -191,19 +177,25 @@ class _VaultUnlockScreenState extends ConsumerState<VaultUnlockScreen> {
                 ),
                 const SizedBox(height: 10),
                 if (ref.watch(vaultServiceProvider).hasPasskey)
-                  QuietLink(
+                  ToneLink(
+                    fontWeight: FontWeight.w500,
                     label: 'Use passkey',
+                    chevron: true,
                     onTap: _busy ? null : _unlockWithPasskey,
                   ),
-                QuietLink(
+                ToneLink(
+                  fontWeight: FontWeight.w500,
                   key: _recoveryMode
                       ? VaultKeys.unlockUsePassword
                       : VaultKeys.unlockUseRecovery,
                   label: _recoveryMode ? 'Use password' : 'Use recovery code',
+                  chevron: true,
                   onTap: _busy ? null : () => _setRecoveryMode(!_recoveryMode),
                 ),
-                QuietLink(
+                ToneLink(
+                  fontWeight: FontWeight.w500,
                   label: 'Use Cloud Recovery',
+                  chevron: true,
                   onTap: _busy
                       ? null
                       : () => Navigator.of(context).push(

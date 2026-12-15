@@ -7,18 +7,18 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../../core/ffi/repository.dart';
+import '../../../core/ffi/selected_repository_session.dart';
 import '../../../core/oauth/oauth_constants.dart';
 import '../../../core/oauth/oauth_loopback_server.dart';
-import '../../../core/ffi/repository.dart';
 import '../../../core/utils/user_facing_errors.dart';
-import '../../../core/ffi/selected_repository_session.dart';
 import '../../auth/data/sync_client_service.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../../settings/data/sync_preferences_service.dart';
 import '../data/cloud_folder_repository.dart';
-import '../data/pending_oauth_session_service.dart';
 import '../data/oauth_service.dart';
+import '../data/pending_oauth_session_service.dart';
 import '../domain/cloud_folder.dart';
 
 part 'oauth_controller.g.dart';

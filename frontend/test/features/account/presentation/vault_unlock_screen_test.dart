@@ -87,7 +87,7 @@ void main() {
         await tapVaultKey(tester, VaultKeys.unlockUseRecovery);
 
         expect(find.byKey(VaultKeys.unlockRecoveryCode), findsOneWidget);
-        expect(find.text('Unlock with recovery code'), findsOneWidget);
+        expect(find.text('UNLOCK WITH RECOVERY CODE'), findsOneWidget);
 
         final broken =
             code!.substring(0, code.length - 1) +

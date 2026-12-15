@@ -5,10 +5,10 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show debugPrint, kDebugMode, kIsWeb;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
-import '../platform/app_runtime.dart';
 import '../../features/auth/data/sync_client_service.dart';
 import '../../features/dashboard/data/repository_config_service.dart';
 import '../../features/setup/data/oauth_service.dart';
+import '../platform/app_runtime.dart';
 import 'bridge_platform.dart';
 import 'connection_lock.dart';
 import 'repository_target.dart';

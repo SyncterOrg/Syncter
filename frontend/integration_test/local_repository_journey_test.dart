@@ -51,7 +51,7 @@ void main() {
       await tester.enterText(fields.first, repoPath);
       await tester.pump();
 
-      await tester.tap(find.text('Create'));
+      await tester.tap(find.text('CREATE'));
       await tester.pump();
 
       // Steps 2 and 3 (what, how often) follow; this journey skips them.
@@ -73,10 +73,10 @@ void main() {
     // Before the first backup, Files points back to the Backup tab.
     await _openTab(tester, 'Files');
     await _waitFor(tester, find.text('No files yet'));
-    expect(find.text('Go to Backup'), findsOneWidget);
+    expect(find.text('GO TO BACKUP'), findsOneWidget);
 
     await _openTab(tester, 'Settings');
-    expect(find.text('Password & recovery').hitTestable(), findsOneWidget);
+    expect(find.text('PASSWORD & RECOVERY').hitTestable(), findsOneWidget);
 
     await _openTab(tester, 'Backup');
     // The status card also names the location; the list row is the last one.

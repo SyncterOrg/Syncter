@@ -6,8 +6,22 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/platform/folder_access.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/user_facing_errors.dart';
+import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/quiet_ui.dart';
+import '../../../core/widgets/tone/tone_banner.dart';
+import '../../../core/widgets/tone/tone_button.dart';
+import '../../../core/widgets/tone/tone_card.dart';
+import '../../../core/widgets/tone/tone_choice_chip.dart';
+import '../../../core/widgets/tone/tone_field.dart';
+import '../../../core/widgets/tone/tone_illustration.dart';
+import '../../../core/widgets/tone/tone_link.dart';
+import '../../../core/widgets/tone/tone_progress.dart';
+import '../../../core/widgets/tone/tone_section_header.dart';
+import '../../../core/widgets/tone/tone_toast.dart';
+import '../../../core/widgets/tone/tone_toggle_row.dart';
+import '../../../core/widgets/tone/tone_tokens.dart';
 import '../../connections/data/connection_service.dart';
 import '../../connections/domain/connection.dart';
 import '../../dashboard/domain/repository_config.dart';
@@ -17,6 +31,10 @@ import '../data/sync_pair_service.dart';
 import '../domain/sync_endpoint.dart';
 import '../domain/sync_enums.dart';
 import '../domain/sync_pair.dart';
+
+/// Key of the Save pair button. Tests find it by key because the tone button
+/// paints its label in uppercase mono.
+const folderSyncSavePairKey = ValueKey<String>('folderSync.savePair');
 
 class FolderSyncPairEditScreen extends ConsumerStatefulWidget {
   const FolderSyncPairEditScreen({
@@ -143,20 +161,20 @@ class _FolderSyncPairEditScreenState
     final isRemoteSource = _sourceKind == 'remote';
 
     if (name.isEmpty || destination.isEmpty) {
-      _show('Add a name and destination path.');
+      _showWarning('Add a name and destination path.');
       return;
     }
     if (isRemoteSource) {
       if (sourceConnection == null || remoteSourcePath.isEmpty) {
-        _show('Choose a source connection and path.');
+        _showWarning('Choose a source connection and path.');
         return;
       }
     } else if (localSource.isEmpty) {
-      _show('Choose a local source folder.');
+      _showWarning('Choose a local source folder.');
       return;
     }
     if (connection == null) {
-      _show('Choose a backend connection for the destination.');
+      _showWarning('Choose a backend connection for the destination.');
       return;
     }
     // A working tree written into the backup storage path can corrupt the
@@ -168,7 +186,7 @@ class _FolderSyncPairEditScreenState
     if (backupPath.isNotEmpty &&
         (destinationPath == backupPath ||
             destinationPath.startsWith('$backupPath/'))) {
-      _show(
+      _showWarning(
         'Choose a destination outside the backup storage path. '
         'Writing a working tree there can corrupt the backup.',
       );
@@ -245,7 +263,7 @@ class _FolderSyncPairEditScreenState
     } on Object catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);
-      _show(
+      _showError(
         uiErrorMessage(
           error,
           fallback: 'The sync pair could not be saved. Try again.',
@@ -254,17 +272,36 @@ class _FolderSyncPairEditScreenState
     }
   }
 
-  void _show(String message) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+  void _showWarning(String message) {
+    if (!mounted) return;
+    showToneToast(context, message: message, type: ToneToastType.warning);
+  }
+
+  void _showError(String message) {
+    if (!mounted) return;
+    showToneToast(context, message: message, type: ToneToastType.error);
+  }
+
+  DropdownMenuItem<T> _menuItem<T>(
+    BuildContext context,
+    T value,
+    String label,
+  ) {
+    return DropdownMenuItem<T>(
+      value: value,
+      child: Text(
+        label,
+        style: context.toneBody.copyWith(fontSize: 15, color: context.mono.ink),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     return QuietPage(
-      maxWidth: 720,
+      maxWidth: 1192,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           QuietHeader(
             title: widget.pair == null ? 'New sync pair' : 'Edit sync pair',
@@ -272,239 +309,320 @@ class _FolderSyncPairEditScreenState
             onBack: () => Navigator.of(context).maybePop(),
           ),
           const SizedBox(height: 24),
-          const QuietSectionLabel('Pair'),
-          _LabeledField(
-            label: 'Name',
-            child: TextField(
-              controller: _name,
-              decoration: const InputDecoration(hintText: 'Documents mirror'),
-            ),
-          ),
-          const SizedBox(height: 16),
-          const QuietSectionLabel('Source'),
-          DropdownButtonFormField<String>(
-            initialValue: _sourceKind,
-            decoration: const InputDecoration(labelText: 'Source type'),
-            items: const [
-              DropdownMenuItem(value: 'local', child: Text('Local folder')),
-              DropdownMenuItem(value: 'remote', child: Text('Backend path')),
-            ],
-            onChanged: (value) {
-              if (value != null) setState(() => _sourceKind = value);
-            },
-          ),
-          const SizedBox(height: 12),
-          if (_sourceKind == 'local')
-            _LabeledField(
-              label: 'Local folder',
-              child: Row(
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final wide = constraints.maxWidth >= 860;
+              final pairFields = _buildPairFields(context, wide: wide);
+              final behaviorFields = _buildBehaviorFields(context, wide: wide);
+              if (!wide) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ...pairFields,
+                    const SizedBox(height: 24),
+                    ...behaviorFields,
+                    const SizedBox(height: 28),
+                    _buildSaveButtons(),
+                    const SizedBox(height: 32),
+                  ],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(
-                    child: Text(
-                      _sourcePath ?? 'No folder selected',
-                      style: context.quietBodySm,
-                      overflow: TextOverflow.ellipsis,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: pairFields,
                     ),
                   ),
-                  QuietLink(label: 'Choose', onTap: _pickSource),
+                  const SizedBox(width: 32),
+                  SizedBox(
+                    width: 400,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        ...behaviorFields,
+                        const SizedBox(height: 28),
+                        _buildSaveButtons(),
+                      ],
+                    ),
+                  ),
                 ],
-              ),
-            )
-          else ...[
-            DropdownButtonFormField<String>(
-              initialValue: _sourceConnectionId,
-              decoration: const InputDecoration(labelText: 'Source connection'),
-              items: [
-                for (final connection in _connections)
-                  DropdownMenuItem(
-                    value: connection.id,
-                    child: Text(connection.displayName),
-                  ),
-              ],
-              onChanged: (value) => setState(() => _sourceConnectionId = value),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _sourceRemotePath,
-              decoration: const InputDecoration(
-                labelText: 'Source path',
-                hintText: 'path/on/backend',
-              ),
-            ),
-          ],
-          const SizedBox(height: 20),
-          const QuietSectionLabel('Destination'),
-          if (_loading)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 12),
-              child: LinearProgressIndicator(),
-            )
-          else if (_connections.isEmpty)
-            const QuietEmptyState(
-              title: 'No backend connection',
-              body:
-                  'Add a cloud or remote backend in Connections first. '
-                  'The sync data path never uses Syncter cloud.',
-            )
-          else ...[
-            DropdownButtonFormField<String>(
-              initialValue: _connectionId,
-              decoration: const InputDecoration(labelText: 'Connection'),
-              items: [
-                for (final connection in _connections)
-                  DropdownMenuItem(
-                    value: connection.id,
-                    child: Text(connection.displayName),
-                  ),
-              ],
-              onChanged: (value) => setState(() => _connectionId = value),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _destinationPath,
-              decoration: const InputDecoration(
-                labelText: 'Destination path',
-                hintText: 'mirrors/documents',
-                helperText: 'A prefix in backup storage. Never the backup storage path.',
-              ),
-            ),
-          ],
-          const SizedBox(height: 20),
-          const QuietSectionLabel('Schedule'),
-          DropdownButtonFormField<String>(
-            initialValue: _scheduleType,
-            decoration: const InputDecoration(labelText: 'Run when'),
-            items: const [
-              DropdownMenuItem(
-                value: 'onChange',
-                child: Text('On change + 15-minute check'),
-              ),
-              DropdownMenuItem(
-                value: 'interval',
-                child: Text('Every N minutes'),
-              ),
-              DropdownMenuItem(value: 'manual', child: Text('Manual only')),
-            ],
-            onChanged: (value) {
-              if (value != null) setState(() => _scheduleType = value);
+              );
             },
-          ),
-          if (_scheduleType == 'interval') ...[
-            const SizedBox(height: 12),
-            _LabeledField(
-              label: 'Interval (minutes)',
-              child: TextField(
-                controller: _interval,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  helperText:
-                      'Minimum 1 minute; background execution may be '
-                      'deferred by the operating system.',
-                ),
-              ),
-            ),
-          ],
-          const SizedBox(height: 20),
-          const QuietSectionLabel('Behavior'),
-          DropdownButtonFormField<SyncMode>(
-            initialValue: _mode,
-            decoration: const InputDecoration(labelText: 'Mode'),
-            items: const [
-              DropdownMenuItem(value: SyncMode.copy, child: Text('Copy')),
-              DropdownMenuItem(value: SyncMode.mirror, child: Text('Mirror')),
-              DropdownMenuItem(value: SyncMode.move, child: Text('Move')),
-              DropdownMenuItem(value: SyncMode.twoWay, child: Text('Two-way')),
-            ],
-            onChanged: (value) {
-              if (value != null) setState(() => _mode = value);
-            },
-          ),
-          const SizedBox(height: 6),
-          Text(
-            _mode == SyncMode.copy
-                ? 'Copy is additive and never overwrites existing files.'
-                : 'Mirror deletes destination extras. Trash is applied through a sibling '
-                      'backup directory; keep it enabled for safe runs.',
-            style: context.quietHint,
-          ),
-          SwitchListTile.adaptive(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Include source folder name'),
-            subtitle: const Text(
-              'Prevents flattening the folder into the destination root.',
-            ),
-            value: _includeSourceFolder,
-            onChanged: (value) => setState(() => _includeSourceFolder = value),
-          ),
-          SwitchListTile.adaptive(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Keep a trash copy'),
-            value: _trashEnabled,
-            onChanged: (value) => setState(() => _trashEnabled = value),
-          ),
-          _LabeledField(
-            label: 'Max deletes',
-            child: TextField(
-              controller: _maxDelete,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                helperText: 'Mirror safety guard. 0 means unlimited.',
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          _LabeledField(
-            label: 'Filters (one rclone rule per line)',
-            child: TextField(
-              controller: _filters,
-              minLines: 3,
-              maxLines: 6,
-              decoration: const InputDecoration(
-                hintText: '- .git/**\n- node_modules/**',
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            'Files and their names are encrypted before they leave this '
-            'device. The key is kept safe with your Syncter password.',
-            style: context.quietHint,
-          ),
-          const SizedBox(height: 28),
-          Row(
-            children: [
-              FilledButton(
-                onPressed: _saving ? null : _save,
-                child: Text(_saving ? 'Saving…' : 'Save pair'),
-              ),
-              const SizedBox(width: 12),
-              QuietLink(
-                label: 'Cancel',
-                onTap: () => Navigator.of(context).maybePop(),
-              ),
-            ],
           ),
           const SizedBox(height: 32),
         ],
       ),
     );
   }
-}
 
-class _LabeledField extends StatelessWidget {
-  const _LabeledField({required this.label, required this.child});
-
-  final String label;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [QuietFieldLabel(label), const SizedBox(height: 6), child],
+  List<Widget> _buildPairFields(BuildContext context, {required bool wide}) {
+    final mono = context.mono;
+    return [
+      const ToneSectionLabel('Pair'),
+      ToneField(label: 'Name', controller: _name, hint: 'Documents mirror'),
+      const SizedBox(height: 20),
+      const ToneSectionLabel('Source'),
+      Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: ToneFieldLabel('Source type'),
       ),
+      DropdownButtonFormField<String>(
+        initialValue: _sourceKind,
+        isExpanded: true,
+        decoration: toneInputDecoration(context),
+        icon: QuietGlyph('chevron-down', size: 18, color: mono.muted),
+        style: context.toneBody.copyWith(fontSize: 15, color: mono.ink),
+        items: [
+          _menuItem(context, 'local', 'Local folder'),
+          _menuItem(context, 'remote', 'Backend path'),
+        ],
+        onChanged: (value) {
+          if (value != null) setState(() => _sourceKind = value);
+        },
+      ),
+      const SizedBox(height: 16),
+      if (_sourceKind == 'local') ...[
+        const ToneSectionLabel('Local folder'),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                _sourcePath ?? 'No folder selected',
+                style: context.toneBody.copyWith(
+                  fontSize: 13.5,
+                  color: _sourcePath == null ? mono.faint : mono.ink,
+                ),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            ToneLink(
+              color: context.mono.ink,
+              label: 'Choose',
+              onTap: _pickSource,
+            ),
+          ],
+        ),
+      ] else ...[
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: ToneFieldLabel('Source connection'),
+        ),
+        DropdownButtonFormField<String>(
+          initialValue: _sourceConnectionId,
+          isExpanded: true,
+          decoration: toneInputDecoration(context),
+          icon: QuietGlyph('chevron-down', size: 18, color: mono.muted),
+          style: context.toneBody.copyWith(fontSize: 15, color: mono.ink),
+          items: [
+            for (final connection in _connections)
+              _menuItem(context, connection.id, connection.displayName),
+          ],
+          onChanged: (value) => setState(() => _sourceConnectionId = value),
+        ),
+        const SizedBox(height: 12),
+        ToneField(
+          label: 'Source path',
+          controller: _sourceRemotePath,
+          hint: 'path/on/backend',
+        ),
+      ],
+      const SizedBox(height: 20),
+      const ToneSectionLabel('Destination'),
+      if (_loading)
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 12),
+          child: ToneProgressBar(indeterminate: true, role: ToneRole.device),
+        )
+      else if (_connections.isEmpty)
+        const ToneEmptyState(
+          subject: ToneIllustrationSubject.connect,
+          title: 'No backend connection',
+          body:
+              'Add a cloud or remote backend in Connections first. '
+              'The sync data path never uses Syncter cloud.',
+        )
+      else ...[
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: ToneFieldLabel('Connection'),
+        ),
+        DropdownButtonFormField<String>(
+          initialValue: _connectionId,
+          isExpanded: true,
+          decoration: toneInputDecoration(context),
+          icon: QuietGlyph('chevron-down', size: 18, color: mono.muted),
+          style: context.toneBody.copyWith(fontSize: 15, color: mono.ink),
+          items: [
+            for (final connection in _connections)
+              _menuItem(context, connection.id, connection.displayName),
+          ],
+          onChanged: (value) => setState(() => _connectionId = value),
+        ),
+        const SizedBox(height: 12),
+        ToneField(
+          label: 'Destination path',
+          controller: _destinationPath,
+          hint: 'mirrors/documents',
+          note: 'A prefix in backup storage. Never the backup storage path.',
+        ),
+      ],
+      if (wide) ...[
+        const SizedBox(height: 24),
+        ..._buildAdvancedFields(context),
+      ],
+    ];
+  }
+
+  List<Widget> _buildBehaviorFields(
+    BuildContext context, {
+    required bool wide,
+  }) {
+    final mono = context.mono;
+    return [
+      const ToneSectionLabel('Schedule'),
+      Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: ToneFieldLabel('Run when'),
+      ),
+      DropdownButtonFormField<String>(
+        initialValue: _scheduleType,
+        isExpanded: true,
+        decoration: toneInputDecoration(context),
+        icon: QuietGlyph('chevron-down', size: 18, color: mono.muted),
+        style: context.toneBody.copyWith(fontSize: 15, color: mono.ink),
+        items: [
+          _menuItem(context, 'onChange', 'On change + 15-minute check'),
+          _menuItem(context, 'interval', 'Every N minutes'),
+          _menuItem(context, 'manual', 'Manual only'),
+        ],
+        onChanged: (value) {
+          if (value != null) setState(() => _scheduleType = value);
+        },
+      ),
+      if (_scheduleType == 'interval') ...[
+        const SizedBox(height: 12),
+        ToneField(
+          label: 'Interval (minutes)',
+          controller: _interval,
+          keyboardType: TextInputType.number,
+          note:
+              'Minimum 1 minute; background execution may be '
+              'deferred by the operating system.',
+        ),
+      ],
+      const SizedBox(height: 20),
+      const ToneSectionLabel('Behavior'),
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final mode in SyncMode.values)
+            ToneChoiceChip(
+              label: _modeChipLabel(mode),
+              selected: _mode == mode,
+              onTap: () => setState(() => _mode = mode),
+            ),
+        ],
+      ),
+      const SizedBox(height: 10),
+      Text(
+        _mode == SyncMode.copy
+            ? 'Copy is additive and never overwrites existing files.'
+            : 'Mirror deletes destination extras. Trash is applied through a sibling '
+                  'backup directory; keep it enabled for safe runs.',
+        style: context.toneBody.copyWith(fontSize: 12, height: 17 / 12),
+      ),
+      const SizedBox(height: 16),
+      ToneGroupCard(
+        children: [
+          ToneToggleRow(
+            title: 'Include source folder name',
+            subtitle:
+                'Prevents flattening the folder into the destination root.',
+            value: _includeSourceFolder,
+            onChanged: (value) => setState(() => _includeSourceFolder = value),
+          ),
+          ToneToggleRow(
+            title: 'Keep a trash copy',
+            value: _trashEnabled,
+            onChanged: (value) => setState(() => _trashEnabled = value),
+          ),
+        ],
+      ),
+      const SizedBox(height: 16),
+      ToneField(
+        label: 'Max deletes',
+        controller: _maxDelete,
+        keyboardType: TextInputType.number,
+        note: 'Mirror safety guard. 0 means unlimited.',
+      ),
+      if (!wide) ...[
+        const SizedBox(height: 24),
+        ..._buildAdvancedFields(context),
+      ],
+    ];
+  }
+
+  List<Widget> _buildAdvancedFields(BuildContext context) {
+    return [
+      ToneField(
+        label: 'Filters (one rclone rule per line)',
+        controller: _filters,
+        minLines: 3,
+        maxLines: 6,
+        hint: '- .git/**\n- node_modules/**',
+      ),
+      const SizedBox(height: 16),
+      Text(
+        'Files and their names are encrypted before they leave this '
+        'device. The key is kept safe with your Syncter password.',
+        style: context.toneBody.copyWith(fontSize: 12, height: 17 / 12),
+      ),
+    ];
+  }
+
+  Widget _buildSaveButtons() {
+    final save = ToneButton(
+      key: folderSyncSavePairKey,
+      label: _saving ? 'Saving…' : 'Save pair',
+      loading: _saving,
+      expand: true,
+      onPressed: _saving ? null : _save,
+    );
+    final cancel = ToneButton(
+      label: 'Cancel',
+      kind: ToneButtonKind.secondary,
+      expand: true,
+      onPressed: () => Navigator.of(context).maybePop(),
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // At 320 px with 1.3x text the pair of 50 px uppercase buttons no
+        // longer fits on one line, so stack them.
+        if (constraints.maxWidth < 340) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [save, const SizedBox(height: 8), cancel],
+          );
+        }
+        return Row(
+          children: [
+            Expanded(child: save),
+            const SizedBox(width: 12),
+            Expanded(child: cancel),
+          ],
+        );
+      },
     );
   }
 }
+
+String _modeChipLabel(SyncMode mode) => switch (mode) {
+  SyncMode.copy => 'Copy',
+  SyncMode.mirror => 'Mirror',
+  SyncMode.move => 'Move',
+  SyncMode.twoWay => 'Two-way',
+};

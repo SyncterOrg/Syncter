@@ -39,8 +39,9 @@ void main() {
     await pumpSheet(tester, delete: true);
 
     expect(find.textContaining('will be permanently deleted'), findsOneWidget);
-    expect(find.text('Recover and delete'), findsOneWidget);
-    expect(find.text('Recover anyway'), findsNothing);
+    expect(find.text('RECOVER AND DELETE'), findsOneWidget);
+    expect(find.text('RECOVER ANYWAY'), findsNothing);
+    expect(find.text('NOT NOW'), findsOneWidget);
   });
 
   testWidgets('confirmation omits the delete warning when the option is off', (
@@ -50,10 +51,33 @@ void main() {
 
     expect(find.textContaining('will be permanently deleted'), findsNothing);
     // A new subfolder is the default and overwrites nothing.
-    expect(find.text('Recover'), findsOneWidget);
+    expect(find.text('RECOVER'), findsOneWidget);
 
     await tester.tap(find.text('Recover into a new subfolder'));
     await tester.pumpAndSettle();
-    expect(find.text('Recover anyway'), findsOneWidget);
+    expect(find.text('RECOVER ANYWAY'), findsOneWidget);
   });
+
+  testWidgets(
+    'D-38 export review shows version, file, destination and danger',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ExportConfirmationReview(
+              snapshot: snapshot,
+              outputPath: '/Users/maa/Restore/Photos 2026-11-21 2114.zip',
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('Version'), findsOneWidget);
+      expect(find.text('File'), findsOneWidget);
+      expect(find.text('To'), findsOneWidget);
+      expect(find.text('Photos 2026-11-21 2114.zip'), findsOneWidget);
+      expect(find.text('EXPORT ANYWAY'), findsOneWidget);
+      expect(find.text('NOT NOW'), findsOneWidget);
+    },
+  );
 }

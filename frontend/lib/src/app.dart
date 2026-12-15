@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'core/database/external_change_monitor.dart';
@@ -13,40 +13,45 @@ import 'core/platform/folder_access.dart';
 import 'core/platform_detection.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/appearance_settings.dart';
+import 'core/utils/user_facing_errors.dart';
 import 'core/vault/vault_providers.dart';
-import 'features/recovery/data/recovery_providers.dart';
 import 'core/widgets/app_destination.dart';
-import 'core/widgets/app_icons.dart';
-import 'core/widgets/three_tab_shell.dart';
 import 'core/widgets/command_palette.dart';
 import 'core/widgets/desktop_title_bar.dart';
-import 'core/widgets/error_view.dart';
+import 'core/widgets/three_tab_shell.dart';
+import 'core/widgets/tone/tone_button.dart';
+import 'core/widgets/tone/tone_illustration.dart';
+import 'core/widgets/tone/tone_progress.dart';
+import 'core/widgets/tone/tone_toast.dart';
+import 'core/widgets/tone/tone_tokens.dart';
 import 'features/account/presentation/vault_gate.dart';
 import 'features/auth/application/auth_controller.dart';
 import 'features/auth/domain/user.dart';
 import 'features/backup/application/backup_queue_controller.dart';
+import 'features/backup/presentation/backup_plan_screen.dart';
 import 'features/backup/presentation/backup_screen.dart';
-import 'features/dashboard/presentation/activity_screen.dart';
-import 'features/restore/presentation/restore_screen.dart';
-import 'features/folder_sync/application/folder_sync_scheduler.dart';
-import 'features/sync/application/sync_job_queue.dart';
-import 'features/folder_sync/data/folder_sync_metadata_sync_service.dart';
-import 'features/sharing/data/sharing_service.dart';
 import 'features/connections/application/connect_controller.dart';
 import 'features/connections/presentation/connect_screen.dart';
-import 'features/backup/presentation/backup_plan_screen.dart';
 import 'features/dashboard/application/repository_browser_controller.dart';
-import 'features/dashboard/data/repository_metadata_cache_service.dart';
 import 'features/dashboard/data/repository_config_service.dart';
+import 'features/dashboard/data/repository_metadata_cache_service.dart';
 import 'features/dashboard/domain/repository_config.dart';
+import 'features/dashboard/presentation/activity_screen.dart';
+import 'features/folder_sync/application/folder_sync_scheduler.dart';
+import 'features/folder_sync/data/folder_sync_metadata_sync_service.dart';
+import 'features/recovery/data/recovery_providers.dart';
+import 'features/restore/presentation/restore_screen.dart';
+import 'features/settings/application/pending_sign_out_provider.dart';
 import 'features/settings/data/backup_defaults_service.dart';
-import 'features/settings/presentation/repository_settings_screen.dart';
 import 'features/settings/data/sync_preferences_service.dart';
+import 'features/settings/presentation/repository_settings_screen.dart';
 import 'features/setup/data/pending_oauth_session_service.dart';
-import 'features/welcome/presentation/welcome_screen.dart';
+import 'features/sharing/data/sharing_service.dart';
+import 'features/sync/application/sync_job_queue.dart';
 import 'features/sync/data/mirrored_repository_sync_service.dart';
 import 'features/sync/data/synced_settings_sync_service.dart';
 import 'features/sync/presentation/sync_conflicts_screen.dart';
+import 'features/welcome/presentation/welcome_screen.dart';
 
 // ---------------------------------------------------------------------------
 
@@ -264,6 +269,41 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
         onInvoke: _refreshRepositories,
       ),
       PaletteCommand(
+        id: 'restore',
+        label: 'Recover files',
+        category: 'Backups',
+        glyph: 'rotate-ccw',
+        keywords: ['restore', 'recover', 'extract'],
+        onInvoke: () => _afterPaletteDismiss(
+          () => _openDestination(AppDestination.restore),
+        ),
+      ),
+      PaletteCommand(
+        id: 'browse-snapshots',
+        label: 'Browse files',
+        category: 'Backups',
+        glyph: 'folder-open',
+        keywords: ['browse', 'version', 'files', 'explore'],
+        onInvoke: () =>
+            _afterPaletteDismiss(() => _openDestination(AppDestination.browse)),
+      ),
+      PaletteCommand(
+        id: 'queue-panel',
+        label: 'View backup activity',
+        category: 'Backups',
+        glyph: 'list-ordered',
+        keywords: ['queue', 'jobs', 'running', 'pending'],
+        onInvoke: () => _afterPaletteDismiss(_openActivity),
+      ),
+      PaletteCommand(
+        id: 'prune',
+        label: 'Clean up old versions',
+        category: 'Backups',
+        glyph: 'brush-cleaning',
+        keywords: ['cleanup', 'clean', 'old versions', 'remove'],
+        onInvoke: () => _afterPaletteDismiss(_openRepositorySettings),
+      ),
+      PaletteCommand(
         id: 'open-settings',
         label: 'Open settings',
         category: 'Navigate',
@@ -292,6 +332,16 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
         keywords: ['sync', 'push', 'pull', 'mirror'],
         onInvoke: () => unawaited(_syncNow()),
       ),
+      PaletteCommand(
+        id: 'conflicts',
+        label: 'Review sync conflicts',
+        category: 'Sync',
+        glyph: 'folder-cog',
+        keywords: ['conflict', 'merge', 'review', 'sync'],
+        onInvoke: () => _afterPaletteDismiss(
+          () => _pushInBackup(const SyncConflictsScreen()),
+        ),
+      ),
       if (signedIn)
         PaletteCommand(
           id: 'logout',
@@ -299,7 +349,7 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
           category: 'Account',
           glyph: 'log-out',
           keywords: ['logout', 'sign out', 'disconnect'],
-          onInvoke: () => unawaited(_logOut()),
+          onInvoke: _logOut,
         ),
       PaletteCommand(
         id: 'dark-mode',
@@ -316,51 +366,6 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
         glyph: 'sun',
         keywords: ['light', 'theme', 'mode', 'appearance'],
         onInvoke: () => unawaited(_setThemeMode(ThemeMode.light)),
-      ),
-      PaletteCommand(
-        id: 'restore',
-        label: 'Recover files',
-        category: 'Backups',
-        glyph: 'rotate-ccw',
-        keywords: ['restore', 'recover', 'extract'],
-        onInvoke: () => _afterPaletteDismiss(
-          () => _openDestination(AppDestination.restore),
-        ),
-      ),
-      PaletteCommand(
-        id: 'browse-snapshots',
-        label: 'Browse files',
-        category: 'Backups',
-        glyph: 'folder-open',
-        keywords: ['browse', 'version', 'files', 'explore'],
-        onInvoke: () =>
-            _afterPaletteDismiss(() => _openDestination(AppDestination.browse)),
-      ),
-      PaletteCommand(
-        id: 'queue-panel',
-        label: 'View backup activity',
-        category: 'Backups',
-        glyph: 'list-ordered',
-        keywords: ['queue', 'jobs', 'running', 'pending'],
-        onInvoke: () => _afterPaletteDismiss(_openActivity),
-      ),
-      PaletteCommand(
-        id: 'conflicts',
-        label: 'Review sync conflicts',
-        category: 'Sync',
-        glyph: 'folder-cog',
-        keywords: ['conflict', 'merge', 'review', 'sync'],
-        onInvoke: () => _afterPaletteDismiss(
-          () => _pushInBackup(const SyncConflictsScreen()),
-        ),
-      ),
-      PaletteCommand(
-        id: 'prune',
-        label: 'Clean up old versions',
-        category: 'Backups',
-        glyph: 'brush-cleaning',
-        keywords: ['cleanup', 'clean', 'old versions', 'remove'],
-        onInvoke: () => _afterPaletteDismiss(_openRepositorySettings),
       ),
     ];
   }
@@ -443,9 +448,7 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
     if (context == null) return;
     final repository = ref.read(selectedRepositoryProvider).value;
     if (repository == null) {
-      ScaffoldMessenger.maybeOf(
-        context,
-      )?.showSnackBar(const SnackBar(content: Text('Create a backup first.')));
+      _showMessage('Create a backup first.', type: ToneToastType.warning);
       return;
     }
     ref.read(threeTabIndexProvider).value = 1;
@@ -495,27 +498,32 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
       ref.invalidate(repositoriesProvider);
 
       if (settingsResult.skipped && repositoriesResult.skipped) {
-        _showMessage('Log in to the sync backend before syncing.');
+        _showMessage(
+          'Log in to the sync backend before syncing.',
+          type: ToneToastType.warning,
+        );
         return;
       }
 
       final conflictCount =
           settingsResult.conflictCount + repositoriesResult.conflictCount;
-      _showMessage(
-        conflictCount == 0
-            ? 'Sync complete.'
-            : 'Sync complete: $conflictCount conflict'
-                  '${conflictCount == 1 ? '' : 's'} ready for review.',
-      );
+      if (conflictCount == 0) {
+        _showMessage('Sync complete.', type: ToneToastType.success);
+      } else {
+        // HO-4: the conflicts variant of "Sync complete" is info.
+        _showMessage(
+          'Sync complete: $conflictCount conflict'
+          '${conflictCount == 1 ? '' : 's'} ready for review.',
+          type: ToneToastType.info,
+        );
+      }
     } catch (error) {
       debugPrint('[CommandPalette] sync failed: $error');
-      _showMessage(
-        'Sync failed. Check your connection and try again.',
-        action: SnackBarAction(
-          label: 'Retry',
-          onPressed: () => unawaited(_syncNow()),
-        ),
-      );
+      if (!mounted) return;
+      final context = _navigatorContext;
+      if (context != null && context.mounted) {
+        showSyncFailedToast(context, onRetry: () => unawaited(_syncNow()));
+      }
     } finally {
       _syncInFlight = false;
     }
@@ -528,28 +536,39 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
           .updateThemeMode(mode);
     } catch (error) {
       debugPrint('[CommandPalette] theme update failed: $error');
-      _showMessage('Could not change the appearance. Try again.');
+      _showMessage(
+        'Could not change the appearance. Try again.',
+        type: ToneToastType.error,
+      );
     }
   }
 
-  Future<void> _logOut() async {
-    try {
-      await ref.read(authControllerProvider.notifier).logout();
-      _showMessage('Signed out.');
-    } catch (error) {
-      debugPrint('[CommandPalette] logout failed: $error');
-      _showMessage('Could not sign out. Try again.');
-    }
-  }
-
-  void _showMessage(String message, {SnackBarAction? action}) {
+  /// D-02 / HO-4 #9: sign out is an A3 undo action. The session stays signed
+  /// in until the undo toast expires; Undo keeps it.
+  void _logOut() {
     final context = _navigatorContext;
     if (context == null) return;
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    if (messenger == null) return;
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message), action: action));
+    startPendingSignOut(
+      context,
+      logPrefix: 'CommandPalette',
+      onError: (_) {
+        _showMessage(
+          'Could not sign out. Try again.',
+          type: ToneToastType.error,
+        );
+      },
+    );
+  }
+
+  void _showMessage(
+    String message, {
+    ToneToastType type = ToneToastType.info,
+    String? sub,
+  }) {
+    if (!mounted) return;
+    final context = _navigatorContext;
+    if (context == null) return;
+    showToneToast(context, message: message, sub: sub, type: type);
   }
 
   /// Shortcuts stay dormant while the palette owns the keyboard.
@@ -1021,25 +1040,7 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
 
   Widget _buildAppContent() {
     if (_startupError != null) {
-      return Scaffold(
-        body: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 460),
-              child: ErrorView(
-                title: "Syncter couldn't open",
-                message:
-                    'Something went wrong while loading your backups. '
-                    'Your data has not been changed.',
-                error: _startupError,
-                onRetry: _retryStartup,
-                retryLabel: 'Try again',
-              ),
-            ),
-          ),
-        ),
-      );
+      return _StartupErrorView(error: _startupError!, onRetry: _retryStartup);
     }
 
     if (_starting || _hasRepos == null) {
@@ -1086,68 +1087,268 @@ class _FirstBackupPlan extends ConsumerWidget {
   }
 }
 
-/// Full-screen startup state: labelled so a slow first launch never looks
-/// like a frozen blank spinner.
+/// HO-4 #7: the sync failure toast carries its Retry action.
+@visibleForTesting
+void showSyncFailedToast(
+  BuildContext context, {
+  required VoidCallback onRetry,
+}) {
+  showToneToast(
+    context,
+    message: 'Sync failed. Check your connection and try again.',
+    type: ToneToastType.error,
+    actionLabel: 'Retry',
+    onAction: onRetry,
+  );
+}
+
+/// Pre-shell gate layout shared by S-07 and S-08: H3 art on the left half and
+/// the message in the right column on desktop; centred art above the message
+/// on phones.
+class _StartupGate extends StatelessWidget {
+  const _StartupGate({
+    required this.subject,
+    required this.title,
+    required this.body,
+    required this.content,
+    this.artSize = 176,
+    this.contentGap = 34,
+  });
+
+  final ToneIllustrationSubject subject;
+  final String title;
+  final String body;
+  final Widget Function(bool wide) content;
+  final double artSize;
+  final double contentGap;
+
+  @override
+  Widget build(BuildContext context) {
+    final mono = context.mono;
+    final wide = MediaQuery.sizeOf(context).width >= 760;
+
+    if (!wide) {
+      return Scaffold(
+        backgroundColor: mono.canvas,
+        body: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: Semantics(
+                liveRegion: true,
+                container: true,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 342),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ToneIllustration(subject, size: artSize),
+                      const SizedBox(height: 26),
+                      Text(
+                        title,
+                        textAlign: TextAlign.center,
+                        style: context.toneSheetTitle.copyWith(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: -0.4,
+                          color: mono.ink,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        body,
+                        textAlign: TextAlign.center,
+                        style: context.toneBody.copyWith(fontSize: 13.5),
+                      ),
+                      SizedBox(height: contentGap),
+                      content(false),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Scaffold(
+      backgroundColor: mono.canvas,
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final leftWidth = constraints.maxWidth / 2;
+            final artWidth = (leftWidth - 80).clamp(160.0, 520.0);
+            return Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 60, vertical: 32),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Center(
+                      child: ToneIllustration(subject, size: artWidth),
+                    ),
+                  ),
+                  Expanded(
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 560),
+                        child: Semantics(
+                          liveRegion: true,
+                          container: true,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                title,
+                                style: TextStyle(
+                                  fontFamily: 'Inter',
+                                  fontSize: 30,
+                                  height: 35 / 30,
+                                  fontWeight: FontWeight.w600,
+                                  letterSpacing: -1.2,
+                                  color: mono.ink,
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                body,
+                                style: context.toneBody.copyWith(fontSize: 14),
+                              ),
+                              const SizedBox(height: 30),
+                              content(true),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// S-07: full-screen startup loading, labelled so a slow first launch never
+/// looks like a frozen blank spinner.
 class _StartupLoadingView extends StatelessWidget {
   const _StartupLoadingView();
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
-    return Scaffold(
-      body: Center(
-        child: Semantics(
-          liveRegion: true,
-          container: true,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 320),
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 56,
-                    height: 56,
-                    decoration: BoxDecoration(
-                      color: colorScheme.primary.withValues(alpha: 0.10),
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: QuietIcon(
-                      'refresh-ccw',
-                      color: colorScheme.primary,
-                      size: 28,
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  Text(
-                    'Opening Syncter…',
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Checking your backups and settings.',
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurface.withValues(alpha: 0.70),
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(3),
-                    child: const LinearProgressIndicator(minHeight: 4),
-                  ),
-                ],
+    return _StartupGate(
+      subject: ToneIllustrationSubject.protected,
+      title: 'Opening Syncter…',
+      body: 'Checking your backups and settings.',
+      content: (wide) => wide
+          ? const ToneProgressBar(value: 0.45, height: 4)
+          : const Center(
+              child: SizedBox(
+                width: 200,
+                child: ToneProgressBar(value: 0.45, height: 4),
               ),
             ),
-          ),
-        ),
-      ),
+    );
+  }
+}
+
+/// S-08: startup failure or the 20-second timeout, with Try again and the
+/// Details disclosure.
+class _StartupErrorView extends StatefulWidget {
+  const _StartupErrorView({required this.error, required this.onRetry});
+
+  final Object error;
+  final VoidCallback onRetry;
+
+  @override
+  State<_StartupErrorView> createState() => _StartupErrorViewState();
+}
+
+class _StartupErrorViewState extends State<_StartupErrorView> {
+  bool _showDetails = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final details = uiErrorDetails(widget.error).trim();
+    return _StartupGate(
+      subject: ToneIllustrationSubject.error,
+      artSize: 220,
+      contentGap: 20,
+      title: "Syncter couldn't open",
+      body:
+          'Something went wrong while loading your backups. '
+          'Your data has not been changed.',
+      content: (wide) {
+        final column = Column(
+          crossAxisAlignment: wide
+              ? CrossAxisAlignment.start
+              : CrossAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 220,
+              child: ToneButton(
+                label: 'Try again',
+                icon: 'refresh-cw',
+                expand: true,
+                onPressed: widget.onRetry,
+              ),
+            ),
+            const SizedBox(height: 16),
+            TextButton(
+              onPressed: () => setState(() => _showDetails = !_showDetails),
+              style: TextButton.styleFrom(
+                foregroundColor: context.mono.muted,
+                textStyle: TextStyle(
+                  fontFamily: 'Inter',
+                  fontSize: 13.5,
+                  height: 20 / 13.5,
+                  fontWeight: FontWeight.w600,
+                ),
+                minimumSize: const Size(48, 44),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              child: Text(_showDetails ? 'Hide details' : 'Details'),
+            ),
+            if (_showDetails && details.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: context.mono.canvas,
+                  border: Border.all(color: context.mono.line),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 160),
+                  child: SingleChildScrollView(
+                    child: SelectableText(
+                      details,
+                      style: TextStyle(
+                        fontFamily: 'JetBrains Mono',
+                        fontSize: 11,
+                        height: 16 / 11,
+                        color: context.mono.muted,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        );
+        return wide
+            ? Align(alignment: Alignment.centerLeft, child: column)
+            : column;
+      },
     );
   }
 }

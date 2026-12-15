@@ -7,11 +7,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/oauth/oauth_constants.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/user_facing_errors.dart';
-import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/app_test_keys.dart';
 import '../../../core/widgets/quiet_ui.dart';
 import '../../../core/widgets/three_tab_shell.dart';
+import '../../../core/widgets/tone/tone_button.dart';
+import '../../../core/widgets/tone/tone_field.dart';
+import '../../../core/widgets/tone/tone_illustration.dart';
+import '../../../core/widgets/tone/tone_link.dart';
+import '../../../core/widgets/tone/tone_text.dart';
+import '../../account/presentation/gate_ui.dart';
 import '../application/auth_controller.dart';
 import '../data/auth_repository.dart';
 import '../data/sync_client_service.dart';
@@ -330,6 +336,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final authState = ref.watch(authControllerProvider);
+    final mono = context.mono;
 
     // Navigate on a restored or completed session. MFA completion is handled by
     // the pushed screen so the wrong route is never replaced.
@@ -353,44 +360,27 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final socialBusy =
         _socialStarting || authState.isLoading || _socialProvider != null;
 
-    return QuietPage(
-      maxWidth: 400,
+    return ToneGateScaffold(
+      title: _isSignUp ? 'Create account' : 'Sign in',
+      subtitle: 'Sync your settings and backup locations across devices.',
+      onBack: canPop ? () => Navigator.of(context).maybePop() : null,
+      wordmark: true,
+      art: ToneIllustrationSubject.signin,
+      headerArt: ToneIllustrationSubject.signin,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (canPop) ...[
-            QuietBackRow(onBack: () => Navigator.of(context).maybePop()),
-            const SizedBox(height: 36),
-          ],
-          const QuietWordmark(),
-          const SizedBox(height: 44),
-          Text(
-            _isSignUp ? 'Create account' : 'Sign in',
-            style: context.quietDisplay,
-          ),
-          const SizedBox(height: 10),
-          Text(
-            'Sync your settings and backup locations across devices.',
-            style: context.quietBodySm.copyWith(fontSize: 14),
-          ),
-          const SizedBox(height: 40),
           Form(
             key: _formKey,
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (_isSignUp) ...[
-                  const QuietFieldLabel('Name'),
-                  const SizedBox(height: 8),
-                  TextFormField(
-                    key: AppTestKeys.loginName,
+                  ToneField(
+                    fieldKey: AppTestKeys.loginName,
                     controller: _nameController,
-                    style: context.quietBody.copyWith(
-                      fontSize: 14,
-                      color: context.quietInk,
-                    ),
-                    decoration: const InputDecoration(),
-                    textInputAction: TextInputAction.next,
+                    label: 'Name',
+                    height: 48,
                     validator: (value) {
                       if (value == null || value.trim().isEmpty) {
                         return 'Please enter your name';
@@ -398,20 +388,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       return null;
                     },
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 8),
                 ],
-                const QuietFieldLabel('Email'),
-                const SizedBox(height: 8),
-                TextFormField(
-                  key: AppTestKeys.loginEmail,
+                ToneField(
+                  fieldKey: AppTestKeys.loginEmail,
                   controller: _emailController,
-                  style: context.quietBody.copyWith(
-                    fontSize: 14,
-                    color: context.quietInk,
-                  ),
-                  decoration: const InputDecoration(),
+                  label: 'Email',
+                  height: 48,
                   keyboardType: TextInputType.emailAddress,
-                  textInputAction: TextInputAction.next,
+                  autocorrect: false,
                   validator: (value) {
                     if (value == null || value.trim().isEmpty) {
                       return 'Please enter your email';
@@ -422,38 +407,22 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     return null;
                   },
                 ),
-                const SizedBox(height: 20),
-                const QuietFieldLabel('Password'),
                 const SizedBox(height: 8),
-                TextFormField(
-                  key: AppTestKeys.loginPassword,
+                ToneField(
+                  fieldKey: AppTestKeys.loginPassword,
                   controller: _passwordController,
-                  style: context.quietBody.copyWith(
-                    fontSize: 14,
-                    color: context.quietInk,
-                  ),
-                  decoration: InputDecoration(
-                    suffixIcon: IconButton(
-                      tooltip: _obscurePassword
-                          ? 'Show password'
-                          : 'Hide password',
-                      icon: QuietGlyph(
-                        'eye',
-                        size: 18,
-                        color: _obscurePassword
-                            ? context.quietFaint
-                            : context.quietMuted,
-                      ),
-                      onPressed: () {
-                        setState(() {
-                          _obscurePassword = !_obscurePassword;
-                        });
-                      },
-                    ),
-                  ),
+                  label: 'Password',
+                  height: 48,
                   obscureText: _obscurePassword,
+                  autocorrect: false,
                   textInputAction: TextInputAction.done,
                   onFieldSubmitted: (_) => _submit(),
+                  trailing: ToneEyeButton(
+                    obscured: _obscurePassword,
+                    onPressed: () {
+                      setState(() => _obscurePassword = !_obscurePassword);
+                    },
+                  ),
                   validator: (value) {
                     if (value == null || value.isEmpty) {
                       return 'Please enter your password';
@@ -465,18 +434,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   },
                 ),
                 if (!_isSignUp) ...[
-                  const SizedBox(height: 4),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: QuietLink(
-                      key: SocialLoginKeys.forgotPassword,
-                      label: 'Forgot password?',
-                      onTap: _openPasswordReset,
-                    ),
+                  const SizedBox(height: 2),
+                  ToneLink(
+                    fontWeight: FontWeight.w500,
+                    key: SocialLoginKeys.forgotPassword,
+                    label: 'Forgot password?',
+                    alignEnd: true,
+                    onTap: _openPasswordReset,
                   ),
                 ],
                 if (_error != null) ...[
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 6),
                   Semantics(
                     liveRegion: true,
                     container: true,
@@ -484,20 +452,23 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Expanded(
-                          child: Text(
-                            _error!,
-                            style: context.quietBodySm.copyWith(
-                              color: Theme.of(context).colorScheme.error,
-                            ),
+                          child: Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: ToneErrorNote(_error!),
                           ),
                         ),
-                        const SizedBox(width: 12),
-                        QuietLink(label: 'Try again', onTap: _submit),
+                        const SizedBox(width: 8),
+                        ToneLink(
+                          fontWeight: FontWeight.w500,
+                          label: 'Try again',
+                          onTap: _submit,
+                        ),
                       ],
                     ),
                   ),
-                ],
-                const SizedBox(height: 24),
+                  const SizedBox(height: 8),
+                ] else
+                  const SizedBox(height: 10),
                 QuietPrimaryButton(
                   key: AppTestKeys.loginSubmit,
                   label: _isSignUp ? 'Create account' : 'Sign in',
@@ -507,8 +478,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               ],
             ),
           ),
-          const SizedBox(height: 20),
-          QuietLink(
+          const SizedBox(height: 10),
+          ToneLink(
+            fontWeight: FontWeight.w500,
             key: AppTestKeys.loginToggleMode,
             label: _isSignUp
                 ? 'Already have an account? Sign in'
@@ -522,18 +494,27 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               });
             },
           ),
-          const SizedBox(height: 36),
+          const SizedBox(height: 10),
           Row(
             children: [
-              Expanded(child: Divider(color: context.quietHair, height: 1)),
+              const Expanded(child: ToneDottedDivider()),
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Text('or', style: context.quietHint),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: Text(
+                  'or',
+                  style: TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 11.5,
+                    height: 16 / 11.5,
+                    fontWeight: FontWeight.w400,
+                    color: mono.subtle,
+                  ),
+                ),
               ),
-              Expanded(child: Divider(color: context.quietHair, height: 1)),
+              const Expanded(child: ToneDottedDivider()),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 18),
           _SocialButton(
             key: SocialLoginKeys.google,
             label: 'Continue with Google',
@@ -559,12 +540,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           ),
           if (_socialMessage != null) ...[
             const SizedBox(height: 14),
-            Semantics(
-              liveRegion: true,
-              child: Text(_socialMessage!, style: context.quietBodySm),
-            ),
+            Semantics(liveRegion: true, child: ToneBody(_socialMessage!)),
             if (_socialProvider != null)
-              QuietLink(
+              ToneLink(
+                fontWeight: FontWeight.w500,
                 key: SocialLoginKeys.cancel,
                 label: 'Cancel',
                 onTap: _cancelSocial,
@@ -572,17 +551,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           ],
           if (_socialError != null) ...[
             const SizedBox(height: 14),
-            Semantics(
-              liveRegion: true,
-              child: Text(
-                _socialError!,
-                style: context.quietBodySm.copyWith(
-                  color: Theme.of(context).colorScheme.error,
-                ),
-              ),
-            ),
+            ToneErrorNote(_socialError!),
           ],
-          const SizedBox(height: 40),
+          const SizedBox(height: 32),
         ],
       ),
     );
@@ -601,20 +572,12 @@ class _SocialButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: double.infinity,
-      height: 46,
-      child: OutlinedButton(
-        onPressed: onPressed,
-        child: Text(
-          label,
-          style: const TextStyle(
-            fontFamily: 'Inter',
-            fontSize: 13.5,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-      ),
+    return ToneButton(
+      label: label,
+      kind: ToneButtonKind.secondary,
+      compact: true,
+      expand: true,
+      onPressed: onPressed,
     );
   }
 }

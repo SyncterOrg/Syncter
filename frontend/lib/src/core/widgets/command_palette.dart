@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../theme/app_theme.dart';
 import 'app_icons.dart';
-import 'quiet_ui.dart';
+import 'tone/tone_tokens.dart';
 
 /// A command that can be executed from the palette.
 @immutable
@@ -26,11 +27,11 @@ class PaletteCommand {
   });
 }
 
-/// A quiet command palette overlay activated via Cmd/Ctrl+P.
+/// Command palette overlay activated via Cmd/Ctrl+P (S-42 / D-53).
 ///
-/// One canvas surface with a hairline edge, a borderless search line and
-/// flat rows. Selection is a 6% ink background plus a weight change; category
-/// labels are plain text, not uppercase eyebrows.
+/// A floating 640 px panel near the top of the dimmed window: hairline edge,
+/// a borderless search line, grouped commands and the selected row on a 6%
+/// ink tint. The empty state says "No matching commands".
 class CommandPalette extends StatefulWidget {
   const CommandPalette({super.key, required this.commands, this.onDismiss});
 
@@ -150,7 +151,10 @@ class _CommandPaletteState extends State<CommandPalette> {
 
   @override
   Widget build(BuildContext context) {
+    final mono = context.mono;
     final windowSize = MediaQuery.sizeOf(context);
+    final top = (windowSize.height * 0.10).clamp(24.0, 120.0);
+    final panelWidth = (windowSize.width - 32).clamp(0.0, 640.0).toDouble();
 
     return Focus(
       autofocus: true,
@@ -159,71 +163,81 @@ class _CommandPaletteState extends State<CommandPalette> {
         behavior: HitTestBehavior.opaque,
         onTap: _dismiss,
         child: ColoredBox(
-          color: context.quietCanvas.withValues(alpha: 0.80),
-          child: Center(
-            child: GestureDetector(
-              onTap: () {},
-              child: Material(
-                color: context.quietCanvas,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  side: BorderSide(color: context.quietHair),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: ConstrainedBox(
+          color: mono.canvas.withValues(alpha: 0.80),
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: Padding(
+              padding: EdgeInsets.only(top: top),
+              child: GestureDetector(
+                onTap: () {},
+                child: Container(
+                  width: panelWidth,
                   constraints: BoxConstraints(
-                    maxHeight: (windowSize.height - 32)
-                        .clamp(0, 420)
+                    maxHeight: (windowSize.height - top - 24)
+                        .clamp(0, 752)
                         .toDouble(),
                   ),
-                  child: SizedBox(
-                    width: (windowSize.width - 32).clamp(0, 560).toDouble(),
+                  decoration: BoxDecoration(
+                    color: mono.canvas,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: mono.line),
+                    boxShadow: context.toneFloatShadow,
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: Material(
+                    type: MaterialType.transparency,
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 15, 16, 11),
-                          child: Row(
-                            children: [
-                              QuietIcon(
-                                'search',
-                                size: 16,
-                                color: context.quietFaint,
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: TextField(
-                                  controller: _controller,
-                                  focusNode: _focusNode,
-                                  autofocus: true,
-                                  cursorColor: context.quietInk,
-                                  onChanged: (_) => _filter(),
-                                  style: TextStyle(
-                                    fontFamily: 'Inter',
-                                    fontSize: 15,
-                                    height: 1.3,
-                                    color: context.quietInk,
-                                  ),
-                                  decoration: InputDecoration.collapsed(
-                                    hintText: 'Type a command...',
-                                    hintStyle: TextStyle(
+                        SizedBox(
+                          height: 46,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            child: Row(
+                              children: [
+                                QuietGlyph(
+                                  'search',
+                                  size: 16,
+                                  color: mono.faint,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: TextField(
+                                    controller: _controller,
+                                    focusNode: _focusNode,
+                                    autofocus: true,
+                                    cursorColor: mono.ink,
+                                    onChanged: (_) => _filter(),
+                                    style: TextStyle(
                                       fontFamily: 'Inter',
                                       fontSize: 15,
-                                      height: 1.3,
-                                      color: context.quietSubtle,
+                                      height: 20 / 15,
+                                      color: mono.ink,
                                     ),
+                                    decoration:
+                                        InputDecoration.collapsed(
+                                          hintText: 'Type a command...',
+                                          hintStyle: TextStyle(
+                                            fontFamily: 'Inter',
+                                            fontSize: 15,
+                                            height: 20 / 15,
+                                            color: mono.faint,
+                                          ),
+                                        ).copyWith(
+                                          border: InputBorder.none,
+                                          enabledBorder: InputBorder.none,
+                                          focusedBorder: InputBorder.none,
+                                          disabledBorder: InputBorder.none,
+                                          errorBorder: InputBorder.none,
+                                          focusedErrorBorder: InputBorder.none,
+                                        ),
                                   ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
-                        Divider(
-                          height: 1,
-                          thickness: 1,
-                          color: context.quietHair,
-                        ),
+                        Divider(height: 1, thickness: 1, color: mono.line),
                         Flexible(
                           child: _filtered.isEmpty
                               ? Padding(
@@ -237,11 +251,14 @@ class _CommandPaletteState extends State<CommandPalette> {
                                     alignment: Alignment.centerLeft,
                                     child: Text(
                                       'No matching commands',
-                                      style: context.quietBodySm,
+                                      style: context.toneBody.copyWith(
+                                        fontSize: 13.5,
+                                      ),
                                     ),
                                   ),
                                 )
                               : ListView.builder(
+                                  controller: _scrollController,
                                   padding: const EdgeInsets.symmetric(
                                     vertical: 8,
                                   ),
@@ -274,17 +291,18 @@ class _CommandPaletteState extends State<CommandPalette> {
                                             ),
                                             child: Text(
                                               cmd.category,
-                                              style: context.quietLabel
-                                                  .copyWith(
-                                                    fontSize: 12,
-                                                    color: context.quietSubtle,
-                                                  ),
+                                              style: TextStyle(
+                                                fontFamily: 'Inter',
+                                                fontSize: 12,
+                                                height: 16 / 12,
+                                                fontWeight: FontWeight.w500,
+                                                color: mono.subtle,
+                                              ),
                                             ),
                                           ),
                                         Padding(
                                           padding: const EdgeInsets.symmetric(
                                             horizontal: 8,
-                                            vertical: 1,
                                           ),
                                           child: InkWell(
                                             onTap: () {
@@ -297,34 +315,28 @@ class _CommandPaletteState extends State<CommandPalette> {
                                             child: Ink(
                                               decoration: BoxDecoration(
                                                 color: selected
-                                                    ? context.quietInk
-                                                          .withValues(
-                                                            alpha: 0.06,
-                                                          )
+                                                    ? mono.ink.withValues(
+                                                        alpha: 0.06,
+                                                      )
                                                     : Colors.transparent,
                                                 borderRadius:
                                                     BorderRadius.circular(8),
                                               ),
-                                              child: ConstrainedBox(
-                                                constraints:
-                                                    const BoxConstraints(
-                                                      minHeight: 44,
-                                                    ),
+                                              child: SizedBox(
+                                                height: 38,
                                                 child: Padding(
                                                   padding:
                                                       const EdgeInsets.symmetric(
                                                         horizontal: 10,
-                                                        vertical: 10,
                                                       ),
                                                   child: Row(
                                                     children: [
-                                                      QuietIcon(
+                                                      QuietGlyph(
                                                         cmd.glyph,
                                                         size: 16,
                                                         color: selected
-                                                            ? context.quietInk
-                                                            : context
-                                                                  .quietMuted,
+                                                            ? mono.ink
+                                                            : mono.muted,
                                                       ),
                                                       const SizedBox(width: 12),
                                                       Expanded(
@@ -333,17 +345,17 @@ class _CommandPaletteState extends State<CommandPalette> {
                                                           maxLines: 1,
                                                           overflow: TextOverflow
                                                               .ellipsis,
-                                                          style: context
-                                                              .quietTitleSm
-                                                              .copyWith(
-                                                                fontSize: 14,
-                                                                fontWeight:
-                                                                    selected
-                                                                    ? FontWeight
-                                                                          .w600
-                                                                    : FontWeight
-                                                                          .w500,
-                                                              ),
+                                                          style: TextStyle(
+                                                            fontFamily: 'Inter',
+                                                            fontSize: 14,
+                                                            height: 20 / 14,
+                                                            fontWeight: selected
+                                                                ? FontWeight
+                                                                      .w600
+                                                                : FontWeight
+                                                                      .w500,
+                                                            color: mono.ink,
+                                                          ),
                                                         ),
                                                       ),
                                                       if (cmd.shortcut != null)
@@ -405,9 +417,13 @@ class _ShortcutHint extends StatelessWidget {
       padding: const EdgeInsets.only(left: 12),
       child: Text(
         label,
-        style: context.quietHint.copyWith(
+        style: TextStyle(
+          fontFamily: 'Inter',
+          fontSize: 11.5,
+          height: 16 / 11.5,
           fontWeight: FontWeight.w500,
           letterSpacing: 0.2,
+          color: context.mono.faint,
         ),
       ),
     );

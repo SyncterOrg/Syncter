@@ -4,12 +4,29 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/platform/repository_capabilities.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/accessible_modal.dart';
 import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/app_test_keys.dart';
 import '../../../core/widgets/quiet_ui.dart';
+import '../../../core/widgets/tone/tone_banner.dart';
+import '../../../core/widgets/tone/tone_button.dart';
+import '../../../core/widgets/tone/tone_card.dart';
+import '../../../core/widgets/tone/tone_field.dart';
+import '../../../core/widgets/tone/tone_icon.dart';
+import '../../../core/widgets/tone/tone_illustration.dart';
+import '../../../core/widgets/tone/tone_progress.dart';
+import '../../../core/widgets/tone/tone_pushed_header.dart';
+import '../../../core/widgets/tone/tone_row.dart';
+import '../../../core/widgets/tone/tone_section_header.dart';
+import '../../../core/widgets/tone/tone_select_field.dart';
+import '../../../core/widgets/tone/tone_sheet.dart';
+import '../../../core/widgets/tone/tone_steps.dart';
+import '../../../core/widgets/tone/tone_toast.dart';
+import '../../../core/widgets/tone/tone_tokens.dart';
 import '../../auth/data/sync_client_service.dart';
+import '../../settings/presentation/tone_form_widgets.dart';
 import '../../setup/presentation/repository_create_screen.dart';
 import '../../setup/presentation/setup_screen.dart';
 import '../application/connect_controller.dart';
@@ -29,6 +46,8 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
   bool _handledCompletion = false;
   bool _startedReconnect = false;
   _ProviderAttempt? _lastAttempt;
+  String? _selectedProvider;
+  _ProviderAttempt? _paneAttempt;
 
   @override
   void initState() {
@@ -47,14 +66,20 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
 
   void _showProviderSheet(String provider, {_ProviderAttempt? initialAttempt}) {
     final isCloudflare = provider == 'cloudflare';
+    if (MediaQuery.sizeOf(context).width >= 1200) {
+      // Desktop: the provider form replaces the illustration card in the
+      // right-hand pane instead of opening a side panel.
+      setState(() {
+        _selectedProvider = provider;
+        _paneAttempt = initialAttempt;
+      });
+      return;
+    }
 
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
+    showToneSheet<void>(
+      context,
+      title: _sheetTitleFor(provider),
+      showClose: true,
       builder: (ctx) => _ProviderSheet(
         provider: provider,
         isCloudflareGuided: isCloudflare,
@@ -69,24 +94,16 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
   void _showStartFailure(Object error) {
     if (!mounted) return;
     debugPrint('[ConnectScreen] start failed: $error');
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          uiErrorMessage(
-            error,
-            fallback: 'Could not start the connection. Check the details and try again.',
-          ),
-        ),
-        action: SnackBarAction(
-          label: 'Retry',
-          onPressed: () {
-            final attempt = _lastAttempt;
-            if (attempt != null) {
-              _showProviderSheet(attempt.provider, initialAttempt: attempt);
-            }
-          },
-        ),
+    showToneToast(
+      context,
+      message: uiErrorMessage(
+        error,
+        fallback:
+            'Could not start the connection. Check the details and try again.',
       ),
+      type: ToneToastType.error,
+      actionLabel: 'Retry',
+      onAction: _retryConnect,
     );
   }
 
@@ -111,15 +128,13 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
             .catchError((Object error) {
               debugPrint('[ConnectScreen] reconnect retry failed: $error');
               if (!mounted) return;
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    uiErrorMessage(
-                      error,
-                      fallback: 'Could not reconnect. Please try again.',
-                    ),
-                  ),
+              showToneToast(
+                context,
+                message: uiErrorMessage(
+                  error,
+                  fallback: 'Could not reconnect. Please try again.',
                 ),
+                type: ToneToastType.error,
               );
             }),
       );
@@ -128,6 +143,12 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
 
   void _closeError() {
     ref.read(connectControllerProvider.notifier).cancel();
+    if (mounted) {
+      setState(() {
+        _selectedProvider = null;
+        _paneAttempt = null;
+      });
+    }
   }
 
   void _openLocalSetup() {
@@ -194,111 +215,192 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
     final modalActive = step != ConnectStep.idle || connectState.hasError;
 
     return Scaffold(
-      body: Stack(
-        children: [
-          ModalBackground(modalActive: modalActive, child: _buildBody(context)),
-          if (modalActive)
-            Positioned.fill(
-              child: AccessibleModal(
-                label: 'Connect storage provider',
-                child: _ConnectOverlay(
-                  status: status,
-                  error: connectState.error,
-                  provider: _lastAttempt?.provider ?? status.provider,
-                  buckets: step == ConnectStep.selectBucket
-                      ? ref
-                            .read(connectControllerProvider.notifier)
-                            .pendingBuckets
-                      : const <({String accountId, String bucketName})>[],
-                  onSelectBucket: step == ConnectStep.selectBucket
-                      ? (bucket) => ref
-                            .read(connectControllerProvider.notifier)
-                            .selectR2Bucket(bucket)
-                      : null,
-                  onRetry:
-                      _lastAttempt != null ||
-                          widget.reconnectConnectionId != null
-                      ? _retryConnect
-                      : null,
-                  onUseThisDevice:
-                      widget.reconnectConnectionId == null &&
-                          RepositoryCapabilities.canCreateLocalRepository
-                      ? _openLocalSetup
-                      : null,
-                  onClose: _closeError,
-                ),
-              ),
-            ),
-        ],
-      ),
+      backgroundColor: context.mono.canvas,
+      body: modalActive
+          ? _ConnectOverlay(
+              status: status,
+              error: connectState.error,
+              provider: _lastAttempt?.provider ?? status.provider,
+              buckets: step == ConnectStep.selectBucket
+                  ? ref.read(connectControllerProvider.notifier).pendingBuckets
+                  : const <({String accountId, String bucketName})>[],
+              onSelectBucket: step == ConnectStep.selectBucket
+                  ? (bucket) => ref
+                        .read(connectControllerProvider.notifier)
+                        .selectR2Bucket(bucket)
+                  : null,
+              onRetry:
+                  _lastAttempt != null || widget.reconnectConnectionId != null
+                  ? _retryConnect
+                  : null,
+              onUseThisDevice:
+                  widget.reconnectConnectionId == null &&
+                      RepositoryCapabilities.canCreateLocalRepository
+                  ? _openLocalSetup
+                  : null,
+              onClose: _closeError,
+            )
+          : _buildBody(context),
     );
   }
 
   Widget _buildBody(BuildContext context) {
-    return QuietPage(
-      maxWidth: 560,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          QuietHeader(
-            title: 'Use cloud storage',
-            subtitle: 'Connect a provider you already use.',
-            onBack: () => Navigator.maybePop(context),
-          ),
-          const SizedBox(height: 36),
-          const QuietSectionLabel('Cloud'),
-          _providerRow(
-            provider: 'google',
-            title: 'Google Drive',
-            leading: const ProviderBrand('google-drive'),
-          ),
-          _providerRow(
-            provider: 'onedrive',
-            title: 'OneDrive',
-            leading: const ProviderBrand('onedrive'),
-          ),
-          _providerRow(
-            provider: 'dropbox',
-            title: 'Dropbox',
-            leading: const ProviderBrand('dropbox'),
-          ),
-          const SizedBox(height: 28),
-          const QuietSectionLabel('Object storage'),
-          _providerRow(
-            provider: 'cloudflare',
-            title: 'Cloudflare R2',
-            leading: const ProviderBrand(
-              'cloudflare',
-              color: Color(0xFFF38020),
+    final wide = MediaQuery.sizeOf(context).width >= 1200;
+    final groups = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        TonePushedHeader(
+          title: 'Use cloud storage',
+          subtitle: 'Connect a provider you already use.',
+          onBack: () => Navigator.maybePop(context),
+        ),
+        const SizedBox(height: 24),
+        ToneGroup(
+          label: 'Cloud',
+          children: [
+            _providerRow(
+              provider: 'google',
+              title: 'Google Drive',
+              leading: const ToneTile(provider: 'google-drive'),
             ),
-          ),
-          _providerRow(
-            provider: 'b2',
-            title: 'Backblaze B2',
-            leading: const ProviderBrand('backblaze', color: Color(0xFFE21E29)),
-          ),
-          _providerRow(
-            provider: 's3',
-            title: 'S3 compatible',
-            leading: const ProviderBrand('s3'),
-          ),
-          const SizedBox(height: 28),
-          const QuietSectionLabel('Self-hosted'),
-          _providerRow(
-            provider: 'sftp',
-            title: 'SFTP',
-            leading: const RoleIcon(QuietRole.sftp),
-          ),
-          _providerRow(
-            provider: 'smb',
-            title: 'SMB',
-            leading: const RoleIcon(QuietRole.smb),
-          ),
-          _providerRow(
-            provider: 'webdav',
-            title: 'WebDAV',
-            leading: const RoleIcon(QuietRole.webdav),
-          ),
+            _providerRow(
+              provider: 'onedrive',
+              title: 'OneDrive',
+              leading: const ToneTile(provider: 'onedrive'),
+            ),
+            _providerRow(
+              provider: 'dropbox',
+              title: 'Dropbox',
+              leading: const ToneTile(provider: 'dropbox'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 24),
+        ToneGroup(
+          label: 'Object storage',
+          children: [
+            _providerRow(
+              provider: 'cloudflare',
+              title: 'Cloudflare R2',
+              leading: const ToneTile(provider: 'cloudflare'),
+            ),
+            _providerRow(
+              provider: 'b2',
+              title: 'Backblaze B2',
+              leading: const ToneTile(provider: 'backblaze'),
+            ),
+            _providerRow(
+              provider: 's3',
+              title: 'S3 compatible',
+              leading: const ToneTile(provider: 's3'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 24),
+        ToneGroup(
+          label: 'Self-hosted',
+          children: [
+            _providerRow(
+              provider: 'sftp',
+              title: 'SFTP',
+              leading: const ToneTile(icon: 'server', role: ToneRole.device),
+            ),
+            _providerRow(
+              provider: 'smb',
+              title: 'SMB',
+              leading: const ToneTile(icon: 'server', role: ToneRole.device),
+            ),
+            _providerRow(
+              provider: 'webdav',
+              title: 'WebDAV',
+              leading: const ToneTile(icon: 'network', role: ToneRole.device),
+            ),
+          ],
+        ),
+      ],
+    );
+    if (!wide) return QuietPage(maxWidth: 560, child: groups);
+    final selectedProvider = _selectedProvider;
+    final Widget right;
+    if (selectedProvider == null) {
+      right = Container(
+        height: 684,
+        decoration: BoxDecoration(
+          color: context.mono.surface,
+          border: Border.all(color: context.mono.line),
+          borderRadius: BorderRadius.circular(ToneRadius.card),
+        ),
+        alignment: Alignment.center,
+        child: const ToneIllustration(
+          ToneIllustrationSubject.connect,
+          size: 420,
+        ),
+      );
+    } else {
+      final attempt = _paneAttempt;
+      right = Container(
+        height: 684,
+        decoration: BoxDecoration(
+          color: context.mono.surface,
+          border: Border.all(color: context.mono.line),
+          borderRadius: BorderRadius.circular(ToneRadius.card),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(36, 26, 20, 0),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      _sheetTitleFor(selectedProvider),
+                      style: context.toneSheetTitle,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Close',
+                    onPressed: () => setState(() {
+                      _selectedProvider = null;
+                      _paneAttempt = null;
+                    }),
+                    icon: QuietGlyph('x', size: 18, color: context.mono.muted),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(36, 0, 36, 32),
+                child: _ProviderSheet(
+                  key: ValueKey(
+                    'desktop-pane-$selectedProvider-${attempt?.hashCode ?? 0}',
+                  ),
+                  provider: selectedProvider,
+                  isCloudflareGuided: selectedProvider == 'cloudflare',
+                  ref: ref,
+                  initialAttempt: attempt,
+                  embedded: true,
+                  onAttempt: (attempt) => _lastAttempt = attempt,
+                  onStartFailed: _showStartFailure,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return QuietPage(
+      maxWidth: 1200,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(width: 460, child: groups),
+          const SizedBox(width: 60),
+          Expanded(child: right),
         ],
       ),
     );
@@ -309,12 +411,17 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
     required String title,
     required Widget leading,
   }) {
-    return QuietRow(
+    final row = ToneListRow(
       key: AppTestKeys.provider(provider),
       title: title,
       leading: leading,
+      minHeight: 48,
+      verticalPadding: 4,
+      selected: _selectedProvider == provider,
       onTap: () => _showProviderSheet(provider),
     );
+    if (_selectedProvider != provider) return row;
+    return ColoredBox(color: context.mono.raised, child: row);
   }
 }
 
@@ -356,6 +463,31 @@ class _ProviderAttempt {
   });
 }
 
+String _sheetTitleFor(String provider) {
+  switch (provider) {
+    case 'google':
+      return 'Connect Google Drive';
+    case 'onedrive':
+      return 'Connect Microsoft OneDrive';
+    case 'dropbox':
+      return 'Connect Dropbox';
+    case 'cloudflare':
+      return 'Connect Cloudflare R2';
+    case 's3':
+      return 'Connect S3-compatible storage';
+    case 'b2':
+      return 'Connect Backblaze B2';
+    case 'sftp':
+      return 'Connect SFTP';
+    case 'smb':
+      return 'Connect SMB / CIFS';
+    case 'webdav':
+      return 'Connect WebDAV';
+    default:
+      return 'Connect Cloud Storage';
+  }
+}
+
 // ── Provider sheet ───────────────────────────────────────────────────────────
 
 class _ProviderSheet extends StatefulWidget {
@@ -365,14 +497,17 @@ class _ProviderSheet extends StatefulWidget {
   final _ProviderAttempt? initialAttempt;
   final ValueChanged<_ProviderAttempt>? onAttempt;
   final ValueChanged<Object>? onStartFailed;
+  final bool embedded;
 
   const _ProviderSheet({
+    super.key,
     required this.provider,
     required this.isCloudflareGuided,
     required this.ref,
     this.initialAttempt,
     this.onAttempt,
     this.onStartFailed,
+    this.embedded = false,
   });
 
   @override
@@ -401,6 +536,7 @@ class _ProviderSheetState extends State<_ProviderSheet> {
   bool _useCustomProviderCredentials = false;
   String _s3Provider = 'Other';
   String _webdavVendor = 'other';
+  final Set<String> _revealed = <String>{};
 
   @override
   void initState() {
@@ -462,139 +598,131 @@ class _ProviderSheetState extends State<_ProviderSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final quiet = context;
     return Padding(
       padding: EdgeInsets.only(
         bottom: MediaQuery.of(context).viewInsets.bottom,
       ),
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: quiet.quietHair,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
-            const SizedBox(height: 24),
-            Text(_sheetTitle(), style: quiet.quietTitle.copyWith(fontSize: 18)),
-            const SizedBox(height: 24),
-            if (_isOAuthProvider) ...[
-              const QuietSectionLabel('OAuth app'),
-              const SizedBox(height: 8),
-              DropdownButtonFormField<String>(
-                initialValue: _useCustomProviderCredentials
-                    ? 'custom'
-                    : 'server',
-                isExpanded: true,
-                decoration: const InputDecoration(),
-                items: const [
-                  DropdownMenuItem(
-                    value: 'server',
-                    child: Text('Server-managed app'),
-                  ),
-                  DropdownMenuItem(
-                    value: 'custom',
-                    child: Text('Custom OAuth app'),
-                  ),
-                ],
-                onChanged: _isLoading
-                    ? null
-                    : (value) => setState(() {
-                        _useCustomProviderCredentials = value == 'custom';
-                      }),
-              ),
-              if (_useCustomProviderCredentials) ...[
-                const SizedBox(height: 20),
-                _field(
-                  _customClientIdCtrl,
-                  'Custom OAuth client ID',
-                  hint: 'Paste the client ID',
-                ),
-                const SizedBox(height: 20),
-                _field(
-                  _customClientSecretCtrl,
-                  'Custom OAuth client secret',
-                  hint: 'Paste the client secret',
-                  obscure: true,
-                ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_isOAuthProvider) ...[
+            const ToneSectionLabel('OAuth app'),
+            const SizedBox(height: 8),
+            ToneSelectField<String>(
+              value: _useCustomProviderCredentials ? 'custom' : 'server',
+              options: const [
+                ToneSelectOption(value: 'server', label: 'Server-managed app'),
+                ToneSelectOption(value: 'custom', label: 'Custom OAuth app'),
               ],
-              const SizedBox(height: 24),
-            ],
-            if (widget.isCloudflareGuided) ...[
-              const QuietSectionLabel('Cloudflare'),
-              const SizedBox(height: 8),
-              _field(
-                _cfApiTokenCtrl,
-                'API token',
-                hint: 'Paste your API token',
-                helper:
-                    'Create at dash.cloudflare.com → My Profile → API Tokens',
-              ),
-              const SizedBox(height: 24),
-            ],
-            if (_isStaticProvider) ...[
-              const QuietSectionLabel('Storage details'),
-              const SizedBox(height: 8),
-              ..._buildStaticFields(),
-              const SizedBox(height: 24),
-            ],
-            QuietPrimaryButton(
-              key: AppTestKeys.connectionSubmit,
-              label: widget.isCloudflareGuided
-                  ? 'Fetch buckets'
-                  : _isStaticProvider
-                  ? 'Save connection'
-                  : 'Sign in',
-              busy: _isLoading,
-              onPressed: _onConnect,
+              onChanged: _isLoading
+                  ? null
+                  : (value) => setState(() {
+                      _useCustomProviderCredentials = value == 'custom';
+                    }),
             ),
+            if (_useCustomProviderCredentials) ...[
+              const SizedBox(height: 16),
+              _field(
+                _customClientIdCtrl,
+                'Custom OAuth client ID',
+                hint: 'Paste the client ID',
+              ),
+              const SizedBox(height: 16),
+              _secretField(
+                _customClientSecretCtrl,
+                'Custom OAuth client secret',
+                hint: 'Paste the client secret',
+              ),
+            ],
+            const SizedBox(height: 24),
           ],
-        ),
+          if (widget.isCloudflareGuided) ...[
+            const ToneSectionLabel('Cloudflare'),
+            const SizedBox(height: 8),
+            _secretField(
+              _cfApiTokenCtrl,
+              'API token',
+              hint: 'Paste your API token',
+              helper: 'Create at dash.cloudflare.com → My Profile → API Tokens',
+            ),
+            const SizedBox(height: 24),
+          ],
+          if (_isStaticProvider) ...[
+            const ToneSectionLabel('Storage details'),
+            const SizedBox(height: 8),
+            ..._buildStaticFields(),
+            const SizedBox(height: 24),
+          ],
+          ToneButton(
+            key: AppTestKeys.connectionSubmit,
+            label: widget.isCloudflareGuided
+                ? 'Fetch buckets'
+                : _isStaticProvider
+                ? 'Save connection'
+                : 'Sign in',
+            loading: _isLoading,
+            expand: true,
+            onPressed: _onConnect,
+          ),
+        ],
       ),
-    );
-  }
-
-  Widget _labelled(String label, Widget field) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [QuietFieldLabel(label), const SizedBox(height: 8), field],
     );
   }
 
   Widget _field(
     TextEditingController ctrl,
     String label, {
-    Key? key,
+    Key? fieldKey,
     String? hint,
     bool obscure = false,
     String? helper,
     TextInputType? keyboardType,
+    VoidCallback? onToggleObscure,
   }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        QuietFieldLabel(label),
-        const SizedBox(height: 8),
-        TextField(
-          key: key,
-          controller: ctrl,
-          obscureText: obscure,
-          keyboardType: keyboardType,
-          decoration: InputDecoration(
-            hintText: hint,
-            helperText: helper,
-            helperMaxLines: 2,
-          ),
-        ),
-      ],
+    return ToneField(
+      controller: ctrl,
+      fieldKey: fieldKey,
+      label: label,
+      hint: hint,
+      note: helper,
+      obscureText: obscure,
+      keyboardType: keyboardType,
+      enabled: !_isLoading,
+      trailing: onToggleObscure == null
+          ? null
+          : IconButton(
+              tooltip: obscure ? 'Show password' : 'Hide password',
+              onPressed: _isLoading ? null : onToggleObscure,
+              icon: QuietGlyph(
+                obscure ? 'eye' : 'eye-off',
+                size: 18,
+                color: context.mono.muted,
+              ),
+            ),
+    );
+  }
+
+  Widget _secretField(
+    TextEditingController ctrl,
+    String label, {
+    Key? fieldKey,
+    String? hint,
+    String? helper,
+    TextInputType? keyboardType,
+  }) {
+    final revealed = _revealed.contains(label);
+    return _field(
+      ctrl,
+      label,
+      fieldKey: fieldKey,
+      hint: hint,
+      helper: helper,
+      keyboardType: keyboardType,
+      obscure: !revealed,
+      onToggleObscure: () => setState(() {
+        if (!_revealed.remove(label)) _revealed.add(label);
+      }),
     );
   }
 
@@ -605,43 +733,47 @@ class _ProviderSheetState extends State<_ProviderSheet> {
       String name,
       String label, {
       String? hint,
-      bool obscure = false,
+      bool secret = false,
       String? helper,
       TextInputType? keyboardType,
     }) {
       if (fields.isNotEmpty) fields.add(const SizedBox(height: 16));
+      final fieldKey = AppTestKeys.connectionField(name);
       fields.add(
-        _field(
-          controller,
-          label,
-          key: AppTestKeys.connectionField(name),
-          hint: hint,
-          obscure: obscure,
-          helper: helper,
-          keyboardType: keyboardType,
-        ),
+        secret
+            ? _secretField(
+                controller,
+                label,
+                fieldKey: fieldKey,
+                hint: hint,
+                helper: helper,
+                keyboardType: keyboardType,
+              )
+            : _field(
+                controller,
+                label,
+                fieldKey: fieldKey,
+                hint: hint,
+                helper: helper,
+                keyboardType: keyboardType,
+              ),
       );
-    }
-
-    void addDropdown(String label, Widget dropdown) {
-      if (fields.isNotEmpty) fields.add(const SizedBox(height: 16));
-      fields.add(_labelled(label, dropdown));
     }
 
     switch (widget.provider) {
       case 's3':
-        addDropdown(
-          'S3 provider',
-          DropdownButtonFormField<String>(
-            key: AppTestKeys.connectionField('s3-provider'),
-            initialValue: _s3Provider,
-            decoration: const InputDecoration(),
-            items: const [
-              DropdownMenuItem(value: 'AWS', child: Text('Amazon S3')),
-              DropdownMenuItem(value: 'Minio', child: Text('MinIO')),
-              DropdownMenuItem(value: 'Ceph', child: Text('Ceph')),
-              DropdownMenuItem(value: 'Wasabi', child: Text('Wasabi')),
-              DropdownMenuItem(value: 'Other', child: Text('Other compatible')),
+        if (fields.isNotEmpty) fields.add(const SizedBox(height: 16));
+        fields.add(
+          ToneSelectField<String>(
+            label: 'S3 provider',
+            fieldKey: AppTestKeys.connectionField('s3-provider'),
+            value: _s3Provider,
+            options: const [
+              ToneSelectOption(value: 'AWS', label: 'Amazon S3'),
+              ToneSelectOption(value: 'Minio', label: 'MinIO'),
+              ToneSelectOption(value: 'Ceph', label: 'Ceph'),
+              ToneSelectOption(value: 'Wasabi', label: 'Wasabi'),
+              ToneSelectOption(value: 'Other', label: 'Other compatible'),
             ],
             onChanged: _isLoading
                 ? null
@@ -656,17 +788,17 @@ class _ProviderSheetState extends State<_ProviderSheet> {
           keyboardType: TextInputType.url,
         );
         addField(_regionCtrl, 'region', 'Region', hint: 'us-east-1');
-        addField(_accessKeyCtrl, 'access-key', 'Access key ID');
+        addField(_accessKeyCtrl, 'access-key', 'Access key ID', secret: true);
         addField(
           _secretKeyCtrl,
           'secret-key',
           'Secret access key',
-          obscure: true,
+          secret: true,
         );
         break;
       case 'b2':
-        addField(_accountCtrl, 'account', 'Application key ID');
-        addField(_b2KeyCtrl, 'key', 'Application key', obscure: true);
+        addField(_accountCtrl, 'account', 'Application key ID', secret: true);
+        addField(_b2KeyCtrl, 'key', 'Application key', secret: true);
         break;
       case 'sftp':
         _portCtrl.text = _portCtrl.text.isEmpty ? '22' : _portCtrl.text;
@@ -677,7 +809,7 @@ class _ProviderSheetState extends State<_ProviderSheet> {
           _backendPasswordCtrl,
           'password',
           'Connection password',
-          obscure: true,
+          secret: true,
           helper: 'Supply a password, a private key file, or both.',
         );
         addField(
@@ -690,7 +822,7 @@ class _ProviderSheetState extends State<_ProviderSheet> {
           _sftpKeyPassphraseCtrl,
           'key-passphrase',
           'Private key passphrase (optional)',
-          obscure: true,
+          secret: true,
         );
         break;
       case 'smb':
@@ -703,7 +835,7 @@ class _ProviderSheetState extends State<_ProviderSheet> {
           _backendPasswordCtrl,
           'password',
           'Connection password',
-          obscure: true,
+          secret: true,
         );
         break;
       case 'webdav':
@@ -714,18 +846,18 @@ class _ProviderSheetState extends State<_ProviderSheet> {
           hint: 'https://example.com/remote.php/dav/files/user/',
           keyboardType: TextInputType.url,
         );
-        addDropdown(
-          'WebDAV vendor',
-          DropdownButtonFormField<String>(
-            key: AppTestKeys.connectionField('webdav-vendor'),
-            initialValue: _webdavVendor,
-            decoration: const InputDecoration(),
-            items: const [
-              DropdownMenuItem(value: 'other', child: Text('Generic')),
-              DropdownMenuItem(value: 'nextcloud', child: Text('Nextcloud')),
-              DropdownMenuItem(value: 'owncloud', child: Text('ownCloud')),
-              DropdownMenuItem(value: 'rclone', child: Text('rclone server')),
-              DropdownMenuItem(value: 'sharepoint', child: Text('SharePoint')),
+        if (fields.isNotEmpty) fields.add(const SizedBox(height: 16));
+        fields.add(
+          ToneSelectField<String>(
+            label: 'WebDAV vendor',
+            fieldKey: AppTestKeys.connectionField('webdav-vendor'),
+            value: _webdavVendor,
+            options: const [
+              ToneSelectOption(value: 'other', label: 'Generic'),
+              ToneSelectOption(value: 'nextcloud', label: 'Nextcloud'),
+              ToneSelectOption(value: 'owncloud', label: 'ownCloud'),
+              ToneSelectOption(value: 'rclone', label: 'rclone server'),
+              ToneSelectOption(value: 'sharepoint', label: 'SharePoint'),
             ],
             onChanged: _isLoading
                 ? null
@@ -737,36 +869,11 @@ class _ProviderSheetState extends State<_ProviderSheet> {
           _backendPasswordCtrl,
           'password',
           'Password (optional)',
-          obscure: true,
+          secret: true,
         );
         break;
     }
     return fields;
-  }
-
-  String _sheetTitle() {
-    switch (widget.provider) {
-      case 'google':
-        return 'Connect Google Drive';
-      case 'onedrive':
-        return 'Connect Microsoft OneDrive';
-      case 'dropbox':
-        return 'Connect Dropbox';
-      case 'cloudflare':
-        return 'Connect Cloudflare R2';
-      case 's3':
-        return 'Connect S3-compatible storage';
-      case 'b2':
-        return 'Connect Backblaze B2';
-      case 'sftp':
-        return 'Connect SFTP';
-      case 'smb':
-        return 'Connect SMB / CIFS';
-      case 'webdav':
-        return 'Connect WebDAV';
-      default:
-        return 'Connect Cloud Storage';
-    }
   }
 
   Future<void> _onConnect() async {
@@ -776,8 +883,10 @@ class _ProviderSheetState extends State<_ProviderSheet> {
 
     if (widget.isCloudflareGuided) {
       if (apiToken.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Cloudflare API Token is required')),
+        showToneToast(
+          context,
+          message: 'Cloudflare API Token is required',
+          type: ToneToastType.warning,
         );
         return;
       }
@@ -786,10 +895,10 @@ class _ProviderSheetState extends State<_ProviderSheet> {
     if (_useCustomProviderCredentials &&
         customClientSecret.isNotEmpty &&
         customClientId.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Client ID is required when saving a custom OAuth app'),
-        ),
+      showToneToast(
+        context,
+        message: 'Client ID is required when saving a custom OAuth app',
+        type: ToneToastType.warning,
       );
       return;
     }
@@ -855,7 +964,7 @@ class _ProviderSheetState extends State<_ProviderSheet> {
         ),
       );
 
-      Navigator.pop(context);
+      if (!widget.embedded) Navigator.pop(context);
       connectionStarted = true;
 
       if (widget.isCloudflareGuided) {
@@ -886,8 +995,7 @@ class _ProviderSheetState extends State<_ProviderSheet> {
                 error,
                 fallback: 'Check the connection details and try again.',
               );
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(message)));
+        showToneToast(context, message: message, type: ToneToastType.error);
         return;
       }
       widget.onStartFailed?.call(error);
@@ -920,251 +1028,292 @@ class _ConnectOverlay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final step = status.step;
-
-    if (error != null) {
-      final friendlyMessage = uiErrorMessage(
-        error!,
-        fallback: 'The provider did not accept the connection. Check the details and try again.',
-      );
-      final providerLabel = _connectProviderLabel(provider);
-      final title = providerLabel == null
-          ? "Couldn't connect"
-          : "Couldn't connect to $providerLabel";
-
-      return Container(
-        color: cs.surface.withValues(alpha: 0.95),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(32),
-          child: Center(
-            child: AccessibleStatus(
-              message: '$title. $friendlyMessage',
+    final mono = context.mono;
+    final content = error != null
+        ? _errorContent(context)
+        : status.step == ConnectStep.selectBucket
+        ? _bucketContent(context)
+        : _progressContent(context);
+    return ColoredBox(
+      color: mono.canvas,
+      child: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            return SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(24, 32, 24, 32),
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 520),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    QuietIcon('cloud-off', size: 44, color: cs.error),
-                    const SizedBox(height: 16),
-                    Text(
-                      title,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      friendlyMessage,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 13,
-                        height: 1.45,
-                        color: cs.onSurface.withValues(alpha: 0.7),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Nothing was saved or changed. Your details are kept, so you can try again.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: cs.onSurface.withValues(alpha: 0.55),
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-                    if (onRetry != null || onUseThisDevice != null)
-                      Wrap(
-                        spacing: 10,
-                        runSpacing: 10,
-                        alignment: WrapAlignment.center,
-                        children: [
-                          if (onRetry != null)
-                            FilledButton.icon(
-                              onPressed: onRetry,
-                              icon: const QuietIcon('refresh-cw', size: 18),
-                              label: const Text('Try again'),
-                            ),
-                          if (onUseThisDevice != null)
-                            OutlinedButton.icon(
-                              onPressed: onUseThisDevice,
-                              icon: const QuietIcon(
-                                'monitor-smartphone',
-                                size: 18,
-                              ),
-                              label: const Text('Use this device instead'),
-                            ),
-                        ],
-                      ),
-                    if (onClose != null) ...[
-                      const SizedBox(height: 4),
-                      TextButton(
-                        onPressed: onClose,
-                        child: const Text('Close'),
-                      ),
-                    ],
-                    const SizedBox(height: 8),
-                    Theme(
-                      data: Theme.of(context)
-                          .copyWith(dividerColor: Colors.transparent),
-                      child: ExpansionTile(
-                        title: Text(
-                          'Details',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: cs.onSurface.withValues(alpha: 0.55),
-                          ),
-                        ),
-                        tilePadding: EdgeInsets.zero,
-                        childrenPadding: const EdgeInsets.only(
-                          top: 4,
-                          bottom: 8,
-                        ),
-                        expandedCrossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          SelectableText(
-                            error.toString(),
-                            style: TextStyle(
-                              fontSize: 11,
-                              height: 1.4,
-                              color: cs.onSurface.withValues(alpha: 0.55),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+                constraints: BoxConstraints(
+                  minHeight: (constraints.maxHeight - 64).clamp(
+                    0,
+                    double.infinity,
+                  ),
+                ),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 480),
+                    child: content,
+                  ),
                 ),
               ),
-            ),
-          ),
-        ),
-      );
-    }
-
-    return Container(
-      color: cs.surface.withValues(alpha: 0.95),
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(32),
-        child: Center(
-          child: AccessibleStatus(
-            message: '${status.title}. ${status.detail}',
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (status.isBusy)
-                  const SizedBox(
-                    width: 40,
-                    height: 40,
-                    child: CircularProgressIndicator(),
-                  )
-                else ...[
-                  QuietIcon(_stepGlyph(step), size: 48, color: cs.primary),
-                  const SizedBox(height: 16),
-                  Text(
-                    'Step ${status.currentStage}/${status.totalStages}',
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: cs.primary,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 12),
-                Text(
-                  status.title,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  status.detail,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: cs.onSurface.withValues(alpha: 0.65),
-                  ),
-                ),
-                if (step == ConnectStep.selectBucket && buckets.isNotEmpty) ...[
-                  const SizedBox(height: 20),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 360),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        for (final bucket in buckets)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: SizedBox(
-                              width: double.infinity,
-                              child: OutlinedButton.icon(
-                                onPressed: onSelectBucket == null
-                                    ? null
-                                    : () => onSelectBucket!(bucket.bucketName),
-                                icon: const QuietIcon('database', size: 18),
-                                label: Text(
-                                  bucket.bucketName,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-                if (status.actionError != null) ...[
-                  const SizedBox(height: 16),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      color: cs.errorContainer,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      status.actionError!,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: cs.onErrorContainer,
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
+            );
+          },
         ),
       ),
     );
   }
 
-  String _stepGlyph(ConnectStep step) {
-    switch (step) {
-      case ConnectStep.exchangingToken:
-        return 'arrow-left-right';
-      case ConnectStep.fetchingCloudMetadata:
-        return 'search';
-      case ConnectStep.creatingRemoteConfig:
-        return 'settings';
-      case ConnectStep.selectBucket:
-        return 'database';
-      case ConnectStep.savingConnection:
-        return 'save';
-      case ConnectStep.done:
-        return 'circle-check';
-      default:
-        return 'link';
-    }
+  Widget _progressContent(BuildContext context) {
+    final stages = _connectStagesFor(
+      provider.isEmpty ? status.provider : provider,
+    );
+    final current = status.currentStage < 1
+        ? 1
+        : status.currentStage.clamp(1, stages.length);
+    final active = (current - 1).clamp(0, stages.length - 1);
+    final fraction = current / stages.length;
+    return AccessibleStatus(
+      message: '${status.title}. ${status.detail}',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ToneSteps(count: stages.length, active: active, role: ToneRole.cloud),
+          const SizedBox(height: 24),
+          const Center(
+            child: ToneIllustration(ToneIllustrationSubject.connect, size: 200),
+          ),
+          const SizedBox(height: 20),
+          Text(
+            status.title,
+            textAlign: TextAlign.center,
+            style: context.toneSheetTitle,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            status.detail,
+            textAlign: TextAlign.center,
+            style: context.toneBody,
+          ),
+          if (status.actionError != null) ...[
+            const SizedBox(height: 12),
+            ToneBanner(
+              role: ToneRole.rose,
+              icon: 'circle-alert',
+              title: status.actionError!,
+            ),
+          ],
+          const SizedBox(height: 20),
+          ToneProgressBar(
+            value: fraction.clamp(0.0, 1.0),
+            role: ToneRole.cloud,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Step $current of ${stages.length}',
+            style: context.toneCaption.copyWith(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 18),
+          ToneStageTimeline(
+            stages: stages,
+            current: current,
+            role: ToneRole.cloud,
+          ),
+          const SizedBox(height: 24),
+          if (onClose != null)
+            Center(
+              child: ToneButton(
+                label: 'Cancel',
+                kind: ToneButtonKind.quiet,
+                onPressed: onClose,
+              ),
+            ),
+        ],
+      ),
+    );
   }
+
+  Widget _bucketContent(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const ToneSteps(count: 7, active: 3, role: ToneRole.cloud),
+        const SizedBox(height: 24),
+        const Center(
+          child: ToneIllustration(ToneIllustrationSubject.connect, size: 180),
+        ),
+        const SizedBox(height: 20),
+        Text(
+          'Select R2 Bucket',
+          textAlign: TextAlign.center,
+          style: context.toneSheetTitle,
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'Choose the bucket to use as the backup destination.',
+          textAlign: TextAlign.center,
+          style: context.toneBody,
+        ),
+        if (status.actionError != null) ...[
+          const SizedBox(height: 12),
+          ToneBanner(
+            role: ToneRole.rose,
+            icon: 'circle-alert',
+            title: status.actionError!,
+          ),
+        ],
+        const SizedBox(height: 28),
+        ToneGroup(
+          children: [
+            for (final bucket in buckets)
+              ToneListRow(
+                title: bucket.bucketName,
+                subtitle: 'account ${bucket.accountId}',
+                leading: const ToneTile(icon: 'folder', role: ToneRole.cloud),
+                trailingChevron: false,
+                onTap: onSelectBucket == null
+                    ? null
+                    : () => onSelectBucket!(bucket.bucketName),
+              ),
+          ],
+        ),
+        const SizedBox(height: 24),
+        if (onClose != null)
+          Center(
+            child: ToneButton(
+              label: 'Cancel',
+              kind: ToneButtonKind.quiet,
+              onPressed: onClose,
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _errorContent(BuildContext context) {
+    final friendlyMessage = uiErrorMessage(
+      error!,
+      fallback: 'The provider did not accept the connection. Check the details and try again.',
+    );
+    final providerLabel = _connectProviderLabel(provider);
+    final title = providerLabel == null
+        ? "Couldn't connect"
+        : "Couldn't connect to $providerLabel";
+    return AccessibleStatus(
+      message: '$title. $friendlyMessage',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Center(
+            child: ToneIllustration(ToneIllustrationSubject.error, size: 220),
+          ),
+          const SizedBox(height: 16),
+          Semantics(
+            header: true,
+            child: Text(
+              title,
+              textAlign: TextAlign.center,
+              style: context.toneSheetTitle,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            friendlyMessage,
+            textAlign: TextAlign.center,
+            style: context.toneBody,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Nothing was saved or changed. Your details are kept, so you can try again.',
+            textAlign: TextAlign.center,
+            style: context.toneCaption.copyWith(fontSize: 12),
+          ),
+          const SizedBox(height: 20),
+          if (onRetry != null) ...[
+            ToneButton(
+              label: 'Try again',
+              icon: 'refresh-cw',
+              expand: true,
+              onPressed: onRetry,
+            ),
+            const SizedBox(height: 8),
+          ],
+          if (onUseThisDevice != null) ...[
+            ToneButton(
+              label: 'Use this device instead',
+              kind: ToneButtonKind.secondary,
+              expand: true,
+              onPressed: onUseThisDevice,
+            ),
+            const SizedBox(height: 8),
+          ],
+          if (onClose != null) ...[
+            ToneButton(
+              label: 'Close',
+              kind: ToneButtonKind.quiet,
+              expand: true,
+              onPressed: onClose,
+            ),
+            const SizedBox(height: 8),
+          ],
+          Theme(
+            data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+            child: ExpansionTile(
+              title: Text(
+                'Details',
+                style: context.toneCaption.copyWith(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: const EdgeInsets.only(top: 4, bottom: 8),
+              expandedCrossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SelectableText(
+                  error.toString(),
+                  style: context.toneCaption.copyWith(
+                    fontFamily: 'JetBrains Mono',
+                    fontSize: 11,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+List<String> _connectStagesFor(String provider) {
+  if (provider == 'cloudflare') {
+    return const [
+      'Read cloud account',
+      'Choose or confirm the destination bucket',
+      'Create cloud credentials',
+      'Build the remote configuration',
+      'Connect the cloud backend',
+      'Create the encrypted backup',
+      'Save the backup location',
+    ];
+  }
+  return const [
+    'Open the provider authorization page',
+    'Wait for browser sign-in to finish',
+    'Exchange the authorization for credentials',
+    'Load provider-specific cloud details',
+    'Build the remote configuration',
+    'Connect to cloud & verify access',
+    'Choose a folder on the cloud storage',
+    'Create the encrypted backup',
+    'Save the backup location',
+  ];
 }
 
 String? _connectProviderLabel(String provider) {

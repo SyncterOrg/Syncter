@@ -7,8 +7,8 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/ffi/bridge_platform.dart';
-import '../../../core/vault/vault_service.dart';
 import '../../../core/vault/vault_providers.dart';
+import '../../../core/vault/vault_service.dart';
 import '../../connections/data/connection_service.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../data/sync_pair_service.dart';

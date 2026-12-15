@@ -2,8 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/platform/folder_display.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/transfer_formatters.dart';
-import '../../../core/widgets/quiet_ui.dart';
+import '../../../core/widgets/tone/tone_banner.dart';
+import '../../../core/widgets/tone/tone_button.dart';
+import '../../../core/widgets/tone/tone_card.dart';
+import '../../../core/widgets/tone/tone_icon.dart';
+import '../../../core/widgets/tone/tone_icon_button.dart';
+import '../../../core/widgets/tone/tone_illustration.dart';
+import '../../../core/widgets/tone/tone_progress.dart';
+import '../../../core/widgets/tone/tone_section_header.dart';
+import '../../../core/widgets/tone/tone_tokens.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../application/backup_queue_controller.dart';
 
@@ -18,12 +27,17 @@ class BackupQueuePanel extends ConsumerWidget {
   /// unset; the backup screen wires it to re-queue the same request.
   final ValueChanged<BackupQueueJob>? onRetryJob;
 
+  /// Draw the "Backup queue" section label with Clear finished. The queue
+  /// sheet itself supplies its title in the sheet header.
+  final bool showHeader;
+
   const BackupQueuePanel({
     super.key,
     this.compact = false,
     this.repositoryId,
     this.showEmptyState = false,
     this.onRetryJob,
+    this.showHeader = true,
   });
 
   @override
@@ -36,61 +50,59 @@ class BackupQueuePanel extends ConsumerWidget {
               .toList();
     if (jobs.isEmpty) {
       if (!showEmptyState) return const SizedBox.shrink();
-      return const QuietEmptyState(
-        title: 'Queue is empty',
-        body: 'Backups you add to the queue appear here with live progress and failure details.',
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 8),
+        child: ToneEmptyState(
+          subject: ToneIllustrationSubject.paused,
+          title: 'Queue is empty',
+          body: 'Backups you add to the queue appear here with live progress and failure details.',
+        ),
       );
     }
 
     final hasTerminalJobs = jobs.any((job) => job.isTerminal);
+    void clearFinished() =>
+        ref.read(backupQueueControllerProvider.notifier).clearFinished();
+
+    final rows = ToneGroupCard(
+      children: [
+        for (final job in jobs)
+          _BackupQueueJobRow(
+            job: job,
+            compact: compact,
+            onRetry: onRetryJob == null ? null : () => onRetryJob!(job),
+            onCancel: () =>
+                ref.read(backupQueueControllerProvider.notifier).cancel(job.id),
+          ),
+      ],
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Room under the button above; label and link share one baseline.
-        if (compact) const SizedBox(height: 18),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Expanded(
-              child: Text(
-                repositoryId == null ? 'Backup queue' : 'Backup progress',
-                style: context.quietLabel.copyWith(
-                  fontSize: 12,
-                  color: context.quietFaint,
-                ),
+        if (showHeader)
+          Padding(
+            padding: EdgeInsets.only(bottom: compact ? 8 : 12),
+            child: ToneSectionHeader(
+              'Backup queue',
+              actionLabel: hasTerminalJobs ? 'Clear finished' : null,
+              onAction: hasTerminalJobs ? clearFinished : null,
+            ),
+          )
+        else if (hasTerminalJobs)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: ToneButton(
+                label: 'Clear finished',
+                kind: ToneButtonKind.quiet,
+                compact: true,
+                onPressed: clearFinished,
               ),
             ),
-            if (hasTerminalJobs)
-              QuietLink(
-                label: 'Clear finished',
-                onTap: () => ref
-                    .read(backupQueueControllerProvider.notifier)
-                    .clearFinished(),
-              ),
-          ],
-        ),
-        const SizedBox(height: 4),
-        Container(
-          decoration: BoxDecoration(
-            border: Border(bottom: BorderSide(color: context.quietHair)),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: jobs
-                .map(
-                  (job) => _BackupQueueJobRow(
-                    job: job,
-                    compact: compact,
-                    onRetry: onRetryJob == null ? null : () => onRetryJob!(job),
-                    onCancel: () => ref
-                        .read(backupQueueControllerProvider.notifier)
-                        .cancel(job.id),
-                  ),
-                )
-                .toList(),
-          ),
-        ),
+        rows,
       ],
     );
   }
@@ -111,7 +123,8 @@ class _BackupQueueJobRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final mono = context.mono;
+    final brightness = Theme.of(context).brightness;
     final percent = job.activeProgressPercent;
     final hasProgress =
         job.progress.totalBytes > 0 || job.progress.totalFiles > 0;
@@ -154,87 +167,202 @@ class _BackupQueueJobRow extends StatelessWidget {
       detailParts.add(elapsed);
     }
 
-    return Container(
-      padding: EdgeInsets.symmetric(vertical: compact ? 12 : 14),
-      decoration: BoxDecoration(
-        border: Border(top: BorderSide(color: context.quietHair)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            job.repository.name == job.title
-                ? job.title
-                : '${job.repository.name} · ${job.title}',
-            style: context.quietTitle,
+    final role = switch (job.status) {
+      BackupQueueJobStatus.connecting ||
+      BackupQueueJobStatus.archiving ||
+      BackupQueueJobStatus.finalizing => ToneRole.device,
+      BackupQueueJobStatus.queued ||
+      BackupQueueJobStatus.waitingToRetry ||
+      BackupQueueJobStatus.cancelled => ToneRole.amber,
+      BackupQueueJobStatus.failed => ToneRole.rose,
+      BackupQueueJobStatus.succeeded => ToneRole.green,
+    };
+    final icon = switch (job.status) {
+      BackupQueueJobStatus.failed => 'circle-alert',
+      BackupQueueJobStatus.succeeded => 'circle-check',
+      BackupQueueJobStatus.cancelled => 'x',
+      BackupQueueJobStatus.queued ||
+      BackupQueueJobStatus.waitingToRetry => 'history',
+      _ => 'hard-drive-upload',
+    };
+    final title = job.repository.name == job.title
+        ? job.title
+        : '${job.repository.name} · ${job.title}';
+
+    final detailLines = <Widget>[];
+    if (job.status == BackupQueueJobStatus.failed) {
+      detailLines.add(
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(
+            job.statusMessage,
+            style: context.toneBody.copyWith(
+              fontSize: 12,
+              color: Theme.of(context).brightness == Brightness.dark
+                  ? ToneRole.rose.start
+                  : ToneRole.rose.end,
+            ),
           ),
-          const SizedBox(height: 4),
-          Text(
-            '${job.status.label} · ${_repositoryLocationLabel(job.repository)}',
-            maxLines: compact ? 1 : 2,
-            overflow: TextOverflow.ellipsis,
-            style: context.quietBodySm,
-          ),
-          if (job.status == BackupQueueJobStatus.failed) ...[
-            const SizedBox(height: 8),
-            Text(
-              job.statusMessage,
-              style: context.quietBodySm.copyWith(color: colorScheme.error),
-            ),
-            if (onRetry != null) ...[
-              const SizedBox(height: 4),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: QuietLink(label: 'Retry backup', onTap: onRetry),
-              ),
-            ],
-          ] else if (job.isActive) ...[
-            const SizedBox(height: 12),
-            LinearProgressIndicator(
-              value: hasProgress ? job.activeProgressValue : null,
-              minHeight: 2,
-              semanticsLabel: 'Backup progress for ${job.title}',
-              semanticsValue: hasProgress ? '$percent%' : 'In progress',
-            ),
-            const SizedBox(height: 8),
-            Text(
-              detailParts.isNotEmpty
-                  ? detailParts.join(' · ')
-                  : 'Preparing backup…',
-              style: context.quietBodySm,
-            ),
-            if (transferParts.isNotEmpty) ...[
-              const SizedBox(height: 2),
-              Text(transferParts.join(' · '), style: context.quietHint),
-            ],
-          ] else if (job.status == BackupQueueJobStatus.waitingToRetry) ...[
-            const SizedBox(height: 8),
-            Text(job.statusMessage, style: context.quietBodySm),
-          ] else if (job.isTerminal) ...[
-            const SizedBox(height: 6),
-            Text(job.statusMessage, style: context.quietHint),
-            if (job.status == BackupQueueJobStatus.cancelled &&
-                onRetry != null) ...[
-              const SizedBox(height: 4),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: QuietLink(label: 'Resume backup', onTap: onRetry),
-              ),
-            ],
-          ],
-          // Finalizing only saves the new version; stopping it then would
-          // waste a finished upload.
-          if (job.isPending ||
-              (job.isActive &&
-                  job.status != BackupQueueJobStatus.finalizing)) ...[
-            const SizedBox(height: 4),
-            Align(
+        ),
+      );
+      if (onRetry != null) {
+        detailLines.add(
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Align(
               alignment: Alignment.centerLeft,
-              child: QuietLink(label: 'Cancel', onTap: onCancel),
+              child: ToneButton(
+                label: 'Retry backup',
+                kind: ToneButtonKind.quiet,
+                compact: true,
+                onPressed: onRetry,
+              ),
             ),
-          ],
-        ],
+          ),
+        );
+      }
+    } else if (job.isActive) {
+      detailLines.add(
+        Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: ToneProgressBar(
+            value: hasProgress ? job.activeProgressValue : 0,
+            indeterminate: !hasProgress,
+            role: role,
+            height: 4,
+            backgroundColor: compact ? mono.surface : mono.sheet,
+            semanticLabel: 'Backup progress for ${job.title}',
+          ),
+        ),
+      );
+      detailLines.add(
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(
+            detailParts.isNotEmpty
+                ? detailParts.join(' · ')
+                : 'Preparing backup…',
+            style: context.toneCaption.copyWith(color: mono.muted),
+          ),
+        ),
+      );
+      if (transferParts.isNotEmpty) {
+        detailLines.add(
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(transferParts.join(' · '), style: context.toneCaption),
+          ),
+        );
+      }
+    } else if (job.status == BackupQueueJobStatus.waitingToRetry) {
+      detailLines.add(
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(
+            job.statusMessage,
+            style: context.toneBody.copyWith(fontSize: 12.5),
+          ),
+        ),
+      );
+    } else if (job.isTerminal) {
+      detailLines.add(
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+            job.statusMessage,
+            style: context.toneCaption.copyWith(
+              color: job.status == BackupQueueJobStatus.succeeded
+                  ? (brightness == Brightness.dark
+                        ? ToneRole.green.start
+                        : ToneRole.green.end)
+                  : mono.muted,
+            ),
+          ),
+        ),
+      );
+      if (job.status == BackupQueueJobStatus.cancelled && onRetry != null) {
+        detailLines.add(
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: ToneButton(
+                label: 'Resume backup',
+                kind: ToneButtonKind.quiet,
+                compact: true,
+                onPressed: onRetry,
+              ),
+            ),
+          ),
+        );
+      }
+    }
+
+    final canCancel =
+        job.isPending && job.status != BackupQueueJobStatus.finalizing ||
+        (job.isActive && job.status != BackupQueueJobStatus.finalizing);
+
+    final cancelButton = Semantics(
+      button: true,
+      label: 'Cancel',
+      onTap: onCancel,
+      excludeSemantics: true,
+      child: ToneIconButton(
+        icon: 'x',
+        tooltip: 'Cancel',
+        semanticLabel: 'Cancel',
+        size: 30,
+        iconSize: 14,
+        onPressed: onCancel,
       ),
+    );
+
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (compact) ...[
+              ToneTile(role: role, icon: icon, size: 40),
+              const SizedBox(width: 12),
+            ],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      title,
+                      maxLines: compact ? 1 : 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.toneRowTitle.copyWith(fontSize: 15),
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${job.status.label} · ${_repositoryLocationLabel(job.repository)}',
+                    maxLines: compact ? 1 : 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.toneBody.copyWith(fontSize: 12.5),
+                  ),
+                ],
+              ),
+            ),
+            if (canCancel) ...[const SizedBox(width: 8), cancelButton],
+          ],
+        ),
+        ...detailLines,
+      ],
+    );
+
+    return Padding(
+      padding: EdgeInsets.symmetric(
+        horizontal: 16,
+        vertical: compact ? 12 : 14,
+      ),
+      child: content,
     );
   }
 

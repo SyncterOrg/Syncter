@@ -121,13 +121,13 @@ void main() {
     expect(find.text('What should we back up?'), findsOneWidget);
     expect(find.textContaining('Step 2 of 3'), findsOneWidget);
     expect(find.text('Documents'), findsWidgets);
-    await tester.tap(find.text('Continue'));
+    await tester.tap(find.text('CONTINUE'));
     await tester.pumpAndSettle();
 
     expect(find.text('How often?'), findsOneWidget);
     await tester.tap(find.text('Every week'));
     await tester.pump();
-    await tester.tap(find.text('Start first backup'));
+    await tester.tap(find.text('START FIRST BACKUP'));
     // Saving and queueing touch the database; let real async work finish.
     for (var i = 0; i < 40 && !done; i++) {
       await tester.runAsync(
@@ -145,6 +145,26 @@ void main() {
     expect(saved.trigger, SyncTrigger.scheduled);
   });
 
+  testWidgets('edits an existing plan on one page', (tester) async {
+    await tester.runAsync(
+      () => container
+          .read(syncPolicyServiceProvider)
+          .savePolicy(
+            _repository.id,
+            const SyncPolicy(syncSources: ['/Users/me/Documents']),
+          ),
+    );
+    await pump(tester, const BackupPlanScreen(repository: _repository));
+
+    expect(find.text('Backup plan'), findsOneWidget);
+    expect(find.text('Home backup'), findsOneWidget);
+    expect(find.text('Documents'), findsWidgets);
+    expect(find.text('Every day'), findsOneWidget);
+    expect(find.text('SAVE'), findsOneWidget);
+    expect(find.text('Skip for now'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a plan without folders cannot continue', (tester) async {
     await pump(
       tester,
@@ -153,7 +173,7 @@ void main() {
 
     expect(find.text('No folders yet.'), findsOneWidget);
     expect(find.text('Add at least one folder to continue.'), findsOneWidget);
-    await tester.tap(find.text('Continue'));
+    await tester.tap(find.text('CONTINUE'));
     await tester.pumpAndSettle();
     expect(find.text('What should we back up?'), findsOneWidget);
   });

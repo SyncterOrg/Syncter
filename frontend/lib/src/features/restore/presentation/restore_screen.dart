@@ -1,30 +1,47 @@
 import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
 import '../../../core/platform/browser_restore_directory.dart';
-import '../../../core/platform/folder_display.dart';
 import '../../../core/platform/extracted_file_actions.dart';
+import '../../../core/platform/folder_display.dart';
 import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/transfer_formatters.dart';
 import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/app_icons.dart';
-import '../../../core/widgets/error_view.dart';
 import '../../../core/widgets/quiet_ui.dart';
+import '../../../core/widgets/tone/tone_banner.dart';
+import '../../../core/widgets/tone/tone_button.dart';
+import '../../../core/widgets/tone/tone_card.dart';
+import '../../../core/widgets/tone/tone_field.dart';
+import '../../../core/widgets/tone/tone_icon.dart';
+import '../../../core/widgets/tone/tone_illustration.dart';
+import '../../../core/widgets/tone/tone_link.dart';
+import '../../../core/widgets/tone/tone_progress.dart';
+import '../../../core/widgets/tone/tone_pushed_header.dart';
+import '../../../core/widgets/tone/tone_row.dart';
+import '../../../core/widgets/tone/tone_section_header.dart';
+import '../../../core/widgets/tone/tone_select_field.dart';
+import '../../../core/widgets/tone/tone_sheet.dart';
+import '../../../core/widgets/tone/tone_skeleton.dart';
+import '../../../core/widgets/tone/tone_text.dart';
+import '../../../core/widgets/tone/tone_toast.dart';
+import '../../../core/widgets/tone/tone_toggle.dart';
+import '../../../core/widgets/tone/tone_toggle_row.dart';
+import '../../../core/widgets/tone/tone_tokens.dart';
 import '../../backup/presentation/backup_screen.dart';
 import '../../dashboard/application/repository_browser_controller.dart';
 import '../../dashboard/application/snapshot_version_controller.dart';
 import '../../dashboard/data/activity_ledger_service.dart';
-import '../../dashboard/presentation/activity_screen.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/domain/extract_progress.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../../dashboard/domain/snapshot_summary.dart';
+import '../../dashboard/presentation/activity_screen.dart';
 import '../../snapshot_browser/presentation/snapshot_browser_screen.dart';
 import '../application/restore_controller.dart';
 
@@ -60,6 +77,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
   String? _browserRestoreDirectoryLabel;
   _RestoreAction? _activeAction;
   bool _initialSnapshotApplied = false;
+  String? _completedDestination;
 
   Object? _operationError;
   String? _operationErrorMessage;
@@ -155,10 +173,10 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
   }) {
     if (!mounted) return;
     if (error != null && isCancelledError(error)) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        const SnackBar(
-          content: Text('Cancelled. Files already restored stay in place.'),
-        ),
+      showToneToast(
+        context,
+        message: 'Cancelled. Files already restored stay in place.',
+        type: ToneToastType.info,
       );
       return;
     }
@@ -171,8 +189,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
   }
 
   void _showValidationMessage(String message) {
-    ScaffoldMessenger.maybeOf(context)
-        ?.showSnackBar(SnackBar(content: Text(message)));
+    showToneToast(context, message: message, type: ToneToastType.warning);
   }
 
   void _refreshRestorePoints() {
@@ -199,36 +216,44 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
         .where(RepositoryCapabilities.canUseRepository)
         .toList();
     if (usable.isEmpty) {
-      await showModalBottomSheet<void>(
-        context: context,
-        // Above the floating tab bar, not inside the tab navigator.
-        useRootNavigator: true,
-        useSafeArea: true,
-        showDragHandle: true,
-        builder: (sheetContext) => Padding(
-          padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-          child: QuietEmptyState(
-            title: 'No backups available',
-            body:
-                'Create or connect a backup before recovering files. '
-                'Local backups in the standalone web build must be opened in the native app.',
-            action: QuietLink(
-              label: 'Close',
-              onTap: () => Navigator.of(sheetContext).pop(),
+      await showToneSheet<void>(
+        context,
+        title: 'Choose a backup',
+        builder: (sheetContext) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const ToneEmptyState(
+              subject: ToneIllustrationSubject.first,
+              title: 'No backups available',
+              body:
+                  'Create or connect a backup before recovering files. '
+                  'Local backups in the standalone web build must be opened in the native app.',
+              maxArtWidth: 180,
             ),
-          ),
+            const SizedBox(height: 16),
+            Center(
+              child: SizedBox(
+                width: 120,
+                child: ToneButton(
+                  label: 'Close',
+                  kind: ToneButtonKind.quiet,
+                  expand: true,
+                  onPressed: () => Navigator.of(sheetContext).pop(),
+                ),
+              ),
+            ),
+          ],
         ),
       );
       return;
     }
 
-    final chosen = await showModalBottomSheet<RepositoryConfig>(
-      context: context,
-      // Above the floating tab bar, not inside the tab navigator.
-      useRootNavigator: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      builder: (sheetContext) => _RepositoryPickerSheet(
+    final chosen = await showToneSheet<RepositoryConfig>(
+      context,
+      title: 'Choose a backup',
+      subtitle: 'Recovery only reads the backup selected here.',
+      builder: (_) => _RepositoryPickerSheet(
         repositories: usable,
         selectedId: _resolvedRepository?.id,
       ),
@@ -258,6 +283,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
       _operationError = null;
       _operationErrorMessage = null;
       _retryAction = null;
+      _completedDestination = null;
     });
     ref.invalidate(repositorySnapshotsProvider(chosen));
   }
@@ -476,11 +502,23 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
       if (!mounted) {
         return;
       }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(openError ?? 'Prepared $archiveName for download.'),
-        ),
-      );
+      if (openError != null) {
+        showToneToast(
+          context,
+          message: openError,
+          type: ToneToastType.error,
+          actionLabel: 'Retry',
+          onAction: () {
+            if (mounted) _downloadSnapshotArchive();
+          },
+        );
+      } else {
+        showToneToast(
+          context,
+          message: 'Prepared $archiveName for download.',
+          type: ToneToastType.success,
+        );
+      }
     } catch (error) {
       _showFailure(
         title: 'Download failed',
@@ -535,8 +573,10 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
         return;
       }
       final savedPath = (result['local_path'] as String?)?.trim() ?? outputPath;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Saved version archive to $savedPath.')),
+      showToneToast(
+        context,
+        message: 'Saved version archive to $savedPath.',
+        type: ToneToastType.success,
       );
     } catch (error) {
       _showFailure(
@@ -553,47 +593,14 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
   }
 
   Future<bool> _confirmArchiveExport(String outputPath) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) {
-        final cs = Theme.of(dialogContext).colorScheme;
-        return AlertDialog(
-          title: const Text('Export this version?'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SelectableText(
-                outputPath,
-                style: context.codeTextStyle(
-                  Theme.of(dialogContext).textTheme.bodySmall,
-                  color: dialogContext.quietInk,
-                ),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                'If a file with this name already exists, it may be overwritten.',
-                style: dialogContext.quietBodySm,
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              style: FilledButton.styleFrom(
-                backgroundColor: cs.error,
-                foregroundColor: cs.onError,
-                minimumSize: const Size(0, 48),
-              ),
-              child: const Text('Export anyway'),
-            ),
-          ],
-        );
-      },
+    final snapshot = _selectedSnapshot;
+    final confirmed = await showToneSheet<bool>(
+      context,
+      title: 'Export this version?',
+      subtitle:
+          'If a file with this name already exists, it may be overwritten.',
+      builder: (_) =>
+          ExportConfirmationReview(snapshot: snapshot, outputPath: outputPath),
     );
     return confirmed == true;
   }
@@ -685,13 +692,9 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
     required bool isDirectBrowser,
   }) {
     final createdAt = DateTime.now();
-    return showModalBottomSheet<_RestoreConfirmation>(
-      context: context,
-      // Above the floating tab bar, not inside the tab navigator.
-      useRootNavigator: true,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
+    return showToneSheet<_RestoreConfirmation>(
+      context,
+      title: 'Recover this backup?',
       builder: (_) => RestoreConfirmationSheet(
         repository: repository,
         snapshot: snapshot,
@@ -745,16 +748,21 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
         title: _dryRun ? 'Recovery dry run' : 'Recovery completed',
         detail: friendlyFolderPath(confirmation.destinationPath),
       );
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            _dryRun
-                ? 'Dry run completed. No files were written.'
-                : 'Files recovered to ${friendlyFolderPath(confirmation.destinationPath)}.',
-          ),
-        ),
-      );
-      Navigator.of(context).pop();
+      final destination = friendlyFolderPath(confirmation.destinationPath);
+      if (_dryRun) {
+        showToneToast(
+          context,
+          message: 'Dry run completed. No files were written.',
+          type: ToneToastType.info,
+        );
+      } else {
+        showToneToast(
+          context,
+          message: 'Files recovered to $destination.',
+          type: ToneToastType.success,
+        );
+        setState(() => _completedDestination = destination);
+      }
     } catch (error) {
       _recordRestore(
         status: 'error',
@@ -790,19 +798,18 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
             destPath: confirmation.subpath,
           );
       if (!mounted) return;
+      final destination = friendlyFolderPath(confirmation.destinationPath);
       _recordRestore(
         status: 'success',
         title: 'Recovery completed',
-        detail: friendlyFolderPath(confirmation.destinationPath),
+        detail: destination,
       );
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Files recovered to ${friendlyFolderPath(confirmation.destinationPath)}.',
-          ),
-        ),
+      showToneToast(
+        context,
+        message: 'Files recovered to $destination.',
+        type: ToneToastType.success,
       );
-      Navigator.of(context).pop();
+      setState(() => _completedDestination = destination);
     } catch (error) {
       _recordRestore(
         status: 'error',
@@ -829,13 +836,10 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
 
   Future<void> _openVersionPicker(List<SnapshotSummary> snapshots) async {
     if (snapshots.isEmpty) return;
-    final selectedId = await showModalBottomSheet<String>(
-      context: context,
-      // Above the floating tab bar, not inside the tab navigator.
-      useRootNavigator: true,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
+    final selectedId = await showToneSheet<String>(
+      context,
+      title: 'Choose a version',
+      subtitle: 'Newest first. Times are shown in your local time zone.',
       builder: (_) => _RestorePointPickerSheet(
         snapshots: snapshots,
         selectedId: _selectedSnapshotId,
@@ -935,8 +939,8 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
   }) {
     final header = Row(
       children: [
-        const Expanded(child: QuietSectionLabel('Version')),
-        QuietLink(
+        const Expanded(child: ToneSectionHeader('Version')),
+        ToneLink(
           label: 'Refresh',
           onTap: isLoading || _resolvedRepository == null
               ? null
@@ -950,7 +954,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           header,
-          const SizedBox(height: 4),
+          const SizedBox(height: 8),
           const _LoadingRestorePoints(),
         ],
       );
@@ -961,13 +965,13 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           header,
-          QuietEmptyState(
+          const SizedBox(height: 8),
+          ToneEmptyState(
+            subject: ToneIllustrationSubject.first,
             title: 'Choose a backup first',
             body: 'Choose a backup to see its versions.',
-            action: QuietLink(
-              label: 'Choose a backup',
-              onTap: _changeRepository,
-            ),
+            actionLabel: 'Choose a backup',
+            onAction: _changeRepository,
           ),
         ],
       );
@@ -991,7 +995,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           header,
-          const SizedBox(height: 4),
+          const SizedBox(height: 8),
           selectedRow ?? const _LoadingRestorePoints(),
         ],
       );
@@ -1001,25 +1005,28 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
       data: (snapshots) {
         if (snapshots.isEmpty) {
           return selectedRow ??
-              QuietEmptyState(
+              ToneEmptyState(
+                subject: ToneIllustrationSubject.first,
                 title: 'No versions yet',
                 body: 'Run a backup to create your first version.',
-                action: QuietLink(
-                  label: 'Run a backup',
-                  onTap: _openBackupForNewRestorePoint,
-                ),
+                actionLabel: 'Run a backup',
+                onAction: _openBackupForNewRestorePoint,
               );
         }
         if (selectedRow != null) return selectedRow;
-        return QuietRow(
-          title: 'Choose a version',
-          subtitle: 'Newest first.',
-          trailing: QuietLink(
-            label: 'Choose',
-            onTap: isLoading ? null : () => _openVersionPicker(snapshots),
-          ),
-          onTap: isLoading ? null : () => _openVersionPicker(snapshots),
-          trailingChevron: false,
+        return ToneGroupCard(
+          children: [
+            ToneListRow(
+              title: 'Choose a version',
+              subtitle: 'Newest first.',
+              showChevron: false,
+              trailing: ToneLink(
+                label: 'Choose',
+                onTap: isLoading ? null : () => _openVersionPicker(snapshots),
+              ),
+              onTap: isLoading ? null : () => _openVersionPicker(snapshots),
+            ),
+          ],
         );
       },
       loading: () => selectedRow ?? const _LoadingRestorePoints(),
@@ -1027,11 +1034,13 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (selectedRow != null) ...[selectedRow, const SizedBox(height: 12)],
-          ErrorView(
+          ToneBanner(
+            role: ToneRole.rose,
+            icon: 'circle-alert',
             title: "Couldn't load versions",
-            error: error,
-            retryLabel: 'Try again',
-            onRetry: _refreshRestorePoints,
+            body: uiErrorMessage(error, fallback: 'Try again.'),
+            actionLabel: 'Try again',
+            onAction: _refreshRestorePoints,
           ),
         ],
       ),
@@ -1039,7 +1048,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [header, const SizedBox(height: 4), body],
+      children: [header, const SizedBox(height: 8), body],
     );
   }
 
@@ -1053,12 +1062,16 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
       _formatRelative(snapshot.time),
       ...snapshot.tags,
     ];
-    return QuietRow(
-      title: _formatRestorePointDateTime(snapshot.time),
-      subtitle: meta.join(' · '),
-      trailing: QuietLink(label: 'Change', onTap: onChoose),
-      onTap: onChoose,
-      trailingChevron: false,
+    return ToneGroupCard(
+      children: [
+        ToneListRow(
+          title: _formatRestorePointDateTime(snapshot.time),
+          subtitle: meta.join(' · '),
+          showChevron: false,
+          trailing: ToneLink(label: 'Change', onTap: onChoose),
+          onTap: onChoose,
+        ),
+      ],
     );
   }
 
@@ -1072,30 +1085,33 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          QuietRow(
-            title: 'Recovery folder',
-            subtitle: selectedLabel.isEmpty
-                ? 'No folder selected'
-                : selectedLabel,
-            trailing: QuietLink(
-              label: selectedLabel.isEmpty ? 'Choose' : 'Change',
-              onTap: isLoading ? null : _pickBrowserRestoreDirectory,
-            ),
-            onTap: isLoading ? null : _pickBrowserRestoreDirectory,
-            trailingChevron: false,
+          ToneGroupCard(
+            children: [
+              ToneListRow(
+                title: 'Recovery folder',
+                subtitle: selectedLabel.isEmpty
+                    ? 'No folder selected'
+                    : selectedLabel,
+                showChevron: false,
+                trailing: ToneLink(
+                  label: selectedLabel.isEmpty ? 'Choose' : 'Change',
+                  onTap: isLoading ? null : _pickBrowserRestoreDirectory,
+                ),
+                onTap: isLoading ? null : _pickBrowserRestoreDirectory,
+              ),
+            ],
           ),
           if (selectedLabel.isNotEmpty)
             Align(
               alignment: Alignment.centerLeft,
-              child: QuietLink(
+              child: ToneLink(
                 label: 'Clear selection',
                 onTap: isLoading ? null : _clearBrowserRestoreDirectory,
               ),
             ),
           const SizedBox(height: 8),
-          Text(
+          const ToneNote(
             'Existing files at the destination may be overwritten.',
-            style: context.quietBodySm,
           ),
         ],
       );
@@ -1104,24 +1120,33 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (_pickOnlyDestination)
-          FormField<String>(
-            key: _destinationKey,
-            validator: (_) => _destController.text.trim().isEmpty
-                ? 'Choose a folder to recover into.'
-                : null,
-            builder: (field) => Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                QuietRow(
-                  title: 'Recover into',
-                  subtitle: _destController.text.trim().isEmpty
-                      ? 'No folder chosen'
-                      : friendlyFolderPath(_destController.text),
-                  trailing: QuietLink(
-                    label: _destController.text.trim().isEmpty
-                        ? 'Choose'
-                        : 'Change',
+        FormField<String>(
+          key: _destinationKey,
+          validator: (_) => _destController.text.trim().isEmpty
+              ? 'Choose a folder to recover into.'
+              : null,
+          builder: (field) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ToneGroupCard(
+                children: [
+                  ToneListRow(
+                    title: 'Recover into',
+                    subtitle: _destController.text.trim().isEmpty
+                        ? 'No folder chosen'
+                        : friendlyFolderPath(_destController.text),
+                    showChevron: false,
+                    trailing: ToneLink(
+                      label: _destController.text.trim().isEmpty
+                          ? 'Choose'
+                          : 'Change',
+                      onTap: isLoading
+                          ? null
+                          : () async {
+                              await _pickDest();
+                              field.didChange(_destController.text);
+                            },
+                    ),
                     onTap: isLoading
                         ? null
                         : () async {
@@ -1129,63 +1154,41 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
                             field.didChange(_destController.text);
                           },
                   ),
-                  onTap: isLoading
-                      ? null
-                      : () async {
-                          await _pickDest();
-                          field.didChange(_destController.text);
-                        },
-                  trailingChevron: false,
-                ),
-                if (field.hasError)
-                  Text(
+                ],
+              ),
+              if (field.hasError)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
                     field.errorText!,
-                    style: context.quietBodySm.copyWith(
-                      color: Theme.of(context).colorScheme.error,
+                    style: TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 12.5,
+                      height: 17 / 12.5,
+                      color: ToneRole.rose.accent(Theme.of(context).brightness),
                     ),
                   ),
-              ],
-            ),
-          )
-        else ...[
-          QuietFieldLabel('Destination folder'),
-          const SizedBox(height: 8),
-          TextFormField(
-            key: _destinationKey,
-            controller: _destController,
-            enabled: !isLoading,
-            validator: (value) {
-              if (value == null || value.trim().isEmpty) {
-                return 'Choose a folder to recover into.';
-              }
-              return null;
-            },
-            decoration: InputDecoration(
-              hintText: 'Choose a folder',
-              suffixIcon: IconButton(
-                tooltip: 'Choose folder',
-                icon: QuietIcon('folder', size: 18, color: context.quietMuted),
-                onPressed: isLoading ? null : _pickDest,
-              ),
-            ),
+                ),
+            ],
           ),
-        ],
-        const SizedBox(height: 8),
-        Text(
-          'Existing files at the destination may be overwritten.',
-          style: context.quietBodySm,
         ),
+        const SizedBox(height: 8),
+        const ToneNote('Existing files at the destination may be overwritten.'),
         if (_usesNativeZipExportMode) ...[
-          const SizedBox(height: 8),
-          QuietRow(
-            title: 'Export this version instead',
-            subtitle: archiveName,
-            trailing: QuietLink(
-              label: 'Export',
-              onTap: isLoading ? null : _exportSnapshotArchive,
-            ),
-            onTap: isLoading ? null : _exportSnapshotArchive,
-            trailingChevron: false,
+          const SizedBox(height: 20),
+          ToneGroupCard(
+            children: [
+              ToneListRow(
+                title: 'Export this version instead',
+                subtitle: archiveName,
+                showChevron: false,
+                trailing: ToneLink(
+                  label: 'Export',
+                  onTap: isLoading ? null : _exportSnapshotArchive,
+                ),
+                onTap: isLoading ? null : _exportSnapshotArchive,
+              ),
+            ],
           ),
         ],
       ],
@@ -1193,77 +1196,69 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
   }
 
   Widget _buildRestoreOptions(bool isLoading) {
+    final mono = context.mono;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        QuietRow(
-          title: 'Advanced options',
-          subtitle: _advancedSummary,
-          trailing: QuietIcon(
-            _showAdvanced ? 'chevron-up' : 'chevron-down',
-            size: 16,
-            color: context.quietMuted,
-          ),
-          trailingChevron: false,
-          onTap: () => setState(() => _showAdvanced = !_showAdvanced),
+        ToneGroupCard(
+          children: [
+            ToneListRow(
+              title: 'Advanced options',
+              subtitle: _advancedSummary,
+              minHeight: 64,
+              showChevron: false,
+              trailing: QuietGlyph(
+                _showAdvanced ? 'chevron-up' : 'chevron-down',
+                size: 16,
+                color: mono.muted,
+              ),
+              onTap: () => setState(() => _showAdvanced = !_showAdvanced),
+            ),
+          ],
         ),
         if (_showAdvanced) ...[
-          const SizedBox(height: 8),
-          DropdownButtonFormField<String>(
-            initialValue: _overwrite,
-            decoration: const InputDecoration(
-              labelText: 'If a file already exists',
-            ),
-            items: const [
-              DropdownMenuItem(
+          const SizedBox(height: 16),
+          ToneSelectField<String>(
+            label: 'If a file already exists',
+            value: _overwrite,
+            options: const [
+              ToneSelectOption(
                 value: 'if-changed',
-                child: Text('Overwrite if changed'),
+                label: 'Overwrite if changed',
               ),
-              DropdownMenuItem(
-                value: 'if-newer',
-                child: Text('Overwrite if newer'),
-              ),
-              DropdownMenuItem(
-                value: 'always',
-                child: Text('Always overwrite'),
-              ),
-              DropdownMenuItem(value: 'never', child: Text('Never overwrite')),
+              ToneSelectOption(value: 'if-newer', label: 'Overwrite if newer'),
+              ToneSelectOption(value: 'always', label: 'Always overwrite'),
+              ToneSelectOption(value: 'never', label: 'Never overwrite'),
             ],
             onChanged: isLoading
                 ? null
-                : (value) {
-                    if (value != null) setState(() => _overwrite = value);
-                  },
+                : (value) => setState(() => _overwrite = value ?? _overwrite),
           ),
-          SwitchListTile.adaptive(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Dry run'),
-            subtitle: const Text(
-              'Report what would change without writing files.',
-            ),
-            value: _dryRun,
-            onChanged: isLoading
-                ? null
-                : (value) => setState(() => _dryRun = value),
-          ),
-          SwitchListTile.adaptive(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Preserve sparse files'),
-            value: _sparse,
-            onChanged: isLoading
-                ? null
-                : (value) => setState(() => _sparse = value),
-          ),
-          SwitchListTile.adaptive(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Delete files not in this version'),
-            subtitle: const Text(
-              'Only use inside a dedicated recovery folder. This cannot be undone.',
-            ),
-            value: _deleteNotInVersion,
-            onChanged: isLoading
-                ? null
-                : (value) => setState(() => _deleteNotInVersion = value),
+          const SizedBox(height: 16),
+          ToneGroupCard(
+            children: [
+              ToneToggleRow(
+                title: 'Dry run',
+                subtitle: 'Report what would change without writing files.',
+                value: _dryRun,
+                enabled: !isLoading,
+                onChanged: (value) => setState(() => _dryRun = value),
+              ),
+              ToneToggleRow(
+                title: 'Preserve sparse files',
+                value: _sparse,
+                enabled: !isLoading,
+                onChanged: (value) => setState(() => _sparse = value),
+              ),
+              ToneToggleRow(
+                title: 'Delete files not in this version',
+                subtitle: 'Only use inside a dedicated recovery folder. This cannot be undone.',
+                value: _deleteNotInVersion,
+                enabled: !isLoading,
+                onChanged: (value) =>
+                    setState(() => _deleteNotInVersion = value),
+              ),
+            ],
           ),
         ],
       ],
@@ -1287,26 +1282,27 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
     return parts.isEmpty ? 'Overwrite changed files' : parts.join(' · ');
   }
 
-  /// Phones have no paths to type; the system picker is the only way in.
-  bool get _pickOnlyDestination =>
-      !kIsWeb &&
-      (defaultTargetPlatform == TargetPlatform.iOS ||
-          defaultTargetPlatform == TargetPlatform.android);
-
   Widget _buildPasswordField(bool isLoading) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        QuietFieldLabel('Backup password'),
+        const ToneFieldLabel('Backup password'),
         const SizedBox(height: 8),
         TextFormField(
           controller: _passwordController,
           obscureText: _obscurePassword,
           enabled: !isLoading,
-          decoration: InputDecoration(
+          style: TextStyle(
+            fontFamily: 'Inter',
+            fontSize: 15,
+            height: 20 / 15,
+            color: context.mono.ink,
+          ),
+          decoration: toneInputDecoration(
+            context,
             suffixIcon: IconButton(
               tooltip: _obscurePassword ? 'Show password' : 'Hide password',
-              icon: QuietGlyph('eye', size: 18, color: context.quietMuted),
+              icon: QuietGlyph('eye', size: 18, color: context.mono.muted),
               onPressed: () {
                 setState(() {
                   _obscurePassword = !_obscurePassword;
@@ -1322,6 +1318,17 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
           },
         ),
       ],
+    );
+  }
+
+  Future<void> _showFailureDetails() async {
+    final details =
+        _operationErrorMessage ??
+        (_operationError == null ? _operationErrorTitle : '$_operationError');
+    await showToneSheet<void>(
+      context,
+      title: _operationErrorTitle,
+      builder: (sheetContext) => Text(details, style: sheetContext.toneBody),
     );
   }
 
@@ -1342,103 +1349,348 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
     final archiveName = _selectedSnapshotId == null
         ? 'version.zip'
         : _snapshotArchiveFileName(_selectedSnapshotId!);
+    final operationError = _operationError;
+    final trailingAction =
+        repository == null ||
+            (ref.watch(repositoriesProvider).value?.length ?? 0) > 1
+        ? ToneAccentLink(
+            label: repository == null ? 'Choose a backup' : 'Other backup',
+            onTap: isLoading ? null : _changeRepository,
+          )
+        : null;
+
+    final header = TonePushedHeader(
+      title: 'Recover',
+      subtitle: repository?.name ?? 'Choose a backup first',
+      onBack: () => Navigator.of(context).maybePop(),
+      trailing: trailingAction,
+    );
+
+    final wide = MediaQuery.sizeOf(context).width >= 760;
+    final sidebar = wide
+        ? SizedBox(
+            width: 400,
+            child: _RestoreSidebar(
+              repository: repository,
+              snapshots: snapshots,
+              onSelect: _selectSnapshot,
+            ),
+          )
+        : null;
+
+    if (_completedDestination != null) {
+      final doneBody = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ToneEmptyState(
+            subject: ToneIllustrationSubject.done,
+            title: 'Recovery completed',
+            body: 'Files recovered to $_completedDestination.',
+          ),
+          const SizedBox(height: 48),
+        ],
+      );
+      return QuietPage(
+        maxWidth: wide ? 1160 : 560,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            header,
+            const SizedBox(height: 24),
+            if (wide)
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: doneBody),
+                  const SizedBox(width: 40),
+                  sidebar!,
+                ],
+              )
+            else
+              doneBody,
+          ],
+        ),
+      );
+    }
+
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_hasOperationFailure) ...[
+          ToneEmptyState(
+            subject: ToneIllustrationSubject.error,
+            title: _operationErrorTitle,
+            body:
+                _operationErrorMessage ??
+                (operationError == null
+                    ? 'Try again.'
+                    : uiErrorMessage(operationError, fallback: 'Try again.')),
+            actionLabel: 'Try again',
+            onAction: isLoading ? null : _retryAction,
+            secondaryLabel: operationError == null ? null : 'Details',
+            onSecondary: operationError == null ? null : _showFailureDetails,
+          ),
+        ] else ...[
+          _buildRestorePointsSection(
+            snapshotsAsync: snapshotsAsync,
+            isLoading: isLoading,
+          ),
+          if (_usesBrowserDownloadMode) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 12,
+              runSpacing: 4,
+              children: [
+                if (!downloadOnly)
+                  ToneButton(
+                    label: 'Download this version',
+                    kind: ToneButtonKind.quiet,
+                    compact: true,
+                    onPressed: isLoading ? null : _downloadSnapshotArchive,
+                  ),
+                ToneButton(
+                  label: 'Browse version files',
+                  kind: ToneButtonKind.quiet,
+                  compact: true,
+                  onPressed: isLoading ? null : _openSnapshotBrowser,
+                ),
+              ],
+            ),
+          ],
+          if (!downloadOnly) ...[
+            const SizedBox(height: 20),
+            _buildDestinationSection(isLoading, archiveName),
+          ],
+          if (_usesNativeRestore && !isLoading) ...[
+            const SizedBox(height: 20),
+            _buildRestoreOptions(isLoading),
+          ],
+          // Backups created here keep their key in the vault; only ask
+          // when this one has none stored.
+          if ((_resolvedRepository?.password ?? '').isEmpty) ...[
+            const SizedBox(height: 20),
+            _buildPasswordField(isLoading),
+          ],
+          if (isLoading) ...[
+            const SizedBox(height: 20),
+            _RestoreProgressPanel(
+              progress: progress,
+              transferSpeed: transferSpeed,
+              action: currentAction,
+            ),
+            const SizedBox(height: 12),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: ToneButton(
+                label: 'Cancel',
+                kind: ToneButtonKind.quiet,
+                compact: true,
+                onPressed: () =>
+                    ref.read(restoreControllerProvider.notifier).cancel(),
+              ),
+            ),
+          ],
+          if (!isLoading || downloadOnly) ...[
+            const SizedBox(height: 24),
+            ToneButton(
+              label: downloadOnly ? 'Download this version' : 'Review recovery',
+              icon: downloadOnly ? 'save' : 'rotate-ccw',
+              expand: true,
+              loading: isLoading,
+              onPressed: isLoading ? null : _submit,
+            ),
+          ],
+        ],
+        const SizedBox(height: 48),
+      ],
+    );
 
     return QuietPage(
-      maxWidth: 560,
+      maxWidth: wide ? 1160 : 560,
       child: Form(
         key: _formKey,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            QuietHeader(
-              title: 'Recover',
-              subtitle: repository?.name ?? 'Choose a backup first',
-              onBack: () => Navigator.of(context).maybePop(),
-              // "Other backup", not a second "Change" beside the version's,
-              // and only when there is another backup to pick.
-              actions: [
-                if (repository == null ||
-                    (ref.watch(repositoriesProvider).value?.length ?? 0) > 1)
-                  QuietLink(
-                    label: repository == null
-                        ? 'Choose a backup'
-                        : 'Other backup',
-                    onTap: isLoading ? null : _changeRepository,
-                  ),
-              ],
-            ),
-            const SizedBox(height: 32),
-            _buildRestorePointsSection(
-              snapshotsAsync: snapshotsAsync,
-              isLoading: isLoading,
-            ),
-            if (_usesBrowserDownloadMode) ...[
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 20,
-                runSpacing: 4,
-                children: [
-                  if (!downloadOnly)
-                    QuietLink(
-                      label: 'Download this version',
-                      onTap: isLoading ? null : _downloadSnapshotArchive,
-                    ),
-                  QuietLink(
-                    label: 'Browse version files',
-                    onTap: isLoading ? null : _openSnapshotBrowser,
-                  ),
-                ],
-              ),
-            ],
-            if (!downloadOnly) ...[
-              const SizedBox(height: 24),
-              _buildDestinationSection(isLoading, archiveName),
-            ],
-            if (_usesNativeRestore) ...[
-              const SizedBox(height: 24),
-              _buildRestoreOptions(isLoading),
-            ],
-            // Backups created here keep their key in the vault; only ask
-            // when this one has none stored.
-            if ((_resolvedRepository?.password ?? '').isEmpty) ...[
-              const SizedBox(height: 24),
-              _buildPasswordField(isLoading),
-            ],
-            if (_hasOperationFailure) ...[
-              const SizedBox(height: 20),
-              ErrorView(
-                title: _operationErrorTitle,
-                error: _operationError,
-                message: _operationErrorMessage,
-                retryLabel: 'Try again',
-                onRetry: isLoading ? null : _retryAction,
-              ),
-            ],
-            if (isLoading) ...[
-              const SizedBox(height: 20),
-              _RestoreProgressPanel(
-                progress: progress,
-                transferSpeed: transferSpeed,
-                action: currentAction,
-              ),
-              const SizedBox(height: 12),
-              QuietLink(
-                label: 'Cancel',
-                onTap: () =>
-                    ref.read(restoreControllerProvider.notifier).cancel(),
-              ),
-            ],
+            header,
             const SizedBox(height: 24),
-            QuietPrimaryButton(
-              label: downloadOnly ? 'Download this version' : 'Review recovery',
-              busy: isLoading,
-              onPressed: isLoading ? null : _submit,
-            ),
-            const SizedBox(height: 48),
+            if (wide)
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: content),
+                  const SizedBox(width: 40),
+                  sidebar!,
+                ],
+              )
+            else
+              content,
           ],
         ),
       ),
     );
+  }
+
+  void _selectSnapshot(SnapshotSummary snapshot) {
+    setState(() {
+      _selectedSnapshotId = snapshot.id;
+      _selectedSnapshot = snapshot;
+      _operationError = null;
+      _operationErrorMessage = null;
+      _retryAction = null;
+    });
+  }
+}
+
+class _RestoreSidebar extends ConsumerWidget {
+  const _RestoreSidebar({
+    required this.repository,
+    required this.snapshots,
+    required this.onSelect,
+  });
+
+  final RepositoryConfig? repository;
+  final List<SnapshotSummary>? snapshots;
+  final ValueChanged<SnapshotSummary> onSelect;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final mono = context.mono;
+    final repo = repository;
+    final versions = snapshots ?? const <SnapshotSummary>[];
+    final recent = versions.take(4).toList();
+    final feed = repo == null
+        ? const <ActivityFeedItem>[]
+        : ref.watch(activityFeedProvider(repo)).asData?.value ??
+              const <ActivityFeedItem>[];
+    final provider = repo == null ? null : _restoreProviderBrand(repo);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const ToneSectionHeader('Recent versions'),
+        const SizedBox(height: 8),
+        if (recent.isEmpty)
+          const ToneNote('No versions yet')
+        else
+          ToneGroupCard(
+            children: [
+              for (var index = 0; index < recent.length; index++)
+                ToneListRow(
+                  title: _formatRestorePointDateTime(recent[index].time),
+                  subtitle: [
+                    if (index == 0) 'Latest',
+                    _formatRelative(recent[index].time),
+                    ...recent[index].tags,
+                  ].join(' · '),
+                  minHeight: 56,
+                  showChevron: true,
+                  onTap: () => onSelect(recent[index]),
+                ),
+            ],
+          ),
+        const SizedBox(height: 24),
+        const ToneSectionHeader('Backup'),
+        const SizedBox(height: 8),
+        if (repo == null)
+          const ToneNote('Choose a backup first')
+        else
+          ToneCard(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              children: [
+                if (provider != null)
+                  ToneTile(provider: provider, size: 40)
+                else
+                  ToneTile(
+                    role: repo.type == 'local'
+                        ? ToneRole.device
+                        : ToneRole.cloud,
+                    icon: repo.type == 'local' ? 'laptop' : 'cloud',
+                    size: 40,
+                  ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(repo.name, style: context.toneRowTitle),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${_backupKind(repo)} · ${_repositoryLocationLabel(repo)}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: context.toneBody.copyWith(
+                          fontSize: 12.5,
+                          color: mono.muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        const SizedBox(height: 24),
+        const ToneSectionHeader('History'),
+        const SizedBox(height: 8),
+        if (feed.isEmpty)
+          const ToneNote('No activity yet')
+        else
+          ToneGroupCard(
+            children: [
+              for (final item in feed.take(2))
+                ToneListRow(
+                  leading: ToneTile(
+                    role: item.bad
+                        ? ToneRole.rose
+                        : switch (item.kind) {
+                            ActivityKind.backup => ToneRole.green,
+                            ActivityKind.recovery => ToneRole.teal,
+                            ActivityKind.sync => ToneRole.violet,
+                            ActivityKind.folderSync => ToneRole.violet,
+                            ActivityKind.maintenance => ToneRole.green,
+                          },
+                    icon: item.bad
+                        ? 'circle-alert'
+                        : switch (item.kind) {
+                            ActivityKind.backup => 'circle-check',
+                            ActivityKind.recovery => 'rotate-ccw',
+                            ActivityKind.sync => 'refresh-cw',
+                            ActivityKind.folderSync => 'folders',
+                            ActivityKind.maintenance => 'brush-cleaning',
+                          },
+                    size: 40,
+                  ),
+                  title: item.title,
+                  subtitle: item.detail,
+                  showChevron: false,
+                  minHeight: 64,
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+}
+
+String? _restoreProviderBrand(RepositoryConfig repository) {
+  switch (repository.type) {
+    case 'google':
+    case 'drive':
+      return 'google-drive';
+    case 'onedrive':
+      return 'onedrive';
+    case 'dropbox':
+      return 'dropbox';
+    case 'cloudflare':
+      return 'cloudflare';
+    case 'b2':
+      return 'backblaze';
+    case 's3':
+      return 'amazon-s3';
+    default:
+      return null;
   }
 }
 
@@ -1450,25 +1702,13 @@ class _LoadingRestorePoints extends StatelessWidget {
     return Semantics(
       label: 'Loading versions',
       container: true,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 16),
-        decoration: BoxDecoration(
-          border: Border(
-            top: BorderSide(color: context.quietHair),
-            bottom: BorderSide(color: context.quietHair),
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const LinearProgressIndicator(
-              minHeight: 2,
-              semanticsLabel: 'Loading versions',
-            ),
-            const SizedBox(height: 10),
-            Text('Loading versions…', style: context.quietBodySm),
-          ],
-        ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const ToneSkeleton(rows: 1, rowHeight: 64),
+          const SizedBox(height: 8),
+          ToneNote('Loading versions…'),
+        ],
       ),
     );
   }
@@ -1485,62 +1725,33 @@ class _RestorePointPickerSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      top: false,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.82,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Choose a version',
-                    style: context.quietTitle.copyWith(fontSize: 20),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Newest first. Times are shown in your local time zone.',
-                    style: context.quietBodySm,
-                  ),
-                ],
-              ),
-            ),
-            Flexible(
-              child: ListView.builder(
-                padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-                shrinkWrap: true,
-                itemCount: snapshots.length,
-                itemBuilder: (context, index) {
-                  final snapshot = snapshots[index];
-                  final isLatest = index == 0;
-                  final isSelected = snapshot.id == selectedId;
-                  final meta = <String>[
-                    if (isLatest) 'Latest',
-                    _formatRelative(snapshot.time),
-                    ...snapshot.tags,
-                  ];
-                  return QuietRow(
-                    title: _formatRestorePointDateTime(snapshot.time),
-                    subtitle: meta.join(' · '),
-                    trailing: isSelected
-                        ? Text('Selected', style: context.quietLabel)
-                        : null,
-                    trailingChevron: !isSelected,
-                    onTap: () => Navigator.of(context).pop(snapshot.id),
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
+    return ToneGroupCard(
+      children: [
+        for (var index = 0; index < snapshots.length; index++)
+          _pickerRow(context, snapshots[index], isLatest: index == 0),
+      ],
+    );
+  }
+
+  Widget _pickerRow(
+    BuildContext context,
+    SnapshotSummary snapshot, {
+    required bool isLatest,
+  }) {
+    final isSelected = snapshot.id == selectedId;
+    final meta = <String>[
+      if (isLatest) 'Latest',
+      _formatRelative(snapshot.time),
+      ...snapshot.tags,
+    ];
+    return ToneListRow(
+      title: _formatRestorePointDateTime(snapshot.time),
+      subtitle: meta.join(' · '),
+      showChevron: !isSelected,
+      trailing: isSelected
+          ? Text('Selected', style: context.toneBody.copyWith(fontSize: 13))
+          : null,
+      onTap: () => Navigator.of(context).pop(snapshot.id),
     );
   }
 }
@@ -1556,57 +1767,23 @@ class _RepositoryPickerSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      top: false,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.72,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Choose a backup',
-                    style: context.quietTitle.copyWith(fontSize: 20),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Recovery only reads the backup selected here.',
-                    style: context.quietBodySm,
-                  ),
-                ],
-              ),
-            ),
-            Flexible(
-              child: ListView.builder(
-                shrinkWrap: true,
-                padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-                itemCount: repositories.length,
-                itemBuilder: (context, index) {
-                  final repository = repositories[index];
-                  final isSelected = repository.id == selectedId;
-                  return QuietRow(
-                    title: repository.name,
-                    subtitle:
-                        '${_backupKind(repository)} · ${_repositoryLocationLabel(repository)}',
-                    trailing: isSelected
-                        ? Text('Selected', style: context.quietLabel)
-                        : null,
-                    trailingChevron: !isSelected,
-                    onTap: () => Navigator.of(context).pop(repository),
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
+    return ToneGroupCard(
+      children: [
+        for (final repository in repositories)
+          ToneListRow(
+            title: repository.name,
+            subtitle:
+                '${_backupKind(repository)} · ${_repositoryLocationLabel(repository)}',
+            showChevron: repository.id != selectedId,
+            trailing: repository.id == selectedId
+                ? Text(
+                    'Selected',
+                    style: context.toneBody.copyWith(fontSize: 13),
+                  )
+                : null,
+            onTap: () => Navigator.of(context).pop(repository),
+          ),
+      ],
     );
   }
 }
@@ -1616,6 +1793,58 @@ class _RestoreConfirmation {
   final String? subpath;
 
   const _RestoreConfirmation({required this.destinationPath, this.subpath});
+}
+
+/// Body of D-38, the export review sheet (review sheet, not a blocking
+/// dialog). Kept public for its widget test.
+@visibleForTesting
+class ExportConfirmationReview extends StatelessWidget {
+  const ExportConfirmationReview({
+    super.key,
+    required this.snapshot,
+    required this.outputPath,
+  });
+
+  final SnapshotSummary? snapshot;
+  final String outputPath;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ToneGroupCard(
+          children: [
+            if (snapshot != null)
+              ToneValueRow(
+                label: 'Version',
+                value: _formatRestorePointDateTime(snapshot!.time),
+              ),
+            ToneValueRow(label: 'File', value: p.basename(outputPath)),
+            ToneValueRow(
+              label: 'To',
+              value: friendlyFolderPath(p.dirname(outputPath)),
+            ),
+          ],
+        ),
+        const SizedBox(height: 24),
+        ToneButton(
+          label: 'Export anyway',
+          kind: ToneButtonKind.danger,
+          expand: true,
+          onPressed: () => Navigator.of(context).pop(true),
+        ),
+        const SizedBox(height: 8),
+        ToneButton(
+          label: 'Not now',
+          kind: ToneButtonKind.quiet,
+          expand: true,
+          onPressed: () => Navigator.of(context).pop(false),
+        ),
+      ],
+    );
+  }
 }
 
 @visibleForTesting
@@ -1665,92 +1894,100 @@ class _RestoreConfirmationSheetState extends State<RestoreConfirmationSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final brightness = Theme.of(context).brightness;
+    final rose = ToneRole.rose.accent(brightness);
     final snapshot = widget.snapshot;
     final warningText = _useNewSubfolder
         ? 'Restoring into a new subfolder leaves existing files untouched unless that subfolder already exists, in which case same-named files may be overwritten.'
         : 'Existing files at the destination may be overwritten. This recovery has no skip, merge, or keep-both option.';
 
-    return SafeArea(
-      top: false,
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          '${widget.repository.name} · ${_formatRestorePointDateTime(snapshot.time)}',
+          style: context.toneBody.copyWith(fontSize: 13.5),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          friendlyFolderPath(_finalDestination),
+          style: context.toneBody.copyWith(
+            fontSize: 13.5,
+            color: context.mono.ink,
+          ),
+        ),
+        const SizedBox(height: 12),
+        Text(
+          warningText,
+          style: context.toneBody.copyWith(fontSize: 13.5, height: 20 / 13.5),
+        ),
+        if (widget.deleteNotInVersion) ...[
+          const SizedBox(height: 12),
+          Text(
+            'Files in ${friendlyFolderPath(_finalDestination)} that are not in this version will be permanently deleted.',
+            style: context.toneBody.copyWith(
+              fontSize: 13.5,
+              height: 20 / 13.5,
+              color: rose,
+            ),
+          ),
+        ],
+        const SizedBox(height: 16),
+        ToneGroupCard(
           children: [
-            Text(
-              'Recover this backup?',
-              style: context.quietTitle.copyWith(fontSize: 20),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              '${widget.repository.name} · ${_formatRestorePointDateTime(snapshot.time)}',
-              style: context.quietBodySm,
-            ),
-            const SizedBox(height: 4),
-            Text(
-              friendlyFolderPath(_finalDestination),
-              style: context.quietBodySm.copyWith(color: context.quietInk),
-            ),
-            const SizedBox(height: 16),
-            Text(warningText, style: context.quietBodySm),
-            if (widget.deleteNotInVersion) ...[
-              const SizedBox(height: 12),
-              Text(
-                'Files in ${friendlyFolderPath(_finalDestination)} that are not in this version will be permanently deleted.',
-                style: context.quietBodySm.copyWith(color: colorScheme.error),
-              ),
-            ],
-            const SizedBox(height: 16),
-            QuietRow(
-              title: 'Recover into a new subfolder',
-              subtitle: _useNewSubfolder ? 'Creates "$_subfolderName".' : null,
-              trailing: Switch.adaptive(
-                value: _useNewSubfolder,
-                onChanged: (value) => setState(() => _useNewSubfolder = value),
-              ),
+            Semantics(
+              container: true,
+              button: true,
+              toggled: _useNewSubfolder,
+              label: _useNewSubfolder
+                  ? 'Recover into a new subfolder'
+                  : 'Recover into a new subfolder. Off',
               onTap: () => setState(() => _useNewSubfolder = !_useNewSubfolder),
-              trailingChevron: false,
-            ),
-            const SizedBox(height: 24),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                TextButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: const Text('Cancel'),
+              excludeSemantics: true,
+              child: ToneListRow(
+                title: 'Recover into a new subfolder',
+                subtitle: _useNewSubfolder
+                    ? 'Creates "$_subfolderName".'
+                    : null,
+                minHeight: 72,
+                showChevron: false,
+                trailing: ToneToggle(
+                  value: _useNewSubfolder,
+                  onChanged: (value) =>
+                      setState(() => _useNewSubfolder = value),
                 ),
-                const SizedBox(width: 12),
-                FilledButton(
-                  onPressed: () => Navigator.of(context).pop(
-                    _RestoreConfirmation(
-                      destinationPath: _finalDestination,
-                      subpath: _subpath,
-                    ),
-                  ),
-                  // Red only when existing files can be overwritten or
-                  // deleted; a new subfolder leaves everything untouched.
-                  style: _risky
-                      ? FilledButton.styleFrom(
-                          backgroundColor: colorScheme.error,
-                          foregroundColor: colorScheme.onError,
-                          minimumSize: const Size(0, 48),
-                        )
-                      : FilledButton.styleFrom(minimumSize: const Size(0, 48)),
-                  child: Text(
-                    widget.deleteNotInVersion
-                        ? 'Recover and delete'
-                        : _useNewSubfolder
-                        ? 'Recover'
-                        : 'Recover anyway',
-                  ),
-                ),
-              ],
+                onTap: () =>
+                    setState(() => _useNewSubfolder = !_useNewSubfolder),
+              ),
             ),
           ],
         ),
-      ),
+        const SizedBox(height: 24),
+        ToneButton(
+          label: widget.deleteNotInVersion
+              ? 'Recover and delete'
+              : _useNewSubfolder
+              ? 'Recover'
+              : 'Recover anyway',
+          icon: 'rotate-ccw',
+          kind: _risky ? ToneButtonKind.danger : ToneButtonKind.primary,
+          expand: true,
+          onPressed: () => Navigator.of(context).pop(
+            _RestoreConfirmation(
+              destinationPath: _finalDestination,
+              subpath: _subpath,
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        ToneButton(
+          label: 'Not now',
+          kind: ToneButtonKind.quiet,
+          expand: true,
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+      ],
     );
   }
 }
@@ -1768,21 +2005,19 @@ class _RestoreProgressPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final mono = context.mono;
     final summaryParts = <String>[];
     final progressTitle = switch (action) {
       _RestoreAction.downloadZip => 'Download progress',
       _RestoreAction.exportZip => 'Export progress',
       _RestoreAction.restore => 'Recovery progress',
     };
-    final progressSemanticsLabel = switch (action) {
-      _RestoreAction.downloadZip => 'Download progress',
-      _RestoreAction.exportZip => 'Export progress',
-      _RestoreAction.restore => 'Recovery progress',
-    };
     final progressValue = progress.bytesTotal > 0 ? progress.fraction : null;
-    final progressValueLabel = progress.bytesTotal > 0
-        ? '${(progress.fraction * 100).round()}%'
-        : 'In progress';
+    final role = switch (action) {
+      _RestoreAction.downloadZip => ToneRole.cloud,
+      _RestoreAction.exportZip => ToneRole.device,
+      _RestoreAction.restore => ToneRole.teal,
+    };
 
     if (progress.bytesTotal > 0) {
       summaryParts.add(
@@ -1800,50 +2035,66 @@ class _RestoreProgressPanel extends StatelessWidget {
       summaryParts.add(TransferFormatters.formatRate(transferSpeed));
     }
 
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 16),
-      decoration: BoxDecoration(
-        border: Border(
-          top: BorderSide(color: context.quietHair),
-          bottom: BorderSide(color: context.quietHair),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    return ToneCard(
+      padding: const EdgeInsets.all(16),
+      child: Stack(
         children: [
-          Text(progressTitle, style: context.quietTitleSm),
-          const SizedBox(height: 6),
-          Text(
-            progress.bytesTotal > 0
-                ? '${TransferFormatters.formatPercent(progress.fraction)} complete'
-                : switch (action) {
-                    _RestoreAction.downloadZip =>
-                      'Preparing version archive...',
-                    _RestoreAction.exportZip => 'Preparing archive export...',
-                    _RestoreAction.restore => 'Preparing recovery...',
-                  },
-            style: context.quietBodySm,
-          ),
-          const SizedBox(height: 12),
-          LinearProgressIndicator(
-            value: progressValue,
-            minHeight: 2,
-            semanticsLabel: progressSemanticsLabel,
-            semanticsValue: progressValueLabel,
-          ),
-          if (summaryParts.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Text(summaryParts.join(' · '), style: context.quietHint),
-          ],
-          if (progress.currentPath.trim().isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text(
-              'Current: ${progress.currentPath.trim()}',
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: context.quietHint,
+          if (action == _RestoreAction.restore)
+            const Positioned(
+              right: -4,
+              top: -16,
+              child: ToneIllustration(
+                ToneIllustrationSubject.restore,
+                size: 84,
+              ),
             ),
-          ],
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(progressTitle, style: context.toneRowTitle),
+              const SizedBox(height: 4),
+              Text(
+                progress.bytesTotal > 0
+                    ? '${TransferFormatters.formatPercent(progress.fraction)} complete'
+                    : switch (action) {
+                        _RestoreAction.downloadZip =>
+                          'Preparing version archive...',
+                        _RestoreAction.exportZip =>
+                          'Preparing archive export...',
+                        _RestoreAction.restore => 'Preparing recovery...',
+                      },
+                style: context.toneBody.copyWith(fontSize: 12.5),
+              ),
+              const SizedBox(height: 16),
+              ToneProgressBar(
+                value: progressValue ?? 0,
+                indeterminate: progressValue == null,
+                role: role,
+                height: 4,
+                backgroundColor: mono.surface,
+                semanticLabel: progressTitle,
+              ),
+              if (summaryParts.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Text(
+                  summaryParts.join(' · '),
+                  style: context.toneCaption.copyWith(fontSize: 11.5),
+                ),
+              ],
+              if (progress.currentPath.trim().isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'Current: ${progress.currentPath.trim()}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.toneCaption.copyWith(
+                    fontSize: 11.5,
+                    color: mono.faint,
+                  ),
+                ),
+              ],
+            ],
+          ),
         ],
       ),
     );

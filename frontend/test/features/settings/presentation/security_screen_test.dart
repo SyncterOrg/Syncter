@@ -1,9 +1,11 @@
 import 'dart:convert';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:syncter/src/core/database/app_database.dart';
+import 'package:syncter/src/core/widgets/tone/tone_button.dart';
 import 'package:syncter/src/features/settings/presentation/security_screen.dart';
 
 import '../../auth/auth_test_environment.dart';
@@ -296,4 +298,93 @@ void main() {
     expect(find.textContaining('At sign-in: email code'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'turn-off email sheet code input handles paste, backspace and semantics',
+    (tester) async {
+      const statusEmailOnly = {
+        'enabled': true,
+        'methods': ['email'],
+        'totpEnabled': false,
+        'emailEnabled': true,
+        'recoveryCodesRemaining': 0,
+      };
+      final client = MockClient((request) async {
+        switch (request.url.path) {
+          case '/api/v1/auth/mfa':
+            return jsonResponse(statusEmailOnly, 200);
+          case '/api/v1/auth/email':
+            return jsonResponse({'verified': false}, 200);
+          case '/api/v1/auth/mfa/email/send':
+            return jsonResponse({'success': true, 'expiresIn': 600}, 200);
+          case '/api/v1/auth/mfa/email/disable':
+            expect(jsonDecode(request.body), {'code': '12345678'});
+            return jsonResponse(statusOff, 200);
+        }
+        return jsonResponse({'error': 'not found'}, 404);
+      });
+      final service = authTestService(
+        database,
+        client,
+        sessionStore: seededAuthSessionStore(),
+      );
+      final semantics = tester.ensureSemantics();
+
+      await pumpAuthScreen(
+        tester,
+        screen: const SecurityScreen(),
+        size: authTestSizes.first,
+        service: service,
+      );
+      await pumpUntil(
+        tester,
+        () => find.text('Turn off email two-factor').evaluate().isNotEmpty,
+        reason: 'The email two-factor state did not load.',
+      );
+
+      await tester.ensureVisible(find.text('Turn off email two-factor'));
+      await tester.pump();
+      await tester.tap(find.text('Turn off email two-factor'));
+      await pumpUntil(
+        tester,
+        () =>
+            find.byKey(SecurityKeys.emailMfaDisableCode).evaluate().isNotEmpty,
+        reason: 'The turn-off email sheet did not open.',
+      );
+
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel('8-digit email code'), findsWidgets);
+      final codeField = find.byKey(SecurityKeys.emailMfaDisableCode);
+      final submit = find.widgetWithText(ToneButton, 'TURN OFF');
+      expect(tester.widget<ToneButton>(submit).onPressed, isNull);
+
+      // Paste of a full code fills all eight boxes and enables Turn off.
+      await tester.enterText(codeField, '12345678');
+      await tester.pump();
+      expect(tester.widget<TextField>(codeField).controller!.text, '12345678');
+      expect(tester.widget<ToneButton>(submit).onPressed, isNotNull);
+
+      // Backspace drops one digit and disables Turn off again.
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: '1234567',
+          selection: TextSelection.collapsed(offset: 7),
+        ),
+      );
+      await tester.pump();
+      expect(tester.widget<TextField>(codeField).controller!.text, '1234567');
+      expect(tester.widget<ToneButton>(submit).onPressed, isNull);
+
+      await tester.enterText(codeField, '12345678');
+      await tester.pump();
+      await tester.tap(submit);
+      await pumpUntil(
+        tester,
+        () => find.text('Email two-factor is off.').evaluate().isNotEmpty,
+        reason: 'Email two-factor was not turned off.',
+      );
+      expect(tester.takeException(), isNull);
+      semantics.dispose();
+    },
+  );
 }

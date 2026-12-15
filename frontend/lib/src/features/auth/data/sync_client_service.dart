@@ -6,8 +6,8 @@ import 'package:http/http.dart' as http;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:uuid/uuid.dart';
 
-import '../../../core/database/app_database.dart';
 import '../../../core/config/runtime_config.dart';
+import '../../../core/database/app_database.dart';
 import '../../../core/platform/app_runtime.dart';
 
 part 'sync_client_service.g.dart';

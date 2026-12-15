@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/widgets/app_destination.dart';
 import 'package:syncter/src/core/widgets/app_icons.dart';
 import 'package:syncter/src/core/widgets/three_tab_shell.dart';
+import 'package:syncter/src/core/widgets/tone/tone_tokens.dart';
+import 'package:syncter/src/features/activity/application/activity_jobs.dart';
+import 'package:syncter/src/features/activity/presentation/activity_widgets.dart';
 
 const _tabs = <Widget>[
   Center(child: Text('files-root')),
@@ -61,13 +65,13 @@ void main() {
     expect(threeTabIndexFor(AppDestination.settings), 2);
   });
 
-  testWidgets('desktop rail icons keep their 18 px size', (tester) async {
+  testWidgets('desktop rail icons keep their 22 px size', (tester) async {
     await _pumpShell(tester, size: const Size(1280, 800));
 
     final glyphs = find.byType(QuietGlyph);
     expect(glyphs, findsNWidgets(3));
     for (final glyph in glyphs.evaluate()) {
-      expect(tester.getSize(find.byWidget(glyph.widget)), const Size(18, 18));
+      expect(tester.getSize(find.byWidget(glyph.widget)), const Size(22, 22));
     }
   });
 
@@ -170,5 +174,78 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(filesNavigatorKey.currentState!.canPop(), isTrue);
+  });
+
+  testWidgets('a running job shows the N1 pill and opens the N1+ list', (
+    tester,
+  ) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    container
+        .read(activityJobsProvider.notifier)
+        .register(
+          ActivityJob(
+            id: 'backup',
+            role: ToneRole.device,
+            icon: 'hard-drive-upload',
+            title: 'Backing up MacBook Pro',
+            subtitle: '214 of 1,180 files',
+            fraction: 0.18,
+            onCancel: () async {},
+          ),
+        );
+
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: Consumer(
+          builder: (context, ref, _) {
+            ref.read(threeTabIndexProvider).value = 1;
+            return const MaterialApp(home: ThreeTabShell(debugTabs: _tabs));
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(activityPillKey), findsOneWidget);
+    expect(find.text(' · 18%'), findsOneWidget);
+
+    // The pill floats above the tab bar, never covering it.
+    final pill = tester.getRect(find.byKey(activityPillKey));
+    final tabBarTop = tester.getTopLeft(find.bySemanticsLabel('Backup')).dy;
+    expect(pill.bottom, lessThanOrEqualTo(tabBarTop));
+
+    await tester.tap(find.byKey(activityPillKey));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(activityListKey), findsOneWidget);
+    expect(find.text('Open Activity'), findsOneWidget);
+
+    // N1+ closes on an outside tap.
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    expect(find.byKey(activityListKey), findsNothing);
+    expect(find.byKey(activityPillKey), findsOneWidget);
+
+    // N1+ closes on Escape.
+    await tester.tap(find.byKey(activityPillKey));
+    await tester.pumpAndSettle();
+    expect(find.byKey(activityListKey), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byKey(activityListKey), findsNothing);
+
+    // With the keyboard open the pill is hidden so it never covers the field.
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpAndSettle();
+    expect(find.byKey(activityPillKey), findsNothing);
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
+    expect(find.byKey(activityPillKey), findsOneWidget);
   });
 }

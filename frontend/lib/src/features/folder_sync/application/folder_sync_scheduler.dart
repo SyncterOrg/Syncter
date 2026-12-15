@@ -3,12 +3,12 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
-import '../data/sync_pair_service.dart';
-import '../domain/sync_enums.dart';
-import '../domain/sync_pair.dart';
 import '../../../core/ffi/bridge_platform.dart';
 import '../../sync/data/device_conditions.dart';
 import '../../sync/domain/sync_types.dart' show NetworkConstraint;
+import '../data/sync_pair_service.dart';
+import '../domain/sync_enums.dart';
+import '../domain/sync_pair.dart';
 import 'folder_sync_runner.dart';
 import 'folder_sync_watcher.dart';
 

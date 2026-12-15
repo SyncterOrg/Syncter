@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
+import '../theme/app_theme.dart';
+
 /// Role icons carry colour because recognition matters. They are the only
-/// colour in the interface besides official provider marks.
+/// colour in the interface besides official provider marks; the ui-color
+/// assets use the same role gradients as the Screen tone tokens.
 enum QuietRole {
   device('laptop'),
   cloud('cloud'),
@@ -93,8 +96,7 @@ class QuietIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = IconTheme.of(context);
     final side = size ?? theme.size ?? 24;
-    final base =
-        color ?? theme.color ?? Theme.of(context).colorScheme.onSurface;
+    final base = color ?? theme.color ?? context.mono.ink;
     final tint = base.withValues(alpha: base.a * (theme.opacity ?? 1));
     // Like Flutter's Icon: a fixed box with the glyph centred, so a parent
     // that forces a larger size (e.g. InputDecoration.prefixIcon, min 48)

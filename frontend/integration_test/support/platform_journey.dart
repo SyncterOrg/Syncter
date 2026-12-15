@@ -93,7 +93,7 @@ void runPlatformJourney({required MatrixPlatform expectedPlatform}) {
           await _launch(tester);
           await _authenticateWithRealServer(tester);
 
-          expect(find.text('Backups'), findsWidgets);
+          expect(find.text('Backup'), findsWidgets);
           expect(AppRuntime.isWeb || AppRuntime.isNative, isTrue);
         },
       );
@@ -178,10 +178,10 @@ void runPlatformJourney({required MatrixPlatform expectedPlatform}) {
 
           await _waitFor(
             tester,
-            find.text('Backups'),
+            find.text('Backup'),
             timeout: const Duration(minutes: 3),
           );
-          expect(find.text('Backups'), findsWidgets);
+          expect(find.text('Backup'), findsWidgets);
         },
       );
     },
@@ -241,7 +241,7 @@ Future<void> _launch(WidgetTester tester) async {
     tester,
     find.byKey(AppTestKeys.account),
     timeout: const Duration(seconds: 30),
-    allowExisting: find.text('Backups'),
+    allowExisting: find.text('Backup'),
   );
 }
 
@@ -249,12 +249,12 @@ Future<void> _authenticateWithRealServer(WidgetTester tester) async {
   // A runner uses a fresh profile by default. If a developer intentionally
   // reuses a profile, retaining an existing session is valid and avoids
   // creating a duplicate account on every local invocation.
-  if (find.text('Backups').evaluate().isNotEmpty) return;
+  if (find.text('Backup').evaluate().isNotEmpty) return;
 
   final account = find.byKey(AppTestKeys.account);
   await _waitFor(tester, account);
   await _tap(tester, account);
-  await _waitFor(tester, find.text('Welcome Back'));
+  await _waitFor(tester, find.text('Sign in'));
 
   await _tap(tester, find.byKey(AppTestKeys.loginToggleMode));
   await _enter(
@@ -272,7 +272,7 @@ Future<void> _authenticateWithRealServer(WidgetTester tester) async {
   await _tap(tester, find.byKey(AppTestKeys.loginSubmit));
   await _waitFor(
     tester,
-    find.text('Backups'),
+    find.text('Backup'),
     timeout: const Duration(seconds: 45),
   );
 

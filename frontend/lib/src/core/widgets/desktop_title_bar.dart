@@ -1,14 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../theme/app_theme.dart';
 import 'app_icons.dart';
-import 'quiet_ui.dart';
 
-/// Height of the custom desktop title bar (compact 38px).
-const double kDesktopTitleBarHeight = 38.0;
+/// Height of the custom desktop title bar (DS-5: hairline at y 44).
+const double kDesktopTitleBarHeight = 45.0;
 
-/// Custom desktop title bar with quiet chrome — canvas, one hairline, the
-/// Syncter mark + tracked wordmark, and platform-aware window controls.
+/// Custom desktop title bar with Screen tone chrome — canvas, one hairline,
+/// the Syncter mark + tracked wordmark, the ⌘P palette hint and
+/// platform-aware window controls.
 ///
 /// - **macOS:** traffic-light dots (close / minimize / maximize) on the left.
 /// - **Windows / Linux:** compact window buttons on the right.
@@ -69,14 +71,15 @@ class _DesktopTitleBarState extends State<DesktopTitleBar> with WindowListener {
 
   @override
   Widget build(BuildContext context) {
+    final mono = context.mono;
     final isMacOS = Theme.of(context).platform == TargetPlatform.macOS;
 
     return Material(
-      color: context.quietCanvas,
+      color: mono.canvas,
       child: Container(
         height: kDesktopTitleBarHeight,
         decoration: BoxDecoration(
-          border: Border(bottom: BorderSide(color: context.quietHair)),
+          border: Border(bottom: BorderSide(color: mono.line)),
         ),
         child: isMacOS
             ? _MacTitleBarLayout(
@@ -107,29 +110,30 @@ class _MacTitleBarLayout extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final faint = context.mono.faint;
     return Row(
       children: [
         // Native spacing: 12 px dots, 8 px gaps, first dot ~14 px from the edge.
-        const SizedBox(width: 10),
+        const SizedBox(width: 12),
         _MacDot(
           label: 'Close window',
-          color: _trafficLightRed,
+          color: faint,
           onPressed: () => windowManager.close(),
         ),
         _MacDot(
           label: 'Minimize window',
-          color: _trafficLightOrange,
+          color: faint,
           onPressed: () => windowManager.minimize(),
         ),
         _MacDot(
           label: isMaximized ? 'Restore window' : 'Maximize window',
-          color: _trafficLightGreen,
+          color: faint,
           onPressed: onToggleMaximize,
         ),
         // Branding — drag-to-move.
         Expanded(child: _DragBranding(onDoubleTap: onToggleMaximize)),
         const _CommandPaletteHint(),
-        const SizedBox(width: 12),
+        const SizedBox(width: 10),
       ],
     );
   }
@@ -236,7 +240,7 @@ class _WinButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final mono = context.mono;
 
     return Semantics(
       button: true,
@@ -250,15 +254,13 @@ class _WinButton extends StatelessWidget {
           child: InkWell(
             onTap: onPressed,
             hoverColor: isClose
-                ? colorScheme.error.withValues(alpha: 0.16)
-                : colorScheme.onSurface.withValues(alpha: 0.06),
+                ? Theme.of(context).colorScheme.error.withValues(alpha: 0.16)
+                : mono.ink.withValues(alpha: 0.06),
             child: Center(
-              child: QuietIcon(
+              child: QuietGlyph(
                 glyph,
                 size: 16,
-                color: isClose
-                    ? colorScheme.onSurface
-                    : colorScheme.onSurface.withValues(alpha: 0.72),
+                color: isClose ? mono.ink : mono.muted,
               ),
             ),
           ),
@@ -276,29 +278,40 @@ class _DragBranding extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final mono = context.mono;
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
       onDoubleTap: onDoubleTap,
       child: DragToMoveArea(
-        child: const Padding(
-          padding: EdgeInsets.only(left: 14),
-          child: QuietWordmark(),
+        child: Padding(
+          padding: const EdgeInsets.only(left: 26),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SvgPicture.asset(
+                'assets/brand/syncter-logo.svg',
+                width: 13,
+                height: 13,
+              ),
+              const SizedBox(width: 9),
+              Text(
+                'SYNCTER',
+                style: TextStyle(
+                  fontFamily: 'JetBrains Mono',
+                  fontSize: 10,
+                  height: 14 / 10,
+                  letterSpacing: 2.4,
+                  fontWeight: FontWeight.w500,
+                  color: mono.muted,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 }
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// Traffic-light color helpers — macOS system colours. Window controls are
-// platform chrome, so close, minimize and zoom must stay distinguishable.
-// ═══════════════════════════════════════════════════════════════════════════════
-
-const _trafficLightRed = Color(0xFFFF5F57);
-
-const _trafficLightOrange = Color(0xFFFEBC2E);
-
-const _trafficLightGreen = Color(0xFF28C840);
 
 /// A quiet text hint showing "⌘P" (macOS) or "Ctrl+P" (other desktop) for the
 /// command-palette shortcut.
@@ -308,16 +321,19 @@ class _CommandPaletteHint extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isMacOS = Theme.of(context).platform == TargetPlatform.macOS;
-
     final label = isMacOS ? '\u{2318}P' : 'Ctrl+P';
 
     return Padding(
       padding: const EdgeInsets.only(right: 10),
       child: Text(
         label,
-        style: context.quietHint.copyWith(
+        style: TextStyle(
+          fontFamily: 'JetBrains Mono',
+          fontSize: 11,
+          height: 16 / 11,
           fontWeight: FontWeight.w500,
           letterSpacing: 0.2,
+          color: context.mono.muted,
         ),
       ),
     );

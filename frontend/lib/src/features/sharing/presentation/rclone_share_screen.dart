@@ -6,10 +6,22 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/ffi/selected_repository_session.dart';
 import '../../../core/platform/extracted_file_actions.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/quiet_ui.dart';
+import '../../../core/widgets/tone/tone_button.dart';
+import '../../../core/widgets/tone/tone_card.dart';
+import '../../../core/widgets/tone/tone_field.dart';
+import '../../../core/widgets/tone/tone_icon.dart';
+import '../../../core/widgets/tone/tone_illustration.dart';
+import '../../../core/widgets/tone/tone_pushed_header.dart';
+import '../../../core/widgets/tone/tone_row.dart';
+import '../../../core/widgets/tone/tone_select_field.dart';
+import '../../../core/widgets/tone/tone_text.dart';
+import '../../../core/widgets/tone/tone_tokens.dart';
 import '../../connections/data/connection_service.dart';
 import '../../connections/domain/connection.dart';
+import '../../snapshot_browser/presentation/tone_controls.dart';
 
 class RcloneShareScreen extends ConsumerStatefulWidget {
   const RcloneShareScreen({super.key});
@@ -122,66 +134,139 @@ class _RcloneShareScreenState extends ConsumerState<RcloneShareScreen> {
   @override
   Widget build(BuildContext context) {
     return QuietPage(
-      maxWidth: 560,
+      maxWidth: 1200,
+      vertical: 40,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          QuietHeader(
+          TonePushedHeader(
             title: 'rclone public link',
             subtitle:
                 'Upload an encrypted file and create a backend public link.',
             onBack: () => Navigator.of(context).maybePop(),
           ),
-          const SizedBox(height: 20),
-          QuietRow(
-            title: _file?.name ?? 'Choose file',
-            onTap: _busy ? null : _pick,
+          const SizedBox(height: 16),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final form = _buildForm();
+              if (constraints.maxWidth < 1000) {
+                return Align(
+                  alignment: Alignment.topLeft,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 600),
+                    child: form,
+                  ),
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(width: 600, child: form),
+                  const SizedBox(width: 40),
+                  const Expanded(child: _RcloneInfoCard(height: 660)),
+                ],
+              );
+            },
           ),
-          DropdownButtonFormField<String>(
-            initialValue: _connectionId,
-            decoration: const InputDecoration(
-              labelText: 'Destination connection',
-            ),
-            items: [
-              for (final connection in _connections)
-                DropdownMenuItem(
-                  value: connection.id,
-                  child: Text(connection.displayName),
-                ),
-            ],
-            onChanged: _busy
-                ? null
-                : (value) => setState(() => _connectionId = value),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _path,
-            decoration: const InputDecoration(labelText: 'Destination path'),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _expire,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: 'Expires in days'),
-          ),
-          const SizedBox(height: 20),
-          QuietPrimaryButton(
-            label: 'Create link',
-            busy: _busy,
-            onPressed: _busy ? null : _share,
-          ),
-          if (_error != null) ...[
-            const SizedBox(height: 12),
-            Text(
-              _error!,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
-          ],
-          if (_url != null) ...[
-            const SizedBox(height: 12),
-            SelectableText(_url!),
-          ],
+          SizedBox(height: MediaQuery.sizeOf(context).width >= 760 ? 24 : 88),
         ],
+      ),
+    );
+  }
+
+  Widget _buildForm() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ToneGroupCard(
+          children: [
+            ToneListRow(
+              title: _file?.name ?? 'Choose file',
+              leading: ToneIcon(
+                'file',
+                size: 28,
+                role: ToneRole.device,
+                color: context.mono.ink,
+              ),
+              trailing: const ToneRowChevron(),
+              onTap: _busy ? null : _pick,
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        ToneSelectField<String>(
+          label: 'Destination connection',
+          value: _connectionId,
+          options: [
+            for (final connection in _connections)
+              ToneSelectOption(
+                value: connection.id,
+                label: connection.displayName,
+              ),
+          ],
+          onChanged: _busy
+              ? null
+              : (value) => setState(() => _connectionId = value),
+        ),
+        const SizedBox(height: 16),
+        ToneField(
+          controller: _path,
+          label: 'Destination path',
+          enabled: !_busy,
+        ),
+        const SizedBox(height: 16),
+        ToneField(
+          controller: _expire,
+          label: 'Expires in days',
+          keyboardType: TextInputType.number,
+          enabled: !_busy,
+        ),
+        const SizedBox(height: 20),
+        ToneButton(
+          label: 'Create link',
+          onPressed: _busy ? null : _share,
+          loading: _busy,
+          expand: true,
+        ),
+        if (_error != null) ...[
+          const SizedBox(height: 16),
+          ToneErrorNote(_error!),
+        ],
+        if (_url != null) ...[
+          const SizedBox(height: 16),
+          ToneLinkBox(url: _url!),
+        ],
+      ],
+    );
+  }
+}
+
+class _RcloneInfoCard extends StatelessWidget {
+  const _RcloneInfoCard({required this.height});
+
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final mono = context.mono;
+    return Container(
+      height: height,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: mono.surface,
+        border: Border.all(color: mono.line),
+        borderRadius: BorderRadius.circular(ToneRadius.card),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final artWidth = (constraints.maxWidth - 80).clamp(180.0, 520.0);
+          return Center(
+            child: ToneIllustration(
+              ToneIllustrationSubject.share,
+              size: artWidth,
+            ),
+          );
+        },
       ),
     );
   }

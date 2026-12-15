@@ -3,8 +3,8 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../../../core/vault/vault_models.dart';
-import 'vault_sync_service.dart';
 import 'recovery_crypto.dart';
+import 'vault_sync_service.dart';
 
 class RecoveryStatus {
   const RecoveryStatus({

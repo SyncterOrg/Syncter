@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../../../core/widgets/quiet_ui.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/tone/tone_tokens.dart';
 
 /// One inline status line for vault screens. Errors are announced to screen
 /// readers; success notes stay quiet.
@@ -14,11 +15,15 @@ class VaultMessage extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = Text(
       message,
-      style: context.quietBodySm.copyWith(
-        color: isError
-            ? Theme.of(context).colorScheme.error
-            : context.quietMuted,
-      ),
+      style: isError
+          ? TextStyle(
+              fontFamily: 'Inter',
+              fontSize: 13.5,
+              height: 19 / 13.5,
+              fontWeight: FontWeight.w400,
+              color: context.mono.danger,
+            )
+          : context.toneBody,
     );
 
     if (!isError) return text;

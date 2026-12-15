@@ -2,9 +2,22 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/platform/repository_capabilities.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/transfer_formatters.dart';
 import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/quiet_ui.dart';
+import '../../../core/widgets/tone/tone_banner.dart';
+import '../../../core/widgets/tone/tone_button.dart';
+import '../../../core/widgets/tone/tone_card.dart';
+import '../../../core/widgets/tone/tone_field.dart';
+import '../../../core/widgets/tone/tone_icon.dart';
+import '../../../core/widgets/tone/tone_icon_button.dart';
+import '../../../core/widgets/tone/tone_illustration.dart';
+import '../../../core/widgets/tone/tone_pushed_header.dart';
+import '../../../core/widgets/tone/tone_row.dart';
+import '../../../core/widgets/tone/tone_section_header.dart';
+import '../../../core/widgets/tone/tone_skeleton.dart';
+import '../../../core/widgets/tone/tone_tokens.dart';
 import '../../backup/presentation/backup_queue_panel.dart';
 import '../../backup/presentation/backup_screen.dart';
 import '../../folder_sync/presentation/folder_sync_section.dart';
@@ -17,6 +30,7 @@ import '../data/repository_metadata_cache_service.dart';
 import '../domain/repository_config.dart';
 import '../domain/snapshot_group.dart';
 import '../domain/snapshot_summary.dart';
+import 'activity_screen.dart';
 import 'version_history_screen.dart';
 
 String _backupKind(RepositoryConfig repository) {
@@ -56,95 +70,179 @@ class RepositoryDetailScreen extends ConsumerWidget {
     final statsAsync = availability.isAvailable
         ? ref.watch(repositoryStatsProvider(repository))
         : null;
+    final wide = MediaQuery.sizeOf(context).width >= 760;
+
+    final restoreButton = ToneButton(
+      label: 'Recover',
+      kind: ToneButtonKind.secondary,
+      icon: wide ? null : 'rotate-ccw',
+      compact: wide,
+      expand: true,
+      semanticsLabel: restoreSupport.isAvailable
+          ? 'Recover'
+          : 'Recover unavailable',
+      onPressed: restoreSupport.isAvailable
+          ? () => _openRestore(context, ref)
+          : null,
+    );
+    final backupButton = ToneButton(
+      label: 'Back up',
+      icon: wide ? null : 'hard-drive-upload',
+      compact: wide,
+      expand: true,
+      semanticsLabel: backupSupport.isAvailable
+          ? 'Back up'
+          : 'Backup unavailable',
+      onPressed: backupSupport.isAvailable
+          ? () => _openBackup(context, ref)
+          : null,
+    );
+
+    final versionsSection = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (wide)
+          Row(
+            children: [
+              const Expanded(child: ToneSectionHeader('Versions')),
+              SizedBox(width: 120, child: restoreButton),
+              const SizedBox(width: 8),
+              SizedBox(width: 120, child: backupButton),
+            ],
+          )
+        else
+          const ToneSectionHeader('Versions'),
+        const SizedBox(height: 8),
+        if (snapshotsAsync != null)
+          ...snapshotsAsync.when(
+            data: (snapshots) {
+              if (snapshots.isEmpty) {
+                return const [
+                  ToneEmptyState(
+                    subject: ToneIllustrationSubject.first,
+                    title: 'No versions yet',
+                    body: 'Run a backup to start browsing history for this backup.',
+                  ),
+                ];
+              }
+              return [
+                _SnapshotExplorer(repository: repository, snapshots: snapshots),
+              ];
+            },
+            loading: () => const [ToneSkeleton(rows: 3)],
+            error: (error, _) => const [
+              ToneBanner(
+                role: ToneRole.rose,
+                title: 'Versions could not be loaded. Pull to retry.',
+                icon: 'circle-alert',
+              ),
+            ],
+          ),
+      ],
+    );
+
+    final mainColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!availability.isAvailable)
+          ToneBanner(
+            role: ToneRole.amber,
+            title:
+                availability.reason ??
+                'This backup is unavailable in the current app variant.',
+            icon: 'cloud-off',
+          )
+        else
+          statsAsync!.when(
+            data: (stats) => _RepositoryFacts(stats: stats),
+            loading: () => Text(
+              'Loading status…',
+              style: context.toneBody.copyWith(fontSize: 13.5),
+            ),
+            error: (error, _) => const ToneBanner(
+              role: ToneRole.rose,
+              title: 'Backup status is unavailable. Pull to retry.',
+              icon: 'circle-alert',
+            ),
+          ),
+        const SizedBox(height: 16),
+        BackupQueuePanel(compact: true, repositoryId: repository.id),
+        SizedBox(height: wide ? 8 : 20),
+        if (!wide) ...[
+          Row(
+            children: [
+              Expanded(child: restoreButton),
+              const SizedBox(width: 12),
+              Expanded(child: backupButton),
+            ],
+          ),
+          const SizedBox(height: 28),
+        ],
+        if (wide)
+          versionsSection
+        else ...[
+          versionsSection,
+          const SizedBox(height: 32),
+          FolderSyncSection(repository: repository),
+        ],
+      ],
+    );
+
+    final sidebar = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FolderSyncSection(repository: repository),
+        const SizedBox(height: 24),
+        _ActivitySection(repository: repository),
+      ],
+    );
 
     return QuietPage(
-      maxWidth: 880,
+      maxWidth: 1160,
       scrollable: false,
       child: RefreshIndicator(
         onRefresh: () => _refresh(ref),
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
           children: [
-            QuietHeader(
+            TonePushedHeader(
               title: repository.name,
               subtitle: '${_backupKind(repository)} · ${repository.path}',
               onBack: () => Navigator.of(context).maybePop(),
-              actions: [
-                IconButton(
-                  tooltip: 'Backup settings',
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) =>
-                          RepositorySettingsScreen(repository: repository),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ToneIconButton(
+                    icon: 'sliders-horizontal',
+                    tooltip: 'Backup settings',
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            RepositorySettingsScreen(repository: repository),
+                      ),
                     ),
                   ),
-                  icon: const QuietIcon('sliders-horizontal'),
-                ),
-                IconButton(
-                  tooltip: 'Refresh',
-                  onPressed: () => _refresh(ref),
-                  icon: const QuietIcon('refresh-cw'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 32),
-            if (!availability.isAvailable)
-              _QuietNotice(
-                availability.reason ??
-                    'This backup is unavailable in the current app variant.',
-              )
-            else
-              statsAsync!.when(
-                data: (stats) => _RepositoryFacts(stats: stats),
-                loading: () =>
-                    Text('Loading status…', style: context.quietBodySm),
-                error: (error, _) => _QuietNotice(
-                  'Backup status is unavailable. Pull to retry.',
-                  isError: true,
-                ),
-              ),
-            const SizedBox(height: 24),
-            BackupQueuePanel(compact: true, repositoryId: repository.id),
-            const SizedBox(height: 24),
-            FolderSyncSection(repository: repository),
-            const SizedBox(height: 32),
-            _SnapshotToolbar(
-              onRestore: restoreSupport.isAvailable
-                  ? () => _openRestore(context, ref)
-                  : null,
-              onBackup: backupSupport.isAvailable
-                  ? () => _openBackup(context, ref)
-                  : null,
-            ),
-            const SizedBox(height: 8),
-            if (snapshotsAsync != null)
-              ...snapshotsAsync.when(
-                data: (snapshots) {
-                  if (snapshots.isEmpty) {
-                    return [
-                      QuietEmptyState(
-                        title: 'No versions yet',
-                        body: 'Run a backup to start browsing history for this backup.',
-                      ),
-                    ];
-                  }
-
-                  return [
-                    _SnapshotExplorer(
-                      repository: repository,
-                      snapshots: snapshots,
-                    ),
-                    const _ListEndHairline(),
-                  ];
-                },
-                loading: () => const [_SnapshotSkeletonList()],
-                error: (error, _) => [
-                  const _QuietNotice(
-                    'Versions could not be loaded. Pull to retry.',
-                    isError: true,
+                  const SizedBox(width: 8),
+                  ToneIconButton(
+                    icon: 'refresh-cw',
+                    tooltip: 'Refresh',
+                    onPressed: () => _refresh(ref),
                   ),
                 ],
               ),
+            ),
+            const SizedBox(height: 20),
+            if (wide)
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: mainColumn),
+                  const SizedBox(width: 40),
+                  SizedBox(width: 400, child: sidebar),
+                ],
+              )
+            else
+              mainColumn,
             const SizedBox(height: 40),
           ],
         ),
@@ -181,6 +279,62 @@ class RepositoryDetailScreen extends ConsumerWidget {
   }
 }
 
+class _ActivitySection extends ConsumerWidget {
+  const _ActivitySection({required this.repository});
+
+  final RepositoryConfig repository;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final feed = ref.watch(activityFeedProvider(repository));
+    final items = feed.asData?.value ?? const <ActivityFeedItem>[];
+    if (items.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const ToneSectionHeader('Activity'),
+        const SizedBox(height: 8),
+        ToneGroupCard(
+          children: [
+            for (final item in items.take(3))
+              ToneListRow(
+                leading: ToneTile(
+                  role: item.bad
+                      ? ToneRole.rose
+                      : switch (item.kind) {
+                          ActivityKind.backup => ToneRole.green,
+                          ActivityKind.recovery => ToneRole.teal,
+                          ActivityKind.sync => ToneRole.violet,
+                          ActivityKind.folderSync => ToneRole.violet,
+                          ActivityKind.maintenance => ToneRole.green,
+                        },
+                  icon: item.bad
+                      ? 'circle-alert'
+                      : switch (item.kind) {
+                          ActivityKind.backup => 'circle-check',
+                          ActivityKind.recovery => 'rotate-ccw',
+                          ActivityKind.sync => 'refresh-cw',
+                          ActivityKind.folderSync => 'folders',
+                          ActivityKind.maintenance => 'brush-cleaning',
+                        },
+                  size: 36,
+                ),
+                title: item.title,
+                subtitle: item.detail,
+                showChevron: false,
+                titleStyle: context.toneBody.copyWith(
+                  color: context.mono.ink,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 14,
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
 String _formatDaysAgo(int? days) {
   if (days == null || days < 0) return 'Never';
   if (days == 0) return 'Today';
@@ -196,20 +350,21 @@ class _RepositoryFacts extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final mono = context.mono;
     final count = stats.totalSnapshots;
     final facts = <Widget>[
       Text(
         '$count ${count == 1 ? 'version' : 'versions'}',
-        style: context.quietBodySm,
+        style: context.toneBody.copyWith(fontSize: 13.5),
       ),
       Text(
         _formatDaysAgo(stats.daysSinceLastBackup),
-        style: context.quietBodySm,
+        style: context.toneBody.copyWith(fontSize: 13.5),
       ),
       if (stats.statsLoaded)
         Text(
           TransferFormatters.formatBytes(stats.totalSizeBytes),
-          style: context.quietBodySm,
+          style: context.toneBody.copyWith(fontSize: 13.5),
         ),
       if (stats.statsLoaded)
         _CompressionFact(percent: stats.compressionSpaceSaving),
@@ -225,7 +380,10 @@ class _RepositoryFacts extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 8),
               child: Text(
                 '·',
-                style: context.quietBodySm.copyWith(color: context.quietFaint),
+                style: context.toneBody.copyWith(
+                  fontSize: 13.5,
+                  color: mono.faint,
+                ),
               ),
             ),
           facts[index],
@@ -250,50 +408,19 @@ class _CompressionFact extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text('$normalized%', style: context.quietBodySm),
+          Text(
+            '$normalized%',
+            style: context.toneBody.copyWith(fontSize: 13.5),
+          ),
           Text(
             ' saved',
-            style: context.quietBodySm.copyWith(color: context.quietFaint),
+            style: context.toneBody.copyWith(
+              fontSize: 13.5,
+              color: context.mono.faint,
+            ),
           ),
         ],
       ),
-    );
-  }
-}
-
-class _SnapshotToolbar extends StatelessWidget {
-  const _SnapshotToolbar({required this.onRestore, required this.onBackup});
-
-  final VoidCallback? onRestore;
-  final VoidCallback? onBackup;
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final compact = constraints.maxWidth < 480;
-        return Row(
-          children: [
-            const Expanded(child: QuietSectionLabel('Versions')),
-            if (compact) ...[
-              IconButton(
-                tooltip: onRestore == null ? 'Recover unavailable' : 'Recover',
-                onPressed: onRestore,
-                icon: const QuietIcon('rotate-ccw'),
-              ),
-              IconButton.filled(
-                tooltip: onBackup == null ? 'Backup unavailable' : 'Back up',
-                onPressed: onBackup,
-                icon: const QuietIcon('hard-drive-upload'),
-              ),
-            ] else ...[
-              TextButton(onPressed: onRestore, child: const Text('Recover')),
-              const SizedBox(width: 8),
-              FilledButton(onPressed: onBackup, child: const Text('Back up')),
-            ],
-          ],
-        );
-      },
     );
   }
 }
@@ -346,18 +473,27 @@ class _SnapshotExplorerState extends State<_SnapshotExplorer> {
     final groups = SnapshotGroup.groupSnapshots(filtered, groupBy: _groupBy);
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         TextField(
           controller: _query,
           onChanged: (_) => setState(() {}),
-          decoration: const InputDecoration(
-            isDense: true,
-            prefixIcon: QuietIcon('search', size: 18),
+          style: TextStyle(
+            fontFamily: 'Inter',
+            fontSize: 15,
+            height: 20 / 15,
+            color: context.mono.ink,
+          ),
+          decoration: toneInputDecoration(
+            context,
             hintText: 'Filter path, host or tag',
+            prefixIcon: Padding(
+              padding: const EdgeInsets.only(left: 14, right: 6),
+              child: QuietGlyph('search', size: 18, color: context.mono.muted),
+            ),
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
         Wrap(
           spacing: 14,
           runSpacing: 6,
@@ -391,15 +527,20 @@ class _SnapshotExplorerState extends State<_SnapshotExplorer> {
             ),
           ],
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 12),
         if (groups.isEmpty)
-          const QuietEmptyState(
+          const ToneEmptyState(
+            subject: ToneIllustrationSubject.search,
             title: 'No matching versions',
             body: 'Clear the filters to see all backup versions.',
           )
         else
-          for (final group in groups)
-            _SnapshotGroupRow(repository: widget.repository, group: group),
+          ToneGroupCard(
+            children: [
+              for (final group in groups)
+                _SnapshotGroupRow(repository: widget.repository, group: group),
+            ],
+          ),
       ],
     );
   }
@@ -422,28 +563,71 @@ class _FilterDropdown<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text('$label:', style: context.quietHint),
-        const SizedBox(width: 4),
-        DropdownButtonHideUnderline(
-          child: DropdownButton<T>(
-            value: value,
-            isDense: true,
-            items: [
-              for (final item in values)
-                DropdownMenuItem<T>(
-                  value: item,
-                  child: Text(display(item), style: context.quietBodySm),
+    final mono = context.mono;
+    final labelStyle = context.toneCaption.copyWith(color: mono.faint);
+    final labelText = Text('$label:', style: labelStyle);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final labelWidth = (TextPainter(
+          text: TextSpan(text: '$label:', style: labelStyle),
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+          maxLines: 1,
+        )..layout()).width;
+        final maxDropdown = (constraints.maxWidth - labelWidth - 4).clamp(
+          60.0,
+          double.infinity,
+        );
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            labelText,
+            const SizedBox(width: 4),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: maxDropdown),
+              child: IntrinsicWidth(
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<T>(
+                    value: value,
+                    isDense: true,
+                    isExpanded: true,
+                    dropdownColor: mono.sheet,
+                    style: TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 12.5,
+                      height: 1.2,
+                      color: mono.muted,
+                    ),
+                    icon: QuietGlyph(
+                      'chevron-down',
+                      size: 14,
+                      color: mono.muted,
+                    ),
+                    selectedItemBuilder: (context) => [
+                      for (final item in values)
+                        Text(
+                          display(item),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                    ],
+                    items: [
+                      for (final item in values)
+                        DropdownMenuItem<T>(
+                          value: item,
+                          child: Text(display(item)),
+                        ),
+                    ],
+                    onChanged: (next) {
+                      if (next != null) onChanged(next);
+                    },
+                  ),
                 ),
-            ],
-            onChanged: (next) {
-              if (next != null) onChanged(next);
-            },
-          ),
-        ),
-      ],
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -488,47 +672,17 @@ class _SnapshotGroupRow extends StatelessWidget {
       if (latest.tags.isNotEmpty) latest.tags.join(', '),
     ].join(' · ');
 
-    return Container(
-      constraints: const BoxConstraints(minHeight: 64),
-      decoration: BoxDecoration(
-        border: Border(top: BorderSide(color: context.quietHair)),
-      ),
-      child: InkWell(
-        onTap: () => _openLatestSnapshot(context),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 14),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      group.displayLabel,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: context.quietTitle,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      meta,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: context.quietBodySm,
-                    ),
-                  ],
-                ),
-              ),
-              if (group.versionCount > 1)
-                _SnapshotActionsButton(
-                  onVersionHistory: () => _openVersionHistory(context),
-                ),
-              QuietGlyph('chevron-right', size: 15, color: context.quietFaint),
-            ],
-          ),
-        ),
-      ),
+    return ToneListRow(
+      title: group.displayLabel,
+      subtitle: meta,
+      trailing: group.versionCount > 1
+          ? _SnapshotActionsButton(
+              onVersionHistory: () => _openVersionHistory(context),
+            )
+          : null,
+      showChevron: true,
+      onTap: () => _openLatestSnapshot(context),
+      padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
     );
   }
 
@@ -559,6 +713,7 @@ class _SnapshotActionsButtonState extends State<_SnapshotActionsButton> {
 
   @override
   Widget build(BuildContext context) {
+    final mono = context.mono;
     return Semantics(
       container: true,
       button: true,
@@ -568,94 +723,41 @@ class _SnapshotActionsButtonState extends State<_SnapshotActionsButton> {
       child: PopupMenuButton<_SnapshotGroupMenuAction>(
         key: _menuKey,
         tooltip: 'Version actions',
+        padding: EdgeInsets.zero,
+        color: mono.sheet,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(ToneRadius.card),
+          side: BorderSide(color: mono.line),
+        ),
         onSelected: (action) {
           if (action == _SnapshotGroupMenuAction.versionHistory) {
             widget.onVersionHistory();
           }
         },
-        itemBuilder: (context) => const [
+        constraints: const BoxConstraints(minWidth: 240),
+        itemBuilder: (context) => [
           PopupMenuItem<_SnapshotGroupMenuAction>(
             value: _SnapshotGroupMenuAction.versionHistory,
-            child: Text('Version history'),
-          ),
-        ],
-        icon: const QuietIcon('ellipsis-vertical'),
-      ),
-    );
-  }
-}
-
-class _QuietNotice extends StatelessWidget {
-  const _QuietNotice(this.message, {this.isError = false});
-
-  final String message;
-  final bool isError;
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      message,
-      style: context.quietBodySm.copyWith(
-        color: isError
-            ? Theme.of(context).colorScheme.error
-            : context.quietMuted,
-      ),
-    );
-  }
-}
-
-class _ListEndHairline extends StatelessWidget {
-  const _ListEndHairline();
-
-  @override
-  Widget build(BuildContext context) =>
-      Container(height: 1, color: context.quietHair);
-}
-
-class _SnapshotSkeletonList extends StatelessWidget {
-  const _SnapshotSkeletonList();
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        for (var index = 0; index < 3; index++)
-          Container(
-            constraints: const BoxConstraints(minHeight: 64),
-            padding: const EdgeInsets.symmetric(vertical: 14),
-            decoration: BoxDecoration(
-              border: Border(top: BorderSide(color: context.quietHair)),
-            ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
+            height: 44,
+            child: Row(
               children: [
-                _SnapshotSkeletonBar(width: index.isEven ? 220 : 176),
-                const SizedBox(height: 8),
-                const _SnapshotSkeletonBar(width: 132, height: 10),
+                QuietGlyph('history', size: 16, color: mono.muted),
+                const SizedBox(width: 10),
+                const Expanded(child: Text('Version history')),
               ],
             ),
           ),
-        const _ListEndHairline(),
-      ],
-    );
-  }
-}
-
-class _SnapshotSkeletonBar extends StatelessWidget {
-  const _SnapshotSkeletonBar({required this.width, this.height = 12});
-
-  final double width;
-  final double height;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: width,
-      height: height,
-      decoration: BoxDecoration(
-        color: context.quietHair,
-        borderRadius: BorderRadius.circular(6),
+        ],
+        child: Container(
+          width: 32,
+          height: 32,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(color: mono.line),
+          ),
+          alignment: Alignment.center,
+          child: QuietGlyph('ellipsis', size: 16, color: mono.muted),
+        ),
       ),
     );
   }

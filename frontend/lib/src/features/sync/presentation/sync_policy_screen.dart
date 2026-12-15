@@ -1,10 +1,24 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/accessible_modal.dart';
-import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/quiet_ui.dart';
+import '../../../core/widgets/tone/tone_banner.dart';
+import '../../../core/widgets/tone/tone_button.dart';
+import '../../../core/widgets/tone/tone_card.dart';
+import '../../../core/widgets/tone/tone_field.dart';
+import '../../../core/widgets/tone/tone_illustration.dart';
+import '../../../core/widgets/tone/tone_link.dart';
+import '../../../core/widgets/tone/tone_progress.dart';
+import '../../../core/widgets/tone/tone_row.dart';
+import '../../../core/widgets/tone/tone_section_header.dart';
+import '../../../core/widgets/tone/tone_sheet.dart';
+import '../../../core/widgets/tone/tone_skeleton.dart';
+import '../../../core/widgets/tone/tone_toast.dart';
+import '../../../core/widgets/tone/tone_toggle_row.dart';
+import '../../../core/widgets/tone/tone_tokens.dart';
 import '../application/sync_job_queue.dart';
 import '../data/sync_policy_service.dart';
 import '../domain/sync_types.dart';
@@ -140,8 +154,11 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
           .read(syncPolicyServiceProvider)
           .savePolicy(widget.repositoryId, policy);
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Sync policy saved')));
+      showToneToast(
+        context,
+        message: 'Sync rules saved',
+        type: ToneToastType.success,
+      );
       Navigator.of(context).pop();
     } catch (error) {
       debugPrint('[SyncPolicyScreen] save failed: $error');
@@ -160,51 +177,126 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
           .read(syncJobQueueProvider)
           .triggerManualJob(repositoryId: widget.repositoryId);
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Sync job finished.')));
+      showToneToast(
+        context,
+        message: 'Sync job finished.',
+        type: ToneToastType.info,
+      );
     } catch (error) {
       debugPrint('[SyncPolicyScreen] sync now failed: $error');
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            uiErrorMessage(
-              error,
-              fallback: 'Could not start the sync. Please try again.',
-            ),
-          ),
+      showToneToast(
+        context,
+        message: uiErrorMessage(
+          error,
+          fallback: 'Could not start the sync. Please try again.',
         ),
+        type: ToneToastType.error,
       );
     } finally {
       if (mounted) setState(() => _syncing = false);
     }
   }
 
+  int _keepValue(TextEditingController controller, int fallback) {
+    return int.tryParse(controller.text.trim()) ?? fallback;
+  }
+
+  Future<bool> _confirmCleanup() {
+    final hourly = _keepValue(_keepHourlyController, _retention.keepHourly);
+    final daily = _keepValue(_keepDailyController, _retention.keepDaily);
+    final weekly = _keepValue(_keepWeeklyController, _retention.keepWeekly);
+    final monthly = _keepValue(_keepMonthlyController, _retention.keepMonthly);
+    final yearly = _keepValue(_keepYearlyController, _retention.keepYearly);
+    return showReviewSheet(
+      context,
+      title: 'Clean up old versions?',
+      subtitle:
+          'Versions outside these keep counts will be deleted at the next '
+          'weekly cleanup. Deleted versions can\'t be restored.',
+      rows: [
+        ToneReviewRow('Hourly', '$hourly'),
+        ToneReviewRow('Daily', '$daily'),
+        ToneReviewRow('Weekly', '$weekly'),
+        ToneReviewRow('Monthly', '$monthly'),
+        ToneReviewRow('Yearly', '$yearly'),
+      ],
+      commitLabel: 'Turn on',
+      cancelLabel: 'Cancel',
+    );
+  }
+
+  Future<void> _setCleanup(bool value) async {
+    if (value) {
+      // Cleanup deletes versions for good: confirm before arming it.
+      final confirmed = await _confirmCleanup();
+      if (!mounted || confirmed != true) return;
+    }
+    setState(
+      () => _retention = RetentionPolicy(
+        keepHourly: _retention.keepHourly,
+        keepDaily: _retention.keepDaily,
+        keepWeekly: _retention.keepWeekly,
+        keepMonthly: _retention.keepMonthly,
+        keepYearly: _retention.keepYearly,
+        autoCleanup: value,
+        autoCheck: _retention.autoCheck,
+        checkIntervalHours: _retention.checkIntervalHours,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_loading || !_loaded) {
       return QuietPage(
-        maxWidth: 560,
+        maxWidth: 1192,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             QuietHeader(
-              title: 'Sync',
+              title: 'Sync rules',
               onBack: () => Navigator.of(context).maybePop(),
             ),
-            const SizedBox(height: 40),
+            const SizedBox(height: 32),
             if (_loadError != null)
               _buildLoadError(context)
             else
               AccessibleStatus(
                 message: 'Loading sync settings',
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 24),
-                  child: Center(
-                    child: CircularProgressIndicator(
-                      semanticsLabel: 'Loading sync settings',
-                    ),
-                  ),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final skeleton = Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const ToneSkeleton(rows: 5),
+                        const SizedBox(height: 16),
+                        Text(
+                          'Loading sync settings',
+                          style: context.toneBody.copyWith(fontSize: 13),
+                        ),
+                      ],
+                    );
+                    if (constraints.maxWidth < 820) return skeleton;
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: skeleton),
+                        const SizedBox(width: 32),
+                        const SizedBox(
+                          width: 400,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              ToneSkeleton(rows: 4),
+                              SizedBox(height: 16),
+                              ToneSkeleton(rows: 3),
+                            ],
+                          ),
+                        ),
+                      ],
+                    );
+                  },
                 ),
               ),
           ],
@@ -213,34 +305,107 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
     }
 
     return QuietPage(
-      maxWidth: 560,
+      maxWidth: 1192,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           QuietHeader(
-            title: 'Sync',
+            title: 'Sync rules',
             onBack: () => Navigator.of(context).maybePop(),
           ),
-          const SizedBox(height: 44),
+          const SizedBox(height: 28),
           if (_saveError != null) ...[
-            _SaveErrorBanner(
-              message: uiErrorMessage(
-                _saveError!,
-                fallback: 'Your changes were not saved. Try again.',
+            AccessibleStatus(
+              message:
+                  'Could not save sync settings. '
+                  '${uiErrorMessage(_saveError!, fallback: 'Your changes were not saved. Try again.')}',
+              child: ToneBanner(
+                role: ToneRole.rose,
+                icon: 'circle-alert',
+                title: uiErrorMessage(
+                  _saveError!,
+                  fallback: 'Your changes were not saved. Try again.',
+                ),
+                actionLabel: 'Try again',
+                onAction: _saving ? null : _save,
               ),
-              onRetry: _saving ? null : _save,
             ),
             const SizedBox(height: 24),
           ],
-          Text(
-            'To mirror or two-way sync a folder, add a folder sync pair.',
-            style: context.quietBodySm,
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final wide = constraints.maxWidth >= 820;
+              final note = Text(
+                'To mirror or two-way sync a folder, add a folder sync pair.',
+                style: context.toneBody,
+              );
+              final trigger = _buildTriggerSection();
+              final retention = _buildRetentionSection(
+                showMaintenanceCap: wide,
+              );
+              final constraintsSection = _buildConstraintsSection();
+              final saveSection = _buildSaveSection(wide: wide);
+
+              if (wide) {
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          note,
+                          const SizedBox(height: 16),
+                          trigger,
+                          saveSection,
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 32),
+                    SizedBox(
+                      width: 400,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          retention,
+                          const SizedBox(height: 8),
+                          constraintsSection,
+                        ],
+                      ),
+                    ),
+                  ],
+                );
+              }
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  note,
+                  const SizedBox(height: 16),
+                  trigger,
+                  const SizedBox(height: 24),
+                  retention,
+                  const SizedBox(height: 24),
+                  constraintsSection,
+                  saveSection,
+                ],
+              );
+            },
           ),
-          const SizedBox(height: 32),
-          const QuietSectionLabel('Trigger'),
-          ..._choiceRows<SyncTrigger>(
-            value: _trigger,
-            options: const [
+          const SizedBox(height: 48),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTriggerSection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const ToneSectionLabel('Trigger'),
+        ToneGroupCard(
+          children: [
+            for (final (label, value, description) in const [
               ('Manual', SyncTrigger.manual, 'Sync when you tap'),
               ('Scheduled', SyncTrigger.scheduled, 'Run on a schedule'),
               (
@@ -249,156 +414,207 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
                 'Run when files change',
               ),
               ('App open', SyncTrigger.onAppOpen, 'Run when the app opens'),
-            ],
-            onChanged: (value) => setState(() => _trigger = value),
-          ),
-          if (_trigger == SyncTrigger.scheduled) ...[
-            const SizedBox(height: 16),
-            _labelledField(
-              _cronController,
-              'Cron expression',
-              hint: '0 */4 * * *',
-            ),
+            ])
+              ToneChoiceRow(
+                title: label,
+                description: description,
+                selected: _trigger == value,
+                onTap: () => setState(() => _trigger = value),
+              ),
           ],
-          if (_trigger == SyncTrigger.onFileChange) ...[
-            const SizedBox(height: 16),
-            _labelledField(
-              _debounceController,
-              'Debounce (seconds)',
-              hint: '60',
-              keyboardType: TextInputType.number,
-            ),
+        ),
+        if (_trigger == SyncTrigger.scheduled) ...[
+          const SizedBox(height: 16),
+          ToneField(
+            label: 'Cron expression',
+            controller: _cronController,
+            hint: '0 */4 * * *',
+          ),
+        ],
+        if (_trigger == SyncTrigger.onFileChange) ...[
+          const SizedBox(height: 16),
+          ToneField(
+            label: 'Debounce (seconds)',
+            controller: _debounceController,
+            hint: '60',
+            keyboardType: TextInputType.number,
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildRetentionSection({required bool showMaintenanceCap}) {
+    Widget numberField(TextEditingController controller, String label) =>
+        ToneField(
+          label: label,
+          controller: controller,
+          keyboardType: TextInputType.number,
+        );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const ToneSectionLabel('Retention'),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: numberField(_keepHourlyController, 'Hourly')),
+            const SizedBox(width: 16),
+            Expanded(child: numberField(_keepDailyController, 'Daily')),
           ],
-          const SizedBox(height: 32),
-          const QuietSectionLabel('Retention'),
-          const SizedBox(height: 12),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: _numberField(_keepHourlyController, 'Hourly')),
-              const SizedBox(width: 16),
-              Expanded(child: _numberField(_keepDailyController, 'Daily')),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: _numberField(_keepWeeklyController, 'Weekly')),
-              const SizedBox(width: 16),
-              Expanded(child: _numberField(_keepMonthlyController, 'Monthly')),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: _numberField(_keepYearlyController, 'Yearly')),
-              const SizedBox(width: 16),
-              const Expanded(child: SizedBox()),
-            ],
-          ),
-          const SizedBox(height: 16),
-          _QuietToggleRow(
-            title: 'Clean up old versions weekly',
-            value: _retention.autoCleanup,
-            onChanged: (value) async {
-              if (value) {
-                // Cleanup deletes versions for good: confirm before arming
-                // it.
-                final confirmed = await showDialog<bool>(
-                  context: context,
-                  builder: (ctx) => AlertDialog(
-                    title: const Text('Clean up old versions?'),
-                    content: const Text(
-                      'Versions outside these keep counts will be deleted '
-                      'at the next weekly cleanup. '
-                      'Deleted versions can\'t be restored.',
-                    ),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(ctx, false),
-                        child: const Text('Cancel'),
-                      ),
-                      TextButton(
-                        onPressed: () => Navigator.pop(ctx, true),
-                        child: const Text('Turn on'),
-                      ),
-                    ],
-                  ),
-                );
-                if (confirmed != true || !mounted) return;
-              }
-              setState(
+        ),
+        const SizedBox(height: 16),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: numberField(_keepWeeklyController, 'Weekly')),
+            const SizedBox(width: 16),
+            Expanded(child: numberField(_keepMonthlyController, 'Monthly')),
+          ],
+        ),
+        const SizedBox(height: 16),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: numberField(_keepYearlyController, 'Yearly')),
+            const SizedBox(width: 16),
+            const Expanded(child: SizedBox()),
+          ],
+        ),
+        const SizedBox(height: 24),
+        if (showMaintenanceCap) ...[const ToneSectionLabel('Maintenance')],
+        ToneGroupCard(
+          children: [
+            ToneToggleRow(
+              title: 'Clean up old versions weekly',
+              value: _retention.autoCleanup,
+              onChanged: _setCleanup,
+            ),
+            ToneToggleRow(
+              title: 'Auto-check weekly',
+              value: _retention.autoCheck,
+              onChanged: (value) => setState(
                 () => _retention = RetentionPolicy(
                   keepHourly: _retention.keepHourly,
                   keepDaily: _retention.keepDaily,
                   keepWeekly: _retention.keepWeekly,
                   keepMonthly: _retention.keepMonthly,
                   keepYearly: _retention.keepYearly,
-                  autoCleanup: value,
-                  autoCheck: _retention.autoCheck,
+                  autoCleanup: _retention.autoCleanup,
+                  autoCheck: value,
                   checkIntervalHours: _retention.checkIntervalHours,
                 ),
-              );
-            },
-          ),
-          _QuietToggleRow(
-            title: 'Auto-check weekly',
-            value: _retention.autoCheck,
-            onChanged: (value) => setState(
-              () => _retention = RetentionPolicy(
-                keepHourly: _retention.keepHourly,
-                keepDaily: _retention.keepDaily,
-                keepWeekly: _retention.keepWeekly,
-                keepMonthly: _retention.keepMonthly,
-                keepYearly: _retention.keepYearly,
-                autoCleanup: _retention.autoCleanup,
-                autoCheck: value,
-                checkIntervalHours: _retention.checkIntervalHours,
               ),
             ),
-          ),
-          const SizedBox(height: 32),
-          const QuietSectionLabel('Constraints'),
-          _QuietToggleRow(
-            title: 'Wi-Fi only',
-            value: _wifiOnly,
-            onChanged: (value) => setState(() => _wifiOnly = value),
-          ),
-          _QuietToggleRow(
-            title: 'Skip on low battery',
-            value: _batteryAware,
-            onChanged: (value) => setState(() => _batteryAware = value),
-          ),
-          _QuietToggleRow(
-            title: 'Only when charging',
-            value: _chargingOnly,
-            onChanged: (value) => setState(() => _chargingOnly = value),
-          ),
-          const SizedBox(height: 40),
-          QuietPrimaryButton(label: 'Save', busy: _saving, onPressed: _save),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              QuietLink(
-                label: _syncing ? 'Syncing…' : 'Sync now',
-                onTap: _saving || _syncing ? null : _syncNow,
-              ),
-              if (_syncing) ...[
-                const SizedBox(width: 12),
-                const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    semanticsLabel: 'Starting sync',
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildConstraintsSection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const ToneSectionLabel('Constraints'),
+        ToneGroupCard(
+          children: [
+            ToneToggleRow(
+              title: 'Wi-Fi only',
+              value: _wifiOnly,
+              onChanged: (value) => setState(() => _wifiOnly = value),
+            ),
+            ToneToggleRow(
+              title: 'Skip on low battery',
+              value: _batteryAware,
+              onChanged: (value) => setState(() => _batteryAware = value),
+            ),
+            ToneToggleRow(
+              title: 'Only when charging',
+              value: _chargingOnly,
+              onChanged: (value) => setState(() => _chargingOnly = value),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSaveSection({required bool wide}) {
+    final mono = context.mono;
+    final saveButton = ToneButton(
+      label: 'Save',
+      loading: _saving,
+      expand: true,
+      onPressed: _saving ? null : _save,
+    );
+    final syncAction = ToneLink(
+      color: context.mono.ink,
+      label: _syncing ? 'Syncing…' : 'Sync now',
+      onTap: _saving || _syncing ? null : _syncNow,
+    );
+    return Padding(
+      padding: const EdgeInsets.only(top: 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (wide)
+            Row(
+              children: [
+                SizedBox(width: 240, child: saveButton),
+                const SizedBox(width: 28),
+                syncAction,
+                if (_syncing) ...[
+                  const SizedBox(width: 8),
+                  Semantics(
+                    label: 'Starting sync',
+                    child: SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: mono.muted,
+                        semanticsLabel: 'Starting sync',
+                      ),
+                    ),
                   ),
-                ),
+                ],
               ],
-            ],
-          ),
-          const SizedBox(height: 48),
+            )
+          else ...[
+            saveButton,
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                syncAction,
+                if (_syncing) ...[
+                  const SizedBox(width: 8),
+                  Semantics(
+                    label: 'Starting sync',
+                    child: SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: mono.muted,
+                        semanticsLabel: 'Starting sync',
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
+          if (_syncing) ...[
+            const SizedBox(height: 8),
+            SizedBox(
+              width: 240,
+              child: ToneProgressBar(
+                indeterminate: true,
+                role: ToneRole.violet,
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -412,185 +628,12 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
 
     return AccessibleStatus(
       message: 'Could not load sync settings. $message',
-      child: QuietEmptyState(
+      child: ToneEmptyState(
+        subject: ToneIllustrationSubject.error,
         title: 'Could not load sync settings',
         body: message,
-        action: QuietLink(label: 'Retry', onTap: _retryLoad),
-      ),
-    );
-  }
-
-  List<Widget> _choiceRows<T>({
-    required T value,
-    required List<(String, T, String)> options,
-    required ValueChanged<T> onChanged,
-  }) {
-    return [
-      for (final option in options)
-        _QuietChoiceRow(
-          label: option.$1,
-          description: option.$3,
-          selected: option.$2 == value,
-          onTap: () => onChanged(option.$2),
-        ),
-    ];
-  }
-
-  Widget _numberField(TextEditingController controller, String label) {
-    return _labelledField(
-      controller,
-      label,
-      keyboardType: TextInputType.number,
-    );
-  }
-
-  Widget _labelledField(
-    TextEditingController controller,
-    String label, {
-    String? hint,
-    TextInputType? keyboardType,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        QuietFieldLabel(label),
-        const SizedBox(height: 8),
-        TextField(
-          controller: controller,
-          keyboardType: keyboardType,
-          style: context.quietBody.copyWith(
-            fontSize: 14,
-            color: context.quietInk,
-          ),
-          decoration: InputDecoration(hintText: hint),
-        ),
-      ],
-    );
-  }
-}
-
-class _QuietChoiceRow extends StatelessWidget {
-  const _QuietChoiceRow({
-    required this.label,
-    required this.description,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final String description;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      selected: selected,
-      child: InkWell(
-        onTap: onTap,
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 56),
-          padding: const EdgeInsets.symmetric(vertical: 14),
-          decoration: BoxDecoration(
-            border: Border(top: BorderSide(color: context.quietHair)),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(label, style: context.quietTitle),
-                    const SizedBox(height: 3),
-                    Text(description, style: context.quietBodySm),
-                  ],
-                ),
-              ),
-              if (selected) ...[
-                const SizedBox(width: 12),
-                QuietIcon('check', size: 16, color: context.quietInk),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _QuietToggleRow extends StatelessWidget {
-  const _QuietToggleRow({
-    required this.title,
-    required this.value,
-    required this.onChanged,
-  });
-
-  final String title;
-  final bool value;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      container: true,
-      excludeSemantics: true,
-      label: title,
-      toggled: value,
-      onTap: () => onChanged(!value),
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 48),
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        decoration: BoxDecoration(
-          border: Border(top: BorderSide(color: context.quietHair)),
-        ),
-        child: Row(
-          children: [
-            Expanded(child: Text(title, style: context.quietTitle)),
-            const SizedBox(width: 12),
-            Switch(value: value, onChanged: onChanged),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _SaveErrorBanner extends StatelessWidget {
-  const _SaveErrorBanner({required this.message, this.onRetry});
-
-  final String message;
-  final VoidCallback? onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    return AccessibleStatus(
-      message: 'Could not save sync settings. $message',
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 14),
-        decoration: BoxDecoration(
-          border: Border(
-            top: BorderSide(color: context.quietHair),
-            bottom: BorderSide(color: context.quietHair),
-          ),
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: Text(
-                message,
-                style: context.quietBodySm.copyWith(
-                  color: Theme.of(context).colorScheme.error,
-                ),
-              ),
-            ),
-            if (onRetry != null) ...[
-              const SizedBox(width: 12),
-              QuietLink(label: 'Try again', onTap: onRetry),
-            ],
-          ],
-        ),
+        actionLabel: 'Retry',
+        onAction: _retryLoad,
       ),
     );
   }

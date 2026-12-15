@@ -4,9 +4,24 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/quiet_ui.dart';
+import '../../../core/widgets/tone/tone_banner.dart';
+import '../../../core/widgets/tone/tone_button.dart';
+import '../../../core/widgets/tone/tone_card.dart';
+import '../../../core/widgets/tone/tone_code_input.dart';
+import '../../../core/widgets/tone/tone_field.dart';
+import '../../../core/widgets/tone/tone_illustration.dart';
+import '../../../core/widgets/tone/tone_link.dart';
+import '../../../core/widgets/tone/tone_pushed_header.dart';
+import '../../../core/widgets/tone/tone_row.dart';
+import '../../../core/widgets/tone/tone_section_header.dart';
+import '../../../core/widgets/tone/tone_sheet.dart';
+import '../../../core/widgets/tone/tone_skeleton.dart';
+import '../../../core/widgets/tone/tone_tokens.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../auth/data/sync_client_service.dart';
+import 'tone_form_widgets.dart';
 
 abstract final class SecurityKeys {
   static const retry = ValueKey('settings.security.retry');
@@ -21,6 +36,9 @@ abstract final class SecurityKeys {
   static const disable = ValueKey('settings.security.disable');
   static const disableCode = ValueKey('settings.security.disable.code');
   static const disableSubmit = ValueKey('settings.security.disable.submit');
+  static const emailMfaDisableCode = ValueKey(
+    'settings.security.email-mfa.disable-code',
+  );
   static const regenerate = ValueKey('settings.security.recovery.regenerate');
   static const recoveryCodes = ValueKey('settings.security.recovery.codes');
   static const recoveryCopy = ValueKey('settings.security.recovery.copy');
@@ -288,51 +306,124 @@ class _SecurityScreenState extends ConsumerState<SecurityScreen> {
   }
 
   Future<void> _disableEmailMfa() async {
-    final controller = TextEditingController();
     try {
       await ref.read(syncClientServiceProvider).sendMfaEmailCode();
-      if (!mounted) return;
-      final code = await showDialog<String>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Turn off email two-factor'),
-          content: TextField(
-            controller: controller,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: '8-digit email code'),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Cancel'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(controller.text),
-              child: const Text('Turn off'),
-            ),
-          ],
-        ),
-      );
-      if (code == null || code.trim().isEmpty || !mounted) return;
-      final status = await ref
-          .read(syncClientServiceProvider)
-          .disableEmailMfa(code.trim());
-      if (!mounted) return;
-      setState(() {
-        _status = status;
-        _message = 'Email two-factor is off.';
-      });
     } on Object catch (error) {
       if (!mounted) return;
       setState(() {
         _error = authUserMessage(
           error,
-          fallback: 'Email two-factor could not be turned off.',
+          fallback: 'The email code could not be sent. Please try again.',
         );
       });
-    } finally {
-      controller.dispose();
+      return;
     }
+    if (!mounted) return;
+
+    final controller = TextEditingController();
+    String? sheetError;
+    var sheetBusy = false;
+    await showToneSheet<void>(
+      context,
+      title: 'Turn off email two-factor',
+      builder: (sheetContext) => ToneSheetControllerOwner(
+        controller: controller,
+        child: StatefulBuilder(
+          builder: (sheetContext, setSheetState) {
+            Future<void> turnOff() async {
+              if (sheetBusy) return;
+              setSheetState(() {
+                sheetBusy = true;
+                sheetError = null;
+              });
+              try {
+                final status = await ref
+                    .read(syncClientServiceProvider)
+                    .disableEmailMfa(controller.text.trim());
+                if (!mounted) return;
+                setState(() {
+                  _status = status;
+                  _message = 'Email two-factor is off.';
+                });
+                if (sheetContext.mounted) Navigator.of(sheetContext).pop();
+              } on Object catch (error) {
+                if (!sheetContext.mounted) return;
+                setSheetState(() {
+                  sheetBusy = false;
+                  sheetError = authUserMessage(
+                    error,
+                    fallback: 'Email two-factor could not be turned off.',
+                  );
+                });
+              }
+            }
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '8-digit email code',
+                  style: TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: sheetContext.mono.ink,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                ToneCodeInput(
+                  controller: controller,
+                  fieldKey: SecurityKeys.emailMfaDisableCode,
+                  length: 8,
+                  boxSize: 34,
+                  gap: 6,
+                  error: sheetError != null,
+                  semanticsLabel: '8-digit email code',
+                  onChanged: (_) => setSheetState(() {}),
+                ),
+                if (sheetError != null) ...[
+                  const SizedBox(height: 6),
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      sheetError!,
+                      style: TextStyle(
+                        fontFamily: 'Inter',
+                        fontSize: 12,
+                        height: 17 / 12,
+                        color: ToneRole.rose.accent(
+                          Theme.of(sheetContext).brightness,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 16),
+                ToneButton(
+                  label: 'Turn off',
+                  kind: ToneButtonKind.danger,
+                  expand: true,
+                  loading: sheetBusy,
+                  onPressed: controller.text.length == 8 && !sheetBusy
+                      ? turnOff
+                      : null,
+                ),
+                const SizedBox(height: 8),
+                ToneButton(
+                  label: 'Cancel',
+                  kind: ToneButtonKind.quiet,
+                  expand: true,
+                  onPressed: sheetBusy
+                      ? null
+                      : () => Navigator.of(sheetContext).pop(),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
   }
 
   Future<void> _disableTotp() async {
@@ -526,23 +617,23 @@ class _SecurityScreenState extends ConsumerState<SecurityScreen> {
     return QuietPage(
       maxWidth: 560,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          QuietHeader(
+          TonePushedHeader(
             title: 'Account security',
             subtitle: 'Protect how you sign in to Syncter.',
             onBack: () => Navigator.of(context).maybePop(),
           ),
-          const SizedBox(height: 36),
+          const SizedBox(height: 24),
           if (_message != null || _error != null) ...[
             _buildFeedback(context),
-            const SizedBox(height: 20),
+            const SizedBox(height: 16),
           ],
           if (_loading) ..._buildLoading(context),
           if (!_loading && _loadError != null) ..._buildLoadError(context),
           if (!_loading && _loadError == null && _status != null) ...[
             ..._buildTwoFactorSection(context, _status!),
-            const SizedBox(height: 40),
+            const SizedBox(height: 32),
             ..._buildEmailVerificationSection(context),
           ],
           const SizedBox(height: 48),
@@ -552,118 +643,148 @@ class _SecurityScreenState extends ConsumerState<SecurityScreen> {
   }
 
   List<Widget> _buildLoading(BuildContext context) {
-    return [
-      const Padding(
-        padding: EdgeInsets.symmetric(vertical: 28),
-        child: Center(
-          child: SizedBox(
-            width: 18,
-            height: 18,
-            child: CircularProgressIndicator(
-              strokeWidth: 2,
-              semanticsLabel: 'Loading account security',
-            ),
-          ),
-        ),
-      ),
+    return const [
+      ToneSkeleton(rows: 8, semanticsLabel: 'Loading account security'),
     ];
   }
 
   List<Widget> _buildLoadError(BuildContext context) {
+    final brightness = Theme.of(context).brightness;
     return [
-      Semantics(
-        liveRegion: true,
-        child: Text(
-          _loadError!,
-          style: context.quietBodySm.copyWith(
-            color: Theme.of(context).colorScheme.error,
-          ),
+      Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Center(
+              child: ToneIllustration(ToneIllustrationSubject.error, size: 200),
+            ),
+            const SizedBox(height: 16),
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                _loadError!,
+                style: context.toneBody.copyWith(
+                  fontSize: 14,
+                  color: ToneRole.rose.accent(brightness),
+                ),
+              ),
+            ),
+            const SizedBox(height: 4),
+            ToneLink(
+              color: ToneRole.device.accent(Theme.of(context).brightness),
+              key: SecurityKeys.retry,
+              label: 'Try again',
+              onTap: _loadStatus,
+            ),
+          ],
         ),
-      ),
-      const SizedBox(height: 8),
-      QuietLink(
-        key: SecurityKeys.retry,
-        label: 'Try again',
-        onTap: _loadStatus,
       ),
     ];
   }
 
   List<Widget> _buildTwoFactorSection(BuildContext context, MfaStatus status) {
     return [
-      const QuietSectionLabel('Two-factor authentication'),
-      QuietRow(
-        title: 'Two-factor authentication',
-        subtitle: _twoFactorSummary(status),
-        trailingChevron: false,
+      ToneGroup(
+        label: 'Two-factor authentication',
+        children: [
+          ToneListRow(
+            title: 'Two-factor authentication',
+            subtitle: _twoFactorSummary(status),
+            trailingChevron: false,
+          ),
+          if (status.enabled)
+            ToneListRow(
+              title: 'Recovery codes',
+              subtitle:
+                  '${status.recoveryCodesRemaining} '
+                  '${status.recoveryCodesRemaining == 1 ? 'code' : 'codes'} remaining.',
+              trailingChevron: false,
+            ),
+        ],
       ),
-      if (status.enabled)
-        QuietRow(
-          title: 'Recovery codes',
-          subtitle:
-              '${status.recoveryCodesRemaining} '
-              '${status.recoveryCodesRemaining == 1 ? 'code' : 'codes'} remaining.',
-          trailingChevron: false,
-        ),
-      const SizedBox(height: 10),
+      const SizedBox(height: 4),
       if (!status.totpEnabled &&
           _form != _SecurityForm.totpSetup &&
           _recoveryCodes == null)
-        QuietLink(
-          key: SecurityKeys.totpSetup,
-          label: _totpStarting
-              ? 'Preparing authenticator setup…'
-              : 'Set up authenticator app',
-          onTap: _totpStarting ? null : _startTotpSetup,
+        Align(
+          alignment: Alignment.centerLeft,
+          child: ToneLink(
+            color: ToneRole.device.accent(Theme.of(context).brightness),
+            key: SecurityKeys.totpSetup,
+            label: _totpStarting
+                ? 'Preparing authenticator setup…'
+                : 'Set up authenticator app',
+            onTap: _totpStarting ? null : _startTotpSetup,
+          ),
         ),
       if (!status.emailEnabled &&
           _form != _SecurityForm.emailMfa &&
           _recoveryCodes == null)
-        QuietLink(
-          key: SecurityKeys.emailMfaSend,
-          label: _emailMfaSending
-              ? 'Sending email code…'
-              : 'Set up email two-factor',
-          onTap: _emailMfaSending ? null : _sendEmailMfaCode,
+        Align(
+          alignment: Alignment.centerLeft,
+          child: ToneLink(
+            color: ToneRole.device.accent(Theme.of(context).brightness),
+            key: SecurityKeys.emailMfaSend,
+            label: _emailMfaSending
+                ? 'Sending email code…'
+                : 'Set up email two-factor',
+            onTap: _emailMfaSending ? null : _sendEmailMfaCode,
+          ),
         ),
       if (status.totpEnabled &&
           _form != _SecurityForm.disableTotp &&
           _recoveryCodes == null)
-        QuietLink(
-          key: SecurityKeys.disable,
-          label: status.emailEnabled
-              ? 'Turn off authenticator app'
-              : 'Turn off two-factor authentication',
-          onTap: () => _openForm(_SecurityForm.disableTotp),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: ToneLink(
+            color: ToneRole.device.accent(Theme.of(context).brightness),
+            key: SecurityKeys.disable,
+            label: status.emailEnabled
+                ? 'Turn off authenticator app'
+                : 'Turn off two-factor authentication',
+            onTap: () => _openForm(_SecurityForm.disableTotp),
+          ),
         ),
       if (status.emailEnabled && _form == _SecurityForm.none)
-        QuietLink(label: 'Turn off email two-factor', onTap: _disableEmailMfa),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: ToneLink(
+            color: ToneRole.device.accent(Theme.of(context).brightness),
+            label: 'Turn off email two-factor',
+            onTap: _disableEmailMfa,
+          ),
+        ),
       if (_form == _SecurityForm.totpSetup) ...[
-        const SizedBox(height: 20),
+        const SizedBox(height: 12),
         ..._buildTotpSetup(context),
       ],
       if (_form == _SecurityForm.emailMfa) ...[
-        const SizedBox(height: 20),
+        const SizedBox(height: 12),
         ..._buildEmailMfaForm(context),
       ],
       if (_form == _SecurityForm.disableTotp) ...[
-        const SizedBox(height: 20),
+        const SizedBox(height: 12),
         ..._buildDisableForm(context, status),
       ],
       if (status.enabled) ...[
-        const SizedBox(height: 32),
-        const QuietSectionLabel('Recovery codes'),
+        const SizedBox(height: 24),
+        const ToneSectionLabel('Recovery codes'),
         if (_recoveryCodes == null) ...[
           Text(
             'Recovery codes let you sign in if you lose your authenticator. '
             'Generating new codes replaces every old code.',
-            style: context.quietBodySm,
+            style: context.toneBody.copyWith(fontSize: 13),
           ),
-          const SizedBox(height: 8),
-          QuietLink(
-            key: SecurityKeys.regenerate,
-            label: _regenerating ? 'Generating codes…' : 'Generate new codes',
-            onTap: _regenerating ? null : _regenerateRecoveryCodes,
+          const SizedBox(height: 2),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: ToneLink(
+              color: ToneRole.device.accent(Theme.of(context).brightness),
+              key: SecurityKeys.regenerate,
+              label: _regenerating ? 'Generating codes…' : 'Generate new codes',
+              onTap: _regenerating ? null : _regenerateRecoveryCodes,
+            ),
           ),
         ] else
           ..._buildRecoveryCodes(context),
@@ -674,23 +795,25 @@ class _SecurityScreenState extends ConsumerState<SecurityScreen> {
   List<Widget> _buildTotpSetup(BuildContext context) {
     if (_totpStarting || _totpSetup == null) {
       return [
-        Text('Creating a new authenticator key…', style: context.quietBodySm),
+        Text('Creating a new authenticator key…', style: context.toneBody),
       ];
     }
     final setup = _totpSetup!;
+    final mono = context.mono;
     return [
       Text(
         'Add this key to your authenticator app, then enter the 6-digit code '
         'it shows. The key is shown once and is never saved on this device.',
-        style: context.quietBodySm,
+        style: context.toneBody,
       ),
       const SizedBox(height: 14),
       Container(
         key: SecurityKeys.totpSecret,
         width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         decoration: BoxDecoration(
-          border: Border.all(color: context.quietHair),
+          color: mono.surface,
+          border: Border.all(color: mono.line),
           borderRadius: BorderRadius.circular(12),
         ),
         child: SelectionArea(
@@ -702,24 +825,31 @@ class _SecurityScreenState extends ConsumerState<SecurityScreen> {
               fontSize: 14,
               height: 1.6,
               letterSpacing: 1.0,
-              color: context.quietInk,
+              color: mono.ink,
             ),
           ),
         ),
       ),
-      const SizedBox(height: 4),
-      QuietLink(
-        label: _secretCopied ? 'Key copied' : 'Copy key',
-        onTap: _copySecret,
+      const SizedBox(height: 2),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: ToneLink(
+          color: ToneRole.device.accent(Theme.of(context).brightness),
+          label: _secretCopied ? 'Key copied' : 'Copy key',
+          onTap: _copySecret,
+        ),
       ),
       if (setup.otpauthUrl.isNotEmpty) ...[
         const SizedBox(height: 8),
-        Text('Or add this link manually:', style: context.quietHint),
+        Text(
+          'Or add this link manually:',
+          style: context.toneCaption.copyWith(fontSize: 12, color: mono.faint),
+        ),
         const SizedBox(height: 4),
         SelectionArea(
           child: Text(
             setup.otpauthUrl,
-            style: context.quietHint.copyWith(
+            style: context.toneCaption.copyWith(
               fontFamily: 'JetBrains Mono',
               fontSize: 11,
               height: 1.5,
@@ -727,33 +857,33 @@ class _SecurityScreenState extends ConsumerState<SecurityScreen> {
           ),
         ),
       ],
-      const SizedBox(height: 20),
-      const QuietFieldLabel('6-digit code'),
-      const SizedBox(height: 8),
-      TextField(
-        key: SecurityKeys.totpCode,
+      const SizedBox(height: 16),
+      ToneField(
         controller: _totpCodeController,
-        style: context.quietBody.copyWith(
-          fontSize: 14,
-          color: context.quietInk,
-        ),
-        decoration: const InputDecoration(hintText: '123456'),
+        fieldKey: SecurityKeys.totpCode,
+        label: '6-digit code',
+        hint: '123456',
         keyboardType: TextInputType.number,
         autofillHints: const [AutofillHints.oneTimeCode],
         textInputAction: TextInputAction.done,
-        onSubmitted: (_) => _enableTotp(),
+        onFieldSubmitted: (_) => _enableTotp(),
       ),
       const SizedBox(height: 20),
-      QuietPrimaryButton(
+      ToneButton(
         key: SecurityKeys.totpEnable,
         label: 'Turn on authenticator app',
-        busy: _totpEnabling,
+        loading: _totpEnabling,
+        expand: true,
         onPressed: _enableTotp,
       ),
-      QuietLink(
-        key: SecurityKeys.totpCancel,
-        label: 'Cancel setup',
-        onTap: _totpEnabling ? null : _closeForm,
+      const SizedBox(height: 4),
+      Center(
+        child: ToneLink(
+          key: SecurityKeys.totpCancel,
+          label: 'Cancel setup',
+          muted: true,
+          onTap: _totpEnabling ? null : _closeForm,
+        ),
       ),
     ];
   }
@@ -764,38 +894,41 @@ class _SecurityScreenState extends ConsumerState<SecurityScreen> {
         _emailMfaCodeSent
             ? 'Enter the code from the email to turn on email two-factor.'
             : 'Sending a code to your account email…',
-        style: context.quietBodySm,
+        style: context.toneBody,
       ),
       if (_emailMfaCodeSent) ...[
-        const SizedBox(height: 20),
-        const QuietFieldLabel('Email code'),
-        const SizedBox(height: 8),
-        TextField(
-          key: SecurityKeys.emailMfaCode,
+        const SizedBox(height: 16),
+        ToneField(
           controller: _emailMfaCodeController,
-          style: context.quietBody.copyWith(
-            fontSize: 14,
-            color: context.quietInk,
-          ),
-          decoration: const InputDecoration(hintText: '8-digit code'),
+          fieldKey: SecurityKeys.emailMfaCode,
+          label: 'Email code',
+          hint: '8-digit code',
           keyboardType: TextInputType.number,
           autofillHints: const [AutofillHints.oneTimeCode],
           textInputAction: TextInputAction.done,
-          onSubmitted: (_) => _enableEmailMfa(),
+          onFieldSubmitted: (_) => _enableEmailMfa(),
         ),
         const SizedBox(height: 20),
-        QuietPrimaryButton(
+        ToneButton(
           key: SecurityKeys.emailMfaEnable,
           label: 'Turn on email two-factor',
-          busy: _emailMfaEnabling,
+          loading: _emailMfaEnabling,
+          expand: true,
           onPressed: _enableEmailMfa,
         ),
-        QuietLink(
-          label: _emailMfaSending ? 'Sending…' : 'Send another code',
-          onTap: _emailMfaSending ? null : _sendEmailMfaCode,
+        const SizedBox(height: 4),
+        Center(
+          child: ToneLink(
+            label: _emailMfaSending ? 'Sending…' : 'Send another code',
+            muted: true,
+            onTap: _emailMfaSending ? null : _sendEmailMfaCode,
+          ),
         ),
       ],
-      QuietLink(label: 'Cancel', onTap: _closeForm),
+      const SizedBox(height: 4),
+      Center(
+        child: ToneLink(label: 'Cancel', muted: true, onTap: _closeForm),
+      ),
     ];
   }
 
@@ -805,54 +938,59 @@ class _SecurityScreenState extends ConsumerState<SecurityScreen> {
       Text(
         'Enter a code from your authenticator app or one of your recovery '
         'codes to confirm.',
-        style: context.quietBodySm,
+        style: context.toneBody,
       ),
-      const SizedBox(height: 20),
-      const QuietFieldLabel('Code'),
-      const SizedBox(height: 8),
-      TextField(
-        key: SecurityKeys.disableCode,
+      const SizedBox(height: 16),
+      ToneField(
         controller: _disableCodeController,
-        style: context.quietBody.copyWith(
-          fontSize: 14,
-          color: context.quietInk,
-        ),
-        decoration: const InputDecoration(hintText: 'TOTP or recovery code'),
+        fieldKey: SecurityKeys.disableCode,
+        label: 'Code',
+        hint: 'TOTP or recovery code',
         textInputAction: TextInputAction.done,
-        onSubmitted: (_) => _disableTotp(),
+        onFieldSubmitted: (_) => _disableTotp(),
       ),
       const SizedBox(height: 20),
-      QuietPrimaryButton(
+      ToneButton(
         key: SecurityKeys.disableSubmit,
         label: turnsOffAll
             ? 'Turn off two-factor authentication'
             : 'Turn off authenticator app',
-        busy: _disableBusy,
+        loading: _disableBusy,
+        expand: true,
         onPressed: _disableTotp,
       ),
-      QuietLink(label: 'Cancel', onTap: _disableBusy ? null : _closeForm),
+      const SizedBox(height: 4),
+      Center(
+        child: ToneLink(
+          label: 'Cancel',
+          muted: true,
+          onTap: _disableBusy ? null : _closeForm,
+        ),
+      ),
     ];
   }
 
   List<Widget> _buildRecoveryCodes(BuildContext context) {
     final codes = _recoveryCodes!;
+    final mono = context.mono;
     return [
       Semantics(
         liveRegion: true,
         child: Text(
           'Save these codes now. They replace all previous codes and are shown '
           'only once.',
-          style: context.quietBodySm,
+          style: context.toneBody.copyWith(fontSize: 13),
         ),
       ),
-      const SizedBox(height: 14),
+      const SizedBox(height: 12),
       Container(
         key: SecurityKeys.recoveryCodes,
         width: double.infinity,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
         decoration: BoxDecoration(
-          border: Border.all(color: context.quietHair),
-          borderRadius: BorderRadius.circular(12),
+          color: mono.surface,
+          border: Border.all(color: mono.line),
+          borderRadius: BorderRadius.circular(16),
         ),
         child: SelectionArea(
           child: Text(
@@ -863,21 +1001,29 @@ class _SecurityScreenState extends ConsumerState<SecurityScreen> {
               fontSize: 14,
               height: 1.9,
               letterSpacing: 0.6,
-              color: context.quietInk,
+              color: mono.ink,
             ),
           ),
         ),
       ),
-      const SizedBox(height: 4),
-      QuietLink(
-        key: SecurityKeys.recoveryCopy,
-        label: _codesCopied ? 'Codes copied' : 'Copy codes',
-        onTap: _copyRecoveryCodes,
+      const SizedBox(height: 2),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: ToneLink(
+          color: ToneRole.device.accent(Theme.of(context).brightness),
+          key: SecurityKeys.recoveryCopy,
+          label: _codesCopied ? 'Codes copied' : 'Copy codes',
+          onTap: _copyRecoveryCodes,
+        ),
       ),
-      QuietLink(
-        key: SecurityKeys.recoveryDone,
-        label: "I've saved them",
-        onTap: _dismissRecoveryCodes,
+      Align(
+        alignment: Alignment.centerLeft,
+        child: ToneLink(
+          color: ToneRole.device.accent(Theme.of(context).brightness),
+          key: SecurityKeys.recoveryDone,
+          label: "I've saved them",
+          onTap: _dismissRecoveryCodes,
+        ),
       ),
     ];
   }
@@ -885,22 +1031,30 @@ class _SecurityScreenState extends ConsumerState<SecurityScreen> {
   List<Widget> _buildEmailVerificationSection(BuildContext context) {
     final verified = _emailVerified ?? false;
     return [
-      const QuietSectionLabel('Email verification'),
-      QuietRow(
-        title: 'Email verification',
-        subtitle: _emailVerificationSummary(),
-        trailingChevron: false,
+      ToneGroup(
+        label: 'Email verification',
+        children: [
+          ToneListRow(
+            title: 'Email verification',
+            subtitle: _emailVerificationSummary(),
+            trailingChevron: false,
+          ),
+        ],
       ),
-      const SizedBox(height: 10),
+      const SizedBox(height: 4),
       if (!verified &&
           _form != _SecurityForm.emailVerify &&
           _recoveryCodes == null)
-        QuietLink(
-          key: SecurityKeys.emailVerifySend,
-          label: _emailVerifySending
-              ? 'Sending verification code…'
-              : 'Send verification code',
-          onTap: _emailVerifySending ? null : _sendEmailVerification,
+        Align(
+          alignment: Alignment.centerLeft,
+          child: ToneLink(
+            color: ToneRole.device.accent(Theme.of(context).brightness),
+            key: SecurityKeys.emailVerifySend,
+            label: _emailVerifySending
+                ? 'Sending verification code…'
+                : 'Send verification code',
+            onTap: _emailVerifySending ? null : _sendEmailVerification,
+          ),
         ),
       if (!verified &&
           _form == _SecurityForm.emailVerify &&
@@ -909,43 +1063,44 @@ class _SecurityScreenState extends ConsumerState<SecurityScreen> {
           _emailVerifyCodeSent
               ? 'Enter the code from the email to verify this address.'
               : 'Sending a verification code to your account email…',
-          style: context.quietBodySm,
+          style: context.toneBody,
         ),
         if (_emailVerifyCodeSent) ...[
-          const SizedBox(height: 20),
-          const QuietFieldLabel('Verification code'),
-          const SizedBox(height: 8),
-          TextField(
-            key: SecurityKeys.emailVerifyCode,
+          const SizedBox(height: 16),
+          ToneField(
             controller: _emailVerifyController,
-            style: context.quietBody.copyWith(
-              fontSize: 14,
-              color: context.quietInk,
-            ),
-            decoration: const InputDecoration(hintText: '8-digit code'),
+            fieldKey: SecurityKeys.emailVerifyCode,
+            label: 'Verification code',
+            hint: '8-digit code',
             keyboardType: TextInputType.number,
             autofillHints: const [AutofillHints.oneTimeCode],
             textInputAction: TextInputAction.done,
-            onSubmitted: (_) => _verifyEmail(),
+            onFieldSubmitted: (_) => _verifyEmail(),
           ),
           const SizedBox(height: 20),
-          QuietPrimaryButton(
+          ToneButton(
             key: SecurityKeys.emailVerifySubmit,
             label: 'Verify email',
-            busy: _emailVerifyBusy,
+            loading: _emailVerifyBusy,
+            expand: true,
             onPressed: _verifyEmail,
           ),
         ],
-        QuietLink(
-          label: 'Cancel',
-          onTap: _emailVerifySending ? null : _closeForm,
+        const SizedBox(height: 4),
+        Center(
+          child: ToneLink(
+            label: 'Cancel',
+            muted: true,
+            onTap: _emailVerifySending ? null : _closeForm,
+          ),
         ),
+        const SizedBox(height: 8),
       ],
       const SizedBox(height: 8),
       Text(
         'Verifying your email confirms where account messages go. It does not '
         'change your vault password.',
-        style: context.quietBodySm,
+        style: context.toneBody.copyWith(fontSize: 13),
       ),
     ];
   }
@@ -955,11 +1110,11 @@ class _SecurityScreenState extends ConsumerState<SecurityScreen> {
     final isError = _error != null;
     return Semantics(
       liveRegion: true,
-      child: Text(
-        isError ? _error! : _message!,
-        style: context.quietBodySm.copyWith(
-          color: isError ? Theme.of(context).colorScheme.error : null,
-        ),
+      container: true,
+      child: ToneBanner(
+        role: isError ? ToneRole.rose : ToneRole.green,
+        icon: isError ? 'circle-alert' : 'circle-check',
+        title: isError ? _error! : _message!,
       ),
     );
   }

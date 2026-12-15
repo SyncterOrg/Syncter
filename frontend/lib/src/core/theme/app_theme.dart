@@ -377,6 +377,62 @@ class MonoTokens extends ThemeExtension<MonoTokens> {
   /// Destructive surface fill (danger at ~10% alpha).
   final Color dangerSurface;
 
+  // ---------------------------------------------------------------------------
+  // Screen tone (DESIGN.md revamp · the Screen tone design system)
+  // ---------------------------------------------------------------------------
+  //
+  // The values below come from `design/figcraft/revamp_quiet.py` (DARK/LIGHT)
+  // and are built per brightness in [AppThemeBuilder._buildMonoTokens]. They
+  // extend, not replace, the monochrome tokens above: where a value already
+  // exists one-to-one (`ink`, `danger`) the Screen tone reuses it.
+
+  /// Page canvas (#000000 dark / #FFFFFF light). Same as `ColorScheme.surface`.
+  final Color canvas;
+
+  /// Card and control surface (#0A0A0A / #FAFAFA).
+  final Color surface;
+
+  /// Raised surface: hover fills, chips, skeletons (#151515 / #F2F2F2).
+  final Color raised;
+
+  /// Soft surface: wells and inert fills (#26262A / #EDEEF0).
+  final Color soft;
+
+  /// Secondary text (#939393 / #6C6C6C).
+  final Color muted;
+
+  /// Section-label and hint ink (#878787 / #787878).
+  final Color subtle;
+
+  /// Disabled and placeholder ink (#5D5D5D / #A2A2A2).
+  final Color faint;
+
+  /// Translucent hairline stroke (#FFFFFF1A / #0A0A0A17). Unlike [edge] this
+  /// keeps its alpha, so it can sit on any surface.
+  final Color line;
+
+  /// Progress and slider track (#FFFFFF1F / #0A0A0A14).
+  final Color track;
+
+  /// Healthy / success ink (#7FB79A / #3F8F69).
+  final Color ok;
+
+  /// Sheet surface behind the scrim (#0C0C0C / #FFFFFF).
+  final Color sheet;
+
+  /// Modal scrim (#000000B8 / #0A0A0A47).
+  final Color scrim;
+
+  /// Floating bar fill: tab bar, toasts, pills (#0F0F0FE6 / #FFFFFFEB).
+  final Color tab;
+
+  /// Active-tab wash on the floating bar (#FFFFFF17 / #0A0A0A0D).
+  final Color tabActive;
+
+  /// Drop shadow for floating surfaces (black 60% / black 12%,
+  /// offset 0/16, blur 40, spread −12).
+  final List<BoxShadow> floatShadow;
+
   const MonoTokens({
     required this.ink,
     required this.inkMuted,
@@ -387,6 +443,28 @@ class MonoTokens extends ThemeExtension<MonoTokens> {
     required this.accentSoft,
     required this.danger,
     required this.dangerSurface,
+    this.canvas = const Color(0xFF000000),
+    this.surface = const Color(0xFF0A0A0A),
+    this.raised = const Color(0xFF151515),
+    this.soft = const Color(0xFF26262A),
+    this.muted = const Color(0xFF939393),
+    this.subtle = const Color(0xFF878787),
+    this.faint = const Color(0xFF5D5D5D),
+    this.line = const Color(0x1AFFFFFF),
+    this.track = const Color(0x1FFFFFFF),
+    this.ok = const Color(0xFF7FB79A),
+    this.sheet = const Color(0xFF0C0C0C),
+    this.scrim = const Color(0xB8000000),
+    this.tab = const Color(0xE60F0F0F),
+    this.tabActive = const Color(0x17FFFFFF),
+    this.floatShadow = const [
+      BoxShadow(
+        color: Color(0x99000000),
+        offset: Offset(0, 16),
+        blurRadius: 40,
+        spreadRadius: -12,
+      ),
+    ],
   });
 
   @override
@@ -400,6 +478,21 @@ class MonoTokens extends ThemeExtension<MonoTokens> {
     Color? accentSoft,
     Color? danger,
     Color? dangerSurface,
+    Color? canvas,
+    Color? surface,
+    Color? raised,
+    Color? soft,
+    Color? muted,
+    Color? subtle,
+    Color? faint,
+    Color? line,
+    Color? track,
+    Color? ok,
+    Color? sheet,
+    Color? scrim,
+    Color? tab,
+    Color? tabActive,
+    List<BoxShadow>? floatShadow,
   }) {
     return MonoTokens(
       ink: ink ?? this.ink,
@@ -411,6 +504,21 @@ class MonoTokens extends ThemeExtension<MonoTokens> {
       accentSoft: accentSoft ?? this.accentSoft,
       danger: danger ?? this.danger,
       dangerSurface: dangerSurface ?? this.dangerSurface,
+      canvas: canvas ?? this.canvas,
+      surface: surface ?? this.surface,
+      raised: raised ?? this.raised,
+      soft: soft ?? this.soft,
+      muted: muted ?? this.muted,
+      subtle: subtle ?? this.subtle,
+      faint: faint ?? this.faint,
+      line: line ?? this.line,
+      track: track ?? this.track,
+      ok: ok ?? this.ok,
+      sheet: sheet ?? this.sheet,
+      scrim: scrim ?? this.scrim,
+      tab: tab ?? this.tab,
+      tabActive: tabActive ?? this.tabActive,
+      floatShadow: floatShadow ?? this.floatShadow,
     );
   }
 
@@ -431,6 +539,22 @@ class MonoTokens extends ThemeExtension<MonoTokens> {
       danger: Color.lerp(danger, other.danger, t) ?? danger,
       dangerSurface:
           Color.lerp(dangerSurface, other.dangerSurface, t) ?? dangerSurface,
+      canvas: Color.lerp(canvas, other.canvas, t) ?? canvas,
+      surface: Color.lerp(surface, other.surface, t) ?? surface,
+      raised: Color.lerp(raised, other.raised, t) ?? raised,
+      soft: Color.lerp(soft, other.soft, t) ?? soft,
+      muted: Color.lerp(muted, other.muted, t) ?? muted,
+      subtle: Color.lerp(subtle, other.subtle, t) ?? subtle,
+      faint: Color.lerp(faint, other.faint, t) ?? faint,
+      line: Color.lerp(line, other.line, t) ?? line,
+      track: Color.lerp(track, other.track, t) ?? track,
+      ok: Color.lerp(ok, other.ok, t) ?? ok,
+      sheet: Color.lerp(sheet, other.sheet, t) ?? sheet,
+      scrim: Color.lerp(scrim, other.scrim, t) ?? scrim,
+      tab: Color.lerp(tab, other.tab, t) ?? tab,
+      tabActive: Color.lerp(tabActive, other.tabActive, t) ?? tabActive,
+      floatShadow:
+          BoxShadow.lerpList(floatShadow, other.floatShadow, t) ?? floatShadow,
     );
   }
 }
@@ -1183,6 +1307,9 @@ class AppThemeBuilder {
     ColorScheme colorScheme,
   ) {
     final isDark = palette.brightness == Brightness.dark;
+    // Screen tone values, verbatim from design/figcraft/revamp_quiet.py
+    // (DARK / LIGHT). Each mode carries its own set; only `ink` and `danger`
+    // already match the palette one-to-one and come from the scheme.
     return MonoTokens(
       ink: colorScheme.onSurface,
       inkMuted: colorScheme.onSurfaceVariant,
@@ -1195,6 +1322,29 @@ class AppThemeBuilder {
       accentSoft: colorScheme.primary.withValues(alpha: 0.10),
       danger: colorScheme.error,
       dangerSurface: colorScheme.error.withValues(alpha: 0.10),
+      // Screen tone additions (revamp_quiet.DARK / LIGHT).
+      canvas: isDark ? const Color(0xFF000000) : const Color(0xFFFFFFFF),
+      surface: isDark ? const Color(0xFF0A0A0A) : const Color(0xFFFAFAFA),
+      raised: isDark ? const Color(0xFF151515) : const Color(0xFFF2F2F2),
+      soft: isDark ? const Color(0xFF26262A) : const Color(0xFFEDEEF0),
+      muted: isDark ? const Color(0xFF939393) : const Color(0xFF6C6C6C),
+      subtle: isDark ? const Color(0xFF878787) : const Color(0xFF787878),
+      faint: isDark ? const Color(0xFF5D5D5D) : const Color(0xFFA2A2A2),
+      line: isDark ? const Color(0x1AFFFFFF) : const Color(0x170A0A0A),
+      track: isDark ? const Color(0x1FFFFFFF) : const Color(0x140A0A0A),
+      ok: isDark ? const Color(0xFF7FB79A) : const Color(0xFF3F8F69),
+      sheet: isDark ? const Color(0xFF0C0C0C) : const Color(0xFFFFFFFF),
+      scrim: isDark ? const Color(0xB8000000) : const Color(0x470A0A0A),
+      tab: isDark ? const Color(0xE60F0F0F) : const Color(0xEBFFFFFF),
+      tabActive: isDark ? const Color(0x17FFFFFF) : const Color(0x0D0A0A0A),
+      floatShadow: [
+        BoxShadow(
+          color: isDark ? const Color(0x99000000) : const Color(0x1F0A0A0A),
+          offset: const Offset(0, 16),
+          blurRadius: 40,
+          spreadRadius: -12,
+        ),
+      ],
     );
   }
 }
@@ -1230,19 +1380,61 @@ extension AppThemeContextX on BuildContext {
         cardRadius: 12,
       );
 
-  MonoTokens get mono =>
-      Theme.of(this).extension<MonoTokens>() ??
-      const MonoTokens(
-        ink: Color(0xFFF5F5F5),
-        inkMuted: Color(0xFF9A9A9A),
-        inkSubtle: Color(0xFF555555),
-        edge: AppEdge.dark,
-        edgeSoft: AppEdge.darkSoft,
-        accent: Color(0xFFFFFFFF),
-        accentSoft: Color(0x1AFFFFFF),
-        danger: Color(0xFFC55454),
-        dangerSurface: Color(0x1AC55454),
-      );
+  MonoTokens get mono {
+    final tokens = Theme.of(this).extension<MonoTokens>();
+    if (tokens != null) return tokens;
+    // No extension (plain Material theme): fall back to the Screen tone set for
+    // the ambient brightness so light apps do not get dark ink.
+    return Theme.of(this).brightness == Brightness.light
+        ? _monoLightFallback
+        : _monoDarkFallback;
+  }
+
+  static const _monoDarkFallback = MonoTokens(
+    ink: Color(0xFFF5F5F5),
+    inkMuted: Color(0xFF9A9A9A),
+    inkSubtle: Color(0xFF555555),
+    edge: AppEdge.dark,
+    edgeSoft: AppEdge.darkSoft,
+    accent: Color(0xFFFFFFFF),
+    accentSoft: Color(0x1AFFFFFF),
+    danger: Color(0xFFC55454),
+    dangerSurface: Color(0x1AC55454),
+  );
+
+  static const _monoLightFallback = MonoTokens(
+    ink: Color(0xFF0A0A0A),
+    inkMuted: Color(0xFF5A5A5A),
+    inkSubtle: Color(0xFFA8A8A8),
+    edge: AppEdge.light,
+    edgeSoft: AppEdge.lightSoft,
+    accent: Color(0xFF0A0A0A),
+    accentSoft: Color(0x1A0A0A0A),
+    danger: Color(0xFFB94545),
+    dangerSurface: Color(0x1AB94545),
+    canvas: Color(0xFFFFFFFF),
+    surface: Color(0xFFFAFAFA),
+    raised: Color(0xFFF2F2F2),
+    soft: Color(0xFFEDEEF0),
+    muted: Color(0xFF6C6C6C),
+    subtle: Color(0xFF787878),
+    faint: Color(0xFFA2A2A2),
+    line: Color(0x170A0A0A),
+    track: Color(0x140A0A0A),
+    ok: Color(0xFF3F8F69),
+    sheet: Color(0xFFFFFFFF),
+    scrim: Color(0x470A0A0A),
+    tab: Color(0xEBFFFFFF),
+    tabActive: Color(0x0D0A0A0A),
+    floatShadow: [
+      BoxShadow(
+        color: Color(0x1F0A0A0A),
+        offset: Offset(0, 16),
+        blurRadius: 40,
+        spreadRadius: -12,
+      ),
+    ],
+  );
 
   TextStyle? codeTextStyle(
     TextStyle? base, {

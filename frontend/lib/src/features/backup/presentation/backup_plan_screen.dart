@@ -8,8 +8,22 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/platform/folder_access.dart';
 import '../../../core/platform/folder_display.dart';
 import '../../../core/platform/user_home.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/quiet_ui.dart';
+import '../../../core/widgets/tone/tone_button.dart';
+import '../../../core/widgets/tone/tone_card.dart';
+import '../../../core/widgets/tone/tone_choice_chip.dart';
+import '../../../core/widgets/tone/tone_icon.dart';
+import '../../../core/widgets/tone/tone_illustration.dart';
+import '../../../core/widgets/tone/tone_link.dart';
+import '../../../core/widgets/tone/tone_progress.dart';
+import '../../../core/widgets/tone/tone_row.dart';
+import '../../../core/widgets/tone/tone_section_header.dart';
+import '../../../core/widgets/tone/tone_steps.dart';
+import '../../../core/widgets/tone/tone_text.dart';
+import '../../../core/widgets/tone/tone_tokens.dart';
+import '../../account/presentation/gate_ui.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../../sync/application/sync_job_queue.dart';
 import '../../sync/data/sync_policy_service.dart';
@@ -203,57 +217,60 @@ class _BackupPlanScreenState extends ConsumerState<BackupPlanScreen> {
       action = _folders.isEmpty ? null : _finish;
     }
 
-    return Scaffold(
-      body: QuietPage(
-        maxWidth: 640,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            QuietHeader(title: title, subtitle: subtitle, onBack: onBack),
-            const SizedBox(height: 24),
-            if (!_loaded)
-              const Center(child: CircularProgressIndicator())
-            else ...[
-              if (!whenStep) ..._whatSection(context, heading: !whatStep),
-              if (!whatStep && !whenStep) const SizedBox(height: 28),
-              if (!whatStep) ..._whenSection(context, heading: !whenStep),
-              const SizedBox(height: 28),
-              if (_error != null) ...[
-                Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    _error!,
-                    style: context.quietBodySm.copyWith(
-                      color: Theme.of(context).colorScheme.error,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-              ],
-              QuietPrimaryButton(
-                label: actionLabel,
-                busy: _busy,
-                onPressed: action,
+    return ToneGateScaffold(
+      title: title,
+      subtitle: subtitle,
+      onBack: onBack,
+      art: ToneIllustrationSubject.first,
+      headerArt: ToneIllustrationSubject.first,
+      titleSize: 28,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (widget.firstRun) ...[
+            ToneStepDots(count: 3, active: whatStep ? 1 : 2),
+            const SizedBox(height: 18),
+          ],
+          if (!_loaded)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 32),
+              child: ToneProgressBar(indeterminate: true),
+            )
+          else ...[
+            if (!whenStep) ..._whatSection(context),
+            if (!whatStep && !whenStep) const SizedBox(height: 26),
+            if (!whatStep) ..._whenSection(context, hint: whenStep),
+            if (_error != null) ...[
+              SizedBox(height: whenStep || whatStep ? 16 : 20),
+              ToneErrorNote(_error!),
+            ],
+            SizedBox(height: whenStep || whatStep ? 14 : 20),
+            QuietPrimaryButton(
+              label: actionLabel,
+              busy: _busy,
+              onPressed: action,
+            ),
+            if (whatStep && _folders.isEmpty) ...[
+              const SizedBox(height: 10),
+              const ToneHint('Add at least one folder to continue.'),
+            ],
+            if (widget.firstRun) ...[
+              const SizedBox(height: 16),
+              ToneLink(
+                fontWeight: FontWeight.w500,
+                label: 'Skip for now',
+                chevron: true,
+                onTap: _busy ? null : _done,
               ),
-              if (whatStep && _folders.isEmpty) ...[
-                const SizedBox(height: 10),
-                Text(
-                  'Add at least one folder to continue.',
-                  style: context.quietHint,
-                ),
-              ],
-              if (widget.firstRun) ...[
-                const SizedBox(height: 18),
-                QuietLink(label: 'Skip for now', onTap: _busy ? null : _done),
-              ],
             ],
           ],
-        ),
+        ],
       ),
     );
   }
 
-  List<Widget> _whatSection(BuildContext context, {required bool heading}) {
+  List<Widget> _whatSection(BuildContext context) {
+    final mono = context.mono;
     final home = userHomeDirectory();
     final desktop =
         !kIsWeb &&
@@ -269,41 +286,50 @@ class _BackupPlanScreenState extends ConsumerState<BackupPlanScreen> {
         : const <String>[];
 
     return [
-      if (heading) const QuietSectionLabel('Folders'),
+      const ToneSectionHeader('Folders'),
+      const SizedBox(height: 8),
       if (_folders.isEmpty)
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Text('No folders yet.', style: context.quietBodySm),
-        ),
-      for (final folder in _folders)
-        QuietRow(
-          title: _folderName(folder),
-          subtitle: friendlyFolderPath(folder) == _folderName(folder)
-              ? null
-              : friendlyFolderPath(folder),
-          leading: const QuietIcon('folder', size: 18),
-          trailingChevron: false,
-          trailing: IconButton(
-            tooltip: 'Remove ${_folderName(folder)}',
-            icon: const QuietIcon('x', size: 16),
-            onPressed: _busy
-                ? null
-                : () => setState(() => _folders.remove(folder)),
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 8),
+          child: ToneBody('No folders yet.'),
+        )
+      else
+        ToneCard(
+          child: Column(
+            children: [
+              for (var i = 0; i < _folders.length; i++) ...[
+                if (i > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 16),
+                    child: Divider(height: 1, thickness: 1, color: mono.line),
+                  ),
+                _folderRow(context, _folders[i]),
+              ],
+            ],
           ),
         ),
-      const SizedBox(height: 12),
+      const SizedBox(height: 16),
       if (suggestions.isNotEmpty) ...[
-        Text('Suggested', style: context.quietHint),
+        Text(
+          'Suggested',
+          style: TextStyle(
+            fontFamily: 'Inter',
+            fontSize: 12,
+            height: 17 / 12,
+            fontWeight: FontWeight.w400,
+            color: mono.subtle,
+          ),
+        ),
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,
           runSpacing: 8,
           children: [
             for (final name in suggestions)
-              ActionChip(
-                avatar: const QuietIcon('plus', size: 14),
-                label: Text(name),
-                onPressed: _busy
+              ToneChoiceChip(
+                icon: 'plus',
+                label: name,
+                onTap: _busy
                     ? null
                     : () => _pickFolder(
                         initialDirectory: '$home/$name',
@@ -314,34 +340,113 @@ class _BackupPlanScreenState extends ConsumerState<BackupPlanScreen> {
         ),
         const SizedBox(height: 12),
       ],
-      OutlinedButton.icon(
+      ToneButton(
+        label: 'Add a folder',
+        kind: ToneButtonKind.secondary,
+        icon: 'folder-plus',
+        expand: true,
         onPressed: _busy ? null : _pickFolder,
-        icon: const QuietIcon('folder-plus', size: 16),
-        label: const Text('Add a folder'),
       ),
     ];
   }
 
-  List<Widget> _whenSection(BuildContext context, {required bool heading}) {
-    return [
-      if (heading) const QuietSectionLabel('How often'),
-      for (final frequency in BackupFrequency.values)
-        QuietRow(
-          selected: _frequency == frequency,
-          title: frequency.label,
-          subtitle: frequency == BackupFrequency.daily ? 'Recommended' : null,
-          trailingChevron: false,
-          trailing: _frequency == frequency
-              ? QuietIcon('check', size: 16, color: context.quietInk)
-              : null,
-          onTap: _busy ? null : () => setState(() => _frequency = frequency),
-        ),
-      const SizedBox(height: 10),
-      Text(
-        'Scheduled backups run while Syncter is open. Unchanged files are '
-        'skipped, so frequent backups stay small.',
-        style: context.quietHint,
+  Widget _folderRow(BuildContext context, String folder) {
+    final mono = context.mono;
+    final name = _folderName(folder);
+    final path = friendlyFolderPath(folder);
+    return SizedBox(
+      height: 56,
+      child: Row(
+        children: [
+          const SizedBox(width: 12),
+          SizedBox(
+            width: 36,
+            height: 36,
+            child: Center(
+              child: ToneIcon(
+                'folder',
+                size: 22,
+                role: ToneRole.device,
+                color: mono.ink,
+                glowOpacity: 0.6,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 15,
+                    height: 20 / 15,
+                    fontWeight: FontWeight.w500,
+                    color: mono.ink,
+                  ),
+                ),
+                if (path != name)
+                  Text(
+                    path,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 12.5,
+                      height: 18 / 12.5,
+                      fontWeight: FontWeight.w400,
+                      color: mono.muted,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: 'Remove $name',
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+            icon: QuietIcon('x', size: 16, color: mono.faint),
+            onPressed: _busy
+                ? null
+                : () => setState(() => _folders.remove(folder)),
+          ),
+          const SizedBox(width: 4),
+        ],
       ),
+    );
+  }
+
+  List<Widget> _whenSection(BuildContext context, {required bool hint}) {
+    return [
+      const ToneSectionHeader('How often'),
+      const SizedBox(height: 8),
+      ToneGroupCard(
+        children: [
+          for (final frequency in BackupFrequency.values)
+            ToneChoiceRow(
+              title: frequency.label,
+              description: frequency == BackupFrequency.daily
+                  ? 'Recommended'
+                  : null,
+              selected: _frequency == frequency,
+              onTap: _busy
+                  ? null
+                  : () => setState(() => _frequency = frequency),
+            ),
+        ],
+      ),
+      if (hint) ...[
+        const SizedBox(height: 12),
+        const ToneHint(
+          'Scheduled backups run while Syncter is open. Unchanged files are '
+          'skipped, so frequent backups stay small.',
+        ),
+      ],
     ];
   }
 }

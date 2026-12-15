@@ -2,8 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../../core/theme/app_theme.dart';
 import '../../../core/vault/vault_providers.dart';
 import '../../../core/widgets/quiet_ui.dart';
+import '../../../core/widgets/tone/tone_code_input.dart';
+import '../../../core/widgets/tone/tone_field.dart';
+import '../../../core/widgets/tone/tone_illustration.dart';
+import '../../../core/widgets/tone/tone_link.dart';
+import '../../../core/widgets/tone/tone_text.dart';
+import '../../account/presentation/gate_ui.dart';
 import '../data/recovery_api.dart';
 import '../data/recovery_providers.dart';
 
@@ -29,6 +36,8 @@ class _CloudRecoveryFlowScreenState
   RecoveryRequestStatus? _status;
   String? _error;
   bool _busy = false;
+  bool _obscurePassword = true;
+  bool _obscureConfirm = true;
   String? _deviceId;
 
   @override
@@ -188,55 +197,58 @@ class _CloudRecoveryFlowScreenState
 
   @override
   Widget build(BuildContext context) {
-    return QuietPage(
-      maxWidth: 560,
+    return ToneGateScaffold(
+      title: 'Cloud Recovery',
+      subtitle: 'Recover with the email on your account.',
+      onBack: () => Navigator.maybePop(context),
+      art: ToneIllustrationSubject.recovery,
+      headerArt: ToneIllustrationSubject.recovery,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          QuietHeader(
-            title: 'Cloud Recovery',
-            subtitle: 'Recover with the email on your account.',
-            onBack: () => Navigator.maybePop(context),
-          ),
-          const SizedBox(height: 28),
           switch (_step) {
             _RecoveryStep.email => _emailStep(),
             _RecoveryStep.otp => _otpStep(),
             _RecoveryStep.waiting => _waitingStep(),
             _RecoveryStep.password => _passwordStep(),
           },
-          if (_error != null) ...[
-            const SizedBox(height: 16),
-            Text(
-              _error!,
-              style: context.quietBodySm.copyWith(
-                color: Theme.of(context).colorScheme.error,
-              ),
-            ),
-          ],
         ],
       ),
     );
   }
 
+  Widget _errorLine() {
+    final error = _error;
+    if (error == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: ToneErrorNote(error),
+    );
+  }
+
   Widget _emailStep() {
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text(
+        const ToneBody(
           'We will email an 8-digit code. If Cloud Recovery is enabled, you '
           'can then wait for the recovery key to be released.',
-          style: TextStyle(height: 1.45),
         ),
-        const SizedBox(height: 20),
-        TextField(
+        const SizedBox(height: 16),
+        ToneField(
+          fieldKey: const ValueKey('recovery.flow.email'),
           controller: _email,
+          label: 'Email',
+          enabled: !_busy,
           keyboardType: TextInputType.emailAddress,
-          decoration: const InputDecoration(labelText: 'Email'),
+          autocorrect: false,
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 14),
+        if (_error != null) ...[_errorLine()],
+        if (_error == null) const SizedBox(height: 6),
         QuietPrimaryButton(
-          label: _busy ? 'Sending…' : 'Send code',
+          label: 'Send code',
+          busy: _busy,
           onPressed: _busy ? null : _request,
         ),
       ],
@@ -245,27 +257,41 @@ class _CloudRecoveryFlowScreenState
 
   Widget _otpStep() {
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        ToneBody('Enter the 8-digit code sent to ${_email.text.trim()}.'),
+        const SizedBox(height: 16),
         Text(
-          'Enter the 8-digit code sent to ${_email.text.trim()}.',
-          style: context.quietBodySm,
+          'Code',
+          style: TextStyle(
+            fontFamily: 'Inter',
+            fontSize: 12.5,
+            height: 16 / 12.5,
+            fontWeight: FontWeight.w600,
+            color: context.mono.ink,
+          ),
         ),
-        const SizedBox(height: 20),
-        TextField(
+        const SizedBox(height: 10),
+        ToneCodeInput(
+          key: const ValueKey('recovery.flow.code'),
           controller: _otp,
-          keyboardType: TextInputType.number,
-          maxLength: 8,
-          decoration: const InputDecoration(labelText: 'Code'),
+          length: 8,
+          boxSize: 34,
+          gap: 6,
+          onChanged: (_) {},
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 16),
+        if (_error != null) ...[_errorLine()],
         QuietPrimaryButton(
-          label: _busy ? 'Verifying…' : 'Verify code',
+          label: 'Verify code',
+          busy: _busy,
           onPressed: _busy ? null : _verify,
         ),
         const SizedBox(height: 12),
-        QuietLink(
+        ToneLink(
+          fontWeight: FontWeight.w500,
           label: 'Use a different email',
+          chevron: true,
           onTap: () {
             setState(() {
               _step = _RecoveryStep.email;
@@ -280,28 +306,37 @@ class _CloudRecoveryFlowScreenState
   Widget _waitingStep() {
     final canComplete = _status?.canComplete ?? false;
     final executeAfter = _verified?.executeAfter ?? _status?.executeAfter;
+    final local = executeAfter?.toLocal();
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
           'Recovery requested',
-          style: context.quietTitle.copyWith(fontSize: 18),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          executeAfter == null
-              ? 'We will wait for the configured period before releasing the key.'
-              : 'The recovery key can be released after ${MaterialLocalizations.of(context).formatFullDate(executeAfter.toLocal())} '
-                    '${TimeOfDay.fromDateTime(executeAfter.toLocal()).format(context)}.',
-          style: context.quietBodySm,
+          style: TextStyle(
+            fontFamily: 'Inter',
+            fontSize: 18,
+            height: 24 / 18,
+            fontWeight: FontWeight.w600,
+            letterSpacing: -0.3,
+            color: context.mono.ink,
+          ),
         ),
         const SizedBox(height: 12),
-        const Text(
+        ToneBody(
+          local == null
+              ? 'We will wait for the configured period before releasing the key.'
+              : 'The recovery key can be released after '
+                    '${MaterialLocalizations.of(context).formatFullDate(local)} '
+                    '${TimeOfDay.fromDateTime(local).format(context)}.',
+        ),
+        const SizedBox(height: 8),
+        ToneBody(
           'Every signed-in device can cancel this request. If this wasn’t '
           'you, cancel now.',
-          style: TextStyle(height: 1.45),
+          color: context.mono.ink,
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 16),
+        if (_error != null) ...[_errorLine()],
         if (canComplete)
           QuietPrimaryButton(
             label: 'Set a new password',
@@ -313,35 +348,57 @@ class _CloudRecoveryFlowScreenState
             onPressed: _busy ? null : _refreshStatus,
           ),
         const SizedBox(height: 12),
-        QuietLink(label: 'Cancel recovery', onTap: _busy ? null : _cancel),
+        ToneLink(
+          fontWeight: FontWeight.w500,
+          label: 'Cancel recovery',
+          onTap: _busy ? null : _cancel,
+        ),
       ],
     );
   }
 
   Widget _passwordStep() {
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text(
+        const ToneBody(
           'Choose a new Syncter password. Your backups will be rewrapped '
           'with it.',
-          style: TextStyle(height: 1.45),
         ),
-        const SizedBox(height: 20),
-        TextField(
+        const SizedBox(height: 16),
+        ToneField(
+          fieldKey: const ValueKey('recovery.flow.password'),
           controller: _password,
-          obscureText: true,
-          decoration: const InputDecoration(labelText: 'New Syncter password'),
+          label: 'New Syncter password',
+          enabled: !_busy,
+          obscureText: _obscurePassword,
+          autocorrect: false,
+          trailing: ToneEyeButton(
+            obscured: _obscurePassword,
+            onPressed: () =>
+                setState(() => _obscurePassword = !_obscurePassword),
+          ),
         ),
-        const SizedBox(height: 12),
-        TextField(
+        const SizedBox(height: 14),
+        ToneField(
+          fieldKey: const ValueKey('recovery.flow.confirm'),
           controller: _confirm,
-          obscureText: true,
-          decoration: const InputDecoration(labelText: 'Confirm password'),
+          label: 'Confirm password',
+          enabled: !_busy,
+          obscureText: _obscureConfirm,
+          autocorrect: false,
+          textInputAction: TextInputAction.done,
+          onFieldSubmitted: (_) => _complete(),
+          trailing: ToneEyeButton(
+            obscured: _obscureConfirm,
+            onPressed: () => setState(() => _obscureConfirm = !_obscureConfirm),
+          ),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 16),
+        if (_error != null) ...[_errorLine()],
         QuietPrimaryButton(
-          label: _busy ? 'Recovering…' : 'Recover my backups',
+          label: 'Recover my backups',
+          busy: _busy,
           onPressed: _busy ? null : _complete,
         ),
       ],

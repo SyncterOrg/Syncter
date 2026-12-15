@@ -71,12 +71,12 @@ void main() {
     expect(find.text('Backup & storage'), findsNothing);
     expect(find.text('Sign in to sync'), findsOneWidget);
     // Sync timing is hidden until signed in.
-    expect(find.text('When Syncter syncs'), findsNothing);
+    expect(find.text('WHEN SYNCTER SYNCS'), findsNothing);
     // Compression is an advanced setting, below the everyday ones.
-    expect(find.text('Advanced'), findsOneWidget);
+    expect(find.text('ADVANCED'), findsOneWidget);
     expect(
       tester.getTopLeft(find.text('Default backup compression')).dy,
-      greaterThan(tester.getTopLeft(find.text('Appearance')).dy),
+      greaterThan(tester.getTopLeft(find.text('APPEARANCE')).dy),
     );
     expect(tester.takeException(), isNull);
   });

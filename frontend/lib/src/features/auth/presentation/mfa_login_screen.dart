@@ -1,8 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/widgets/app_icons.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/quiet_ui.dart';
+import '../../../core/widgets/tone/tone_card.dart';
+import '../../../core/widgets/tone/tone_field.dart';
+import '../../../core/widgets/tone/tone_illustration.dart';
+import '../../../core/widgets/tone/tone_link.dart';
+import '../../../core/widgets/tone/tone_row.dart';
+import '../../../core/widgets/tone/tone_section_header.dart';
+import '../../../core/widgets/tone/tone_text.dart';
+import '../../account/presentation/gate_ui.dart';
 import '../application/auth_controller.dart';
 import '../data/sync_client_service.dart';
 
@@ -177,165 +185,126 @@ class _MfaLoginScreenState extends ConsumerState<MfaLoginScreen> {
     final canChangeMethod = _methods.length > 1;
     final expiryMinutes = (widget.challenge.expiresIn / 60).ceil();
 
-    return QuietPage(
-      maxWidth: 400,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          QuietHeader(
-            title: 'Two-step verification',
-            subtitle: expiryMinutes > 0
-                ? 'Finish within $expiryMinutes ${expiryMinutes == 1 ? 'minute' : 'minutes'}.'
-                : null,
-            onBack: () => Navigator.of(context).pop(false),
-          ),
-          const SizedBox(height: 32),
-          if (_methods.isEmpty) ...[
-            Text(
-              'This sign-in attempt has no available second factor. Go back and '
-              'sign in again.',
-              style: context.quietBody.copyWith(
-                color: Theme.of(context).colorScheme.error,
-              ),
-            ),
-            const SizedBox(height: 20),
-            QuietLink(
-              label: 'Back to sign in',
-              onTap: () => Navigator.of(context).pop(false),
-            ),
-          ] else ...[
-            if (canChangeMethod) ...[
-              const QuietSectionLabel('Verify with'),
-              const SizedBox(height: 4),
-              for (final method in _methods)
-                _MethodRow(
-                  key: MfaLoginKeys.method(method),
-                  label: _label(method),
-                  selected: _method == method,
-                  onTap: () => _selectMethod(method),
+    return ToneGateScaffold(
+      title: 'Two-step verification',
+      subtitle: expiryMinutes > 0
+          ? 'Finish within $expiryMinutes ${expiryMinutes == 1 ? 'minute' : 'minutes'}.'
+          : null,
+      onBack: () => Navigator.of(context).pop(false),
+      art: ToneIllustrationSubject.signin,
+      headerArt: ToneIllustrationSubject.signin,
+      child: _methods.isEmpty
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const ToneErrorNote(
+                  'This sign-in attempt has no available second factor. Go '
+                  'back and sign in again.',
                 ),
-              const SizedBox(height: 24),
-            ],
-            Text(_hint(), style: context.quietBodySm),
-            if (_method == 'email' && !_emailSent) ...[
-              const SizedBox(height: 10),
-              QuietLink(
-                key: MfaLoginKeys.sendEmail,
-                label: _sendingEmail ? 'Sending code…' : 'Send code to email',
-                onTap: _sendingEmail ? null : _sendEmailCode,
-              ),
-            ],
-            const SizedBox(height: 20),
-            const QuietFieldLabel('Code'),
-            const SizedBox(height: 8),
-            TextField(
-              key: MfaLoginKeys.code,
-              controller: _codeController,
-              style: context.quietBody.copyWith(
-                fontSize: 15,
-                color: context.quietInk,
-              ),
-              decoration: InputDecoration(
-                hintText: switch (_method) {
-                  'recovery_code' => 'XXXXX-XXXXX',
-                  'email' => '8-digit code',
-                  _ => '6-digit code',
-                },
-              ),
-              keyboardType: _method == 'recovery_code'
-                  ? TextInputType.text
-                  : TextInputType.number,
-              textCapitalization: _method == 'recovery_code'
-                  ? TextCapitalization.characters
-                  : TextCapitalization.none,
-              autofillHints: _method == 'recovery_code'
-                  ? null
-                  : const [AutofillHints.oneTimeCode],
-              textInputAction: TextInputAction.done,
-              onChanged: (_) => setState(() {}),
-              onSubmitted: (_) => _verify(),
-            ),
-            if (_message != null) ...[
-              const SizedBox(height: 14),
-              Semantics(
-                liveRegion: true,
-                child: Text(_message!, style: context.quietBodySm),
-              ),
-            ],
-            if (_error != null) ...[
-              const SizedBox(height: 14),
-              Semantics(
-                liveRegion: true,
-                child: Text(
-                  _error!,
-                  style: context.quietBodySm.copyWith(
-                    color: Theme.of(context).colorScheme.error,
+                const SizedBox(height: 20),
+                ToneLink(
+                  fontWeight: FontWeight.w500,
+                  label: 'Back to sign in',
+                  chevron: true,
+                  onTap: () => Navigator.of(context).pop(false),
+                ),
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (canChangeMethod) ...[
+                  const ToneSectionHeader('Verify with'),
+                  const SizedBox(height: 8),
+                  ToneGroupCard(
+                    children: [
+                      for (final method in _methods)
+                        ToneChoiceRow(
+                          key: MfaLoginKeys.method(method),
+                          title: _label(method),
+                          selected: _method == method,
+                          onTap: () => _selectMethod(method),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 24),
+                ],
+                ToneBody(_hint()),
+                if (_method == 'email' && !_emailSent) ...[
+                  const SizedBox(height: 10),
+                  ToneLink(
+                    fontWeight: FontWeight.w500,
+                    key: MfaLoginKeys.sendEmail,
+                    label: _sendingEmail
+                        ? 'Sending code…'
+                        : 'Send code to email',
+                    onTap: _sendingEmail ? null : _sendEmailCode,
+                  ),
+                ],
+                const SizedBox(height: 20),
+                Text(
+                  'Code',
+                  style: TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 12.5,
+                    height: 16 / 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: context.mono.ink,
                   ),
                 ),
-              ),
-            ],
-            const SizedBox(height: 24),
-            QuietPrimaryButton(
-              key: MfaLoginKeys.verify,
-              label: 'Verify',
-              busy: _busy,
-              onPressed: _codeController.text.trim().isEmpty ? null : _verify,
-            ),
-            if (_method == 'email' && _emailSent) ...[
-              const SizedBox(height: 8),
-              QuietLink(
-                label: _sendingEmail ? 'Sending code…' : 'Send another code',
-                onTap: _sendingEmail ? null : _sendEmailCode,
-              ),
-            ],
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _MethodRow extends StatelessWidget {
-  const _MethodRow({
-    super.key,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      selected: selected,
-      button: true,
-      child: InkWell(
-        onTap: onTap,
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 48),
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          decoration: BoxDecoration(
-            border: Border(top: BorderSide(color: context.quietHair)),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  label,
-                  style: context.quietBody.copyWith(color: context.quietInk),
+                const SizedBox(height: 6),
+                ToneField(
+                  fieldKey: MfaLoginKeys.code,
+                  controller: _codeController,
+                  enabled: !_busy,
+                  hint: switch (_method) {
+                    'recovery_code' => 'XXXXX-XXXXX',
+                    'email' => '8-digit code',
+                    _ => '6-digit code',
+                  },
+                  keyboardType: _method == 'recovery_code'
+                      ? TextInputType.text
+                      : TextInputType.number,
+                  textCapitalization: _method == 'recovery_code'
+                      ? TextCapitalization.characters
+                      : TextCapitalization.none,
+                  autofillHints: _method == 'recovery_code'
+                      ? null
+                      : const [AutofillHints.oneTimeCode],
+                  autocorrect: false,
+                  textInputAction: TextInputAction.done,
+                  onChanged: (_) => setState(() {}),
+                  onFieldSubmitted: (_) => _verify(),
                 ),
-              ),
-              if (selected) ...[
-                const SizedBox(width: 12),
-                QuietIcon('check', size: 16, color: context.quietInk),
+                if (_message != null) ...[
+                  const SizedBox(height: 14),
+                  Semantics(liveRegion: true, child: ToneBody(_message!)),
+                ],
+                if (_error != null) ...[
+                  const SizedBox(height: 14),
+                  ToneErrorNote(_error!),
+                ],
+                SizedBox(height: _message == null && _error == null ? 26 : 12),
+                QuietPrimaryButton(
+                  key: MfaLoginKeys.verify,
+                  label: 'Verify',
+                  busy: _busy,
+                  onPressed: _codeController.text.trim().isEmpty
+                      ? null
+                      : _verify,
+                ),
+                if (_method == 'email' && _emailSent) ...[
+                  const SizedBox(height: 8),
+                  ToneLink(
+                    fontWeight: FontWeight.w500,
+                    label: _sendingEmail
+                        ? 'Sending code…'
+                        : 'Send another code',
+                    onTap: _sendingEmail ? null : _sendEmailCode,
+                  ),
+                ],
               ],
-            ],
-          ),
-        ),
-      ),
+            ),
     );
   }
 }

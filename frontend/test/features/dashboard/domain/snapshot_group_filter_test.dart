@@ -30,18 +30,17 @@ void main() {
 
   group('filterSnapshots', () {
     test('filters by path text, host and tag', () {
-      expect(
-        SnapshotGroup.filterSnapshots(snapshots, query: 'photos'),
-        [snapshots[2]],
-      );
-      expect(
-        SnapshotGroup.filterSnapshots(snapshots, host: 'laptop'),
-        [snapshots[0], snapshots[1]],
-      );
-      expect(
-        SnapshotGroup.filterSnapshots(snapshots, tag: 'work'),
-        [snapshots[0], snapshots[1]],
-      );
+      expect(SnapshotGroup.filterSnapshots(snapshots, query: 'photos'), [
+        snapshots[2],
+      ]);
+      expect(SnapshotGroup.filterSnapshots(snapshots, host: 'laptop'), [
+        snapshots[0],
+        snapshots[1],
+      ]);
+      expect(SnapshotGroup.filterSnapshots(snapshots, tag: 'work'), [
+        snapshots[0],
+        snapshots[1],
+      ]);
       expect(
         SnapshotGroup.filterSnapshots(
           snapshots,
@@ -66,10 +65,7 @@ void main() {
         snapshots,
         groupBy: SnapshotGroupBy.host,
       );
-      expect(byHost.map((group) => group.displayLabel), [
-        'desktop',
-        'laptop',
-      ]);
+      expect(byHost.map((group) => group.displayLabel), ['desktop', 'laptop']);
 
       final byTag = SnapshotGroup.groupSnapshots(
         snapshots,

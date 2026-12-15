@@ -5,7 +5,12 @@ import 'package:passkeys/exceptions.dart';
 import '../../../core/vault/passkey_vault_service.dart';
 import '../../../core/vault/vault_providers.dart';
 import '../../../core/widgets/quiet_ui.dart';
-import 'vault_checkbox_row.dart';
+import '../../../core/widgets/tone/tone_checkbox.dart';
+import '../../../core/widgets/tone/tone_illustration.dart';
+import '../../../core/widgets/tone/tone_link.dart';
+import '../../../core/widgets/tone/tone_text.dart';
+import 'gate_ui.dart';
+import 'vault_message.dart';
 import 'vault_recovery_kit_screen.dart';
 
 /// Creates a vault protected by a platform passkey + WebAuthn PRF instead of a
@@ -82,55 +87,47 @@ class _PasskeyVaultSetupScreenState
 
   @override
   Widget build(BuildContext context) {
-    return QuietPage(
-      maxWidth: 440,
-      vertical: 56,
+    return ToneGateScaffold(
+      title: 'Use a passkey',
+      subtitle:
+          'Your device creates a passkey and derives an encryption key that '
+          'never leaves this vault. There is no Syncter password to type.',
+      wordmark: true,
+      art: ToneIllustrationSubject.devices,
+      headerArt: ToneIllustrationSubject.devices,
+      headerArtWidth: 80,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const QuietWordmark(),
-          const SizedBox(height: 52),
-          Text('Use a passkey', style: context.quietDisplay),
-          const SizedBox(height: 10),
-          Text(
-            'Your device creates a passkey and derives an encryption key that '
-            'never leaves this vault. There is no Syncter password to type.',
-            style: context.quietBodySm.copyWith(fontSize: 14),
-          ),
-          const SizedBox(height: 28),
-          VaultCheckboxRow(
+          ToneCheckboxRow(
             value: _withRecovery,
-            title: 'Add a recovery code (optional)',
+            label: 'Add a recovery code (optional)',
             subtitle: 'Useful if this device or passkey is lost.',
             onChanged: _busy
                 ? (_) {}
                 : (value) => setState(() => _withRecovery = value),
           ),
+          const SizedBox(height: 16),
           if (_error != null) ...[
-            const SizedBox(height: 16),
-            Text(
-              _error!,
-              style: context.quietBodySm.copyWith(
-                color: Theme.of(context).colorScheme.error,
-              ),
-            ),
+            VaultMessage(message: _error!, isError: true),
+            const SizedBox(height: 12),
           ],
-          const SizedBox(height: 24),
           QuietPrimaryButton(
             label: 'Create passkey vault',
             busy: _busy,
             onPressed: _busy ? null : _create,
           ),
           const SizedBox(height: 12),
-          QuietLink(
+          ToneLink(
+            fontWeight: FontWeight.w500,
             label: 'Use a Syncter password instead',
+            chevron: true,
             onTap: _busy ? null : () => Navigator.of(context).pop(),
           ),
-          const SizedBox(height: 20),
-          Text(
+          const SizedBox(height: 10),
+          const ToneHint(
             'Requires a platform passkey with PRF support. On this build the '
             'relying-party domain must be configured for the app.',
-            style: context.quietHint,
           ),
         ],
       ),

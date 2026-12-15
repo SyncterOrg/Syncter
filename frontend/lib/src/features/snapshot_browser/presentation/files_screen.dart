@@ -1,9 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/quiet_ui.dart';
 import '../../../core/widgets/three_tab_shell.dart';
+import '../../../core/widgets/tone/tone_banner.dart';
+import '../../../core/widgets/tone/tone_card.dart';
+import '../../../core/widgets/tone/tone_illustration.dart';
+import '../../../core/widgets/tone/tone_row.dart';
+import '../../../core/widgets/tone/tone_sheet.dart';
+import '../../../core/widgets/tone/tone_skeleton.dart';
+import '../../../core/widgets/tone/tone_tokens.dart';
 import '../../connections/presentation/connect_screen.dart';
 import '../../dashboard/application/repository_browser_controller.dart';
 import '../../dashboard/data/repository_config_service.dart';
@@ -25,30 +31,21 @@ class FilesScreen extends ConsumerWidget {
     return repositoryAsync.when(
       loading: () => const _FilesLoading(),
       error: (error, _) => _FilesMessage(
-        title: 'Files',
         emptyTitle: "Couldn't load your backup",
         emptyBody: 'Choose a backup again and try once more.',
-        action: QuietLink(
-          label: 'Try again',
-          onTap: () => ref.invalidate(repositoriesProvider),
-        ),
+        subject: ToneIllustrationSubject.error,
+        actionLabel: 'Try again',
+        onAction: () => ref.invalidate(repositoriesProvider),
       ),
       data: (repository) {
         if (repository == null) {
           return _FilesMessage(
-            title: 'Files',
             emptyTitle: 'No backups yet',
             emptyBody: 'Set up a backup to see your files here.',
-            action: SizedBox(
-              width: 216,
-              child: QuietPrimaryButton(
-                label: 'Set up a backup',
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => const ConnectScreen(),
-                  ),
-                ),
-              ),
+            subject: ToneIllustrationSubject.files,
+            actionLabel: 'Set up a backup',
+            onAction: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const ConnectScreen()),
             ),
           );
         }
@@ -84,29 +81,22 @@ class _FilesForRepositoryState extends ConsumerState<_FilesForRepository> {
     return snapshotsAsync.when(
       loading: () => const _FilesLoading(),
       error: (error, _) => _FilesMessage(
-        title: 'Files',
         emptyTitle: "Couldn't load this backup",
         emptyBody: 'Check the connection and try again.',
-        action: QuietLink(
-          label: 'Try again',
-          onTap: () =>
-              ref.invalidate(repositorySnapshotsProvider(widget.repository)),
-        ),
+        subject: ToneIllustrationSubject.error,
+        actionLabel: 'Try again',
+        onAction: () =>
+            ref.invalidate(repositorySnapshotsProvider(widget.repository)),
       ),
       data: (snapshots) {
         if (snapshots.isEmpty) {
           return _FilesMessage(
-            title: 'Files',
             emptyTitle: 'No files yet',
             emptyBody: 'Your files show up here after the first backup.',
-            action: SizedBox(
-              width: 216,
-              child: QuietPrimaryButton(
-                label: 'Go to Backup',
-                // The Backup tab knows whether to ask what to back up first.
-                onPressed: () => ref.read(threeTabIndexProvider).value = 1,
-              ),
-            ),
+            subject: ToneIllustrationSubject.files,
+            actionLabel: 'Go to Backup',
+            // The Backup tab knows whether to ask what to back up first.
+            onAction: () => ref.read(threeTabIndexProvider).value = 1,
           );
         }
 
@@ -145,59 +135,49 @@ class _FilesForRepositoryState extends ConsumerState<_FilesForRepository> {
     List<RepositoryConfig> repositories,
   ) async {
     final chosen =
-        await showModalBottomSheet<
-          ({String? snapshotId, String? repositoryId})
-        >(
-          context: context,
-          // Above the floating tab bar, not inside the tab navigator.
-          useRootNavigator: true,
-          showDragHandle: true,
-          backgroundColor: context.quietCanvas,
+        await showToneSheet<({String? snapshotId, String? repositoryId})>(
+          context,
+          title: repositories.length > 1
+              ? 'Choose a backup or version'
+              : 'Choose a version',
           builder: (sheetContext) {
-            return SafeArea(
-              child: SizedBox(
-                height: MediaQuery.sizeOf(sheetContext).height * 0.6,
-                child: ListView(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(24, 4, 24, 12),
-                      child: Text(
-                        repositories.length > 1
-                            ? 'Choose a backup or version'
-                            : 'Choose a version',
-                        style: sheetContext.quietTitle.copyWith(fontSize: 18),
-                      ),
-                    ),
-                    if (repositories.length > 1) ...[
-                      const Padding(
-                        padding: EdgeInsets.fromLTRB(24, 8, 24, 4),
-                        child: QuietSectionLabel('Backup'),
-                      ),
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (repositories.length > 1) ...[
+                  Text('BACKUP', style: sheetContext.toneSectionLabel),
+                  const SizedBox(height: 6),
+                  ToneGroupCard(
+                    children: [
                       for (final repository in repositories)
-                        QuietRow(
+                        ToneListRow(
                           title: repository.name,
                           subtitle: repository.id == widget.repository.id
                               ? 'Current'
                               : null,
+                          minHeight: 56,
+                          titleWeight: repository.id == widget.repository.id
+                              ? FontWeight.w600
+                              : FontWeight.w500,
                           trailing: repository.id == widget.repository.id
-                              ? QuietIcon(
-                                  'check',
-                                  size: 18,
-                                  color: sheetContext.quietInk,
-                                )
+                              ? const ToneRowCheck()
                               : null,
                           onTap: () => Navigator.of(sheetContext).pop((
                             snapshotId: null,
                             repositoryId: repository.id,
                           )),
                         ),
-                      const Padding(
-                        padding: EdgeInsets.fromLTRB(24, 20, 24, 4),
-                        child: QuietSectionLabel('Version'),
-                      ),
                     ],
+                  ),
+                  const SizedBox(height: 20),
+                ],
+                Text('VERSION', style: sheetContext.toneSectionLabel),
+                const SizedBox(height: 6),
+                ToneGroupCard(
+                  children: [
                     for (var index = 0; index < snapshots.length; index++)
-                      QuietRow(
+                      ToneListRow(
                         title: index == 0
                             ? 'Latest version'
                             : formatVersionTime(
@@ -207,12 +187,12 @@ class _FilesForRepositoryState extends ConsumerState<_FilesForRepository> {
                         subtitle: index == 0
                             ? _dateLabel(snapshots[index].time)
                             : null,
+                        minHeight: 56,
+                        titleWeight: snapshots[index].id == selectedId
+                            ? FontWeight.w600
+                            : FontWeight.w500,
                         trailing: snapshots[index].id == selectedId
-                            ? QuietIcon(
-                                'check',
-                                size: 18,
-                                color: sheetContext.quietInk,
-                              )
+                            ? const ToneRowCheck()
                             : null,
                         onTap: () => Navigator.of(sheetContext).pop((
                           snapshotId: snapshots[index].id,
@@ -221,7 +201,7 @@ class _FilesForRepositoryState extends ConsumerState<_FilesForRepository> {
                       ),
                   ],
                 ),
-              ),
+              ],
             );
           },
         );
@@ -247,34 +227,22 @@ class _FilesLoading extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final wide = MediaQuery.sizeOf(context).width >= 760;
     return QuietPage(
-      maxWidth: 880,
+      maxWidth: 1200,
+      vertical: 40,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('Files', style: context.quietDisplay),
+          Text('Files', style: context.toneTabTitle),
           const SizedBox(height: 8),
-          Text('Loading this backup…', style: context.quietBodySm),
-          const SizedBox(height: 32),
-          for (var row = 0; row < 3; row++) ...[
-            Row(
-              children: [
-                for (var column = 0; column < 2; column++) ...[
-                  if (column > 0) const SizedBox(width: 12),
-                  Expanded(
-                    child: Container(
-                      height: 122,
-                      decoration: BoxDecoration(
-                        border: Border.all(color: context.quietHair),
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-            const SizedBox(height: 12),
-          ],
+          Text(
+            'Loading this backup…',
+            style: context.toneBody.copyWith(fontSize: 13),
+          ),
+          const SizedBox(height: 14),
+          ToneSkeleton(rows: wide ? 8 : 4, rowHeight: wide ? 72 : 64),
+          SizedBox(height: wide ? 24 : 88),
         ],
       ),
     );
@@ -283,27 +251,39 @@ class _FilesLoading extends StatelessWidget {
 
 class _FilesMessage extends StatelessWidget {
   const _FilesMessage({
-    required this.title,
     required this.emptyTitle,
     required this.emptyBody,
-    this.action,
+    required this.subject,
+    required this.actionLabel,
+    required this.onAction,
   });
 
-  final String title;
   final String emptyTitle;
   final String emptyBody;
-  final Widget? action;
+  final ToneIllustrationSubject subject;
+  final String actionLabel;
+  final VoidCallback onAction;
 
   @override
   Widget build(BuildContext context) {
+    final wide = MediaQuery.sizeOf(context).width >= 760;
     return QuietPage(
-      maxWidth: 880,
+      maxWidth: 1200,
+      vertical: 40,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(title, style: context.quietDisplay),
-          const SizedBox(height: 32),
-          QuietEmptyState(title: emptyTitle, body: emptyBody, action: action),
+          Text('Files', style: context.toneTabTitle),
+          SizedBox(height: wide ? 110 : 28),
+          ToneEmptyState(
+            subject: subject,
+            title: emptyTitle,
+            body: emptyBody,
+            actionLabel: actionLabel,
+            onAction: onAction,
+            maxArtWidth: wide ? 320 : 220,
+          ),
+          SizedBox(height: wide ? 24 : 88),
         ],
       ),
     );

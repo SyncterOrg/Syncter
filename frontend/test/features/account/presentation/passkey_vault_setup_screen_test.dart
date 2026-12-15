@@ -40,7 +40,7 @@ void main() {
       ],
     );
 
-    await tester.tap(find.text('Create passkey vault'));
+    await tester.tap(find.text('CREATE PASSKEY VAULT'));
     await pumpUntil(
       tester,
       () => vault.status == VaultStatus.unlocked && vault.hasPasskey,

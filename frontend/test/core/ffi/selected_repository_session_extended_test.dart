@@ -24,8 +24,11 @@ class _SpyFfiRepository implements FFIRepository {
   int registers = 0;
 
   @override
-  Future<FFIRepository> connectedHandle(String r, String p,
-      {String? serializedRemoteConfig}) async {
+  Future<FFIRepository> connectedHandle(
+    String r,
+    String p, {
+    String? serializedRemoteConfig,
+  }) async {
     connects++;
     remote = r;
     path = p;
@@ -34,7 +37,9 @@ class _SpyFfiRepository implements FFIRepository {
   }
 
   @override
-  Future<void> disconnect() async { disconnects++; }
+  Future<void> disconnect() async {
+    disconnects++;
+  }
 
   @override
   Future<void> registerRemote(String name, Map<String, String> config) async {
@@ -42,25 +47,41 @@ class _SpyFfiRepository implements FFIRepository {
   }
 
   @override
-  Future<void> initRepository(String remote, String path, String password) async {}
+  Future<void> initRepository(
+    String remote,
+    String path,
+    String password,
+  ) async {}
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 const localRepo = RepositoryConfig(
-  id: '1', name: 'Local', path: '/var/data', password: 'pw', type: 'local',
+  id: '1',
+  name: 'Local',
+  path: '/var/data',
+  password: 'pw',
+  type: 'local',
 );
 
 const s3Repo = RepositoryConfig(
-  id: '2', name: 'S3', path: 'my-bucket/backups', password: 'pw',
-  type: 's3', remoteName: 'prod-minio',
+  id: '2',
+  name: 'S3',
+  path: 'my-bucket/backups',
+  password: 'pw',
+  type: 's3',
+  remoteName: 'prod-minio',
   rcloneConfig: '{"type":"s3"}',
 );
 
 const driveRepo = RepositoryConfig(
-  id: '3', name: 'Drive', path: 'folder/backups', password: 'pw',
-  type: 'drive', remoteName: 'gdrive-main',
+  id: '3',
+  name: 'Drive',
+  path: 'folder/backups',
+  password: 'pw',
+  type: 'drive',
+  remoteName: 'gdrive-main',
   rcloneConfig: '{"type":"drive","token":"stale"}',
 );
 
@@ -68,7 +89,10 @@ void main() {
   group('SelectedRepositorySessionFacade', () {
     test('maybeConnectSelected returns null when no repo selected', () async {
       final spy = _SpyFfiRepository();
-      final facade = SelectedRepositorySessionFacade(spy, _FakeRepoConfigService(null));
+      final facade = SelectedRepositorySessionFacade(
+        spy,
+        _FakeRepoConfigService(null),
+      );
       final result = await facade.maybeConnectSelectedRepository();
       expect(result, isNull);
       expect(spy.connects, 0);
@@ -76,7 +100,10 @@ void main() {
 
     test('connects selected local repo with empty effective remote', () async {
       final spy = _SpyFfiRepository();
-      final facade = SelectedRepositorySessionFacade(spy, _FakeRepoConfigService(localRepo));
+      final facade = SelectedRepositorySessionFacade(
+        spy,
+        _FakeRepoConfigService(localRepo),
+      );
       final result = await facade.maybeConnectSelectedRepository();
       expect(result, isNotNull);
       expect(result!.effectiveRemote, '');
@@ -84,16 +111,23 @@ void main() {
       expect(spy.path, '/var/data');
     });
 
-    test('connects selected S3 repo using remoteName as effective remote', () async {
-      final spy = _SpyFfiRepository();
-      final facade = SelectedRepositorySessionFacade(spy, _FakeRepoConfigService(s3Repo));
-      final result = await facade.connectSelectedRepository(
-          missingRepositoryMessage: 'no repo');
-      expect(result.effectiveRemote, 'prod-minio');
-      expect(spy.remote, 'prod-minio');
-      expect(spy.path, 'my-bucket/backups');
-      expect(spy.serializedConfig, '{"type":"s3"}');
-    });
+    test(
+      'connects selected S3 repo using remoteName as effective remote',
+      () async {
+        final spy = _SpyFfiRepository();
+        final facade = SelectedRepositorySessionFacade(
+          spy,
+          _FakeRepoConfigService(s3Repo),
+        );
+        final result = await facade.connectSelectedRepository(
+          missingRepositoryMessage: 'no repo',
+        );
+        expect(result.effectiveRemote, 'prod-minio');
+        expect(spy.remote, 'prod-minio');
+        expect(spy.path, 'my-bucket/backups');
+        expect(spy.serializedConfig, '{"type":"s3"}');
+      },
+    );
 
     test('effectiveRemoteForRepository returns remoteName when set', () {
       expect(
@@ -106,16 +140,25 @@ void main() {
       );
     });
 
-    test('effectiveRemoteForRepository returns empty for local with no remoteName', () {
-      expect(
-        SelectedRepositorySessionFacade.effectiveRemoteForRepository(localRepo),
-        '',
-      );
-    });
+    test(
+      'effectiveRemoteForRepository returns empty for local with no remoteName',
+      () {
+        expect(
+          SelectedRepositorySessionFacade.effectiveRemoteForRepository(
+            localRepo,
+          ),
+          '',
+        );
+      },
+    );
 
     test('effectiveRemoteForRepository returns type for non-local without remoteName', () {
       const r = RepositoryConfig(
-        id: '4', name: 'X', path: '/p', password: 'pw', type: 's3',
+        id: '4',
+        name: 'X',
+        path: '/p',
+        password: 'pw',
+        type: 's3',
       );
       expect(
         SelectedRepositorySessionFacade.effectiveRemoteForRepository(r),
@@ -126,9 +169,13 @@ void main() {
     test('connectRepository works with explicit repo', () async {
       final spy = _SpyFfiRepository();
       final facade = SelectedRepositorySessionFacade(
-          spy, _FakeRepoConfigService(s3Repo));
-      final result = await facade.connectRepository(s3Repo,
-          serializedRemoteConfig: '{"token":"fresh"}');
+        spy,
+        _FakeRepoConfigService(s3Repo),
+      );
+      final result = await facade.connectRepository(
+        s3Repo,
+        serializedRemoteConfig: '{"token":"fresh"}',
+      );
       expect(result.effectiveRemote, 'prod-minio');
       expect(spy.serializedConfig, '{"token":"fresh"}');
     });
