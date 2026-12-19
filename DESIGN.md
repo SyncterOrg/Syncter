@@ -2,7 +2,8 @@
 
 > Canonical visual language. The Flutter implementation lives in
 > `frontend/lib/src/core/theme/` and `frontend/lib/src/core/widgets/tone/`.
-> The design source lives in `design/figcraft/`.
+> The design source lives in the private `syncter-design` repository, checked
+> out at `design/` locally; the design modules named below are in its `figcraft/` folder.
 
 **Screen tone.** Halftone dots carry the identity: illustrations, icon
 glows, button halos and the active-tab marker. Colour carries meaning
@@ -532,8 +533,7 @@ Design modules: `tone.py`, `tp_handoff.py` (motion notes).
 
 #### Motion system (agreed 2026-12-19, to build)
 
-Decisions 362–365; live demo of the options in the orchestration renders
-(`motion-01.html`). This replaces the page-transition rule above once built.
+This replaces the page-transition rule above once built.
 
 - **Feel: calm.** Smooth ease-out, no bounce or overshoot anywhere. Larger
   moves take 240–280 ms; small state changes 160 ms; tints 90 ms. Add a

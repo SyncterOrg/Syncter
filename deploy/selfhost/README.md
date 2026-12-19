@@ -65,8 +65,6 @@ Requirements: Docker Engine + Compose v2, `openssl` for secrets, `curl` and
 `jq` for smoke, a domain + TLS reverse proxy for production, and SMTP for
 recovery email. The build uses the `restic-fork` submodule, so clone with
 submodules or run `git submodule update --init --recursive` first.
-HKDF/HPKE/HSM requirements are in
-[`docs/cloud-recovery-escrow-spec.md`](../../docs/cloud-recovery-escrow-spec.md).
 
 ## Quickstart (single host, evaluation)
 
