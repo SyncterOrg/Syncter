@@ -156,3 +156,10 @@ frontend/android/*.keystore
 /go/syncter_arm64
 /go/syncter_amd64
 /frontend/syncter
+
+# FigCraft documents are built from design/figcraft/*.py (build_design.py writes
+# build/design.json; figcraft-cli turns it into the master). The master is over
+# GitHub's 100 MB limit, so none of the built documents are tracked.
+design/figcraft/*.figcraft
+design/figcraft/build/*.figcraft
+design/figcraft/exports/*.fig
