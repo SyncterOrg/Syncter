@@ -1124,10 +1124,12 @@ class FFIBridge {
 
   @visibleForTesting
   static Map<String, Object> engineConfiguration({
+    required String dataRoot,
     required String cacheRoot,
     required String tempRoot,
     required String? deviceName,
   }) => {
+    'data_dir': dataRoot,
     'cache_dir': p.join(cacheRoot, 'restic'),
     'temp_dir': p.join(tempRoot, 'restic'),
     // Left out when unknown: the engine then keeps the name it has.
@@ -1135,7 +1137,8 @@ class FFIBridge {
     'debug_logging': kDebugMode,
   };
 
-  /// Applies process-wide native settings: restic's local cache directory
+  /// Applies process-wide native settings: the app's data folder, where the
+  /// engine keeps the vault, and restic's local cache directory
   /// (index, snapshot and tree data then stay on disk instead of being
   /// downloaded on every repository open) and diagnostic logging, which is
   /// only enabled in debug builds because it writes repository locations to
@@ -1144,12 +1147,14 @@ class FFIBridge {
   /// connecting.
   static Future<void> configure() async {
     try {
+      final dataRoot = await getApplicationSupportDirectory();
       final cacheRoot = await getApplicationCacheDirectory();
       final tempRoot = await getTemporaryDirectory();
       final result = _callSyncFFI(
         'SyncterConfigure',
         jsonEncode(
           engineConfiguration(
+            dataRoot: dataRoot.path,
             cacheRoot: cacheRoot.path,
             tempRoot: tempRoot.path,
             deviceName: await currentDeviceName(),
