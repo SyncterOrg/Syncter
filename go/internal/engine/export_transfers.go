@@ -10,6 +10,7 @@ import (
 	"os"
 	"sync"
 
+	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
 	"github.com/SyncterOrg/Syncter/go/internal/locations"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
 	"github.com/SyncterOrg/Syncter/go/internal/transfers"
@@ -37,10 +38,16 @@ func transferManager() *transfers.Manager {
 	return transfersSingle
 }
 
+// startTransfers starts the queue, or tries its waiting jobs when it runs.
+func startTransfers() error {
+	readyPins()
+	return transferManager().Start()
+}
+
 // TransfersLeaseAcquired starts the queue when this process takes the scheduler
 // lock. It runs after DriveLeaseAcquired, so the database path is set.
 func TransfersLeaseAcquired() {
-	if err := transferManager().Start(); err != nil {
+	if err := startTransfers(); err != nil {
 		fmt.Fprintln(os.Stderr, "transfer queue did not start:", err)
 	}
 }
@@ -57,14 +64,15 @@ func queueFailure(err error) string {
 	if errors.As(err, &le) {
 		return encodeResponse(false, nil, le.Message, le.Code)
 	}
-	return encodeResponse(false, nil, err.Error(), "STORE_ERROR")
+	debuglog.Printf("[Transfers] %v", err)
+	return encodeResponse(false, nil, "the transfer list could not be read or saved", "STORE_ERROR")
 }
 
 // TransfersStart starts the queue on a device with no scheduler (phones). The
 // app also calls it when the vault has opened and the picked folders are open
 // again: jobs that waited for them go on at once.
 func TransfersStart() string {
-	if err := transferManager().Start(); err != nil {
+	if err := startTransfers(); err != nil {
 		return queueFailure(err)
 	}
 	return encodeResponse(true, nil, "", "")

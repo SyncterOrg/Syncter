@@ -522,7 +522,7 @@ func cachedLoadTree(ctx context.Context, repo *client_adapter.Repository, id cli
 		}
 		treeCacheMu.RUnlock()
 
-		if t, ok := diskTree(id); ok {
+		if t, ok := diskTree(ctx, id); ok {
 			return t, nil
 		}
 		var t *client_adapter.Tree
@@ -534,7 +534,7 @@ func cachedLoadTree(ctx context.Context, repo *client_adapter.Repository, id cli
 		if err != nil {
 			return nil, err
 		}
-		keepDiskTree(id, t)
+		keepDiskTree(ctx, id, t)
 
 		if currentRepoGeneration() == generation {
 			treeCacheMu.Lock()

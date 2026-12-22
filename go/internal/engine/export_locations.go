@@ -8,12 +8,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/appdirs"
@@ -82,7 +82,8 @@ func localPlaces() map[string]string {
 // defaultPlaces returns the folders offered without the person adding them.
 // Desktop: the home folder and the standard folders that exist. Phones offer
 // none until the person adds a folder. The app data folder is never offered:
-// it holds the database and vault.
+// it holds the database and vault. A place can be here that a sandboxed app may
+// not read yet; LocationsList keeps those apart.
 func defaultPlaces() map[string]string {
 	out := map[string]string{}
 	if runtime.GOOS == "android" || runtime.GOOS == "ios" {
@@ -92,10 +93,15 @@ func defaultPlaces() map[string]string {
 	if err != nil {
 		return out
 	}
+	// The home folder of a sandboxed Mac app is ~/Library/Containers/<app>/Data.
+	// The person means the one above it.
+	if i := strings.Index(home, "/Library/Containers/"); i > 0 {
+		home = home[:i]
+	}
 	out["home"] = home
 	for key, name := range map[string]string{"desktop": "Desktop", "documents": "Documents", "downloads": "Downloads", "pictures": "Pictures"} {
 		dir := filepath.Join(home, name)
-		if fi, err := os.Stat(dir); err == nil && fi.IsDir() {
+		if fi, err := os.Stat(dir); err == nil && fi.IsDir() || errors.Is(err, syscall.EPERM) {
 			out[key] = dir
 		}
 	}
@@ -146,15 +152,13 @@ func locationDescription(r locations.Resolved) map[string]any {
 }
 
 func locationsFailure(err error) string {
-	var le *locations.Error
-	if errors.As(err, &le) {
-		return encodeResponse(false, nil, le.Message, le.Code)
-	}
-	return encodeResponse(false, nil, err.Error(), "LIST_ERROR")
+	le := locations.ReadError(err)
+	return encodeResponse(false, nil, le.Message, le.Code)
 }
 
 // LocationsList returns the local places and connections, with their rows of
-// capabilities. Connections are named by token only.
+// capabilities. Connections are named by token only. needs_access names the
+// standard folders that the sandbox keeps closed until the person picks them.
 func LocationsList() string {
 	src := engineSources{}
 	places := defaultPlaces()
@@ -165,7 +169,13 @@ func LocationsList() string {
 	sort.Strings(keys)
 
 	out := []map[string]any{}
+	closed := []map[string]any{}
 	for _, key := range keys {
+		if folderClosed(places[key]) {
+			id := locations.ID{Kind: locations.KindLocal, Head: key}
+			closed = append(closed, map[string]any{"id": id.Format(), "root": places[key]})
+			continue
+		}
 		r := locations.Resolved{
 			ID:      locations.ID{Kind: locations.KindLocal, Head: key},
 			Backend: "local",
@@ -194,7 +204,7 @@ func LocationsList() string {
 		}
 		out = append(out, locationDescription(r))
 	}
-	return encodeResponse(true, map[string]any{"locations": out}, "", "")
+	return encodeResponse(true, map[string]any{"locations": out, "needs_access": closed}, "", "")
 }
 
 // LocationsAddLocal adds a folder the person picked on this device. The folder
@@ -237,12 +247,12 @@ func LocationsRemoveLocal(inputJSON string) string {
 	}
 	st, err := openDriveStore()
 	if err != nil {
-		return encodeResponse(false, nil, err.Error(), "STORE_ERROR")
+		return encodeResponse(false, nil, "the database could not be opened", "STORE_ERROR")
 	}
 	defer st.Close()
 	removed, err := st.RemoveLocalFolder(id.Head)
 	if err != nil {
-		return encodeResponse(false, nil, err.Error(), "STORE_ERROR")
+		return encodeResponse(false, nil, "the folder could not be removed", "STORE_ERROR")
 	}
 	if !removed {
 		if _, ok := defaultPlaces()[id.Head]; ok {
@@ -301,6 +311,12 @@ func addLocalFolder(raw string) (key, abs string, err error) {
 	for _, f := range folders {
 		if f.Path == abs {
 			return f.ID, abs, nil
+		}
+	}
+	// Picking a standard folder opens it to a sandboxed app; it is no new place.
+	for key, dir := range defaultPlaces() {
+		if dir == abs {
+			return key, abs, nil
 		}
 	}
 	key, err = newPlaceKey()
@@ -512,7 +528,7 @@ func LocationsListStart(inputJSON string) string {
 		produce = locations.ListFolder(r, req.Recursive)
 	}
 	if r.ID.Kind == locations.KindConn {
-		produce = withPinState(r, produce)
+		produce = withPinState(r, orKeptItems(r, produce))
 	}
 	produce = withNameIndex(r, req.Recursive, produce)
 
@@ -531,16 +547,23 @@ func LocationsListStart(inputJSON string) string {
 	}, "", "")
 }
 
-// LocationsListNext returns the next batch of a listing.
+// LocationsListNext returns the next batch of a listing. The last batch has
+// offline set when the storage could not be reached and the listing holds only
+// the items this device keeps.
 func LocationsListNext(listingID string) string {
 	items, done, err := locations.Default.Next(listingID)
-	if err != nil {
+	offline := errors.Is(err, locations.ErrKeptOnly)
+	if err != nil && !offline {
 		return locationsFailure(err)
 	}
 	if items == nil {
 		items = []locations.Item{}
 	}
-	return encodeResponse(true, map[string]any{"items": items, "done": done}, "", "")
+	data := map[string]any{"items": items, "done": done}
+	if offline {
+		data["offline"] = true
+	}
+	return encodeResponse(true, data, "", "")
 }
 
 // LocationsListCancel stops a listing. An unknown ID is not an error.
@@ -556,20 +579,22 @@ func snapshotListing(r locations.Resolved, pwd string) locations.Producer {
 		ctx = repoTarget{Remote: r.Repo.Remote, Path: r.Repo.Path}.context(ctx)
 		repo, err := initRepo(ctx, pwd)
 		if err != nil {
-			return &locations.Error{Code: "REPO_ERROR", Message: err.Error()}
+			return repoError("open", err)
 		}
 		parsedID, err := client_adapter.ParseID(r.ID.Snapshot)
 		if err != nil {
-			return &locations.Error{Code: "INVALID_LOCATION", Message: fmt.Sprintf("invalid snapshot ID: %v", err)}
+			return &locations.Error{Code: "INVALID_LOCATION", Message: "invalid snapshot ID"}
 		}
 		sn, err := getOrLoadSnapshot(ctx, repo, r.ID.Snapshot, parsedID)
 		if err != nil {
-			return &locations.Error{Code: "NOT_FOUND", Message: fmt.Sprintf("load snapshot: %v", err)}
+			debuglog.Printf("[Locations] load snapshot: %v", err)
+			return &locations.Error{Code: "NOT_FOUND", Message: "this backup version could not be opened"}
 		}
 		absDir := "/" + r.ID.Rel
 		tree, err := loadTreeAtPath(ctx, repo, r.ID.Snapshot, sn.Tree, absDir)
 		if err != nil {
-			return &locations.Error{Code: "NOT_FOUND", Message: fmt.Sprintf("list dir: %v", err)}
+			debuglog.Printf("[Locations] list a backup folder: %v", err)
+			return &locations.Error{Code: "NOT_FOUND", Message: "the folder is not in this backup version"}
 		}
 		// A failed check of the newest snapshot leaves the marks off; the list
 		// still shows.
@@ -585,7 +610,8 @@ func snapshotListing(r locations.Resolved, pwd string) locations.Producer {
 
 // LocationsLocalCopy gives a path on this device for a file the app opens or
 // previews: the file itself when it is on this device, its cached copy when it
-// is on a connection. A file above max_bytes (when set) is refused with
+// is on a connection. A file that is kept on this device needs no storage and no
+// download. Another file above max_bytes (when set) is refused with
 // TOO_LARGE, so the app can download it instead. request_id names the call for
 // LocationsLocalCopyCancel.
 func LocationsLocalCopy(inputJSON string) string {
@@ -604,7 +630,12 @@ func LocationsLocalCopy(inputJSON string) string {
 	ctx, done := opcancel.StartOwned(context.Background(), locations.LocalCopyKind, req.RequestID)
 	defer done()
 	cache := locations.Cache{Dir: filepath.Join(appdirs.CacheDir(), "files"), Limit: locations.CacheLimit}
-	got, err := locations.LocalFile(ctx, cache, r, req.MaxBytes)
+	var got locations.LocalCopy
+	if kept, ok := freshKeptFile(ctx, r); ok {
+		got, err = locations.KeptFile(ctx, cache, r, kept) // no download, so no size is too large
+	} else {
+		got, err = locations.LocalFile(ctx, cache, r, req.MaxBytes)
+	}
 	if err != nil {
 		return locationsFailure(err)
 	}

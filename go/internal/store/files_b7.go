@@ -101,6 +101,21 @@ func (s *Store) SavePin(p Pin) error {
 	return err
 }
 
+// FinishPin records that the copy of a pin is complete, with its size. It
+// reports false and stores nothing when the pin was removed meanwhile.
+func (s *Store) FinishPin(p Pin) (bool, error) {
+	if err := s.ensureFiles(); err != nil {
+		return false, err
+	}
+	res, err := s.db.Exec(`UPDATE files_pins SET state = ?, est_bytes = ?, pinned_at = ? WHERE id = ?`,
+		p.State, p.EstBytes, p.PinnedAt, p.ID)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
 // DeletePin removes a pin row. It reports whether a row was removed.
 func (s *Store) DeletePin(id string) (bool, error) {
 	if err := s.ensureFiles(); err != nil {
@@ -220,7 +235,7 @@ func (s *Store) ReplaceIndexPlace(place string, rows []NameRow) error {
 
 // ReplaceIndexFolder swaps the rows of the entries directly inside folder
 // (path folder) for rows; the rows below them are kept. Entries that a listing
-// no longer returns leave the index.
+// no longer returns leave the index, with everything below them.
 func (s *Store) ReplaceIndexFolder(place, folder string, rows []NameRow) error {
 	if err := s.ensureFiles(); err != nil {
 		return err
@@ -230,6 +245,21 @@ func (s *Store) ReplaceIndexFolder(place, folder string, rows []NameRow) error {
 		return err
 	}
 	defer tx.Rollback()
+	gone, err := indexedFolders(tx, place, folder)
+	if err != nil {
+		return err
+	}
+	for _, r := range rows {
+		if r.IsFolder {
+			delete(gone, r.Path)
+		}
+	}
+	for p := range gone {
+		// "0" is the character after "/": this is everything below the folder.
+		if _, err := tx.Exec(`DELETE FROM files_name_index WHERE place = ? AND path > ? AND path < ?`, place, p+"/", p+"0"); err != nil {
+			return err
+		}
+	}
 	if _, err := tx.Exec(`DELETE FROM files_name_index WHERE place = ? AND parent = ?`, place, folder); err != nil {
 		return err
 	}
@@ -237,6 +267,24 @@ func (s *Store) ReplaceIndexFolder(place, folder string, rows []NameRow) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+// indexedFolders returns the paths of the folders directly inside folder.
+func indexedFolders(tx *sql.Tx, place, folder string) (map[string]bool, error) {
+	rows, err := tx.Query(`SELECT path FROM files_name_index WHERE place = ? AND parent = ? AND is_folder = 1`, place, folder)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			return nil, err
+		}
+		out[p] = true
+	}
+	return out, rows.Err()
 }
 
 func insertNameRows(tx *sql.Tx, place string, rows []NameRow) error {

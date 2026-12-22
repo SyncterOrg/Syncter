@@ -99,7 +99,7 @@ type Manager struct {
 	st      *store.Store
 	enabled bool // true between Start and Stop: only then do jobs run
 	active  map[string]*run
-	waiting map[string]bool // queued jobs whose places are not open yet
+	waiting map[string]bool // queued jobs whose places are not open, or that have no room, yet
 	wake    *time.Timer     // tries the waiting jobs again
 	hooks   Hooks
 	wg      sync.WaitGroup
@@ -321,7 +321,8 @@ func (m *Manager) List() ([]store.TransferJob, error) {
 	return jobs, err
 }
 
-// Waiting reports whether a queued job waits for a place that is not open yet.
+// Waiting reports whether a queued job waits for a place that is not open yet,
+// or a pin for room.
 func (m *Manager) Waiting(id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -630,6 +631,7 @@ func (m *Manager) pumpLocked() {
 			continue
 		}
 		if j.Kind == KindPin && m.hooks.Fits != nil && !m.hooks.Fits(j) {
+			m.waitLocked(j.ID) // room can come from anywhere, so it is tried again
 			continue
 		}
 		slots := m.slots(j)
@@ -686,7 +688,7 @@ func (m *Manager) slots(j store.TransferJob) []string {
 	return out
 }
 
-// waitLocked keeps a queued job back until its places open. Start and Kick try
+// waitLocked keeps a queued job back until its places open or there is room. Start and Kick try
 // it again, and so does a timer.
 func (m *Manager) waitLocked(id string) {
 	m.waiting[id] = true

@@ -51,7 +51,7 @@ var appSandboxed = func() bool {
 
 // folderClosed reports whether the sandbox keeps path closed to Syncter. A
 // path that the person has no right to gives another error.
-func folderClosed(path string) bool {
+var folderClosed = func(path string) bool {
 	if !appSandboxed() {
 		return false
 	}

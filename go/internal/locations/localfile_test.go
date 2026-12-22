@@ -44,6 +44,9 @@ func TestLocalFileFetchesConnectionFileOnce(t *testing.T) {
 		t.Fatalf("first copy = %+v, body %q", first, readFile(t, first.Path))
 	}
 	// A marker of the same size shows the copy is used, not fetched again.
+	if err := os.Chmod(first.Path, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(first.Path, []byte("MARKR"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -193,4 +196,51 @@ func readFile(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+// Another app that opens the copy cannot save into it: the next look at the
+// file would show that change as the file on the storage.
+func TestLocalCopyIsReadOnly(t *testing.T) {
+	ctx := context.Background()
+	src, _ := opsSources(t)
+	putObject(t, ctx, "syncter-ops-mem:readonly", "a.txt", "text")
+	cache := Cache{Dir: t.TempDir(), Limit: CacheLimit}
+	got, err := LocalFile(ctx, cache, memRes(t, src, "readonly/a.txt"), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(got.Path)
+	if err != nil || fi.Mode().Perm()&0o222 != 0 {
+		t.Fatalf("mode = %v, %v; want no write permission", fi.Mode(), err)
+	}
+}
+
+// Files of a copy that stopped go after a while. A copy that is being made
+// counts, and is not removed to make room.
+func TestCacheTrimPartialFiles(t *testing.T) {
+	cache := Cache{Dir: t.TempDir(), Limit: 25}
+	old := time.Now().Add(-2 * partialLife)
+	write := func(name string, at time.Time) string {
+		p := filepath.Join(cache.Dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("1234567890"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, at, at); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	stopped := write("a/.partial-1", old)
+	running := write("b/.partial-2", time.Now().Add(-time.Minute))
+	used := write("c/used.txt", time.Now().Add(-time.Second))
+	keep := write("d/new.txt", time.Now())
+	cache.trim(keep)
+	for p, want := range map[string]bool{stopped: false, running: true, used: false, keep: true} {
+		if _, err := os.Stat(p); (err == nil) != want {
+			t.Errorf("%s: there = %v, want %v", p[len(cache.Dir):], err == nil, want)
+		}
+	}
 }

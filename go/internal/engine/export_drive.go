@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/SyncterOrg/Syncter/go/internal/appdirs"
+	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
 	"github.com/SyncterOrg/Syncter/go/internal/drive"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
 	"github.com/SyncterOrg/Syncter/go/internal/vault"
@@ -120,7 +121,8 @@ func driveFailure(err error) string {
 	if errors.As(err, &de) {
 		return encodeResponse(false, nil, de.Message, de.Code)
 	}
-	return encodeResponse(false, nil, err.Error(), "STORE_ERROR")
+	debuglog.Printf("[Drive] %v", err)
+	return encodeResponse(false, nil, "the drive settings could not be read or saved", "STORE_ERROR")
 }
 
 // DriveStatus reports whether the drive is on, serving and where.

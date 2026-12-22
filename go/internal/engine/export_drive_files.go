@@ -50,7 +50,7 @@ func resolveDrive(id string) (locations.Resolved, error) {
 	}
 	repo, ok, err := driveRepository(parsed.Head)
 	if err != nil {
-		return locations.Resolved{}, &drive.Error{Code: "STORE_ERROR", Message: err.Error()}
+		return locations.Resolved{}, &drive.Error{Code: "STORE_ERROR", Message: "the database could not be read"}
 	}
 	if !ok {
 		return locations.Resolved{}, &drive.Error{Code: "NOT_FOUND", Message: "backup not found"}
@@ -94,10 +94,8 @@ func driveLocationError(err error) error {
 	if err == nil {
 		return nil
 	}
-	if le, ok := err.(*locations.Error); ok {
-		return &drive.Error{Code: le.Code, Message: le.Message}
-	}
-	return &drive.Error{Code: "LIST_ERROR", Message: err.Error()}
+	le := locations.ReadError(err)
+	return &drive.Error{Code: le.Code, Message: le.Message}
 }
 
 // driveRepository finds a backup by its key.
@@ -247,6 +245,13 @@ func (driveFiles) List(ctx context.Context, id string) ([]drive.Entry, error) {
 		}
 		return out, nil
 	}
+	if kept := keptIn(r); len(kept) > 0 && !reachable(ctx, r) && ctx.Err() == nil {
+		out := make([]drive.Entry, 0, len(kept))
+		for _, k := range kept {
+			out = append(out, drive.Entry{Name: k.name, IsDir: k.info.IsDir, Size: k.info.Size, ModTime: driveTime(r, k.info.Modified)})
+		}
+		return out, nil
+	}
 	ctx = locations.ServerTimes(ctx)
 	rfs, err := rclone.NewRcloneFS(ctx, r.Remote, r.Path())
 	if err != nil {
@@ -287,6 +292,17 @@ func (driveFiles) Open(ctx context.Context, id string, offset int64) (io.ReadClo
 			return nil, err
 		}
 		return reader, nil
+	}
+	if kept, ok := freshKeptFile(ctx, r); ok {
+		f, err := os.Open(kept)
+		if err != nil {
+			return nil, driveRcloneError(err)
+		}
+		if _, err := f.Seek(offset, io.SeekStart); err != nil {
+			f.Close()
+			return nil, driveRcloneError(err)
+		}
+		return f, nil
 	}
 	dir, base := r.Split()
 	rfs, err := rclone.NewRcloneFS(ctx, r.Remote, dir)
@@ -379,7 +395,7 @@ func (driveFiles) Same(ctx context.Context, a, b string) bool {
 // listing, so that both describe a file in the same way.
 func rcloneStat(ctx context.Context, r locations.Resolved) (drive.Entry, error) {
 	// The shared check looks at a link itself, so a broken link is listed and can be removed.
-	info, ok, err := locations.Stat(locations.ServerTimes(ctx), r)
+	info, ok, err := statOrKept(locations.ServerTimes(ctx), r)
 	if err != nil {
 		return drive.Entry{}, driveRcloneError(err)
 	}
@@ -500,7 +516,7 @@ func pairSideLocation(p store.SyncPair, key string) (string, bool) {
 func pairResolved(id locations.ID) (locations.Resolved, error) {
 	st, err := openDriveStore()
 	if err != nil {
-		return locations.Resolved{}, &drive.Error{Code: "STORE_ERROR", Message: err.Error()}
+		return locations.Resolved{}, &drive.Error{Code: "STORE_ERROR", Message: "the database could not be read"}
 	}
 	defer st.Close()
 	p, err := st.SyncPair(id.Head)

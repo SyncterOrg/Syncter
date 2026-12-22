@@ -278,6 +278,7 @@ var methods = map[string]method{
 	"FilesIndexRebuild":        mJSON(engine.FilesIndexRebuild),
 	"FilesIndexCancel":         mStrings(1, engine.FilesIndexCancel),
 	"FilesIndexPlaces":         mNone(engine.FilesIndexPlaces),
+	"FilesForget":              mJSON(engine.FilesForget),
 	"FilesSearch":              mJSON(engine.FilesSearch),
 	"LocationsLocalCopy":       mJSON(engine.LocationsLocalCopy),
 	"LocationsLocalCopyCancel": mStrings(1, engine.LocationsLocalCopyCancel),

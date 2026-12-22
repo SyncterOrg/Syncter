@@ -31,9 +31,82 @@ import (
 // device cache. Tests read it to show that a second listing reads none.
 var treeRepositoryReads atomic.Int64
 
-// treeDiskCache is the device copy of backup trees, keyed by tree ID.
+// treeDiskCache is the device copy of backup trees.
 func treeDiskCache() locations.TreeCache {
 	return locations.TreeCache{Dir: filepath.Join(appdirs.CacheDir(), "backup-trees")}
+}
+
+// versionsDir is the folder of the version indexes.
+func versionsDir() string {
+	return filepath.Join(appdirs.CacheDir(), "versions")
+}
+
+// repositoryTokenOf is the token of the repository a request with ctx reads.
+func repositoryTokenOf(ctx context.Context) string {
+	if t, ok := otherTarget(ctx); ok {
+		return locations.RepositoryToken(t.Remote, t.Path)
+	}
+	repoStateMu.RLock()
+	defer repoStateMu.RUnlock()
+	return locations.RepositoryToken(currentBackendRemote, currentBackendPath)
+}
+
+// FilesForget removes what this device remembers of the names in backups and
+// connections: folders of backups it has read, the version lists, the name
+// index, and copies of files that were opened. With place it covers one backup
+// ("snap:<token>") or connection ("conn:<token>"), for when that is removed;
+// with all it covers everything, for sign-out. Items kept on this device stay.
+func FilesForget(inputJSON string) string {
+	var req struct {
+		Place string `json:"place"`
+		All   bool   `json:"all"`
+	}
+	if err := json.Unmarshal([]byte(inputJSON), &req); err != nil {
+		return encodeResponse(false, nil, "invalid JSON: "+err.Error(), "INVALID_INPUT")
+	}
+	if req.All == (req.Place != "") {
+		return encodeResponse(false, nil, "name a place, or all", "INVALID_INPUT")
+	}
+	st, err := openDriveStore()
+	if err != nil {
+		return encodeResponse(false, nil, "the database could not be opened", "STORE_ERROR")
+	}
+	defer st.Close()
+
+	places := []string{req.Place}
+	backups := []string{}
+	if req.All {
+		if places, err = st.IndexPlaces(); err != nil {
+			return encodeResponse(false, nil, "the index settings could not be read", "STORE_ERROR")
+		}
+		backups = append(backups, "") // every repository
+	} else {
+		id, err := indexPlaceID(req.Place)
+		if err != nil {
+			return locationsFailure(err)
+		}
+		places[0] = indexPlace(id)
+		if id.Kind == locations.KindSnap {
+			backups = append(backups, id.Head)
+		}
+	}
+	var failed error
+	for _, place := range places {
+		stopIndexRun(place)
+		failed = errors.Join(failed, st.SetIndexPlace(place, false, ""))
+	}
+	for _, token := range backups {
+		failed = errors.Join(failed, treeDiskCache().Forget(token), locations.ForgetVersionIndexes(versionsDir(), token))
+	}
+	if req.All {
+		locations.Default.ForgetAll()
+		failed = errors.Join(failed, os.RemoveAll(filepath.Join(appdirs.CacheDir(), "files")))
+	}
+	if failed != nil {
+		debuglog.Printf("[Files] forget: %v", failed)
+		return encodeResponse(false, nil, "some remembered names could not be removed from this device", "IO_ERROR")
+	}
+	return encodeResponse(true, nil, "", "")
 }
 
 // repoError reports a backup repository that could not be read. The raw text
@@ -45,8 +118,8 @@ func repoError(step string, err error) error {
 
 // diskTree returns the tree with ID id from the device cache. A tree that
 // cannot be read again is a miss, and the repository is asked.
-func diskTree(id client_adapter.ID) (*client_adapter.Tree, bool) {
-	b, ok := treeDiskCache().Load(id.String())
+func diskTree(ctx context.Context, id client_adapter.ID) (*client_adapter.Tree, bool) {
+	b, ok := treeDiskCache().Load(repositoryTokenOf(ctx), id.String())
 	if !ok {
 		return nil, false
 	}
@@ -59,12 +132,12 @@ func diskTree(id client_adapter.ID) (*client_adapter.Tree, bool) {
 
 // keepDiskTree stores a tree on the device. A failure only costs a later read
 // from the repository, so it is not reported.
-func keepDiskTree(id client_adapter.ID, t *client_adapter.Tree) {
+func keepDiskTree(ctx context.Context, id client_adapter.ID, t *client_adapter.Tree) {
 	b, err := json.Marshal(t)
 	if err != nil {
 		return
 	}
-	_ = treeDiskCache().Store(id.String(), b)
+	_ = treeDiskCache().Store(repositoryTokenOf(ctx), id.String(), b)
 }
 
 // errNotInSnapshot says a snapshot does not hold the folder asked for. Any other
@@ -131,33 +204,69 @@ func sortSnapshotsNewestFirst(s []snapshotInfo) {
 	})
 }
 
-// snapshotGone returns a test for the names in folder absDir that are not in
-// the newest snapshot of repo. It returns nil when snapID is the newest
-// snapshot: nothing has been deleted since it.
+// series names the backups that belong together: the same folders of the same
+// device. Another device or other folders in the repository say nothing about
+// what this one still has.
+func (s snapshotInfo) series() string {
+	paths := slices.Clone(s.sn.Paths)
+	slices.Sort(paths)
+	return s.sn.Hostname + "\x00" + strings.Join(paths, "\x00")
+}
+
+// newestOfSeries keeps the newest snapshot of each series. snaps is newest first.
+func newestOfSeries(snaps []snapshotInfo) []snapshotInfo {
+	var out []snapshotInfo
+	seen := map[string]bool{}
+	for _, s := range snaps {
+		if key := s.series(); !seen[key] {
+			seen[key] = true
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// snapshotGone returns a test for the names in folder absDir of a snapshot that
+// the newest backup of the same folders does not have any more. It returns nil
+// when snapID is that newest one: nothing has been deleted since it. An error
+// means that nothing can be said.
 func snapshotGone(ctx context.Context, repo *client_adapter.Repository, snapID, absDir string) (func(name string) bool, error) {
 	snaps, err := repositorySnapshots(ctx, repo)
 	if err != nil {
 		return nil, err
 	}
-	if len(snaps) == 0 || snaps[0].id.String() == snapID {
+	at := slices.IndexFunc(snaps, func(s snapshotInfo) bool { return s.id.String() == snapID })
+	if at < 0 {
 		return nil, nil
 	}
-	latest := snaps[0]
+	latest := snaps[slices.IndexFunc(snaps, func(s snapshotInfo) bool { return s.series() == snaps[at].series() })]
+	if latest.id == snaps[at].id {
+		return nil, nil
+	}
 	names := map[string]bool{}
-	tree, err := loadTreeAtPath(ctx, repo, latest.id.String(), latest.sn.Tree, absDir)
-	if err == nil {
-		for _, n := range tree.Nodes {
-			names[n.Name] = true
-		}
+	tree, err := snapshotTree(ctx, repo, latest.sn, absDir)
+	if errors.Is(err, errNotInSnapshot) {
+		return func(string) bool { return true }, nil // the whole folder is gone
+	}
+	if err != nil {
+		return nil, err
+	}
+	for _, n := range tree.Nodes {
+		names[n.Name] = true
 	}
 	return func(name string) bool { return !names[name] }, nil
 }
 
-// versionsProgress is the state of the running find-all-versions scan.
-var versionsProgress struct {
-	sync.Mutex
-	active        bool
+// versionScan is one find-all-versions search that is going on.
+type versionScan struct {
+	request       string
 	scanned, want int
+}
+
+// versionScans holds the searches that run, the newest last.
+var versionScans struct {
+	sync.Mutex
+	running []*versionScan
 }
 
 // versionsKind is the opcancel kind of a find-all-versions scan.
@@ -190,7 +299,7 @@ func FilesVersions(inputJSON string) string {
 	}
 	ctx, done := opcancel.StartOwned(context.Background(), versionsKind, req.RequestID)
 	defer done()
-	versions, err := findVersions(ctx, r, pwd)
+	versions, err := findVersions(ctx, r, pwd, req.RequestID)
 	if err != nil {
 		if ctx.Err() != nil {
 			return encodeResponse(false, nil, "the version search was cancelled", "CANCELLED")
@@ -201,8 +310,9 @@ func FilesVersions(inputJSON string) string {
 }
 
 // findVersions returns every snapshot version of r's path, newest first. Only
-// snapshots the cached index has not read are opened.
-func findVersions(ctx context.Context, r locations.Resolved, pwd string) ([]locations.Version, error) {
+// snapshots the cached index has not read are opened. request names the search
+// in FilesVersionsProgress.
+func findVersions(ctx context.Context, r locations.Resolved, pwd, request string) ([]locations.Version, error) {
 	ctx = repoTarget{Remote: r.Repo.Remote, Path: r.Repo.Path}.context(ctx)
 	repo, err := initRepo(ctx, pwd)
 	if err != nil {
@@ -213,7 +323,7 @@ func findVersions(ctx context.Context, r locations.Resolved, pwd string) ([]loca
 		return nil, repoError("list snapshots", err)
 	}
 	repoTok := locations.RepositoryToken(r.Repo.Remote, r.Repo.Path)
-	file := locations.VersionIndexPath(filepath.Join(appdirs.CacheDir(), "versions"), repoTok, r.ID.Rel)
+	file := locations.VersionIndexPath(versionsDir(), repoTok, r.ID.Rel)
 	idx := locations.LoadVersionIndex(file, r.ID.Rel)
 
 	all := make([]string, 0, len(snaps))
@@ -227,13 +337,14 @@ func findVersions(ctx context.Context, r locations.Resolved, pwd string) ([]loca
 		want[id] = true
 	}
 
-	versionsProgress.Lock()
-	versionsProgress.active, versionsProgress.scanned, versionsProgress.want = true, 0, len(missing)
-	versionsProgress.Unlock()
+	scan := &versionScan{request: request, want: len(missing)}
+	versionScans.Lock()
+	versionScans.running = append(versionScans.running, scan)
+	versionScans.Unlock()
 	defer func() {
-		versionsProgress.Lock()
-		versionsProgress.active = false
-		versionsProgress.Unlock()
+		versionScans.Lock()
+		versionScans.running = slices.DeleteFunc(versionScans.running, func(s *versionScan) bool { return s == scan })
+		versionScans.Unlock()
 	}()
 
 	// The index is saved even when the scan stops: only snapshots that were
@@ -258,9 +369,9 @@ func findVersions(ctx context.Context, r locations.Resolved, pwd string) ([]loca
 			idx.Versions = append(idx.Versions, v)
 		}
 		idx.Read = append(idx.Read, s.id.String())
-		versionsProgress.Lock()
-		versionsProgress.scanned++
-		versionsProgress.Unlock()
+		versionScans.Lock()
+		scan.scanned++
+		versionScans.Unlock()
 	}
 	versions := append([]locations.Version(nil), idx.Versions...)
 	// Version times are whole seconds; the snapshot list keeps the full time,
@@ -337,15 +448,20 @@ func FilesVersionsCancel(requestID string) string {
 	return encodeResponse(true, map[string]any{"cancelled": n}, "", "")
 }
 
-// FilesVersionsProgress reports the running version search: whether one runs,
-// and how many of the snapshots it must read are read so far.
+// FilesVersionsProgress reports the version search that started last: whether one
+// runs, its request_id, and how many of the snapshots it must read are read.
 func FilesVersionsProgress() string {
-	versionsProgress.Lock()
-	defer versionsProgress.Unlock()
+	versionScans.Lock()
+	defer versionScans.Unlock()
+	var last versionScan
+	if n := len(versionScans.running); n > 0 {
+		last = *versionScans.running[n-1]
+	}
 	return encodeResponse(true, map[string]any{
-		"active":  versionsProgress.active,
-		"scanned": versionsProgress.scanned,
-		"total":   versionsProgress.want,
+		"active":     len(versionScans.running) > 0,
+		"request_id": last.request,
+		"scanned":    last.scanned,
+		"total":      last.want,
 	}, "", "")
 }
 

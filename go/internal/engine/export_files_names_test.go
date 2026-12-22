@@ -1,0 +1,208 @@
+//go:build !js
+
+package engine
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/SyncterOrg/Syncter/go/internal/appdirs"
+	"github.com/SyncterOrg/Syncter/go/internal/drive"
+	"github.com/SyncterOrg/Syncter/go/internal/locations"
+	"github.com/SyncterOrg/Syncter/go/internal/store"
+	fsconfig "github.com/rclone/rclone/fs/config"
+)
+
+// Two folders go to one backup, one after the other. A file is marked as gone
+// only when the newest backup of its own folder does not have it.
+func TestDeletedMarkComparesTheSameFolders(t *testing.T) {
+	filesEnv(t)
+	root := b7Repo(t)
+	docs, photos := filepath.Join(t.TempDir(), "docs"), filepath.Join(t.TempDir(), "photos")
+	writeTestFile(t, filepath.Join(docs, "stays.txt"), "a")
+	writeTestFile(t, filepath.Join(docs, "goes.txt"), "a")
+	writeTestFile(t, filepath.Join(photos, "p.jpg"), "p")
+	b7Backup(t, docs)
+	first := b7Snapshots(t, root)[0].id.String()
+	b7Backup(t, photos)
+	marked := func() []string {
+		var out []string
+		for _, it := range b7Items(t, b7SnapLocation(root, first, b7SnapPath(docs, "")), true) {
+			if it.DeletedSince {
+				out = append(out, it.Name)
+			}
+		}
+		return out
+	}
+	if got := marked(); len(got) != 0 {
+		t.Errorf("a backup of another folder marked %v as deleted", got)
+	}
+	if err := os.Remove(filepath.Join(docs, "goes.txt")); err != nil {
+		t.Fatal(err)
+	}
+	b7Backup(t, docs)
+	b7Backup(t, photos)
+	if got := marked(); len(got) != 1 || got[0] != "goes.txt" {
+		t.Errorf("marked = %v, want goes.txt", got)
+	}
+}
+
+// Two searches run at once: the progress is of the one that started last.
+func TestVersionsProgressIsOfTheNewestSearch(t *testing.T) {
+	running := func() string {
+		var out struct {
+			Active  bool   `json:"active"`
+			Request string `json:"request_id"`
+			Total   int    `json:"total"`
+		}
+		if err := json.Unmarshal(decodeLocations(t, FilesVersionsProgress()).Data, &out); err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprint(out.Active, out.Request, out.Total)
+	}
+	if got := running(); got != "false0" {
+		t.Errorf("no search: %s", got)
+	}
+	versionScans.running = []*versionScan{{request: "old", want: 9}, {request: "new", want: 4}}
+	t.Cleanup(func() { versionScans.running = nil })
+	if got := running(); got != "truenew4" {
+		t.Errorf("two searches: %s", got)
+	}
+}
+
+// Names of the person's files leave this device with the backup, and all of
+// them at sign-out. Items kept on this device stay.
+func TestForgetRemovesRememberedNames(t *testing.T) {
+	filesEnv(t)
+	root := b7Repo(t)
+	place := "snap:" + locations.RepositoryToken("local", root)
+	src := filepath.Join(t.TempDir(), "docs")
+	writeTestFile(t, filepath.Join(src, "secret-name.txt"), "1")
+	remember := func() {
+		t.Helper()
+		b7Backup(t, src)
+		snap := b7Snapshots(t, root)[0].id.String()
+		b7Items(t, b7SnapLocation(root, snap, b7SnapPath(src, "")), true)
+		if env := decodeLocations(t, FilesVersions(filesJSON(t, map[string]any{"id": b7SnapLocation(root, snap, b7SnapPath(src, "secret-name.txt"))}))); !env.Success {
+			t.Fatal(env.Error)
+		}
+		if env := indexCall(t, FilesIndexOn, place); !env.Success {
+			t.Fatal(env.Error)
+		}
+	}
+	found := func() (files []string) {
+		for _, dir := range []string{"backup-trees", "versions", "files", "pins"} {
+			_ = filepath.WalkDir(filepath.Join(appdirs.CacheDir(), dir), func(p string, e os.DirEntry, err error) error {
+				if err == nil && !e.IsDir() {
+					files = append(files, dir)
+				}
+				return nil
+			})
+		}
+		return files
+	}
+	remember()
+	if got := strings.Join(found(), " "); !strings.Contains(got, "backup-trees") || !strings.Contains(got, "versions") {
+		t.Fatalf("nothing was remembered: %q", got)
+	}
+	if env := decodeLocations(t, FilesForget(filesJSON(t, map[string]any{"place": place}))); !env.Success {
+		t.Fatal(env.Error)
+	}
+	if got := found(); len(got) != 0 || len(indexedPlaces(t)) != 0 {
+		t.Errorf("after forgetting the backup: %v, index %v", got, indexedPlaces(t))
+	}
+
+	remember()
+	writeTestFile(t, filepath.Join(appdirs.CacheDir(), "files", "k", "opened.txt"), "x")
+	writeTestFile(t, filepath.Join(pinRoot(), "p1", "kept.txt"), "x")
+	if env := decodeLocations(t, FilesForget(`{"all":true}`)); !env.Success {
+		t.Fatal(env.Error)
+	}
+	if got := strings.Join(found(), " "); got != "pins" || len(indexedPlaces(t)) != 0 {
+		t.Errorf("after sign-out: %q, index %v", got, indexedPlaces(t))
+	}
+	for _, in := range []string{`{}`, `{"place":"local:home"}`, `{"place":"snap:aa","all":true}`} {
+		if env := decodeLocations(t, FilesForget(in)); env.Code != "INVALID_INPUT" {
+			t.Errorf("%s: %q, want INVALID_INPUT", in, env.Code)
+		}
+	}
+}
+
+// An object storage lists the time of the upload. A file in sync has the time of
+// the person's file in its metadata, which costs one request; it is asked for
+// once, and only for files that can be in sync.
+func TestPairStatusReadsExactTimesOnlyWhereNeeded(t *testing.T) {
+	filesEnv(t)
+	changed := time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC)
+	const uploaded = "2026-06-01T12:00:00.000Z"
+	heads := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key := strings.TrimPrefix(r.URL.Path, "/bkt/")
+		switch {
+		case r.Method == http.MethodHead && strings.HasSuffix(key, ".txt"):
+			heads[key]++
+			mtime := changed
+			if key == "edited.txt" {
+				mtime = changed.Add(time.Hour)
+			}
+			w.Header().Set("X-Amz-Meta-Mtime", fmt.Sprint(mtime.Unix()))
+			w.Header().Set("Content-Length", "4")
+			w.Header().Set("Last-Modified", "Mon, 01 Jun 2026 12:00:00 GMT")
+		case r.Method == http.MethodGet:
+			var b strings.Builder
+			for name, size := range map[string]int{"same.txt": 4, "edited.txt": 4, "longer.txt": 9} {
+				fmt.Fprintf(&b, `<Contents><Key>%s</Key><LastModified>%s</LastModified><ETag>"x"</ETag><Size>%d</Size></Contents>`, name, uploaded, size)
+			}
+			fmt.Fprintf(w, `<ListBucketResult><Name>bkt</Name><IsTruncated>false</IsTruncated>%s</ListBucketResult>`, b.String())
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	const remote = "syncter-pair-times"
+	for k, v := range map[string]string{
+		"type": "s3", "provider": "Other", "endpoint": srv.URL, "access_key_id": "a", "secret_access_key": "b",
+		"region": "us-east-1", "force_path_style": "true", "no_check_bucket": "true",
+	} {
+		fsconfig.FileSetValue(remote, k, v)
+	}
+	t.Cleanup(func() { fsconfig.LoadedData().DeleteSection(remote) })
+
+	local := t.TempDir()
+	for _, name := range []string{"same.txt", "edited.txt", "longer.txt"} {
+		writeTestFile(t, filepath.Join(local, name), "text")
+		if err := os.Chtimes(filepath.Join(local, name), changed, changed); err != nil {
+			t.Fatal(err)
+		}
+	}
+	src, _ := json.Marshal([]drive.PairEndpoint{{Kind: "local", LocalPath: local}})
+	dst, _ := json.Marshal([]drive.PairEndpoint{{Kind: "remote", RemoteName: remote, Path: "bkt"}})
+	st, err := openDriveStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveSyncPair(store.SyncPair{ID: "pairtimes", Name: "p", Mode: "mirror", Enabled: true, Sources: src, Destinations: dst, EncryptionMode: "none", UpdatedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+
+	for range 2 {
+		got := map[string]string{}
+		for _, it := range b7Items(t, "pair:pairtimes/a", true) {
+			got[it.Name] = it.Status
+		}
+		if got["same.txt"] != "synced" || got["edited.txt"] != "pending" || got["longer.txt"] != "pending" {
+			t.Fatalf("status = %v", got)
+		}
+	}
+	if heads["same.txt"] != 1 || heads["edited.txt"] != 1 || heads["longer.txt"] != 0 {
+		t.Errorf("requests per file = %v, want one for each file of the same size", heads)
+	}
+}

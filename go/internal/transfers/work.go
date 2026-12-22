@@ -520,6 +520,7 @@ func plan(ctx context.Context, src locations.Resolved, skip func(dir string) boo
 	if !info.IsDir {
 		return []step{{key: ".", size: info.Size, modified: info.Modified}}, omitted{}, nil
 	}
+	ctx = locations.ServerTimes(ctx)
 	rfs, err := rclone.NewRcloneFS(ctx, src.Remote, src.Path())
 	if err != nil {
 		return nil, omitted{}, err
