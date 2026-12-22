@@ -350,6 +350,15 @@ func classify(err error) error {
 	return &Error{Code: "LIST_ERROR", Message: err.Error()}
 }
 
+// ServerTimes makes the storages opened with the returned context report the
+// time they stored a file. S3 and some others keep the file's own time apart
+// and give it only for one more request per file.
+func ServerTimes(ctx context.Context) context.Context {
+	ctx, ci := fsx.AddConfig(ctx)
+	ci.UseServerModTime = true
+	return ctx
+}
+
 // ListFolder returns a producer that lists the folder r with rclone. Recursive
 // lists every level and is never cached by the caller.
 func ListFolder(r Resolved, recursive bool) Producer {

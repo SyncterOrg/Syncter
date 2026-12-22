@@ -216,7 +216,7 @@ func (m *Manager) copyWork(ctx context.Context, id, kind string) outcome {
 	if pos.Key == "" && pos.Kept == "" {
 		// Copying an item into the folder it is in: a copy takes the next free
 		// name, and a move has nothing to do.
-		if locations.SameEntry(dst.At(childRel(dst.ID.Rel, src.Name())), src) {
+		if locations.SameEntry(ctx, dst.At(childRel(dst.ID.Rel, src.Name())), src) {
 			if kind == "move" {
 				return outcome{state: StateDone}
 			}

@@ -117,7 +117,7 @@ func Stat(ctx context.Context, r Resolved) (info Info, exists bool, err error) {
 	obj, err := rfs.Fs.NewObject(opCtx, base)
 	switch {
 	case err == nil:
-		return Info{Size: obj.Size(), Modified: obj.ModTime(opCtx)}, true, nil
+		return Info{Size: max(obj.Size(), 0), Modified: obj.ModTime(opCtx)}, true, nil // -1: the storage does not say
 	case errors.Is(err, fsx.ErrorIsDir):
 		return Info{IsDir: true}, true, nil
 	case !errors.Is(err, fsx.ErrorObjectNotFound) && !errors.Is(err, fsx.ErrorDirNotFound):
@@ -130,14 +130,16 @@ func Stat(ctx context.Context, r Resolved) (info Info, exists bool, err error) {
 	case lerr != nil && !errors.Is(lerr, fsx.ErrorDirNotFound) && !errors.Is(lerr, fsx.ErrorObjectNotFound):
 		return Info{}, false, lerr
 	}
-	// Empty or missing: some backends list a missing folder as empty, and an
-	// empty folder on an object store exists only as its marker. The parent's
-	// listing decides.
-	marked, err := folderMarkerExists(opCtx, rfs, base)
+	if lerr != nil && !rclone.ObjectStore(r.Backend) {
+		return Info{}, false, nil
+	}
+	// Empty or missing: an empty folder on an object store exists only as its
+	// marker, and some other backends list a missing folder as empty.
+	marked, err := emptyFolderExists(opCtx, rfs.Fs, r.Backend, base)
 	if err != nil {
 		return Info{}, false, err
 	}
-	return Info{IsDir: true}, marked, nil
+	return Info{IsDir: marked}, marked, nil
 }
 
 // NewFolder creates a folder named name inside parent. It returns the new
@@ -291,11 +293,18 @@ func putFolderMarker(ctx context.Context, r Resolved) error {
 	return err
 }
 
-// folderMarkerExists reports whether the folder base, inside parent, is in the
-// parent's listing. An empty folder on an object store shows there only as its
-// marker, which rclone lists as a folder; the folder's own listing does not.
-func folderMarkerExists(opCtx context.Context, parent *rclone.RcloneFS, base string) (bool, error) {
-	entries, err := parent.Fs.List(opCtx, "")
+// emptyFolderExists reports whether parent holds the folder base, which has
+// nothing in it. An object store is asked for the folder's marker; elsewhere
+// the folder has to be in the parent's listing.
+func emptyFolderExists(opCtx context.Context, parent fsx.Fs, backend, base string) (bool, error) {
+	if rclone.ObjectStore(backend) {
+		_, err := parent.NewObject(opCtx, base+"/")
+		if err == nil || errors.Is(err, fsx.ErrorNotAFile) || errors.Is(err, fsx.ErrorIsDir) {
+			return true, nil
+		}
+		return false, unlessAbsent(err)
+	}
+	entries, err := parent.List(opCtx, "")
 	if errors.Is(err, fsx.ErrorDirNotFound) {
 		return false, nil
 	}
@@ -337,11 +346,10 @@ func Rename(ctx context.Context, src Sources, target Resolved, newName string) (
 	if !ok {
 		return Resolved{}, failf("NOT_FOUND", "the item is not there any more")
 	}
-	// On macOS and Windows a case-only rename names the same item, so it is not a clash.
-	caseOnly := strings.EqualFold(target.Name(), newName) && (runtime.GOOS == "darwin" || runtime.GOOS == "windows")
 	if _, taken, err := Stat(ctx, dst); err != nil {
 		return Resolved{}, ioError(err)
-	} else if taken && !caseOnly {
+	} else if taken && !(strings.EqualFold(target.Name(), newName) && SameEntry(ctx, target, dst)) {
+		// Where letter case is ignored, a case-only rename finds the item itself, which is no clash.
 		return Resolved{}, failf("NAME_EXISTS", "an item with that name already exists")
 	}
 	if err := moveItem(ctx, info.IsDir, target, dst); err != nil {
@@ -352,43 +360,52 @@ func Rename(ctx context.Context, src Sources, target Resolved, newName string) (
 
 // Move puts from at to, which is a name in the same folder or a place in
 // another one, on the same Location or another. It checks the capabilities,
-// the write-block and the protected folders, but not whether to is taken: the
-// caller decides what an existing target means (a WebDAV MOVE overwrites it,
-// the Files browser refuses it).
+// the write-block and the protected folders, but not whether to is taken: a
+// caller that finds an item there refuses the move or calls Replace.
 func Move(ctx context.Context, src Sources, from, to Resolved) error {
-	if from.ID.Rel == "" {
-		return failf("INVALID_INPUT", "a location's root cannot be moved")
+	if from.ID.Rel != "" && from.Remote == to.Remote && from.Path() == to.Path() {
+		return CheckName(to)
 	}
-	if err := checkName(to.Name(), to.Remote == "local"); err != nil {
+	info, err := checkMove(ctx, src, from, to)
+	if err != nil {
 		return err
 	}
-	if from.Remote == to.Remote && from.Path() == to.Path() {
-		return nil
+	return ioError(moveItem(ctx, info.IsDir, from, to))
+}
+
+// checkMove runs every check a move from from to to needs, and returns what is
+// being moved.
+func checkMove(ctx context.Context, src Sources, from, to Resolved) (Info, error) {
+	if from.ID.Rel == "" {
+		return Info{}, failf("INVALID_INPUT", "a location's root cannot be moved")
+	}
+	if err := CheckName(to); err != nil {
+		return Info{}, err
 	}
 	action := ActionMove
 	if from.Remote == to.Remote && sameFolder(from, to) {
 		action = ActionRename
 	}
 	if err := Check(action, from); err != nil {
-		return err
+		return Info{}, err
 	}
 	if err := Check(ActionWrite, to); err != nil {
-		return err
+		return Info{}, err
 	}
 	if err := GuardWrite(ctx, src, action, from, to); err != nil {
-		return err
+		return Info{}, err
 	}
 	info, ok, err := Stat(ctx, from)
 	if err != nil {
-		return ioError(err)
+		return Info{}, ioError(err)
 	}
 	if !ok {
-		return failf("NOT_FOUND", "the item is not there any more")
+		return Info{}, failf("NOT_FOUND", "the item is not there any more")
 	}
-	if info.IsDir && from.Remote == to.Remote && within(from.Remote == "local", to.Path(), from.Path()) {
-		return failf("INVALID_INPUT", "a folder cannot be moved into itself")
+	if info.IsDir && insideItself(ctx, from, to) && !SameEntry(ctx, from, to) {
+		return Info{}, failf("INVALID_INPUT", "a folder cannot be moved into itself")
 	}
-	return ioError(moveItem(ctx, info.IsDir, from, to))
+	return info, nil
 }
 
 // sameFolder reports whether two entries of one Remote sit in the same folder.
@@ -416,15 +433,10 @@ func moveItem(ctx context.Context, isDir bool, from, to Resolved) error {
 	if !isDir {
 		return operations.MoveFile(opCtx, dstFs.Fs, srcFs.Fs, toBase, fromBase)
 	}
-	if from.Remote == to.Remote && sameFolder(from, to) {
-		if err := operations.DirMove(opCtx, srcFs.Fs, fromBase, toBase); err != nil {
-			return err
-		}
-		// DirMove copies objects, so an empty folder on an object store would vanish.
-		if rclone.ObjectStore(to.Backend) {
-			return putFolderMarker(ctx, to)
-		}
-		return nil
+	// An object store has no folder to rename: the folder's objects and markers
+	// move one by one, on the path below.
+	if from.Remote == to.Remote && sameFolder(from, to) && !rclone.ObjectStore(to.Backend) {
+		return operations.DirMove(opCtx, srcFs.Fs, fromBase, toBase)
 	}
 	// On this device a folder moves in one rename when the target is free, so
 	// its links move with it. Any other case takes the tree-by-tree path below.
@@ -455,7 +467,9 @@ func moveItem(ctx context.Context, isDir bool, from, to Resolved) error {
 	if err != nil {
 		return err
 	}
-	if err := sync.MoveDir(dstRoot.OpContext(ctx), dstRoot.Fs, srcRoot.Fs, true, false); err != nil {
+	statsCtx, done := OwnStats(dstRoot.OpContext(ctx))
+	defer done()
+	if err := sync.MoveDir(statsCtx, dstRoot.Fs, srcRoot.Fs, true, false); err != nil {
 		return err
 	}
 	return PruneFolder(ctx, from)
@@ -499,10 +513,10 @@ func Delete(ctx context.Context, src Sources, target Resolved) error {
 	}
 	opCtx := rfs.OpContext(ctx)
 	if info.IsDir {
-		if err := operations.Purge(opCtx, rfs.Fs, base); err != nil {
-			return ioError(err)
+		if rclone.ObjectStore(target.Backend) {
+			return ioError(deleteObjects(ctx, target))
 		}
-		return ioError(removeFolderMarker(opCtx, rfs.Fs, base))
+		return ioError(operations.Purge(opCtx, rfs.Fs, base))
 	}
 	obj, err := rfs.Fs.NewObject(opCtx, base)
 	if err != nil {
@@ -511,8 +525,37 @@ func Delete(ctx context.Context, src Sources, target Resolved) error {
 	return ioError(operations.DeleteFile(opCtx, obj))
 }
 
-// removeFolderMarker deletes the marker object of a folder on an object store,
-// which a purge can leave behind. A folder with no marker is not an error.
+// deleteObjects deletes a folder of an object store: its objects one by one,
+// then its markers. rclone's own folder purge also removes every older version
+// of the objects, which a delete in Files must leave to the storage.
+func deleteObjects(ctx context.Context, folder Resolved) error {
+	rels, err := folderRels(ctx, folder)
+	if err != nil {
+		return err
+	}
+	rfs, err := rclone.NewRcloneFS(ctx, folder.Remote, folder.Path())
+	if err != nil {
+		return err
+	}
+	if err := operations.Delete(rfs.OpContext(ctx), rfs.Fs); err != nil {
+		return err
+	}
+	dir, base := folder.Split()
+	parent, err := rclone.NewRcloneFS(ctx, folder.Remote, dir)
+	if err != nil {
+		return err
+	}
+	slices.Reverse(rels)
+	for _, rel := range rels {
+		if err := removeFolderMarker(parent.OpContext(ctx), parent.Fs, JoinRel(base, rel)); err != nil {
+			return err
+		}
+	}
+	return removeFolderMarker(parent.OpContext(ctx), parent.Fs, base)
+}
+
+// removeFolderMarker deletes the marker object of a folder on an object store.
+// A folder with no marker is not an error.
 func removeFolderMarker(opCtx context.Context, parent fsx.Fs, base string) error {
 	obj, err := parent.NewObject(opCtx, base+"/")
 	if errors.Is(err, fsx.ErrorObjectNotFound) || errors.Is(err, fsx.ErrorIsDir) {
@@ -584,7 +627,7 @@ func CheckTransfer(ctx context.Context, src Sources, kind string, from, to Resol
 	if !ok || !info.IsDir {
 		return failf("NOT_FOUND", "the destination is not a folder")
 	}
-	if from.Remote == to.Remote && within(fromLocal, to.Path(), from.Path()) {
+	if insideItself(ctx, from, to) {
 		return failf("INVALID_INPUT", "a folder cannot be copied into itself")
 	}
 	if err := GuardWrite(ctx, src, ActionWrite, to); err != nil {
@@ -594,11 +637,6 @@ func CheckTransfer(ctx context.Context, src Sources, kind string, from, to Resol
 		return GuardWrite(ctx, src, ActionMove, from)
 	}
 	return nil
-}
-
-// SameEntry reports whether a and b name the same entry on the same storage.
-func SameEntry(a, b Resolved) bool {
-	return a.Remote == b.Remote && a.Path() == b.Path()
 }
 
 // TransferMode says how the data of a copy or move travels: "server" when
