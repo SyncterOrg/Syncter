@@ -452,13 +452,16 @@ func withIndexReload(ctx context.Context, repo *client_adapter.Repository, fn fu
 	if !resticops.IndexOutdated(err) {
 		return err
 	}
-	indexReloadMu.Lock()
-	loadErr := repo.LoadIndex(ctx, nil)
-	indexReloadMu.Unlock()
-	if loadErr != nil {
+	if reloadIndex(ctx, repo) != nil {
 		return err
 	}
 	return fn()
+}
+
+func reloadIndex(ctx context.Context, repo *client_adapter.Repository) error {
+	indexReloadMu.Lock()
+	defer indexReloadMu.Unlock()
+	return repo.LoadIndex(ctx, nil)
 }
 
 // cachedLoadTree loads a tree by ID, returning a cached copy if available.

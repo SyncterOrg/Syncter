@@ -5,6 +5,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/SyncterOrg/Syncter/go/internal/appdirs"
 	"github.com/SyncterOrg/Syncter/go/internal/backend"
+	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/SyncterOrg/Syncter/go/internal/drive"
 	"github.com/SyncterOrg/Syncter/go/internal/locations"
 	"github.com/SyncterOrg/Syncter/go/internal/resticops"
@@ -669,6 +671,48 @@ func TestPairListingShowsStatuses(t *testing.T) {
 	}
 	if env := decodeLocations(t, LocationsListStart(`{"id":"pair:pairstat1/a","recursive":true}`)); env.Code != "INVALID_INPUT" {
 		t.Errorf("recursive pair listing code = %q", env.Code)
+	}
+}
+
+// A build that panics ends: the next call for the place does not wait for it.
+func TestNameIndexGoesOnAfterAPanic(t *testing.T) {
+	filesEnv(t)
+	broken := locations.Resolved{ID: locations.ID{Kind: locations.KindSnap, Head: "gone", Snapshot: "0"}} // no repository
+	if _, err := buildIndex(broken, ""); !errors.Is(err, crash.Err) {
+		t.Fatalf("build = %v, want %v", err, crash.Err)
+	}
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		stopIndexRun(indexPlace(broken.ID))
+	}()
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the broken build still blocks its place")
+	}
+}
+
+// An index reload that panics does not stop the reloads of other backups.
+func TestIndexReloadGoesOnAfterAPanic(t *testing.T) {
+	ended := make(chan error, 2)
+	for range 2 {
+		go func() {
+			var err error
+			defer func() { ended <- err }()
+			defer crash.Catch("index reload", &err)
+			err = withIndexReload(context.Background(), nil, func() error { return errors.New("blob not found in repository") })
+		}()
+	}
+	for range 2 {
+		select {
+		case err := <-ended:
+			if !errors.Is(err, crash.Err) {
+				t.Fatalf("reload = %v, want %v", err, crash.Err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("the second reload still waits for the first")
+		}
 	}
 }
 
