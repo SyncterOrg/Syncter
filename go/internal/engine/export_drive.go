@@ -64,7 +64,7 @@ func driveInstance() *drive.Drive {
 		driveSingle = drive.New(drive.Options{
 			DataDir: dir,
 			Open:    openDriveStore,
-			Vault:   currentDriveVault,
+			Key:     driveVaultPassword,
 			Files:   driveFiles{},
 			List:    driveSnapshotList,
 			Secrets: driveSecretsFor(dir),

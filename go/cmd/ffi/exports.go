@@ -729,6 +729,11 @@ func KeyStoreRegisterLogin(inputJSON *C.char) *C.char {
 	return C.CString(engine.KeyStoreRegisterLogin(C.GoString(inputJSON)))
 }
 
+//export FolderSyncCryptRemote
+func FolderSyncCryptRemote(inputJSON *C.char) *C.char {
+	return C.CString(engine.FolderSyncCryptRemote(C.GoString(inputJSON)))
+}
+
 //export RcloneRegisterRemoteByLogin
 func RcloneRegisterRemoteByLogin(inputJSON *C.char) *C.char {
 	return C.CString(engine.RcloneRegisterRemoteByLogin(C.GoString(inputJSON)))

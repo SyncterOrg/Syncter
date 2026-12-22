@@ -103,6 +103,7 @@ var methods = map[string]method{
 	"VaultConvertPasswordVault":               mSecret(engine.VaultConvertPasswordVault),
 	"KeyStoreConnectBackup":                   mJSON(engine.KeyStoreConnectBackup),
 	"KeyStoreRegisterLogin":                   mJSON(engine.KeyStoreRegisterLogin),
+	"FolderSyncCryptRemote":                   mJSON(engine.FolderSyncCryptRemote),
 	"KeyStoreLoginDisplay":                    mJSON(engine.KeyStoreLoginDisplay),
 	"KeyStoreLoginUpdate":                     mJSON(engine.KeyStoreLoginUpdate),
 	"KeyStoreConnectWithRecoveryKey":          mJSON(engine.KeyStoreConnectWithRecoveryKey),

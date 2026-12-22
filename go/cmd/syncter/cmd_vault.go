@@ -12,6 +12,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/SyncterOrg/Syncter/go/internal/appdirs"
 	"github.com/SyncterOrg/Syncter/go/internal/engine"
+	"github.com/SyncterOrg/Syncter/go/internal/store"
 	"github.com/SyncterOrg/Syncter/go/internal/vault"
 	"github.com/spf13/cobra"
 )
@@ -114,13 +115,31 @@ var vaultRecoverCmd = &cobra.Command{
 var vaultCheckCmd = &cobra.Command{
 	Use:   "check",
 	Short: "Unlock the vault and count the stored keys",
+	Long:  "Unlock the vault and count the backup keys this device can use: those in the vault and, signed in, those in the account.",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		v, err := unlockVault()
 		if err != nil {
 			return err
 		}
-		count := len(v.BackupKeys())
+		keys := map[string]bool{}
+		for id := range v.BackupKeys() {
+			keys[id] = true
+		}
+		// Signed in, the account keeps the keys and the vault holds none.
+		if st, err := store.Open(appdirs.DatabasePath()); err == nil {
+			defer st.Close()
+			repos, err := st.Repositories()
+			if err != nil {
+				return err
+			}
+			for _, repo := range repos {
+				if _, err := engine.BackupKey(v, repo.ID); err == nil {
+					keys[repo.ID] = true
+				}
+			}
+		}
+		count := len(keys)
 		if jsonFlag {
 			return printJSON(map[string]any{"unlocked": true, "repositoryKeys": count})
 		}

@@ -13,7 +13,9 @@ func operation(kind string) (context.Context, func(response string) string) {
 	ctx, done := opcancel.Operation(context.Background(), kind, func() string {
 		return encodeResponseWithExitCode(false, nil, kind+" cancelled", "CANCELLED", client_adapter.ResticExitInterrupted)
 	})
+	stop := keepLoginsFresh()
 	return ctx, func(response string) string {
+		stop()
 		persistLoginTokens()
 		return done(response)
 	}

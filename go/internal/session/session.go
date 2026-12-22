@@ -178,13 +178,40 @@ func ConfigMap(raw string) (map[string]string, error) {
 	return out, nil
 }
 
-// RegisterRemote hands an rclone config to the engine under name. The engine
-// keeps it in memory only; nothing is written to an rclone config file.
+// RegisterRemote hands the rclone config of a database row to the engine under
+// name. The engine keeps it in memory only; nothing is written to an rclone
+// config file. A row with a login token goes through RegisterRow instead.
 func RegisterRemote(name string, cfg map[string]string) error {
-	_, err := ParseEnvelope(engine.RcloneRegisterRemote(MustJSON(map[string]any{
-		"remoteName": name,
-		"config":     cfg,
-	})))
+	return engineError(engine.RegisterSavedRow(name, cfg))
+}
+
+// loginToken returns the token a row's config names its stored login by, or "".
+// The app keeps only that token and the fields that are no secret in its rows;
+// the login itself is in the key store.
+func loginToken(cfg map[string]string) string { return strings.TrimSpace(cfg["loginToken"]) }
+
+// RegisterRow registers the storage of a database row under name: from the
+// stored login when cfg names one, else from cfg itself, whose refreshed cloud
+// sign-in goes to persist. force asks for a new cloud sign-in in any case.
+func RegisterRow(ctx context.Context, st *store.Store, v *vault.Vault, name string, cfg map[string]string, force bool, persist func(raw string) error) (map[string]string, error) {
+	if token := loginToken(cfg); token != "" {
+		_, err := engine.StoredLoginRemote(v, name, token, force)
+		return cfg, engineError(err)
+	}
+	fresh, err := FreshConfig(ctx, st, cfg, force, persist)
+	if err != nil {
+		return cfg, err
+	}
+	return fresh, RegisterRemote(name, fresh)
+}
+
+// engineError gives a failed key or login lookup the type of every other engine
+// failure, so callers find its code in one place.
+func engineError(err error) error {
+	var ae *engine.AccessError
+	if errors.As(err, &ae) {
+		return &EngineError{Code: ae.Code, Message: ae.Message}
+	}
 	return err
 }
 
@@ -214,7 +241,11 @@ func FreshConfig(ctx context.Context, st *store.Store, cfg map[string]string, fo
 	} else if !oauthrefresh.NeedsRefresh(cfg, time.Now()) {
 		return cfg, nil
 	}
-	fresh, err := oauthrefresh.Refresh(ctx, nil, ServerURL(st), cfg)
+	server, accountToken := ServerURL(st), ""
+	if url, token := engine.OAuthServer(); token != "" && url == server {
+		accountToken = token
+	}
+	fresh, err := oauthrefresh.Refresh(ctx, nil, server, accountToken, cfg)
 	if err != nil {
 		if force {
 			return cfg, fmt.Errorf("cloud sign-in expired and could not be refreshed: %w", err)
@@ -269,13 +300,14 @@ type preparedTarget struct {
 	remote  string
 	key     string
 	cfg     map[string]string
+	vault   *vault.Vault
 	persist func(raw string) error
 }
 
 func prepareTarget(ctx context.Context, st *store.Store, v *vault.Vault, repo store.Repository) (*preparedTarget, error) {
-	key, ok := v.BackupKey(repo.ID)
-	if !ok || key == "" {
-		return nil, fmt.Errorf("no key for repository %q in the vault", repo.ID)
+	key, err := engine.BackupKey(v, repo.ID)
+	if err != nil {
+		return nil, fmt.Errorf("no key for repository %q: %w", repo.ID, engineError(err))
 	}
 	if err := Configure(); err != nil {
 		return nil, err
@@ -288,7 +320,7 @@ func prepareTarget(ctx context.Context, st *store.Store, v *vault.Vault, repo st
 			return nil, err
 		}
 	}
-	p := &preparedTarget{repo: repo, remote: remote, key: key, cfg: cfg}
+	p := &preparedTarget{repo: repo, remote: remote, key: key, cfg: cfg, vault: v}
 	p.persist = func(raw string) error {
 		_, err := st.UpdateRepositoryRcloneConfig(remote, repo.Path, raw)
 		return err
@@ -300,12 +332,9 @@ func (p *preparedTarget) register(ctx context.Context, st *store.Store, force bo
 	if len(p.cfg) == 0 {
 		return nil
 	}
-	fresh, err := FreshConfig(ctx, st, p.cfg, force, p.persist)
-	if err != nil {
-		return err
-	}
+	fresh, err := RegisterRow(ctx, st, p.vault, p.remote, p.cfg, force, p.persist)
 	p.cfg = fresh
-	return RegisterRemote(p.remote, p.cfg)
+	return err
 }
 
 func (p *preparedTarget) target() *Repo {
@@ -334,7 +363,7 @@ type Connection struct {
 }
 
 // Connect connects the engine to repo, making it the current UI connection. The
-// key is read from v only to check that the repository has one. An expiring
+// key is read only to check that the repository has one. An expiring
 // cloud sign-in is refreshed first and saved to the database; an expired one
 // that the engine rejects is refreshed once more and the connect retried.
 func Connect(ctx context.Context, st *store.Store, v *vault.Vault, repo store.Repository) (*Connection, error) {
@@ -350,7 +379,7 @@ func Connect(ctx context.Context, st *store.Store, v *vault.Vault, repo store.Re
 		return err
 	}
 	err = connect(false)
-	if err != nil && len(p.cfg) > 0 && IsAuthExpired(err) && oauthrefresh.CanRefresh(p.cfg) {
+	if err != nil && IsAuthExpired(err) && (loginToken(p.cfg) != "" || oauthrefresh.CanRefresh(p.cfg)) {
 		err = connect(true)
 	}
 	if err != nil {

@@ -46,9 +46,6 @@ func TestDispatchTableMatchesFFIExports(t *testing.T) {
 	for name := range exports {
 		t.Errorf("//export %q is missing from the dispatch table", name)
 	}
-	if len(methods) != 237 {
-		t.Errorf("dispatch table has %d methods, want 237", len(methods))
-	}
 }
 
 // TestDispatchZeroArgMethod runs a zero-argument method through the

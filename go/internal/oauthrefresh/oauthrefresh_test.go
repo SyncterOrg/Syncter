@@ -219,7 +219,7 @@ func TestRefreshSuccess(t *testing.T) {
 	}
 	originalToken := cfg["token"]
 
-	out, err := Refresh(context.Background(), server.Client(), server.URL+"/", cfg)
+	out, err := Refresh(context.Background(), server.Client(), server.URL+"/", "", cfg)
 	if err != nil {
 		t.Fatalf("Refresh: %v", err)
 	}
@@ -302,7 +302,7 @@ func TestRefreshKeepsOldRefreshToken(t *testing.T) {
 		"type":  "dropbox",
 		"token": `{"access_token":"old","refresh_token":"keep-me","token_type":"  macaroon  "}`,
 	}
-	out, err := Refresh(context.Background(), server.Client(), server.URL, cfg)
+	out, err := Refresh(context.Background(), server.Client(), server.URL, "", cfg)
 	if err != nil {
 		t.Fatalf("Refresh: %v", err)
 	}
@@ -344,7 +344,7 @@ func TestRefreshInvalidGrant(t *testing.T) {
 		"type":  "drive",
 		"token": encodeTokenFixture(t, map[string]any{"refresh_token": leakedRefresh}),
 	}
-	_, err := Refresh(context.Background(), server.Client(), server.URL, cfg)
+	_, err := Refresh(context.Background(), server.Client(), server.URL, "", cfg)
 	if err == nil {
 		t.Fatal("Refresh succeeded, want error")
 	}
@@ -374,7 +374,7 @@ func TestRefreshServerError(t *testing.T) {
 		"type":  "onedrive",
 		"token": encodeTokenFixture(t, map[string]any{"refresh_token": "rt"}),
 	}
-	_, err := Refresh(context.Background(), server.Client(), server.URL, cfg)
+	_, err := Refresh(context.Background(), server.Client(), server.URL, "", cfg)
 	if err == nil {
 		t.Fatal("Refresh succeeded, want error")
 	}
@@ -404,7 +404,7 @@ func TestRefreshUnsupportedTypeMakesNoCall(t *testing.T) {
 		"type":  "s3",
 		"token": encodeTokenFixture(t, map[string]any{"refresh_token": "rt"}),
 	}
-	_, err := Refresh(context.Background(), server.Client(), server.URL, cfg)
+	_, err := Refresh(context.Background(), server.Client(), server.URL, "", cfg)
 	if err == nil {
 		t.Fatal("Refresh succeeded, want error")
 	}
@@ -429,7 +429,7 @@ func TestRefreshMissingRefreshTokenMakesNoCall(t *testing.T) {
 			"expiry": time.Now().Add(time.Minute).Format(time.RFC3339Nano),
 		}),
 	}
-	_, err := Refresh(context.Background(), server.Client(), server.URL, cfg)
+	_, err := Refresh(context.Background(), server.Client(), server.URL, "", cfg)
 	if err == nil {
 		t.Fatal("Refresh succeeded, want error")
 	}
@@ -445,5 +445,25 @@ func TestRefreshMissingRefreshTokenMakesNoCall(t *testing.T) {
 	}
 	if got, want := err.Error(), "no refresh token is available for this remote"; got != want {
 		t.Errorf("error = %q, want %q", got, want)
+	}
+}
+
+// Signed in, the server is told whose OAuth app to use. Signed out, no header
+// is sent.
+func TestRefreshSendsTheAccountToken(t *testing.T) {
+	var got string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Get("Authorization")
+		_, _ = io.WriteString(w, `{"accessToken":"fresh"}`)
+	}))
+	defer server.Close()
+	cfg := map[string]string{"type": "drive", "token": `{"refresh_token":"r"}`}
+	for accountToken, want := range map[string]string{"account-token": "Bearer account-token", "": ""} {
+		if _, err := Refresh(context.Background(), server.Client(), server.URL, accountToken, cfg); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("Authorization = %q, want %q", got, want)
+		}
 	}
 }

@@ -85,8 +85,10 @@ func NeedsRefresh(cfg map[string]string, now time.Time) bool {
 
 // Refresh asks the Syncter server to exchange cfg's refresh token for new
 // tokens and returns a copy of cfg with them applied. The input cfg is never
-// modified. Failures are returned as *Error.
-func Refresh(ctx context.Context, client *http.Client, serverURL string, cfg map[string]string) (map[string]string, error) {
+// modified. accountToken is the access token of the account signed in at that
+// server, or empty; the server uses it to find the account's own OAuth app.
+// Failures are returned as *Error.
+func Refresh(ctx context.Context, client *http.Client, serverURL, accountToken string, cfg map[string]string) (map[string]string, error) {
 	provider := Provider(cfg)
 	if provider == "" {
 		return nil, &Error{Message: "silent refresh is not supported for this remote"}
@@ -117,9 +119,10 @@ func Refresh(ctx context.Context, client *http.Client, serverURL string, cfg map
 	if err != nil {
 		return nil, &Error{Message: "token refresh failed: " + err.Error()}
 	}
-	// The refresh endpoint authenticates by refresh token in the body, so no
-	// Authorization header is sent.
 	req.Header.Set("Content-Type", "application/json")
+	if accountToken != "" {
+		req.Header.Set("Authorization", "Bearer "+accountToken)
+	}
 
 	resp, err := client.Do(req)
 	if err != nil {

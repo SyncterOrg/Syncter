@@ -20,6 +20,7 @@ import (
 	"github.com/SyncterOrg/Syncter/go/internal/engine"
 	"github.com/SyncterOrg/Syncter/go/internal/session"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
+	"github.com/SyncterOrg/Syncter/go/internal/vault"
 	"github.com/google/uuid"
 )
 
@@ -33,13 +34,6 @@ type Engine interface {
 	Start(request map[string]any) error
 	Poll(runID string) (map[string]any, error)
 	Cancel(runID string) error
-}
-
-// Secrets is the part of the vault the runner needs; *vault.Vault satisfies it.
-type Secrets interface {
-	Setting(key string) (any, bool)
-	SetSetting(key string, value any) error
-	Unlocked() bool
 }
 
 // Error is a pair that cannot run. Code is stable for UI mapping and uses
@@ -63,9 +57,9 @@ type Options struct {
 // app's FolderSyncRunner does.
 type Runner struct {
 	Store          *store.Store
-	Vault          Secrets                                        // nil: no vault; encrypted pairs fail with VAULT_LOCKED
+	Vault          *vault.Vault                                   // nil: the vault the process opened for the key store
 	Engine         Engine                                         // nil: the real engine
-	RegisterRemote func(name string, cfg map[string]string) error // nil: session.RegisterRemote
+	RegisterRemote func(name string, cfg map[string]string) error // nil: session.RegisterRow
 	WorkDir        string                                         // "": filepath.Join(appdirs.DataDir(), "folder_sync", "bisync")
 	PollInterval   time.Duration                                  // max poll delay; 0: 500ms
 	OnProgress     func(run store.SyncRun, data map[string]any)   // optional, after each poll
@@ -90,12 +84,16 @@ func (r *Runner) engine() Engine {
 	return realEngine{}
 }
 
-// registerRemote hands an rclone config to the engine under name.
-func (r *Runner) registerRemote(name string, cfg map[string]string) error {
+// registerRow registers a connection row's storage, with its cloud sign-in
+// renewed when it is about to expire.
+func (r *Runner) registerRow(ctx context.Context, name string, cfg map[string]string) error {
 	if r.RegisterRemote != nil {
 		return r.RegisterRemote(name, cfg)
 	}
-	return session.RegisterRemote(name, cfg)
+	_, err := session.RegisterRow(ctx, r.Store, r.Vault, name, cfg, false, func(raw string) error {
+		return r.Store.UpdateConnectionRcloneConfig(name, raw)
+	})
+	return err
 }
 
 // workDir is the bisync working directory root.

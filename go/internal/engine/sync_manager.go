@@ -124,6 +124,9 @@ func syncRunErrorMessage(err error) string {
 	if err == nil {
 		return ""
 	}
+	if hostKeyChanged(err.Error()) {
+		return "HOST_KEY_CHANGED: " + hostKeyChangedMessage
+	}
 	var managerErr *syncManagerError
 	if errors.As(err, &managerErr) && managerErr.Code != "" {
 		return managerErr.Code + ": " + managerErr.Message
@@ -611,7 +614,10 @@ func (m *syncRunManager) execute(run *syncRun, req *syncStartRequest) {
 		run.finish(newSyncError(syncCodeInternalError, "sync runner is not configured"), false)
 		return
 	}
+	stop := keepLoginsFresh()
+	defer stop()
 	err := m.runner.Run(run.ctx, req, run)
+	persistLoginTokens()
 	run.finish(err, run.ctx.Err() != nil)
 }
 
@@ -1073,6 +1079,13 @@ func (r *rcloneSyncRunner) Run(parent context.Context, req *syncStartRequest, re
 	// a fast run of small files could drop a refusal between ticks; this cap
 	// keeps a bounded window (a few MB) that no tick can outrun.
 	accounting.Stats(ctx).SetMaxCompletedTransfers(syncCompletedTransfersKept)
+	if !req.DryRun {
+		for _, destination := range req.Destinations {
+			if err := takeOverOldCryptSet(ctx, destination.Remote); err != nil {
+				return newSyncError(syncCodeDestinationError, "%v", err)
+			}
+		}
+	}
 	skips := newSyncSkipList()
 	plans, confirm, err := r.preflightWithEmptySideWait(ctx, req, reporter, skips)
 	if err != nil {
