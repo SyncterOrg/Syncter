@@ -149,6 +149,64 @@ final class TransfersServiceProvider
 
 String _$transfersServiceHash() => r'aff8ef1902962fbfe02aaadbf8197b344995b04a';
 
+/// Lets transfers go on at once that wait for the vault, the account or a
+/// folder, after one of them opened. When another Syncter process holds the
+/// queue, they go on there: two queues would run the same transfer twice.
+
+@ProviderFor(continueTransfers)
+final continueTransfersProvider = ContinueTransfersProvider._();
+
+/// Lets transfers go on at once that wait for the vault, the account or a
+/// folder, after one of them opened. When another Syncter process holds the
+/// queue, they go on there: two queues would run the same transfer twice.
+
+final class ContinueTransfersProvider
+    extends
+        $FunctionalProvider<
+          Future<void> Function(),
+          Future<void> Function(),
+          Future<void> Function()
+        >
+    with $Provider<Future<void> Function()> {
+  /// Lets transfers go on at once that wait for the vault, the account or a
+  /// folder, after one of them opened. When another Syncter process holds the
+  /// queue, they go on there: two queues would run the same transfer twice.
+  ContinueTransfersProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'continueTransfersProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$continueTransfersHash();
+
+  @$internal
+  @override
+  $ProviderElement<Future<void> Function()> $createElement(
+    $ProviderPointer pointer,
+  ) => $ProviderElement(pointer);
+
+  @override
+  Future<void> Function() create(Ref ref) {
+    return continueTransfers(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(Future<void> Function() value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<Future<void> Function()>(value),
+    );
+  }
+}
+
+String _$continueTransfersHash() => r'efb612b156a4688c957cf6d9a9ee5c6db93072d0';
+
 @ProviderFor(pinsService)
 final pinsServiceProvider = PinsServiceProvider._();
 

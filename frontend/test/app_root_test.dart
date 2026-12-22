@@ -11,6 +11,7 @@ import 'package:syncter/src/core/ffi/scheduler_transport.dart';
 import 'package:syncter/src/core/vault/engine_vault.dart';
 import 'package:syncter/src/core/vault/vault_providers.dart';
 import 'package:syncter/src/core/widgets/three_tab_shell.dart';
+import 'package:syncter/src/features/account/application/account_status_provider.dart';
 import 'package:syncter/src/features/account/data/engine_account.dart';
 import 'package:syncter/src/features/account/presentation/first_run_screen.dart';
 import 'package:syncter/src/features/files/application/files_providers.dart';
@@ -22,7 +23,8 @@ import 'package:syncter/src/features/welcome/presentation/welcome_screen.dart';
 class _Engine {
   _Engine({this.signedIn = false, this.recoveryKeyWorks = false});
 
-  final bool signedIn;
+  bool signedIn;
+  bool vaultOpen = true;
   final bool recoveryKeyWorks;
   final calls = <String>[];
 
@@ -31,6 +33,9 @@ class _Engine {
     Map<String, dynamic> input,
   ) async {
     calls.add(export);
+    if (export == 'VaultOpenWithDeviceKey' && !vaultOpen) {
+      return {'success': false, 'code': 'IO_ERROR', 'error': 'closed'};
+    }
     return {'success': true, 'data': _answer(export)};
   }
 
@@ -38,7 +43,7 @@ class _Engine {
     'VaultStatus' => {
       'exists': true,
       'kind': 'passwordless',
-      'open': true,
+      'open': vaultOpen,
       'deviceKeyPresent': true,
     },
     'KeyStoreLocalRecoveryKeyStatus' => {'working': recoveryKeyWorks},
@@ -191,6 +196,49 @@ void main() {
     debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
     try {
       expect((await _pump(tester, _Engine(signedIn: true))).starts, 1);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  testWidgets('waiting transfers go on when the vault opens again', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    try {
+      final engine = _Engine(signedIn: true);
+      final transfers = await _pump(tester, engine);
+      final gate = ProviderScope.containerOf(
+        tester.element(find.byType(ThreeTabShell)),
+      ).read(vaultGateControllerProvider.notifier);
+      engine.vaultOpen = false;
+      await gate.start();
+      await tester.pump();
+      expect(transfers.starts, 1);
+
+      engine.vaultOpen = true;
+      await gate.start();
+      await tester.pump();
+      expect(transfers.starts, 2);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  testWidgets('waiting transfers go on after a sign-in', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    try {
+      final engine = _Engine();
+      final transfers = await _pump(tester, engine);
+      expect(transfers.starts, 1);
+
+      engine.signedIn = true;
+      ProviderScope.containerOf(tester.element(find.byType(AppRoot)))
+          .invalidate(engineAccountStatusProvider);
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(transfers.starts, 2);
     } finally {
       debugDefaultTargetPlatformOverride = null;
     }
