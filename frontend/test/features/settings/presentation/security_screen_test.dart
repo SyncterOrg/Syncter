@@ -7,7 +7,8 @@ import 'package:syncter/src/features/account/data/engine_account.dart';
 import 'package:syncter/src/features/settings/presentation/security_screen.dart';
 import 'package:syncter/src/features/settings/presentation/two_step_screen.dart';
 
-const _sizes = [Size(360, 800), Size(1280, 800)];
+/// The smallest one also gets larger text, see [_pump].
+const _sizes = [Size(320, 640), Size(360, 800), Size(1280, 800)];
 
 /// A fake engine: answers the account exports the two-step screens use. Each
 /// export named in [failures] answers with that error code instead.
@@ -96,6 +97,10 @@ Future<void> _pump(
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
   addTearDown(tester.view.reset);
+  if (size.width == 320) {
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+  }
   final container = ProviderContainer(
     retry: (_, _) => null,
     overrides: [
@@ -345,10 +350,7 @@ void main() {
           failures: {'AccountTwoStepStatus': 'rate_limited'},
         );
         await _pump(tester, engine, const TwoStepScreen(), size: size);
-        await _until(
-          tester,
-          find.text('Too many tries. Try again later.'),
-        );
+        await _until(tester, find.text('Too many tries. Try again later.'));
         expect(find.byKey(TwoStepKeys.retry), findsOneWidget);
       });
     });

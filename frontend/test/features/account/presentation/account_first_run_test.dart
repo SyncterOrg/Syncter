@@ -586,7 +586,10 @@ void main() {
           await _tapKey(tester, const ValueKey('recovery-key-continue'));
           await tester.pumpAndSettle();
           expect(engine.called('AccountConfirmRecoveryKeySaved'), isTrue);
-          expect(find.text('Moved 1 backup into your account.'), findsOneWidget);
+          expect(
+            find.text('Moved 1 backup into your account.'),
+            findsOneWidget,
+          );
 
           await _tapKey(tester, SignInKeys.movedContinue);
           await tester.pumpAndSettle();

@@ -48,6 +48,7 @@ void main() {
   Future<SyncClientService> pumpSignedInSettings(
     WidgetTester tester, {
     List<Override> extraOverrides = const [],
+    Size? size,
   }) async {
     final service = authTestService(
       database,
@@ -57,7 +58,7 @@ void main() {
     );
 
     tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = authTestSizes.first;
+    tester.view.physicalSize = size ?? authTestSizes.first;
     addTearDown(() {
       tester.view.resetPhysicalSize();
       tester.view.resetDevicePixelRatio();
@@ -133,6 +134,36 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Sign in to sync'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  group('a small phone with large text', () {
+    void largeText(WidgetTester tester) {
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    }
+
+    testWidgets('fits the sheet with backups that are only here', (
+      tester,
+    ) async {
+      largeText(tester);
+      engine.keysNotMoved = 3;
+      await pumpSignedInSettings(tester, size: const Size(320, 640));
+
+      await tapSignOut(tester);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Not in your account yet'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('fits the notice of a session that ended', (tester) async {
+      largeText(tester);
+      engine.sessionExpired = true;
+      await pumpSignedInSettings(tester, size: const Size(320, 640));
+
+      expect(find.text('This session ended. Sign in again.'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   testWidgets('cancel keeps the session', (tester) async {
@@ -252,6 +283,7 @@ class _RecordingSettingsSyncJob extends SettingsSyncJob {
 /// per request, and sign-out clears the signed-in state.
 class _FakeEngine {
   bool signedIn = true;
+  bool sessionExpired = false;
   bool failSignOut = false;
   int keysNotMoved = 0;
   int signOutCalls = 0;
@@ -267,6 +299,7 @@ class _FakeEngine {
     setupPending: false,
     mfaPending: false,
     recoveryKeyUnconfirmed: false,
+    sessionExpired: sessionExpired,
   );
 
   Future<Map<String, dynamic>> call(
