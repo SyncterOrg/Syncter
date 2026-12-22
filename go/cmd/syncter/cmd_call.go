@@ -125,7 +125,7 @@ func callRefusal(name string) string {
 		return "Use: syncter pair run <pair>"
 	case "TransfersAdd", "TransfersAddUpload", "TransfersAddDownload":
 		return "Use: syncter files copy, move, upload or download"
-	case "WebDAVStart":
+	case "WebDAVStartByBackup":
 		return "Use: syncter webdav"
 	case "DriveStart", "DriveMount", "DriveStop",
 		"AccountPasskeyRegisterBegin", "AccountPasskeyUnlockBegin", "AccountSignInPasskeyBegin":

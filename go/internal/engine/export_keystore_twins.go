@@ -219,7 +219,7 @@ func RcloneExportSnapshotArchiveByBackup(inputJSON string) string {
 }
 
 func WebDAVStartByBackup(inputJSON string) string {
-	return keyedJSON(inputJSON, "backupId", "password", WebDAVStart)
+	return keyedJSON(inputJSON, "backupId", "password", startWebDAV)
 }
 
 func ResticPruneByBackup(backupID, unusedPercent string) string {

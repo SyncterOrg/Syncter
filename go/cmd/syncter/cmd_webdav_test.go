@@ -7,8 +7,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-
-	"github.com/SyncterOrg/Syncter/go/internal/engine"
 )
 
 func TestWebDAVServesTheSnapshotsUntilItIsStopped(t *testing.T) {
@@ -17,13 +15,6 @@ func TestWebDAVServesTheSnapshotsUntilItIsStopped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The ID of a backup is not its password.
-	req := s.target()
-	req["password"] = s.Repo.ID
-	if _, err := parseEnvelope(engine.WebDAVStart(mustJSON(req))); err == nil {
-		t.Error("the backup opened with its ID as the password")
-	}
-
 	r, w, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)

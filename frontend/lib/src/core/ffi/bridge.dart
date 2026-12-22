@@ -1304,8 +1304,10 @@ class FFIBridge {
     });
   }
 
-  static Future<Map<String, dynamic>> startWebDav(String password) {
-    return _callJsonFunctionAsync('WebDAVStart', {'password': password});
+  static Future<Map<String, dynamic>> startWebDav(String backupId) {
+    return _callJsonFunctionAsync('WebDAVStartByBackup', {
+      'backupId': backupId,
+    });
   }
 
   static Future<Map<String, dynamic>> stopWebDav() {

@@ -71,7 +71,7 @@ var methods = map[string]method{
 	"SyncStart":               mJSON(engine.SyncStart),
 	"SyncLoadReview":          mJSON(engine.SyncLoadReview),
 	"SyncResolveConflict":     mJSON(engine.SyncResolveConflict),
-	"WebDAVStart":             mJSON(engine.WebDAVStart),
+	"WebDAVStartByBackup":     mJSON(engine.WebDAVStartByBackup),
 	"LocationsConnectionID":   mJSON(engine.LocationsConnectionID),
 	"LocationsResolve":        mJSON(engine.LocationsResolve),
 	"LocationsListStart":      mJSON(engine.LocationsListStart),

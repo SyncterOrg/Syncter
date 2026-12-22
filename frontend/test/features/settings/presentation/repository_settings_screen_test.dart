@@ -161,7 +161,7 @@ class _FakeFfi implements FFIRepository {
   }
 
   @override
-  Future<Map<String, dynamic>> startWebDav(String password) async {
+  Future<Map<String, dynamic>> startWebDav(String backupId) async {
     if (webDavError != null) throw webDavError!;
     return {'url': 'http://127.0.0.1:58942/vault', 'token': '7f3a9c'};
   }

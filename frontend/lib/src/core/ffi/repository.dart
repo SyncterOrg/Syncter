@@ -1049,8 +1049,8 @@ class FFIRepository {
         );
   }
 
-  Future<Map<String, dynamic>> startWebDav(String password) async {
-    return _requireConnectedTransport('startWebDav').startWebDav(password);
+  Future<Map<String, dynamic>> startWebDav(String backupId) async {
+    return _requireConnectedTransport('startWebDav').startWebDav(backupId);
   }
 
   Future<void> stopWebDav() async {

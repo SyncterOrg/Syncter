@@ -17,7 +17,7 @@ func TestCallRefusesWorkThatWouldStopWithTheCommand(t *testing.T) {
 		"TransfersAdd":                "syncter files copy",
 		"TransfersAddRestore":         "syncter files restore",
 		"TransfersStart":              "syncter files transfers",
-		"WebDAVStart":                 "syncter webdav",
+		"WebDAVStartByBackup":         "syncter webdav",
 		"DriveMount":                  "the Syncter app",
 		"AccountPasskeyRegisterBegin": "the Syncter app",
 	} {
