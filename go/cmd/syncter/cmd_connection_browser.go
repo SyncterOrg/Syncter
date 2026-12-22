@@ -125,8 +125,7 @@ func signInAtProvider(provider string, status io.Writer) (cfg map[string]string,
 		cfg["client_id"] = id
 	}
 	switch provider {
-	case "google":
-		cfg["scope"] = "drive"
+	case "google": // rclone calls it drive, see above
 	case "onedrive":
 		cfg["type"] = provider
 		if cfg["drive_id"], cfg["drive_type"], err = oneDriveOf(tokens.AccessToken); err != nil {

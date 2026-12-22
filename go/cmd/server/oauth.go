@@ -33,6 +33,8 @@ type OAuthProviderCredential struct {
 type oauthAppCredentials struct {
 	ClientID     string
 	ClientSecret string
+	// Own is set for the person's own app, not the server's.
+	Own bool
 }
 
 type oauthPendingSession struct {
@@ -48,7 +50,9 @@ type oauthProviderSpec struct {
 	AuthEndpoint  string
 	TokenEndpoint string
 	Scopes        string
-	ExtraParams   map[string]string
+	// OwnAppScopes replaces Scopes when the person signs in with their own app.
+	OwnAppScopes string
+	ExtraParams  map[string]string
 }
 
 type oauthStartRequest struct {
@@ -107,7 +111,11 @@ func providerOAuthSpecFor(provider string) (oauthProviderSpec, error) {
 				"GOOGLE_OAUTH_TOKEN_ENDPOINT",
 				"https://oauth2.googleapis.com/token",
 			),
-			Scopes: "https://www.googleapis.com/auth/drive",
+			// Access to all files is a restricted scope: Google wants a paid yearly
+			// audit for it and caps an unverified app at 100 people. The server's app
+			// sees only the files it makes. A person's own app needs no audit.
+			Scopes:       "https://www.googleapis.com/auth/drive.file",
+			OwnAppScopes: "https://www.googleapis.com/auth/drive",
 			ExtraParams: map[string]string{
 				"access_type": "offline",
 				"prompt":      "consent",
@@ -213,6 +221,7 @@ func (s *SyncServer) loadCustomOAuthAppCredentials(userID, provider string) (oau
 	return oauthAppCredentials{
 		ClientID:     clientID,
 		ClientSecret: clientSecret,
+		Own:          true,
 	}, true, nil
 }
 
@@ -279,7 +288,11 @@ func buildOAuthAuthorizationURL(
 	params.Set("client_id", credentials.ClientID)
 	params.Set("response_type", "code")
 	params.Set("redirect_uri", redirectURI)
-	params.Set("scope", spec.Scopes)
+	scopes := spec.Scopes
+	if credentials.Own && spec.OwnAppScopes != "" {
+		scopes = spec.OwnAppScopes
+	}
+	params.Set("scope", scopes)
 	params.Set("state", state)
 	params.Set("code_challenge", challenge)
 	params.Set("code_challenge_method", "S256")

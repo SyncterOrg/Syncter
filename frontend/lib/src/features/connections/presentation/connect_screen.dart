@@ -24,6 +24,7 @@ import '../../../core/widgets/tone/tone_section_header.dart';
 import '../../../core/widgets/tone/tone_select_field.dart';
 import '../../../core/widgets/tone/tone_sheet.dart';
 import '../../../core/widgets/tone/tone_steps.dart';
+import '../../../core/widgets/tone/tone_text.dart';
 import '../../../core/widgets/tone/tone_toast.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
 import '../../account/application/workspace_providers.dart';
@@ -793,6 +794,14 @@ class _ProviderSheetState extends State<_ProviderSheet> {
                       _useCustomProviderCredentials = value == 'custom';
                     }),
             ),
+            if (widget.provider == 'google') ...[
+              const SizedBox(height: 8),
+              ToneNote(
+                _useCustomProviderCredentials
+                    ? 'With your own Google app, Syncter can open all files in your Drive.'
+                    : 'Syncter sees only the files it makes in your Drive. To use folders that are already there, choose Custom OAuth app.',
+              ),
+            ],
             if (_useCustomProviderCredentials) ...[
               const SizedBox(height: 20),
               _field(

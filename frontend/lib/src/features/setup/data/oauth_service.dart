@@ -277,7 +277,6 @@ class OAuthService {
         'type': 'drive',
         if (tokens.clientIdHint?.trim().isNotEmpty == true)
           'client_id': tokens.clientIdHint!.trim(),
-        'scope': 'drive',
         'token': tokenJson,
       };
     }

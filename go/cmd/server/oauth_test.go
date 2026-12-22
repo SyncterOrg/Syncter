@@ -41,6 +41,32 @@ func TestBuildOAuthAuthorizationURLUsesEndpointOverrideAndPreservesQuery(t *test
 	}
 }
 
+// The server's Google app asks only for the files Syncter makes, which needs no paid
+// audit. A person's own app may open the whole Drive.
+func TestGoogleDriveAccessDependsOnWhoseAppItIs(t *testing.T) {
+	for _, tc := range []struct {
+		provider string
+		own      bool
+		want     string
+	}{
+		{"google", false, "https://www.googleapis.com/auth/drive.file"},
+		{"google", true, "https://www.googleapis.com/auth/drive"},
+		{"onedrive", true, "Files.ReadWrite offline_access User.Read"},
+	} {
+		raw, err := buildOAuthAuthorizationURL(tc.provider, oauthAppCredentials{ClientID: "id", Own: tc.own}, "http://localhost/cb", "s", "c")
+		if err != nil {
+			t.Fatal(err)
+		}
+		parsed, err := url.Parse(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := parsed.Query().Get("scope"); got != tc.want {
+			t.Errorf("%s, own app %v: scope %q, want %q", tc.provider, tc.own, got, tc.want)
+		}
+	}
+}
+
 func TestProviderOAuthSpecUsesProductionDefaults(t *testing.T) {
 	t.Setenv("DROPBOX_OAUTH_AUTH_ENDPOINT", "")
 	t.Setenv("DROPBOX_OAUTH_TOKEN_ENDPOINT", "")

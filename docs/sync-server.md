@@ -703,7 +703,10 @@ OneDrive and Dropbox. They work without a session, because an app without an acc
 can connect a storage too. When the request carries a session, the server uses the
 person's own app credentials if they saved some. A start, or a renewal of a login made
 with the person's own app, answers 401 `invalid_token` when the session has ended,
-instead of silently using the server's app. Limits per IP and minute:
+instead of silently using the server's app. With the server's Google app, Syncter
+asks for `drive.file`: it sees only the files it made itself. Access to the whole
+Drive is a restricted scope that Google allows a public app only after a paid yearly
+audit, so it is asked for only with a person's own Google app. Limits per IP and minute:
 30 starts, 30 exchanges and 120 refreshes. Sign-ins in progress live in memory; when
 too many are open, a start answers 503 `busy`.
 

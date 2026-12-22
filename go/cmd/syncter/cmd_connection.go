@@ -336,7 +336,10 @@ var connectionAddCmd = &cobra.Command{
 answer the questions; secrets are asked for without echo. Without a terminal the
 login is a JSON object on stdin, or in the file of --rclone-config, with the
 field names of rclone. Google Drive, OneDrive and Dropbox sign in in the browser:
-use --with. A login never goes in an argument.`,
+use --with. A login never goes in an argument.
+
+With Google Drive, Syncter sees only the files it made itself. To use folders that
+are already in your Drive, sign in with your own Google app: add --client-id.`,
 	Example: `  syncter connection add sftp
   syncter connection add webdav < login.json
   syncter connection add --with google`,
