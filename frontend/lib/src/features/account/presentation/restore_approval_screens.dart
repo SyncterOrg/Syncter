@@ -121,6 +121,8 @@ String _scopeAsk(String scope) => switch (scope) {
   'whole_backup' => 'Ask an admin to approve a whole-backup restore.',
   'bulk_download' => 'Ask an admin to approve a whole-backup download.',
   'copy_out' => 'Ask an admin to approve copying these items out.',
+  'password_key' =>
+    'Ask an admin to approve a password that opens the whole backup.',
   _ => 'Ask an admin to approve this restore.',
 };
 
@@ -128,6 +130,7 @@ String scopeLabel(String scope) => switch (scope) {
   'whole_backup' => 'Whole backup',
   'bulk_download' => 'Whole-backup download',
   'copy_out' => 'Copy out',
+  'password_key' => 'New password for the whole backup',
   _ => 'Restore',
 };
 

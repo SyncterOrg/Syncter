@@ -102,6 +102,21 @@ func TestRestoreRequestsReachOnlyTheNamedApprovers(t *testing.T) {
 	}
 }
 
+func TestRestoreRequestKinds(t *testing.T) {
+	r := newRestoreTestSetup(t, "24h")
+	for kind, want := range map[string]int{
+		"restore": http.StatusCreated, "bulk_download": http.StatusCreated, "copy_out": http.StatusCreated,
+		"password_key": http.StatusCreated, "whole_backup": http.StatusBadRequest, "": http.StatusBadRequest,
+	} {
+		recorder := accountTestDo(t, r.s.mux, http.MethodPost, r.path(""), map[string]any{
+			"backupId": "backup-1", "kind": kind,
+		}, r.requester.token)
+		if recorder.Code != want {
+			t.Errorf("kind %q = %d, want %d", kind, recorder.Code, want)
+		}
+	}
+}
+
 func TestApprovedRestoreGrantLastsPerPolicyLifetime(t *testing.T) {
 	r := newRestoreTestSetup(t, "24h")
 	id := r.fileRequest(t, r.requester, "backup-1")

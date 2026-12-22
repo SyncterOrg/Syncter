@@ -1398,7 +1398,7 @@ class _RepositorySettingsScreenState
           .read(selectedRepositorySessionFacadeProvider)
           .connectRepository(_repository);
       // The new password opens the whole backup outside Syncter.
-      if (!await _approved('whole_backup')) return;
+      if (!await _approved('password_key')) return;
       final id = await session.ffiRepository.addKey(
         backupId: session.repository.id,
         newPassword: value.password,

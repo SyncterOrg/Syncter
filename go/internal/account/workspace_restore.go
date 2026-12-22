@@ -7,12 +7,14 @@ import (
 )
 
 // Restore scopes. The approval rule covers whole-backup restores and bulk
-// downloads; copy out follows it too. The server kind is derived from the scope.
+// downloads; copy out follows it too, and so does a new password key, which opens
+// the whole backup outside Syncter. The server kind is derived from the scope.
 const (
 	ScopeRestore      = "restore"
 	ScopeWholeBackup  = "whole_backup"
 	ScopeBulkDownload = "bulk_download"
 	ScopeCopyOut      = "copy_out"
+	ScopePasswordKey  = "password_key"
 )
 
 // RestoreDetails is what a requester asks an approver to allow. It is
@@ -75,7 +77,7 @@ type approverWire struct {
 // the sealed copy keeps only the first maxAuditFiles.
 func checkRestoreDetails(d RestoreDetails) (RestoreDetails, error) {
 	switch d.Scope {
-	case ScopeRestore, ScopeWholeBackup, ScopeBulkDownload, ScopeCopyOut:
+	case ScopeRestore, ScopeWholeBackup, ScopeBulkDownload, ScopeCopyOut, ScopePasswordKey:
 	default:
 		return RestoreDetails{}, fail("scope_invalid")
 	}
@@ -86,7 +88,7 @@ func checkRestoreDetails(d RestoreDetails) (RestoreDetails, error) {
 // serverKind maps a scope to the kind the server stores and approves.
 func serverKind(scope string) string {
 	switch scope {
-	case ScopeBulkDownload, ScopeCopyOut:
+	case ScopeBulkDownload, ScopeCopyOut, ScopePasswordKey:
 		return scope
 	}
 	return ScopeRestore

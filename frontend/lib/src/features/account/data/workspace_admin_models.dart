@@ -40,7 +40,8 @@ class RestoreRequestDetails {
     );
   }
 
-  /// `restore` (selected items), `whole_backup`, `bulk_download` or `copy_out`.
+  /// `restore` (selected items), `whole_backup`, `bulk_download`, `copy_out` or
+  /// `password_key`.
   final String scope;
   final String backupId;
   final String backupName;

@@ -70,7 +70,7 @@ Adding a key adds a restic key; the app keeps using its own key.`,
 			return err
 		}
 		// The new password opens the whole backup outside Syncter.
-		if err := checkRestoreApproval(approvals, s.Repo.ID, scopeWholeBackup, approvalRequest); err != nil {
+		if err := checkRestoreApproval(approvals, s.Repo.ID, scopePasswordKey, approvalRequest); err != nil {
 			return err
 		}
 		req := s.target()

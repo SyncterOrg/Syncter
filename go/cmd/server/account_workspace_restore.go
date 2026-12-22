@@ -16,6 +16,7 @@ const (
 	restoreKindRestore      = "restore"
 	restoreKindBulkDownload = "bulk_download"
 	restoreKindCopyOut      = "copy_out"
+	restoreKindPasswordKey  = "password_key"
 
 	restoreStatusPending  = "pending"
 	restoreStatusApproved = "approved"
@@ -29,6 +30,7 @@ const (
 
 var restoreKinds = map[string]bool{
 	restoreKindRestore: true, restoreKindBulkDownload: true, restoreKindCopyOut: true,
+	restoreKindPasswordKey: true,
 }
 
 // restoreRequestView is what approvers and the requester see of a request. Details
@@ -115,7 +117,7 @@ func (s *SyncServer) handleCreateRestoreRequest(w http.ResponseWriter, r *http.R
 		return
 	}
 	if !restoreKinds[req.Kind] {
-		accountWriteError(w, http.StatusBadRequest, "kind_invalid", "kind must be restore, bulk_download or copy_out")
+		accountWriteError(w, http.StatusBadRequest, "kind_invalid", "kind must be restore, bulk_download, copy_out or password_key")
 		return
 	}
 	if req.Details != "" {

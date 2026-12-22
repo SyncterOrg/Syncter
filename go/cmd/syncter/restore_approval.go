@@ -17,12 +17,13 @@ var approvalRequest string
 
 // Restore scopes the approval rule names. A restore of chosen items asks as
 // restore, of a whole backup as whole_backup, a bulk download as bulk_download,
-// a copy out as copy_out.
+// a copy out as copy_out, a new password key as password_key.
 const (
 	scopeItems        = account.ScopeRestore
 	scopeWholeBackup  = account.ScopeWholeBackup
 	scopeBulkDownload = account.ScopeBulkDownload
 	scopeCopyOut      = account.ScopeCopyOut
+	scopePasswordKey  = account.ScopePasswordKey
 )
 
 // restoreAccount is the account side of the approval check. The CLI uses the

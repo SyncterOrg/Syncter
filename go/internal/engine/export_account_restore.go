@@ -29,7 +29,7 @@ func AccountRestoreApprovers(inputJSON string) string {
 
 // AccountRestoreRequest asks the approvers to allow a restore, a bulk download
 // or a copy out. details is structured: backupId, backupName, versionAt, scope
-// (restore, whole_backup, bulk_download or copy_out), paths, totalSize. The
+// (restore, whole_backup, bulk_download, copy_out or password_key), paths, totalSize. The
 // engine seals it for the approvers.
 func AccountRestoreRequest(inputJSON string) string {
 	var in struct {

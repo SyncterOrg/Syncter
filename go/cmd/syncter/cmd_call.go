@@ -190,7 +190,7 @@ func callRestoreScope(name, params string) (backupID, scope string) {
 	case "ResticCopyByBackups":
 		return in.SourceBackupID, scopeCopyOut
 	case "ResticAddKeyByBackup": // the new password opens the whole backup
-		return in.BackupID, scopeWholeBackup
+		return in.BackupID, scopePasswordKey
 	}
 	return "", ""
 }

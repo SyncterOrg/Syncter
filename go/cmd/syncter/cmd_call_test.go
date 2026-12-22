@@ -125,7 +125,7 @@ func TestCallChecksARestoreBeforeItUsesTheApproval(t *testing.T) {
 			"sourceBackupId": id, "source_remote": "local", "source_path": repoDir,
 			"destinationBackupId": "unknown", "destination_remote": "local", "destination_path": dest,
 		}},
-		{"ResticAddKeyByBackup", "restore", map[string]any{"username": "me"}},
+		{"ResticAddKeyByBackup", "password_key", map[string]any{"username": "me"}},
 	} {
 		acc.req = approvedRequest(id, c.kind)
 		_, _, err := runCLICapture(t, "call", c.method, mustJSON(c.params), "-r", "r", "--approval", "req-1")
@@ -163,7 +163,7 @@ func TestCallRestoreScopes(t *testing.T) {
 		{"RcloneExtractFileWithProgressByBackup", `{"backupId":"b"}`, "b", scopeCopyOut},
 		{"RcloneExportSnapshotArchiveByBackup", `{"backupId":"b"}`, "b", scopeBulkDownload},
 		{"ResticCopyByBackups", `{"sourceBackupId":"b","destinationBackupId":"c"}`, "b", scopeCopyOut},
-		{"ResticAddKeyByBackup", `{"backupId":"b"}`, "b", scopeWholeBackup},
+		{"ResticAddKeyByBackup", `{"backupId":"b"}`, "b", scopePasswordKey},
 		{"ResticCheckByBackup", `{"backupId":"b"}`, "", ""},
 	} {
 		if _, ok := methods[c.name]; !ok {

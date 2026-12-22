@@ -1076,7 +1076,10 @@ void main() {
       'Browse versions over WebDAV',
       'Ask an admin to approve a whole-backup restore.',
     ),
-    ('Add password key', 'Ask an admin to approve a whole-backup restore.'),
+    (
+      'Add password key',
+      'Ask an admin to approve a password that opens the whole backup.',
+    ),
   ]) {
     int runs(_Env env) =>
         env.ffi.copies + env.ffi.webDavStarts + env.ffi.addedKeys.length;

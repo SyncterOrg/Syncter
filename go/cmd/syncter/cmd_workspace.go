@@ -652,7 +652,7 @@ func init() {
 	audit.Flags().StringVar(&textFlag, "text", "", "search text: action, backup id, actor email or file names")
 	audit.Flags().UintVar(&beforeFlag, "before", 0, "only entries older than this id (from nextBefore)")
 	audit.Flags().IntVar(&limitFlag, "limit", 50, "entries per page, 1 to 200")
-	restoreRequest.Flags().StringVar(&scopeFlag, "scope", "restore", "restore, whole_backup, bulk_download or copy_out")
+	restoreRequest.Flags().StringVar(&scopeFlag, "scope", "restore", "restore, whole_backup, bulk_download, copy_out or password_key")
 	restoreRequest.Flags().StringVar(&backupNameFlag, "backup-name", "", "backup name the approver sees")
 	restoreRequest.Flags().StringVar(&versionAtFlag, "version-at", "", "version time (RFC 3339), empty for the latest")
 	restoreRequest.Flags().StringArrayVar(&pathFlags, "path", nil, "a path in the request (repeat for each path)")

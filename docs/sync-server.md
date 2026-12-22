@@ -485,7 +485,8 @@ gets the same 404 `workspace_not_found` as an unknown id.
   are for the operator, when a member's device damaged the bundle.
 - **Restore approval.** When the policy requires it, `POST
   .../restore-requests` files a request with `backupId`, `kind` (`restore`,
-  `bulk_download` or `copy_out`) and `details` (opaque base64, 16 KiB at most).
+  `bulk_download`, `copy_out` or `password_key`) and `details` (opaque base64,
+  16 KiB at most).
   Only the approvers the policy names see the pending list (`GET
   .../restore-requests`; others get an empty list). `POST
   .../restore-requests/{id}/approve` or `/deny` answers once; the requester

@@ -130,7 +130,7 @@ func TestGrantExpiredAtUseKeepsRestoreText(t *testing.T) {
 }
 
 func TestServerKindMapsWholeBackupToRestore(t *testing.T) {
-	if serverKind(scopeWholeBackup) != "restore" || serverKind(scopeCopyOut) != "copy_out" {
+	if serverKind(scopeWholeBackup) != "restore" || serverKind(scopeCopyOut) != "copy_out" || serverKind(scopePasswordKey) != "password_key" {
 		t.Fatal("server kinds wrong")
 	}
 }
@@ -142,10 +142,15 @@ func TestAPasswordKeyOfAWorkspaceBackupAsksForAnApproval(t *testing.T) {
 	id := storedRepo(t, "r").ID
 	acc := &fakeRestoreAccount{workspace: "w1", count: 1, required: true}
 	useApprovals(t, acc)
-	if _, _, err := runCLICapture(t, "key", "add"); err == nil || !strings.Contains(err.Error(), "--scope "+scopeWholeBackup) {
+	if _, _, err := runCLICapture(t, "key", "add"); err == nil || !strings.Contains(err.Error(), "--scope "+scopePasswordKey) {
 		t.Errorf("without an approval: %v", err)
 	}
+	// An approved restore of the whole backup ends; a password goes on opening it.
 	acc.req = approvedRequest(id, "restore")
+	if _, _, err := runCLICapture(t, "key", "add", "--approval", "req-1"); err == nil || acc.useCalls != 0 {
+		t.Errorf("with the approval of a restore: %v, used %d times", err, acc.useCalls)
+	}
+	acc.req = approvedRequest(id, "password_key")
 	mustRunCLI(t, "key", "add", "--approval", "req-1")
 	if acc.useCalls != 1 {
 		t.Errorf("the approval was used %d times", acc.useCalls)
