@@ -85,6 +85,34 @@ bool matchesTypeFilter(FileEntry entry, FilesTypeFilter filter) {
   };
 }
 
+/// The last result of [visibleEntries]. A tap or a repaint with the same list
+/// must not sort a folder of 100,000 items again.
+class VisibleEntriesCache {
+  List<FileEntry>? _items;
+  (FilesSort, FilesTypeFilter, String)? _by;
+  List<FileEntry> _visible = const [];
+
+  List<FileEntry> of(
+    List<FileEntry> items, {
+    required FilesSort sort,
+    required FilesTypeFilter type,
+    String nameQuery = '',
+  }) {
+    final by = (sort, type, nameQuery);
+    if (!identical(items, _items) || by != _by) {
+      _items = items;
+      _by = by;
+      _visible = visibleEntries(
+        items,
+        sort: sort,
+        type: type,
+        nameQuery: nameQuery,
+      );
+    }
+    return _visible;
+  }
+}
+
 /// Filters by type and by a name typed in "Filter this folder…", then sorts.
 /// The name match ignores case; an empty [nameQuery] matches everything.
 List<FileEntry> visibleEntries(
@@ -94,25 +122,27 @@ List<FileEntry> visibleEntries(
   String nameQuery = '',
 }) {
   final query = nameQuery.trim().toLowerCase();
-  final kept = [
-    for (final entry in items)
-      if (matchesTypeFilter(entry, type) &&
-          (query.isEmpty || entry.name.toLowerCase().contains(query)))
-        entry,
-  ];
-  int byName(FileEntry a, FileEntry b) =>
-      a.name.toLowerCase().compareTo(b.name.toLowerCase());
+  // Each name is lower-cased once, not in every comparison.
+  final kept = <({FileEntry entry, String name})>[];
+  for (final entry in items) {
+    if (!matchesTypeFilter(entry, type)) continue;
+    final name = entry.name.toLowerCase();
+    if (query.isEmpty || name.contains(query)) {
+      kept.add((entry: entry, name: name));
+    }
+  }
+  final unknown = DateTime(1970);
   int byDate(FileEntry a, FileEntry b) =>
-      (a.modified ?? DateTime(1970)).compareTo(b.modified ?? DateTime(1970));
+      (a.modified ?? unknown).compareTo(b.modified ?? unknown);
   kept.sort(switch (sort) {
-    FilesSort.nameAsc => byName,
-    FilesSort.nameDesc => (a, b) => byName(b, a),
-    FilesSort.newest => (a, b) => byDate(b, a),
-    FilesSort.oldest => byDate,
-    FilesSort.sizeAsc => (a, b) => a.size.compareTo(b.size),
-    FilesSort.sizeDesc => (a, b) => b.size.compareTo(a.size),
+    FilesSort.nameAsc => (a, b) => a.name.compareTo(b.name),
+    FilesSort.nameDesc => (a, b) => b.name.compareTo(a.name),
+    FilesSort.newest => (a, b) => byDate(b.entry, a.entry),
+    FilesSort.oldest => (a, b) => byDate(a.entry, b.entry),
+    FilesSort.sizeAsc => (a, b) => a.entry.size.compareTo(b.entry.size),
+    FilesSort.sizeDesc => (a, b) => b.entry.size.compareTo(a.entry.size),
   });
-  return kept;
+  return [for (final item in kept) item.entry];
 }
 
 /// What a drop does: the same place moves, another place copies. Alt/Option

@@ -47,9 +47,10 @@ class FilesPreferences extends _$FilesPreferences {
   });
 
   Future<void> _update(FilesSavedState Function(FilesSavedState) change) async {
-    // state.value is newer than the build future once an update has landed.
-    final current = state.value ?? await future;
-    final next = change(current);
+    // Several changes can wait for the first load. Each one builds on the
+    // state the change before it left, not on the loaded one.
+    if (!state.hasValue) await future;
+    final next = change(state.requireValue);
     state = AsyncData(next);
     final store = ref.read(filesPreferencesStoreProvider);
     try {

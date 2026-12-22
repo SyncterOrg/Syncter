@@ -239,6 +239,12 @@ class PhoneFolderScreen extends ConsumerWidget {
                 path: path,
                 desktop: false,
                 onOpenFolder: (child) => openFolderOnPhone(context, ref, child),
+                onReplaceFolder: (other) => Navigator.of(context)
+                    .pushReplacement(
+                      MaterialPageRoute<void>(
+                        builder: (_) => PhoneFolderScreen(path: other),
+                      ),
+                    ),
               ),
             ),
           ],

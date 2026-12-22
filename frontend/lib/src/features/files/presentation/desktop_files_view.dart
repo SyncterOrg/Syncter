@@ -184,6 +184,10 @@ class _DesktopFilesViewState extends ConsumerState<DesktopFilesView> {
         if (tab.focused != index) controller.focusPane(index);
         _openFolder(path);
       },
+      onReplace: (path) {
+        if (tab.focused != index) controller.focusPane(index);
+        controller.replace(path);
+      },
       onCrumb: (crumb) {
         if (tab.focused != index) controller.focusPane(index);
         _openFolder(pane.current.upTo(crumb));
@@ -519,6 +523,7 @@ class _DesktopPane extends StatelessWidget {
     required this.marked,
     required this.onFocus,
     required this.onOpen,
+    required this.onReplace,
     required this.onCrumb,
     required this.onDropEntry,
   });
@@ -528,6 +533,7 @@ class _DesktopPane extends StatelessWidget {
   final bool marked;
   final VoidCallback onFocus;
   final ValueChanged<FolderPath> onOpen;
+  final ValueChanged<FolderPath> onReplace;
   final ValueChanged<int> onCrumb;
   final void Function(DraggedEntry drag, DropEffect effect) onDropEntry;
 
@@ -563,6 +569,7 @@ class _DesktopPane extends StatelessWidget {
                     path: path,
                     desktop: true,
                     onOpenFolder: onOpen,
+                    onReplaceFolder: onReplace,
                   ),
                 ),
               ),

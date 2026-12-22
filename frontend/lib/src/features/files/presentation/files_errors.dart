@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/ffi/repository.dart' show FfiException;
 import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/tone/tone_toast.dart';
+import '../../account/presentation/account_messages.dart';
 import '../application/file_actions_controller.dart';
 import '../domain/location_models.dart';
 
@@ -9,6 +11,15 @@ import '../domain/location_models.dart';
 /// paths, so only the code picks the text.
 String filesErrorMessage(Object error) {
   if (error is ActionDenied) return "This place doesn't allow that.";
+  // Asking for an approval goes through the account.
+  if (error is FfiException) {
+    // The shared text of this code is for the person who sets approvals up.
+    if (error.code == 'approver_missing') return error.message;
+    return accountErrorText(
+      error,
+      fallback: "Couldn't ask for approval. Try again.",
+    );
+  }
   final code = error is LocationsException ? error.code : '';
   return switch (code) {
     'CAPABILITY_DENIED' => "This place doesn't allow that.",

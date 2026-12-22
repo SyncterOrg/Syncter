@@ -7,6 +7,7 @@ class DraggedEntry {
     required this.placeTitle,
     required this.placeId,
     required this.folderId,
+    this.others = const [],
   });
 
   final FileEntry entry;
@@ -19,4 +20,10 @@ class DraggedEntry {
 
   /// Location ID of the folder the entry sits in.
   final String folderId;
+
+  /// The rest of the selection, when a selected row is dragged.
+  final List<DraggedEntry> others;
+
+  /// Everything this drag carries.
+  List<DraggedEntry> get all => [this, ...others];
 }

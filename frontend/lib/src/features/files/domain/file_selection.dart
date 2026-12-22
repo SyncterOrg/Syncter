@@ -1,9 +1,15 @@
-/// Selected entry IDs in one folder, with the anchor for Shift-click ranges.
+/// Selected entry IDs in one folder, with the anchor for Shift ranges.
 class FileSelection {
-  const FileSelection({this.ids = const {}, this.anchor});
+  const FileSelection({this.ids = const {}, this.anchor, String? cursor})
+    : cursor = cursor ?? anchor;
 
   final Set<String> ids;
+
+  /// Where a Shift range starts.
   final String? anchor;
+
+  /// Where the last Shift range ended. Arrow keys go on from here.
+  final String? cursor;
 
   bool get isActive => ids.isNotEmpty;
 
@@ -15,17 +21,26 @@ class FileSelection {
     return FileSelection(ids: next, anchor: id);
   }
 
-  /// Selects the entries between the anchor and [id] in [visibleIds]. With no
-  /// anchor in view, behaves like [toggle].
+  /// Selects the entries between the anchor and [id] in [visibleIds], in place
+  /// of the range before it, so a range can shrink again. With no anchor in
+  /// view, behaves like [toggle].
   FileSelection extendTo(String id, List<String> visibleIds) {
     final from = anchor == null ? -1 : visibleIds.indexOf(anchor!);
-    final to = visibleIds.indexOf(id);
-    if (from < 0 || to < 0) return toggle(id);
-    final lo = from < to ? from : to;
-    final hi = from < to ? to : from;
+    Set<String> rangeTo(String? end) {
+      final to = end == null ? -1 : visibleIds.indexOf(end);
+      if (from < 0 || to < 0) return const {};
+      return (from < to
+              ? visibleIds.getRange(from, to + 1)
+              : visibleIds.getRange(to, from + 1))
+          .toSet();
+    }
+
+    final range = rangeTo(id);
+    if (range.isEmpty) return toggle(id);
     return FileSelection(
-      ids: {...ids, ...visibleIds.sublist(lo, hi + 1)},
+      ids: ids.difference(rangeTo(cursor)).union(range),
       anchor: anchor,
+      cursor: id,
     );
   }
 

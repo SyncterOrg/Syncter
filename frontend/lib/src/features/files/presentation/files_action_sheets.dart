@@ -18,6 +18,7 @@ import '../application/files_providers.dart';
 import '../application/place_sections.dart';
 import '../domain/file_actions.dart';
 import '../domain/location_models.dart';
+import 'files_batch.dart';
 import 'files_errors.dart';
 import 'files_file_actions.dart';
 
@@ -102,7 +103,7 @@ Future<void> deleteFlow(
   required String parentId,
   required String placeTitle,
 }) async {
-  final location = await _resolve(ref, entries.first.id);
+  final location = await _resolve(context, ref, entries.first.id);
   if (location == null || !context.mounted) return;
   final confirmed = await showToneSheet<bool>(
     context,
@@ -116,14 +117,13 @@ Future<void> deleteFlow(
   );
   if (confirmed != true || !context.mounted) return;
   final controller = ref.read(fileActionsControllerProvider.notifier);
-  try {
-    for (final entry in entries) {
-      await controller.delete(entry: entry, parentId: parentId);
-    }
-  } catch (error) {
-    debugPrint('[FilesDelete] failed: ${error.runtimeType}');
-    if (context.mounted) showFilesError(context, error);
-  }
+  await runForEach(
+    context,
+    entries,
+    nameOf: (entry) => entry.name,
+    done: 'deleted',
+    work: (entry) => controller.delete(entry: entry, parentId: parentId),
+  );
 }
 
 /// The action an entry's menu offers. [pinned] says whether a folder is in
@@ -172,7 +172,7 @@ Future<FileAction?> _showActionMenu(
   final overlay = anchor == null
       ? null
       : Overlay.of(context).context.findRenderObject()! as RenderBox;
-  final location = await _resolve(ref, entries.first.id);
+  final location = await _resolve(context, ref, entries.first.id);
   if (location == null || !context.mounted) return null;
   final single = entries.length == 1 ? entries.first : null;
   // Rename needs one entry; open needs one folder.
@@ -245,11 +245,18 @@ int _menuOrder(FileAction action) => switch (action) {
   FileAction.delete => 10,
 };
 
-Future<FileLocation?> _resolve(WidgetRef ref, String id) async {
+/// The place's capabilities, or null after telling the person why the item
+/// cannot be used.
+Future<FileLocation?> _resolve(
+  BuildContext context,
+  WidgetRef ref,
+  String id,
+) async {
   try {
     return await ref.read(locationsServiceProvider).resolve(id);
   } catch (error) {
     debugPrint('[FilesResolve] failed: ${error.runtimeType}');
+    if (context.mounted) showFilesError(context, error);
     return null;
   }
 }

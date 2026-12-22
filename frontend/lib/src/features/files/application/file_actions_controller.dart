@@ -69,6 +69,19 @@ class FileActionsController extends _$FileActionsController {
     _refreshFolder(parentId);
   }
 
+  /// Throws when the two places do not allow the copy or move.
+  Future<void> checkTransfer({
+    required FileEntry entry,
+    required String destFolderId,
+    required bool move,
+  }) async {
+    final source = await _locationOf(entry.id);
+    final dest = await _locationOf(destFolderId);
+    if (!canTransfer(move: move, source: source, dest: dest)) {
+      throw ActionDenied(move ? FileAction.moveTo : FileAction.copyTo);
+    }
+  }
+
   /// Copies or moves [entry] into [destFolderId]. The job runs in the
   /// background; clashes come back through the transfer queue.
   Future<TransferJob> transfer({
@@ -77,11 +90,7 @@ class FileActionsController extends _$FileActionsController {
     required bool move,
     required TransferPlaces places,
   }) async {
-    final source = await _locationOf(entry.id);
-    final dest = await _locationOf(destFolderId);
-    if (!canTransfer(move: move, source: source, dest: dest)) {
-      throw ActionDenied(move ? FileAction.moveTo : FileAction.copyTo);
-    }
+    await checkTransfer(entry: entry, destFolderId: destFolderId, move: move);
     return ref
         .read(transferQueueProvider.notifier)
         .add(

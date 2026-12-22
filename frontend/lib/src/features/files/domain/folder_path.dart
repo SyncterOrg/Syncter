@@ -94,10 +94,18 @@ class FilesPane {
 
   bool get canGoForward => cursor < history.length - 1;
 
-  FilesPane visit(FolderPath path) => FilesPane(
-    history: [...history.sublist(0, cursor + 1), path],
-    cursor: cursor + 1,
-  );
+  /// The most folders Back remembers. The history is saved with every step.
+  static const historyLimit = 50;
+
+  FilesPane visit(FolderPath path) {
+    final from = cursor + 2 - historyLimit;
+    final next = [...history.sublist(from < 0 ? 0 : from, cursor + 1), path];
+    return FilesPane(history: next, cursor: next.length - 1);
+  }
+
+  /// Shows [path] in place of the open folder: Back skips what it replaced.
+  FilesPane replace(FolderPath path) =>
+      FilesPane(history: [...history.sublist(0, cursor), path], cursor: cursor);
 
   FilesPane back() =>
       canGoBack ? FilesPane(history: history, cursor: cursor - 1) : this;

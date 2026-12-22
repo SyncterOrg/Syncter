@@ -98,7 +98,7 @@ final class FolderEntriesProvider
   }
 }
 
-String _$folderEntriesHash() => r'3f9924ebf99c6c4be86746e7d63736e085eca20a';
+String _$folderEntriesHash() => r'b9e9bb09857c80b81d3800e39173d3807d58c32e';
 
 /// Live entries of one folder. Starts a listing, appends each batch as it
 /// arrives, and cancels the listing when the folder is left.

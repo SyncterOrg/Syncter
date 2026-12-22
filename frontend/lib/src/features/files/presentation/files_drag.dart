@@ -1,19 +1,19 @@
 import 'dart:async';
 
 import 'package:desktop_drop/desktop_drop.dart';
+import 'package:flutter/gestures.dart' show HitTestResult;
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
+import 'package:flutter/rendering.dart' show RenderMetaData;
 import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
-import '../application/file_actions_controller.dart';
 import '../domain/dragged_entry.dart';
 import '../domain/file_view.dart';
 import '../domain/folder_path.dart';
-import 'backup_copy_out.dart';
-import 'files_errors.dart';
+import 'files_batch.dart';
 import 'files_file_actions.dart';
 
 /// The effect for a drop onto [dest], read from the keyboard right now. On
@@ -43,40 +43,35 @@ bool get _acceptsOsDrops =>
       _ => false,
     };
 
-/// Pastes keyboard-copied or cut [items] into [dest]. A move into the folder
-/// the items already sit in does nothing.
-Future<void> pasteEntries(
+/// Copies or moves keyboard-copied, cut or dropped [items], which sit in one
+/// folder, into [dest]. A move into that same folder does nothing. Returns the
+/// items that were not taken.
+Future<List<DraggedEntry>> pasteEntries(
   BuildContext context,
   WidgetRef ref, {
   required List<DraggedEntry> items,
   required FolderPath dest,
   required bool move,
 }) async {
-  if (dest.isThisDeviceRoot) return;
-  final controller = ref.read(fileActionsControllerProvider.notifier);
-  try {
-    for (final item in items) {
-      if (move && item.folderId == dest.locationId) continue;
-      // A copy out of a workspace backup version asks for approval first.
-      if (!move && !await approveCopyOut(context, ref, entries: [item.entry])) {
-        continue;
-      }
-      if (!context.mounted) return;
-      await controller.transfer(
-        entry: item.entry,
-        destFolderId: dest.locationId,
-        move: move,
-        places: (from: item.placeTitle, to: dest.place.title),
-      );
-    }
-  } catch (error) {
-    debugPrint('[FilesPaste] failed: ${error.runtimeType}');
-    if (context.mounted) showFilesError(context, error);
-  }
+  if (items.isEmpty) return items;
+  if (move && items.first.folderId == dest.locationId) return const [];
+  final failed = await startTransfers(
+    context,
+    ref,
+    entries: [for (final item in items) item.entry],
+    dest: dest,
+    move: move,
+    fromPlace: items.first.placeTitle,
+  );
+  final left = {for (final entry in failed) entry.id};
+  return [
+    for (final item in items)
+      if (left.contains(item.entry.id)) item,
+  ];
 }
 
-/// Copies or moves a dropped entry into [dest]. Dropping into the folder the
-/// entry already sits in does nothing. The This device root has no folder.
+/// Copies or moves the dropped entries into [dest]. Dropping into the folder
+/// they already sit in does nothing. The This device root has no folder.
 Future<void> dropEntry(
   BuildContext context,
   WidgetRef ref,
@@ -85,28 +80,41 @@ Future<void> dropEntry(
   DropEffect effect,
 ) async {
   if (dest.isThisDeviceRoot || drag.folderId == dest.locationId) return;
-  final copy = effect != DropEffect.move;
-  if (copy && !await approveCopyOut(context, ref, entries: [drag.entry])) {
-    return;
-  }
-  if (!context.mounted) return;
-  try {
-    await ref
-        .read(fileActionsControllerProvider.notifier)
-        .transfer(
-          entry: drag.entry,
-          destFolderId: dest.locationId,
-          move: effect == DropEffect.move,
-          places: (from: drag.placeTitle, to: dest.place.title),
-        );
-  } catch (error) {
-    debugPrint('[FilesDrop] failed: ${error.runtimeType}');
-    if (context.mounted) showFilesError(context, error);
+  await pasteEntries(
+    context,
+    ref,
+    items: drag.all,
+    dest: dest,
+    move: effect == DropEffect.move,
+  );
+}
+
+/// What follows the pointer while a row is dragged: its name, or how many
+/// items the drag carries.
+class DragFeedback extends StatelessWidget {
+  const DragFeedback({super.key, required this.drag});
+
+  final DraggedEntry drag;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        color: context.mono.surface,
+        child: Text(
+          drag.others.isEmpty ? drag.entry.name : '${drag.all.length} items',
+          style: context.toneRowTitle,
+        ),
+      ),
+    );
   }
 }
 
 /// Drop target that shows what the drop will do while the pointer is over it:
-/// "Copy here" or "Move here".
+/// "Copy here" or "Move here". Zones can sit inside each other; the innermost
+/// one takes the drop.
 class FilesDropZone extends ConsumerStatefulWidget {
   const FilesDropZone({
     super.key,
@@ -133,10 +141,34 @@ class _FilesDropZoneState extends ConsumerState<FilesDropZone> {
     if (next != _hover) setState(() => _hover = next);
   }
 
+  /// Whether this zone is what the pointer is over. Files from the system file
+  /// manager are announced to every zone: also to one around this one, on
+  /// another tab, or behind a page or a sheet.
+  bool _isAt(Offset position) {
+    final result = HitTestResult();
+    WidgetsBinding.instance.hitTestInView(
+      result,
+      position,
+      View.of(context).viewId,
+    );
+    for (final hit in result.path) {
+      if (hit.target case RenderMetaData(
+        metaData: final _FilesDropZoneState zone,
+      )) {
+        return zone == this;
+      }
+    }
+    return false;
+  }
+
+  void _hoverFromSystem(DropEventDetails details) =>
+      _setHover(_isAt(details.globalPosition) ? DropEffect.copy : null);
+
   /// Files from the system file manager upload into the folder. They show the
   /// same "Copy here" label as an in-app copy.
   void _dropFromSystem(DropDoneDetails details) {
     _setHover(null);
+    if (!_isAt(details.globalPosition)) return;
     final paths = [
       for (final file in details.files)
         if (file.path.isNotEmpty) file.path,
@@ -147,7 +179,9 @@ class _FilesDropZoneState extends ConsumerState<FilesDropZone> {
   @override
   Widget build(BuildContext context) {
     final dropZone = DragTarget<DraggedEntry>(
-      onWillAcceptWithDetails: (details) => _accepts(details.data),
+      // A drag back into its own folder stops here and does nothing; a zone
+      // around this one must not take it.
+      onWillAcceptWithDetails: (_) => true,
       onMove: (details) => _setHover(
         _accepts(details.data)
             ? dropEffectFor(details.data, widget.dest)
@@ -156,15 +190,21 @@ class _FilesDropZoneState extends ConsumerState<FilesDropZone> {
       onLeave: (_) => _setHover(null),
       onAcceptWithDetails: (details) {
         _setHover(null);
+        if (!_accepts(details.data)) return;
         widget.onDrop(details.data, dropEffectFor(details.data, widget.dest));
       },
-      builder: (context, _, _) => widget.child,
+      builder: (context, _, _) => MetaData(
+        metaData: this,
+        behavior: HitTestBehavior.translucent,
+        child: widget.child,
+      ),
     );
     return Stack(
       children: [
         if (_acceptsOsDrops)
           DropTarget(
-            onDragEntered: (_) => _setHover(DropEffect.copy),
+            onDragEntered: _hoverFromSystem,
+            onDragUpdated: _hoverFromSystem,
             onDragExited: (_) => _setHover(null),
             onDragDone: _dropFromSystem,
             child: dropZone,

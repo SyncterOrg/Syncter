@@ -27,6 +27,7 @@ import '../application/files_providers.dart';
 import '../application/files_view_options.dart';
 import '../application/pair_storage_name.dart';
 import '../application/backup_places.dart';
+import '../application/file_actions_controller.dart' show ActionDenied;
 import '../application/folder_entries.dart';
 import '../application/kept_pins.dart';
 import '../application/place_sections.dart';
@@ -48,12 +49,14 @@ import 'backup_version_flows.dart';
 import 'destination_picker.dart';
 import 'files_access_notice.dart';
 import 'files_action_sheets.dart';
+import 'files_batch.dart';
 import 'files_controls.dart';
 import 'files_drag.dart';
 import 'files_errors.dart';
 import 'files_file_actions.dart';
 import 'files_format.dart';
 import 'files_layouts.dart';
+import 'files_rows_sliver.dart';
 import 'files_widgets.dart';
 import 'name_search_screens.dart';
 import 'pair_place_header.dart';
@@ -68,11 +71,16 @@ class FolderEntriesView extends ConsumerStatefulWidget {
     required this.path,
     required this.desktop,
     required this.onOpenFolder,
+    this.onReplaceFolder,
   });
 
   final FolderPath path;
   final bool desktop;
   final ValueChanged<FolderPath> onOpenFolder;
+
+  /// Shows a folder in place of this one, with no step back to it: another
+  /// version of the same backup folder. Null opens it like any folder.
+  final ValueChanged<FolderPath>? onReplaceFolder;
 
   @override
   ConsumerState<FolderEntriesView> createState() => _FolderEntriesViewState();
@@ -84,13 +92,21 @@ class _FolderEntriesViewState extends ConsumerState<FolderEntriesView> {
   /// The folder the selected entries sit in. A selection lives in one folder
   /// at a time; in Columns, a click in another column starts a new one.
   FolderPath? _selectionPath;
-
-  /// The selected entries, by ID.
-  final Map<String, FileEntry> _picked = {};
   final _filter = TextEditingController();
   final _keys = FocusNode(debugLabel: 'files-folder');
   String _query = '';
+
+  /// The selection keys that were held when the pointer went down. A row waits
+  /// to tell a click from a double click, and by then they can be up again.
+  ({bool toggle, bool range}) _click = (toggle: false, range: false);
   List<FileEntry> _visible = const [];
+  final _sorted = VisibleEntriesCache();
+  final _sortedColumn = VisibleEntriesCache();
+
+  /// Sync pair rows take no menu, shortcut or drag: a change to one side of
+  /// the pair would reach the other with the next sync. Their actions are the
+  /// pair header's.
+  bool get _rowsTakeActions => !isPairLocationId(widget.path.locationId);
 
   bool get _onMac => defaultTargetPlatform == TargetPlatform.macOS;
 
@@ -121,7 +137,14 @@ class _FolderEntriesViewState extends ConsumerState<FolderEntriesView> {
       onKeyEvent: _onKey,
       child: Listener(
         behavior: HitTestBehavior.translucent,
-        onPointerDown: (_) => _keys.requestFocus(),
+        onPointerDown: (_) {
+          final keys = HardwareKeyboard.instance;
+          _click = (
+            toggle: keys.isMetaPressed || keys.isControlPressed,
+            range: keys.isShiftPressed,
+          );
+          _keys.requestFocus();
+        },
         child: body,
       ),
     );
@@ -143,14 +166,19 @@ class _FolderEntriesViewState extends ConsumerState<FolderEntriesView> {
     final options = ref.watch(
       filesViewOptionsControllerProvider(path.place.id),
     );
-    return listing.when(
+    final body = listing.when(
       loading: () => const Center(child: ToneLoader()),
-      error: (error, _) => _FolderError(
-        error: error,
-        onRetry: () =>
-            ref.read(folderEntriesProvider(path.locationId).notifier).refresh(),
-      ),
+      error: (error, _) {
+        _visible = const [];
+        return _FolderError(error: error, onRetry: _refresh);
+      },
       data: (data) {
+        final visible = _visible = _sorted.of(
+          data.items,
+          sort: options.sort,
+          type: options.type,
+          nameQuery: _query,
+        );
         if (data.items.isEmpty) {
           if (!data.done) return const Center(child: ToneLoader());
           return const FilesMessage(
@@ -159,25 +187,9 @@ class _FolderEntriesViewState extends ConsumerState<FolderEntriesView> {
             body: '',
           );
         }
-        final visible = visibleEntries(
-          data.items,
-          sort: options.sort,
-          type: options.type,
-          nameQuery: _query,
-        );
-        _visible = visible;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (path.locationId.startsWith('local:')) const FilesAccessNotice(),
-            if (isPairRootId(path.locationId))
-              PairPlaceHeader(pairId: pairIdOf(path.locationId)),
-            if (isSnapshotLocationId(path.locationId))
-              _BackupStrip(
-                path: path,
-                desktop: widget.desktop,
-                onOpenFolder: widget.onOpenFolder,
-              ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
               child: FolderFilterField(
@@ -191,7 +203,7 @@ class _FolderEntriesViewState extends ConsumerState<FolderEntriesView> {
               SearchAllRow(query: _query, onOpenFolder: widget.onOpenFolder),
             if (!widget.desktop && _selection.isActive)
               _SelectionBar(
-                count: _selection.ids.length,
+                count: _selected.length,
                 onMenu: () => _showSelectionMenu(),
                 onClear: _clearSelection,
               ),
@@ -207,6 +219,23 @@ class _FolderEntriesViewState extends ConsumerState<FolderEntriesView> {
           ],
         );
       },
+    );
+    // The headers stay over an empty folder and over an error: they are the
+    // way to another version, or to the sync that is needed.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (path.locationId.startsWith('local:')) const FilesAccessNotice(),
+        if (isPairRootId(path.locationId))
+          PairPlaceHeader(pairId: pairIdOf(path.locationId)),
+        if (isSnapshotLocationId(path.locationId))
+          _BackupStrip(
+            path: path,
+            desktop: widget.desktop,
+            onOpenFolder: widget.onReplaceFolder ?? widget.onOpenFolder,
+          ),
+        Expanded(child: body),
+      ],
     );
   }
 
@@ -226,6 +255,7 @@ class _FolderEntriesViewState extends ConsumerState<FolderEntriesView> {
           onSelect: _select,
           onMenu: (entry, parent, anchor) =>
               _onMenu(entry, parent, anchor: anchor),
+          dragOf: _dragOf,
         );
       case FilesLayout.mosaic:
       case FilesLayout.gallery:
@@ -234,7 +264,7 @@ class _FolderEntriesViewState extends ConsumerState<FolderEntriesView> {
           large: options.layout == FilesLayout.gallery,
           selection: _selection,
           onTap: _onTap,
-          onLongPress: _toggle,
+          onLongPress: _longPress,
           onOpen: (entry) => _openEntry(widget.path, entry),
           onMenu: (entry, at) => _onMenu(
             entry,
@@ -288,13 +318,12 @@ class _FolderEntriesViewState extends ConsumerState<FolderEntriesView> {
       if (entry.isFolder) return _openEntry(widget.path, entry);
       return _preview(entry);
     }
-    final keys = HardwareKeyboard.instance;
     _select(
       entry,
       widget.path,
       _visible,
-      toggle: keys.isMetaPressed || keys.isControlPressed,
-      range: keys.isShiftPressed,
+      toggle: _click.toggle,
+      range: _click.range,
     );
   }
 
@@ -319,6 +348,11 @@ class _FolderEntriesViewState extends ConsumerState<FolderEntriesView> {
   void _toggle(FileEntry entry) =>
       _select(entry, widget.path, _visible, toggle: true, range: false);
 
+  /// A long press starts a selection, which exists for its menu.
+  void _longPress(FileEntry entry) {
+    if (_rowsTakeActions) _toggle(entry);
+  }
+
   /// Changes the selection inside [parent]. [visible] are the rows of that
   /// folder on screen; a range runs over them.
   void _select(
@@ -339,65 +373,84 @@ class _FolderEntriesViewState extends ConsumerState<FolderEntriesView> {
       } else {
         _selection = FileSelection(ids: {entry.id}, anchor: entry.id);
       }
-      for (final item in visible) {
-        if (_selection.contains(item.id)) _picked[item.id] = item;
-      }
-      _picked.removeWhere((id, _) => !_selection.contains(id));
     });
   }
 
   void _resetIfOtherFolder(FolderPath parent) {
     if (_selectionPath?.locationId == parent.locationId) return;
     _selection = const FileSelection();
-    _picked.clear();
     _selectionPath = parent;
   }
 
   void _selectAll() {
+    final visible = _visibleIn(_selectionFolder);
     setState(() {
-      _resetIfOtherFolder(widget.path);
       _selection = FileSelection(
-        ids: {for (final entry in _visible) entry.id},
-        anchor: _visible.isEmpty ? null : _visible.first.id,
+        ids: {for (final entry in visible) entry.id},
+        anchor: visible.isEmpty ? null : visible.first.id,
       );
-      _picked
-        ..clear()
-        ..addAll({for (final entry in _visible) entry.id: entry});
     });
   }
 
   void _clearSelection() => setState(() {
     _selection = const FileSelection();
-    _picked.clear();
   });
 
-  /// The selected entries, in the folder they sit in.
+  /// The rows of [folder] on screen: this folder's, or a column's.
+  List<FileEntry> _visibleIn(FolderPath folder) {
+    if (folder.locationId == widget.path.locationId) return _visible;
+    final options = ref.read(
+      filesViewOptionsControllerProvider(widget.path.place.id),
+    );
+    return _sortedColumn.of(
+      ref.read(folderEntriesProvider(folder.locationId)).value?.items ??
+          const [],
+      sort: options.sort,
+      type: options.type,
+      nameQuery: _query,
+    );
+  }
+
+  /// The selected entries that are on screen. One that a filter hides or
+  /// that a refresh took away is not acted on.
   List<FileEntry> get _selected => [
-    for (final entry in _picked.values)
-      if (_selection.contains(entry.id)) entry,
+    if (_selection.isActive)
+      for (final entry in _visibleIn(_selectionFolder))
+        if (_selection.contains(entry.id)) entry,
   ];
 
+  /// The folder keyboard actions run in: the selection's, which in Columns can
+  /// be another folder than the pane's.
   FolderPath get _selectionFolder => _selectionPath ?? widget.path;
 
-  List<DraggedEntry> _selectedDragged() {
-    final folder = _selectionFolder;
-    return [
-      for (final entry in _selected)
-        DraggedEntry(
-          entry: entry,
-          placeTitle: folder.place.title,
-          placeId: folder.place.id,
-          folderId: folder.locationId,
-        ),
-    ];
+  DraggedEntry _dragged(
+    FileEntry entry,
+    FolderPath folder, [
+    List<DraggedEntry> others = const [],
+  ]) => DraggedEntry(
+    entry: entry,
+    placeTitle: folder.place.title,
+    placeId: folder.place.id,
+    folderId: folder.locationId,
+    others: others,
+  );
+
+  /// What dragging the row of [entry] carries: the whole selection when the
+  /// row is in it. Null when the row does not drag.
+  DraggedEntry? _dragOf(FileEntry entry, FolderPath folder) {
+    if (!_rowsTakeActions) return null;
+    return _dragged(entry, folder, [
+      if (_selection.contains(entry.id))
+        for (final other in _selected)
+          if (other.id != entry.id) _dragged(other, folder),
+    ]);
   }
 
   /// A selection of several entries takes the selection menu; anything else
   /// takes the entry's own menu.
   void _onMenu(FileEntry entry, FolderPath parent, {Rect? anchor}) {
-    // Sync pair rows take no menu: their actions are the pair header's.
-    if (isPairLocationId(parent.locationId)) return;
-    if (_selection.contains(entry.id) && _selection.ids.length > 1) {
+    if (!_rowsTakeActions) return;
+    if (_selection.contains(entry.id) && _selected.length > 1) {
       unawaited(_showSelectionMenu(anchor: anchor));
       return;
     }
@@ -586,21 +639,23 @@ class _FolderEntriesViewState extends ConsumerState<FolderEntriesView> {
   /// Keeps each entry on this device, or stops keeping a single kept entry.
   /// Keeping an entry that is kept already changes nothing.
   Future<void> _keepOnDevice(List<FileEntry> entries) async {
-    try {
-      final pins = ref.read(pinsServiceProvider);
-      if (entries.length == 1 && entries.first.pinned) {
-        final pin = (await ref.read(keptPinsProvider.future))
-            .forLocation(entries.first.id);
-        if (pin != null) await pins.unpin(pin.id);
-      } else {
-        for (final entry in entries) {
-          if (!entry.pinned) await pins.pin(entry.id);
+    final pins = ref.read(pinsServiceProvider);
+    final stop = entries.length == 1 && entries.first.pinned;
+    await runForEach(
+      context,
+      entries,
+      nameOf: (entry) => entry.name,
+      done: 'kept on this device',
+      work: (entry) async {
+        if (stop) {
+          final pin = (await ref.read(keptPinsProvider.future))
+              .forLocation(entry.id);
+          if (pin != null) await pins.unpin(pin.id);
+        } else if (!entry.pinned) {
+          await pins.pin(entry.id);
         }
-      }
-    } catch (error) {
-      debugPrint('[FilesKeep] failed: ${error.runtimeType}');
-      if (mounted) showFilesError(context, error);
-    }
+      },
+    );
     if (!mounted) return;
     ref.invalidate(keptPinsProvider);
     await _refresh();
@@ -752,18 +807,21 @@ class _FolderEntriesViewState extends ConsumerState<FolderEntriesView> {
   }
 
   void _moveSelection(int step, {required bool extend}) {
-    final visible = _visible;
+    final folder = _selectionFolder;
+    final visible = _visibleIn(folder);
     if (visible.isEmpty) return;
-    final anchor = _selection.anchor;
-    final current = anchor == null
+    final cursor = _selection.cursor;
+    final current = cursor == null
         ? -1
-        : visible.indexWhere((entry) => entry.id == anchor);
+        : visible.indexWhere((entry) => entry.id == cursor);
     final next = (current + step).clamp(0, visible.length - 1);
-    _select(visible[next], widget.path, visible, toggle: false, range: extend);
+    _select(visible[next], folder, visible, toggle: false, range: extend);
   }
 
   void _copy({required bool cut}) {
-    final items = _selectedDragged();
+    if (!_rowsTakeActions) return;
+    final folder = _selectionFolder;
+    final items = [for (final entry in _selected) _dragged(entry, folder)];
     if (items.isEmpty) return;
     final clipboard = ref.read(filesClipboardControllerProvider.notifier);
     if (cut) {
@@ -776,17 +834,17 @@ class _FolderEntriesViewState extends ConsumerState<FolderEntriesView> {
   void _paste() {
     final clipboard = ref.read(filesClipboardControllerProvider);
     if (clipboard == null) return;
+    final held = ref.read(filesClipboardControllerProvider.notifier);
     unawaited(
       pasteEntries(
         context,
         ref,
         items: clipboard.items,
-        dest: widget.path,
+        dest: _selectionFolder,
         move: clipboard.move,
-      ).then((_) {
-        if (clipboard.move && mounted) {
-          ref.read(filesClipboardControllerProvider.notifier).clear();
-        }
+      ).then((left) {
+        // A cut is over once it is pasted; what failed stays for another try.
+        if (clipboard.move) held.keepOnly(clipboard, left);
       }),
     );
   }
@@ -798,7 +856,7 @@ class _FolderEntriesViewState extends ConsumerState<FolderEntriesView> {
 
   void _renameSelected() {
     final entries = _selected;
-    if (entries.length != 1) return;
+    if (entries.length != 1 || !_rowsTakeActions) return;
     unawaited(
       renameFlow(
         context,
@@ -811,7 +869,7 @@ class _FolderEntriesViewState extends ConsumerState<FolderEntriesView> {
 
   void _deleteSelected() {
     final entries = _selected;
-    if (entries.isEmpty) return;
+    if (entries.isEmpty || !_rowsTakeActions) return;
     final folder = _selectionFolder;
     unawaited(
       deleteFlow(
@@ -828,20 +886,27 @@ class _FolderEntriesViewState extends ConsumerState<FolderEntriesView> {
 
   void _previewSelected() {
     final entries = _selected;
-    if (entries.length == 1) _preview(entries.first);
+    if (entries.length == 1 && _rowsTakeActions) _preview(entries.first);
   }
 
   Future<void> _newFolder() async {
-    final folder = widget.path;
+    final folder = _selectionFolder;
     if (folder.isThisDeviceRoot) return;
     try {
       final location = await ref.read(
         folderLocationProvider(folder.locationId).future,
       );
-      if (!location.capabilities.write || !mounted) return;
+      if (!mounted) return;
+      if (!location.capabilities.write) {
+        return showFilesError(
+          context,
+          const ActionDenied(FileAction.newFolder),
+        );
+      }
       await newFolderFlow(context, ref, parentId: folder.locationId);
     } catch (error) {
       debugPrint('[FilesNewFolder] shortcut failed: ${error.runtimeType}');
+      if (mounted) showFilesError(context, error);
     }
   }
 
@@ -879,7 +944,6 @@ class _FolderEntriesViewState extends ConsumerState<FolderEntriesView> {
         : _joinParts([formatFileSize(entry.size)]);
   }
 
-  /// The STATUS column text for the open place, or null when it has none.
   /// The connection name of the open sync pair's storage, once it loads.
   String? _pairStorageName() {
     final id = widget.path.locationId;
@@ -887,6 +951,7 @@ class _FolderEntriesViewState extends ConsumerState<FolderEntriesView> {
     return ref.read(pairStorageNameProvider(pairIdOf(id))).asData?.value;
   }
 
+  /// The STATUS column text for the open place, or null when it has none.
   FileStatusCell Function(FileEntry)? _statusOf(FolderPath path) {
     final id = path.locationId;
     if (isSnapshotLocationId(id)) {
@@ -927,45 +992,56 @@ class _FolderEntriesViewState extends ConsumerState<FolderEntriesView> {
     final selecting = _selection.isActive;
     return RefreshIndicator(
       onRefresh: _refresh,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 104),
-        children: [
-          ToneGroupCard(
-            children: [
-              for (final entry in items)
-                GestureDetector(
-                  onLongPress: () => _toggle(entry),
-                  child: ToneListRow(
-                    title: entry.name,
-                    titleStyle: entry.deletedSince
-                        ? context.toneRowTitle.copyWith(
-                            fontStyle: FontStyle.italic,
-                            color: context.mono.muted,
-                          )
-                        : null,
-                    subtitle: _subtitleOf(entry),
-                    leading: ToneRowGlyph(
-                      entry.isFolder ? 'folder' : 'file-text',
+      child: ToneListFade(
+        child: CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              sliver: FilesRowsSliver(
+                itemCount: items.length,
+                itemBuilder: (context, index) {
+                  final entry = items[index];
+                  return GestureDetector(
+                    onLongPress: () => _longPress(entry),
+                    child: ToneListRow(
+                      title: entry.name,
+                      titleStyle: entry.deletedSince
+                          ? context.toneRowTitle.copyWith(
+                              fontStyle: FontStyle.italic,
+                              color: context.mono.muted,
+                            )
+                          : null,
+                      subtitle: _subtitleOf(entry),
+                      leading: ToneRowGlyph(
+                        entry.isFolder ? 'folder' : 'file-text',
+                      ),
+                      trailingChevron: entry.isFolder && !selecting,
+                      trailing: selecting
+                          ? Checkbox(
+                              value: _selection.contains(entry.id),
+                              onChanged: (_) => _toggle(entry),
+                            )
+                          : null,
+                      onTap: () => _onTap(entry),
                     ),
-                    trailingChevron: entry.isFolder && !selecting,
-                    trailing: selecting
-                        ? Checkbox(
-                            value: _selection.contains(entry.id),
-                            onChanged: (_) => _toggle(entry),
-                          )
-                        : null,
-                    onTap: () => _onTap(entry),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Text(
-            'Long-press to select, then use the menu for actions.',
-            style: context.toneCaption,
-            textAlign: TextAlign.center,
-          ),
-        ],
+                  );
+                },
+              ),
+            ),
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 104),
+              sliver: SliverToBoxAdapter(
+                child: _rowsTakeActions
+                    ? Text(
+                        'Long-press to select, then use the menu for actions.',
+                        style: context.toneCaption,
+                        textAlign: TextAlign.center,
+                      )
+                    : null,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -978,9 +1054,9 @@ class _FolderEntriesViewState extends ConsumerState<FolderEntriesView> {
       entries: items,
       selection: _selection,
       onOpen: (entry) => _openEntry(widget.path, entry),
-      onSelect: (entry, {required toggle, required range}) =>
-          _select(entry, widget.path, _visible, toggle: toggle, range: range),
+      onSelect: _onTap,
       onMenu: (entry, anchor) => _onMenu(entry, widget.path, anchor: anchor),
+      dragOf: (entry) => _dragOf(entry, widget.path),
     );
   }
 }
@@ -1235,9 +1311,13 @@ class _DesktopTable extends StatelessWidget {
     required this.onOpen,
     required this.onSelect,
     required this.onMenu,
+    required this.dragOf,
   });
 
   final FolderPath path;
+
+  /// What dragging a row carries, or null when it does not drag.
+  final DraggedEntry? Function(FileEntry entry) dragOf;
 
   /// The day the MODIFIED column is relative to.
   final DateTime now;
@@ -1248,12 +1328,7 @@ class _DesktopTable extends StatelessWidget {
   final List<FileEntry> entries;
   final FileSelection selection;
   final ValueChanged<FileEntry> onOpen;
-  final void Function(
-    FileEntry entry, {
-    required bool toggle,
-    required bool range,
-  })
-  onSelect;
+  final ValueChanged<FileEntry> onSelect;
   final void Function(FileEntry entry, Rect anchor) onMenu;
 
   @override
@@ -1295,14 +1370,7 @@ class _DesktopTable extends StatelessWidget {
               final entry = entries[index];
               final selected = selection.contains(entry.id);
               final row = InkWell(
-                onTap: () {
-                  final keys = HardwareKeyboard.instance;
-                  onSelect(
-                    entry,
-                    toggle: keys.isMetaPressed || keys.isControlPressed,
-                    range: keys.isShiftPressed,
-                  );
-                },
+                onTap: () => onSelect(entry),
                 onDoubleTap: () => onOpen(entry),
                 child: Container(
                   color: selected ? context.mono.accentSoft : null,
@@ -1366,38 +1434,26 @@ class _DesktopTable extends StatelessWidget {
                   ),
                 ),
               );
-              // Dragging copies or moves the entry into the pane or tab it
-              // is dropped on; the drop zone reads the keyboard.
+              final target = GestureDetector(
+                onSecondaryTapUp: (details) => onMenu(
+                  entry,
+                  Rect.fromLTWH(
+                    details.globalPosition.dx,
+                    details.globalPosition.dy,
+                    0,
+                    0,
+                  ),
+                ),
+                child: row,
+              );
+              // Dragging copies or moves the entries into the pane or tab they
+              // are dropped on; the drop zone reads the keyboard.
+              final drag = dragOf(entry);
+              if (drag == null) return target;
               return Draggable<DraggedEntry>(
-                data: DraggedEntry(
-                  entry: entry,
-                  placeTitle: path.place.title,
-                  placeId: path.place.id,
-                  folderId: path.locationId,
-                ),
-                feedback: Material(
-                  color: Colors.transparent,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 6,
-                    ),
-                    color: context.mono.surface,
-                    child: Text(entry.name, style: context.toneRowTitle),
-                  ),
-                ),
-                child: GestureDetector(
-                  onSecondaryTapUp: (details) => onMenu(
-                    entry,
-                    Rect.fromLTWH(
-                      details.globalPosition.dx,
-                      details.globalPosition.dy,
-                      0,
-                      0,
-                    ),
-                  ),
-                  child: row,
-                ),
+                data: drag,
+                feedback: DragFeedback(drag: drag),
+                child: target,
               );
             },
           ),

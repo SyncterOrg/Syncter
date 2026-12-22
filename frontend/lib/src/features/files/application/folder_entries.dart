@@ -141,14 +141,27 @@ class FolderEntries extends _$FolderEntries {
     // Let Riverpod finish the build before the first batch lands.
     await Future<void>.delayed(Duration.zero);
     final collected = <FileEntry>[];
+    // A big folder comes in hundreds of batches, and the screen sorts every
+    // list it gets. After the first batch it gets a few lists a second.
+    final sinceShown = Stopwatch();
     try {
       while (true) {
         final batch = await _service.next(listingId);
         if (!_isCurrent(generation)) return;
         collected.addAll(batch.items);
-        state = AsyncData(
-          FolderListing(items: List.unmodifiable(collected), done: batch.done),
-        );
+        if (batch.done ||
+            !sinceShown.isRunning ||
+            sinceShown.elapsed >= const Duration(milliseconds: 250)) {
+          sinceShown
+            ..reset()
+            ..start();
+          state = AsyncData(
+            FolderListing(
+              items: List.unmodifiable(collected),
+              done: batch.done,
+            ),
+          );
+        }
         if (batch.done) {
           _listingId = null;
           return;
