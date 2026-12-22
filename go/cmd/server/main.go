@@ -209,7 +209,8 @@ func main() {
 	server.registerSyncDocumentRoutes(mux)
 	server.registerShareRoutes(mux)
 	server.startShareCleanup()
-	server.registerEmbeddedLocalRepositoryRoutes(mux)
+	// The embedded local-repository routes read and write this server's own disk
+	// for any signed-in account, so a multi-user server must not offer them.
 
 	// Repository endpoints
 	mux.HandleFunc("GET /api/v1/repositories", server.corsMiddleware(server.requireAuth(server.handleGetRepositories)))
