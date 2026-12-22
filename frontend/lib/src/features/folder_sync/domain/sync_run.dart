@@ -18,6 +18,10 @@ class SyncRun {
     this.logPath,
   });
 
+  /// A running run writes a heartbeat with every poll. Without one for this
+  /// long, the app, the daemon or the device that ran it stopped.
+  static const heartbeatLimit = Duration(seconds: 30);
+
   final String id;
   final String pairId;
   final String triggerType;
@@ -31,6 +35,13 @@ class SyncRun {
   final String statsJson;
   final String? errorMessage;
   final String? logPath;
+
+  /// True while some process really runs it.
+  bool get isLive =>
+      status == SyncRunStatus.running &&
+      (heartbeatAt ?? startedAt).isAfter(
+        DateTime.now().subtract(heartbeatLimit),
+      );
 
   SyncRun copyWith({
     String? id,

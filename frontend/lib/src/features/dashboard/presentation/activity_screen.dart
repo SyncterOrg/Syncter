@@ -1009,6 +1009,7 @@ class _RunningJobCardState extends State<_RunningJobCard> {
       await callback();
     } on Object catch (error) {
       debugPrint('[ActivityScreen] $action failed: $error');
+      if (mounted) showJobActionError(context, action, error);
     } finally {
       if (mounted) setState(() => _busyAction = null);
     }

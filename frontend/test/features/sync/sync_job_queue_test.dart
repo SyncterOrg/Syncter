@@ -10,6 +10,7 @@ import 'package:syncter/src/core/ffi/repository.dart';
 import 'package:syncter/src/core/ffi/scheduler_transport.dart';
 import 'package:syncter/src/core/ffi/selected_repository_session.dart';
 import 'package:syncter/src/core/ignore/ignore_problem.dart';
+import 'package:syncter/src/core/utils/retry_write.dart';
 import 'package:syncter/src/features/backup/application/backup_queue_controller.dart';
 import 'package:syncter/src/features/dashboard/data/activity_ledger_service.dart';
 import 'package:syncter/src/features/dashboard/data/repository_config_service.dart';
@@ -348,9 +349,9 @@ void main() {
   });
 
   test('the outcome of a backup is written again after a failed write', () async {
-    final previous = syncJobWriteRetryDelay;
-    syncJobWriteRetryDelay = Duration.zero;
-    addTearDown(() => syncJobWriteRetryDelay = previous);
+    final previous = retryWriteDelay;
+    retryWriteDelay = Duration.zero;
+    addTearDown(() => retryWriteDelay = previous);
     final failing = AppDatabase.test(
       NativeDatabase.memory().interceptWith(_FailFirstOutcomes(2)),
     );

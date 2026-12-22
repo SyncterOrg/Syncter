@@ -392,11 +392,13 @@ class FFIBridge {
     throw UnsupportedError('Folder sync is not available in this runtime.');
   }
 
-  static Map<String, dynamic> resolveFolderSyncConflict(
+  static Future<Map<String, dynamic>> resolveFolderSyncConflict(
     Map<String, dynamic> request,
-  ) {
-    throw UnsupportedError('Folder sync is not available in this runtime.');
-  }
+  ) async => _unsupported('folder sync');
+
+  static Future<Map<String, dynamic>?> folderSyncCryptRemote(
+    Map<String, dynamic> request,
+  ) async => _unsupported('folder sync');
 
   static Map<String, dynamic> loadFolderSyncReview(String stateDir) {
     throw UnsupportedError('Folder sync is not available in this runtime.');

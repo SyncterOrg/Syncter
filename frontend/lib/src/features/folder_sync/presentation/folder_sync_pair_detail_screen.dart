@@ -99,6 +99,11 @@ class _FolderSyncPairDetailScreenState
       final run = await service.latestRun(_pair.id);
       final savedReview = await _loadSavedReview(run);
       if (!mounted) return;
+      if (_lastRun?.status == SyncRunStatus.running &&
+          run?.status != SyncRunStatus.running) {
+        // The run that just ended may have found or closed conflicts.
+        ref.invalidate(pairConflictsProvider(_pair.id));
+      }
       setState(() {
         if (pair != null) _pair = pair;
         _lastRun = run;
@@ -251,6 +256,8 @@ class _FolderSyncPairDetailScreenState
     try {
       await ref.read(folderSyncRunnerProvider).cancel(_pair.id);
       await _load();
+    } on FolderSyncException catch (error) {
+      _showError(error.message);
     } on Object catch (error) {
       _showError(
         uiErrorMessage(

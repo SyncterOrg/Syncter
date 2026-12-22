@@ -476,6 +476,13 @@ void main() {
 
     await tester.tap(find.byTooltip('Resolve conflict'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Keep both'));
+    await tester.pump();
+    await _waitFor(tester, () => runner.resolved.length == 2);
+    expect(runner.resolved.last.choice, 'both');
+
+    await tester.tap(find.byTooltip('Resolve conflict'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Dismiss'));
     await tester.pump();
     await _waitFor(

@@ -6,7 +6,9 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/tone/tone_icon.dart';
 import '../../../core/widgets/tone/tone_progress.dart';
+import '../../../core/widgets/tone/tone_toast.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
+import '../../folder_sync/application/folder_sync_runner.dart';
 import '../application/activity_jobs.dart';
 
 /// Key of the job pill.
@@ -182,6 +184,21 @@ class ActivityPill extends StatelessWidget {
   }
 }
 
+/// Says that a job did not stop, pause or continue; [action] is the button.
+void showJobActionError(BuildContext context, String action, Object error) {
+  showToneToast(
+    context,
+    message: error is FolderSyncException
+        ? error.message
+        : switch (action) {
+            'pause' => 'The job could not be paused. Try again.',
+            'resume' => 'The job could not be resumed. Try again.',
+            _ => 'The job could not be cancelled. Try again.',
+          },
+    type: ToneToastType.error,
+  );
+}
+
 /// One job list row: tile, title, subtitle, optional progress bar and the
 /// pause / resume / cancel buttons the job supports.
 class ActivityJobRow extends StatefulWidget {
@@ -217,6 +234,7 @@ class _ActivityJobRowState extends State<ActivityJobRow> {
       await callback();
     } on Object catch (error) {
       debugPrint('[ActivityJobRow] $action failed: $error');
+      if (mounted) showJobActionError(context, action, error);
     } finally {
       if (mounted) setState(() => _busyAction = null);
     }

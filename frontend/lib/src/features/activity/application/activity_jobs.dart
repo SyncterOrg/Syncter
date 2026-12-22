@@ -20,6 +20,7 @@ import '../../dashboard/domain/extract_progress.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../../folder_sync/application/folder_sync_runner.dart';
 import '../../folder_sync/data/sync_pair_service.dart';
+import '../../folder_sync/domain/sync_enums.dart';
 import '../../restore/application/restore_controller.dart';
 import '../../sync/application/maintenance_runner.dart';
 
@@ -144,7 +145,9 @@ class RegisteredActivityJobs extends _$RegisteredActivityJobs {
 
 /// Folder sync pairs are tracked by [FolderSyncRunner] without a state
 /// provider. Watch the run ledger for a running run; only while one exists
-/// sample the runner on a 2 s tick and keep the active pairs as jobs.
+/// sample it on a 2 s tick and keep the active pairs as jobs. The scheduler
+/// and the command line write the same ledger, so their runs show here too.
+/// A run whose heartbeat stopped was killed: it is closed, not shown.
 @Riverpod(keepAlive: true)
 class FolderSyncActivityJobs extends _$FolderSyncActivityJobs {
   Timer? _timer;
@@ -182,6 +185,8 @@ class FolderSyncActivityJobs extends _$FolderSyncActivityJobs {
           },
           cancelOnError: true,
         );
+        // A pair can also be left as syncing without a running run.
+        Future.microtask(_poll);
       } on Object catch (error) {
         if (!_loggedFailure) {
           _loggedFailure = true;
@@ -220,26 +225,33 @@ class FolderSyncActivityJobs extends _$FolderSyncActivityJobs {
     if (_disposed || _polling) return;
     _polling = true;
     try {
-      final pairs = await ref.read(syncPairServiceProvider).all();
+      final service = ref.read(syncPairServiceProvider);
+      final pairs = await service.all();
+      final stored = await service.runningRuns();
       final runner = ref.read(folderSyncRunnerProvider);
+      final live = {
+        for (final run in stored)
+          if (run.isLive) run.pairId,
+      };
+      final withRun = {for (final run in stored) run.pairId};
+      for (final pair in pairs) {
+        if (runner.isRunning(pair.id) || live.contains(pair.id)) continue;
+        if (withRun.contains(pair.id) ||
+            pair.status == SyncPairStatus.syncing ||
+            pair.status == SyncPairStatus.scanning) {
+          await service.settleKilledRuns(pair.id);
+        }
+      }
       final active = <ActivityJob>[
         for (final pair in pairs)
-          if (runner.isRunning(pair.id))
+          if (runner.isRunning(pair.id) || live.contains(pair.id))
             ActivityJob(
               id: 'folder-sync-${pair.id}',
               role: ToneRole.violet,
               icon: 'arrow-left-right',
               title: pair.name,
               subtitle: 'Folder sync running',
-              onCancel: () async {
-                try {
-                  await runner.cancel(pair.id);
-                } on FolderSyncException catch (error) {
-                  debugPrint(
-                    '[ActivityJobs] folder sync cancel failed: ${error.message}',
-                  );
-                }
-              },
+              onCancel: () => runner.cancel(pair.id),
             ),
       ];
       _loggedFailure = false;

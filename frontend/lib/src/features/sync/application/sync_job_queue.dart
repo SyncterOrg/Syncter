@@ -11,6 +11,7 @@ import '../../../core/ffi/repository.dart';
 import '../../../core/ffi/scheduler_transport.dart';
 import '../../../core/notifications/local_notification_service.dart';
 import '../../../core/platform_detection.dart';
+import '../../../core/utils/retry_write.dart';
 import '../../backup/application/backup_queue_controller.dart';
 import '../../backup/domain/backup_plan.dart';
 import '../../dashboard/data/repository_config_service.dart';
@@ -52,11 +53,6 @@ const syncJobTransientAttempts = 12;
 /// or `syncter jobs cancel` stopped it: one primary-key lookup.
 @visibleForTesting
 Duration syncJobPauseCheckInterval = const Duration(seconds: 3);
-
-/// Wait before the outcome of a job is written again after a failed write,
-/// times the attempt.
-@visibleForTesting
-Duration syncJobWriteRetryDelay = const Duration(seconds: 1);
 
 /// Runs one backup of [policy]'s folders into [repository] and completes when
 /// it ends, throwing its error. Completing [cancelled] stops it.
@@ -581,22 +577,9 @@ class _SyncJobQueue {
   }
 
   /// Writes how a job ended. A row left 'active' keeps its backup's schedule
-  /// off, so a locked database or a full disk gets a few more tries.
-  Future<void> _writeOutcome(Future<void> Function() write) async {
-    for (var attempt = 1; ; attempt++) {
-      try {
-        return await write();
-      } on Object catch (error) {
-        if (attempt == 5 || _disposed) {
-          debugPrint(
-            '[SyncJobQueue] job outcome not saved: ${error.runtimeType}',
-          );
-          return;
-        }
-        await Future<void>.delayed(syncJobWriteRetryDelay * attempt);
-      }
-    }
-  }
+  /// off, so a failed write is tried again.
+  Future<void> _writeOutcome(Future<void> Function() write) =>
+      retryWrite('[SyncJobQueue] job outcome', write, stopped: () => _disposed);
 
   /// Carries on or closes the rows of backups that were paused in the app.
   void followPausedBackups(List<BackupQueueJob> backups) {

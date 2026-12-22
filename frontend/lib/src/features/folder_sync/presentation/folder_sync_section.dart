@@ -467,6 +467,14 @@ class _FolderSyncSectionState extends ConsumerState<FolderSyncSection> {
   ) async {
     try {
       await ref.read(folderSyncRunnerProvider).cancel(pair.id);
+    } on FolderSyncException catch (error) {
+      if (context.mounted) {
+        showToneToast(
+          context,
+          message: error.message,
+          type: ToneToastType.error,
+        );
+      }
     } on Object catch (error) {
       if (context.mounted) {
         showToneToast(
