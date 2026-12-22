@@ -20,6 +20,7 @@ String accountErrorText(Object error, {required String fallback}) {
     'no_mfa_pending' => 'This sign-in has ended. Sign in again.',
     'code_required' => 'Enter the code to continue.',
     'mfa_required' => 'Enter a two-step code to continue.',
+    'second_step_required' => 'Enter a code to continue.',
     'start_over_not_needed' =>
       'A way to open your keys is still on this device. Use it instead.',
     'other_device_signed_in' =>

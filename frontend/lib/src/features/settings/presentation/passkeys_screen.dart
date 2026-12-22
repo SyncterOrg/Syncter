@@ -22,6 +22,7 @@ import '../../account/data/engine_account.dart';
 import '../../account/data/passkey_platform_base.dart';
 import '../../account/presentation/account_messages.dart';
 import 'tone_form_widgets.dart';
+import 'two_step_screen.dart';
 
 abstract final class PasskeysKeys {
   static const addPasskey = ValueKey('settings.passkeys.add-passkey');
@@ -55,9 +56,6 @@ class PasskeysScreen extends ConsumerStatefulWidget {
 class _PasskeysScreenState extends ConsumerState<PasskeysScreen> {
   bool _busy = false;
 
-  /// Removed in this screen but not yet sent: the Undo window and the call.
-  final Set<String> _hidden = {};
-
   void _setBusy(bool busy) {
     if (!mounted) return;
     setState(() => _busy = busy);
@@ -88,10 +86,11 @@ class _PasskeysScreenState extends ConsumerState<PasskeysScreen> {
           ),
           const SizedBox(height: 20),
           switch (list) {
-            AsyncData(:final value) => _buildList(context, [
-              for (final passkey in value)
-                if (!_hidden.contains(passkey.id)) passkey,
-            ], supported: supported),
+            AsyncData(:final value) => _buildList(
+              context,
+              value,
+              supported: supported,
+            ),
             AsyncError(:final error) => _buildLoadError(context, error),
             _ => const ToneSkeleton(
               rows: 3,
@@ -189,7 +188,7 @@ class _PasskeysScreenState extends ConsumerState<PasskeysScreen> {
         key: PasskeysKeys.remove(key.id),
         label: 'Remove',
         color: ToneRole.rose.accent(Theme.of(context).brightness),
-        onTap: () => _remove(key),
+        onTap: _busy ? null : () => unawaited(_remove(key)),
       ),
     );
   }
@@ -329,13 +328,27 @@ class _PasskeysScreenState extends ConsumerState<PasskeysScreen> {
         submitLabel: securityKey ? 'Save security key' : 'Save passkey',
       ),
     );
+    var named = true;
     if (name != null && name != defaultKeyName) {
-      await ref
-          .read(engineAccountProvider)
-          .passkeyRename(added.passkey.id, name);
+      try {
+        await ref
+            .read(engineAccountProvider)
+            .passkeyRename(added.passkey.id, name);
+      } on Object catch (error) {
+        debugPrint('[PasskeysScreen] name not saved: ${error.runtimeType}');
+        named = false;
+      }
     }
     ref.invalidate(accountPasskeysProvider);
     if (!mounted) return;
+    if (!named) {
+      showToneToast(
+        context,
+        message: "Added, but the name wasn't saved. Tap the key to rename it.",
+        type: ToneToastType.error,
+      );
+      return;
+    }
     if (!added.prfSupported) {
       showToneToast(
         context,
@@ -361,41 +374,35 @@ class _PasskeysScreenState extends ConsumerState<PasskeysScreen> {
     }
   }
 
-  /// Hides the key at once. The server call waits until the Undo toast
-  /// closes, so Undo needs no server call.
-  void _remove(AccountPasskey key) {
-    setState(() => _hidden.add(key.id));
-    final container = ProviderScope.containerOf(context, listen: false);
-    unawaited(
-      showUndoToast(
-        context,
-        message: 'Removed ${key.name}',
-        duration: const Duration(seconds: 5),
-        icon: 'trash',
-        onCommit: () => unawaited(_commitRemove(container, key)),
-        onUndo: () {
-          if (!mounted) return;
-          setState(() => _hidden.remove(key.id));
+  /// Asks for a code, then removes the key: whoever holds an open app must not
+  /// be able to take away a way to sign in.
+  Future<void> _remove(AccountPasskey key) async {
+    final account = ref.read(engineAccountProvider);
+    final removed = await showToneSheet<bool>(
+      context,
+      title: 'Remove ${key.name}?',
+      builder: (_) => TwoStepCodeSheet(
+        intro:
+            'Enter a code from your authenticator app, your email or a backup '
+            'code to remove it.',
+        sendCode: account.twoStepEmailSend,
+        submitLabel: key.isSecurityKey
+            ? 'Remove security key'
+            : 'Remove passkey',
+        submit: (code) async {
+          await account.passkeyRemove(key.id, code: code);
+          return null;
         },
       ),
     );
-  }
-
-  Future<void> _commitRemove(
-    ProviderContainer container,
-    AccountPasskey key,
-  ) async {
-    try {
-      await container.read(engineAccountProvider).passkeyRemove(key.id);
-    } on Object catch (error) {
-      debugPrint('[PasskeysScreen] remove failed: $error');
-    }
-    try {
-      await container.refresh(accountPasskeysProvider.future);
-    } on Object catch (error) {
-      debugPrint('[PasskeysScreen] reload after remove failed: $error');
-    }
-    if (mounted) setState(() => _hidden.remove(key.id));
+    if (removed != true) return;
+    ref.invalidate(accountPasskeysProvider);
+    if (!mounted) return;
+    showToneToast(
+      context,
+      message: 'Removed ${key.name}',
+      type: ToneToastType.success,
+    );
   }
 
   String _addedText(DateTime when) {
@@ -481,31 +488,37 @@ class _SecurityKeyPromptState extends ConsumerState<_SecurityKeyPrompt> {
     final heading = _step == 1
         ? 'Insert your security key'
         : 'Touch your security key';
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(heading, style: context.toneSheetTitle),
-        const SizedBox(height: 4),
-        Text('Step $_step of 2', style: context.toneCaption),
-        const SizedBox(height: 14),
-        Row(
-          children: [
-            _stepPill(active: true, accent: accent),
-            const SizedBox(width: 6),
-            _stepPill(active: _step == 2, accent: accent),
-          ],
-        ),
-        const SizedBox(height: 24),
-        Center(
-          child: ToneLink(
-            key: PasskeysKeys.promptCancel,
-            label: 'Cancel',
-            onTap: _cancel,
+    return PopScope(
+      // The system's back closes the sheet; the browser must stop asking too.
+      onPopInvokedWithResult: (_, result) {
+        if (result == null) _abort.abort();
+      },
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(heading, style: context.toneSheetTitle),
+          const SizedBox(height: 4),
+          Text('Step $_step of 2', style: context.toneCaption),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              _stepPill(active: true, accent: accent),
+              const SizedBox(width: 6),
+              _stepPill(active: _step == 2, accent: accent),
+            ],
           ),
-        ),
-        const SizedBox(height: 12),
-      ],
+          const SizedBox(height: 24),
+          Center(
+            child: ToneLink(
+              key: PasskeysKeys.promptCancel,
+              label: 'Cancel',
+              onTap: _cancel,
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
+      ),
     );
   }
 

@@ -281,6 +281,44 @@ void main() {
         expect(engine.totp, isFalse);
       });
 
+      testWidgets('a lost authenticator is turned off with an emailed code', (
+        tester,
+      ) async {
+        final engine = _TwoStepEngine(totp: true);
+        await _pump(tester, engine, const TwoStepScreen(), size: size);
+        await _until(tester, find.byKey(TwoStepKeys.authenticatorToggle));
+        await _tapKey(tester, TwoStepKeys.authenticatorToggle);
+        await _until(tester, find.byKey(TwoStepKeys.sendCode));
+        await tester.pump(const Duration(milliseconds: 400));
+        await _tapKey(tester, TwoStepKeys.sendCode);
+        expect(engine.exports(), contains('AccountTwoStepEmailSend'));
+
+        await _enterCode(tester, '12345678');
+        await _tapKey(tester, TwoStepKeys.submit);
+        await _until(tester, find.text('Authenticator app is off.'));
+        expect(engine.input('AccountTwoStepAppDisable'), {'code': '12345678'});
+      });
+
+      testWidgets('the email code is turned off also when no email goes out', (
+        tester,
+      ) async {
+        final engine = _TwoStepEngine(
+          failures: const {'AccountTwoStepEmailSend': 'network_error'},
+        )..email = true;
+        await _pump(tester, engine, const TwoStepScreen(), size: size);
+        await _until(tester, find.byKey(TwoStepKeys.emailToggle));
+        await _tapKey(tester, TwoStepKeys.emailToggle);
+        await _until(tester, find.byKey(TwoStepKeys.code));
+        expect(engine.exports(), contains('AccountTwoStepEmailSend'));
+
+        await _enterCode(tester, 'ABCDE-12345');
+        await _tapKey(tester, TwoStepKeys.submit);
+        await _until(tester, find.text('Email code is off.'));
+        expect(engine.input('AccountTwoStepEmailDisable'), {
+          'code': 'ABCDE-12345',
+        });
+      });
+
       testWidgets('backup codes are shown once and dismissed', (tester) async {
         final engine = _TwoStepEngine(totp: true);
         await _pump(tester, engine, const TwoStepScreen(), size: size);

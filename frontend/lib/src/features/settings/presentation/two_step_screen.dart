@@ -31,6 +31,7 @@ abstract final class TwoStepKeys {
   static const passkeyRow = ValueKey('settings.two-step.passkey');
   static const backupCodes = ValueKey('settings.two-step.backup-codes');
   static const code = ValueKey('settings.two-step.code');
+  static const sendCode = ValueKey('settings.two-step.send-code');
   static const submit = ValueKey('settings.two-step.submit');
   static const setupKey = ValueKey('settings.two-step.setup-key');
   static const copyKey = ValueKey('settings.two-step.copy-key');
@@ -90,7 +91,7 @@ class _TwoStepScreenState extends ConsumerState<TwoStepScreen> {
   Future<void> _openSheet({
     required String title,
     required String success,
-    required _TwoStepSheet sheet,
+    required TwoStepCodeSheet sheet,
   }) async {
     if (_busy) return;
     final done = await showToneSheet<bool>(
@@ -105,7 +106,7 @@ class _TwoStepScreenState extends ConsumerState<TwoStepScreen> {
   Future<void> _turnAppOn() => _openSheet(
     title: 'Set up authenticator app',
     success: 'Authenticator app is on.',
-    sheet: _TwoStepSheet(
+    sheet: TwoStepCodeSheet(
       intro:
           'Add this key to your authenticator app, then enter the six-digit '
           'code it shows. The key is shown once and is never saved on this '
@@ -128,13 +129,11 @@ class _TwoStepScreenState extends ConsumerState<TwoStepScreen> {
   Future<void> _turnAppOff() => _openSheet(
     title: 'Turn off authenticator app',
     success: 'Authenticator app is off.',
-    sheet: _TwoStepSheet(
+    sheet: TwoStepCodeSheet(
       intro:
-          'Enter a six-digit code from your authenticator app to turn it off.',
-      codeLabel: 'Six-digit code',
-      codeHint: '123456',
-      codeLength: 6,
-      numeric: true,
+          'Enter a code from your authenticator app, your email or a backup '
+          'code to turn it off.',
+      sendCode: ref.read(engineAccountProvider).twoStepEmailSend,
       submitLabel: 'Turn off authenticator app',
       submit: (code) async {
         await ref.read(engineAccountProvider).twoStepAppDisable(code);
@@ -146,7 +145,7 @@ class _TwoStepScreenState extends ConsumerState<TwoStepScreen> {
   Future<void> _turnEmailOn() => _openSheet(
     title: 'Turn on email code',
     success: 'Email code is on.',
-    sheet: _TwoStepSheet(
+    sheet: TwoStepCodeSheet(
       intro: 'Enter the code sent to your account email.',
       prepare: () => ref.read(engineAccountProvider).twoStepEmailSend(),
       preparedBuilder: (context, _) => const _SentNote(),
@@ -165,14 +164,12 @@ class _TwoStepScreenState extends ConsumerState<TwoStepScreen> {
   Future<void> _turnEmailOff() => _openSheet(
     title: 'Turn off email code',
     success: 'Email code is off.',
-    sheet: _TwoStepSheet(
-      intro: 'Enter the code sent to your account email to turn it off.',
-      prepare: () => ref.read(engineAccountProvider).twoStepEmailSend(),
-      preparedBuilder: (context, _) => const _SentNote(),
-      codeLabel: 'Eight-digit code',
-      codeHint: '12345678',
-      codeLength: 8,
-      numeric: true,
+    sheet: TwoStepCodeSheet(
+      intro:
+          'Enter a code from your email, your authenticator app or a backup '
+          'code to turn it off.',
+      sendCode: ref.read(engineAccountProvider).twoStepEmailSend,
+      sendAtOnce: true,
       submitLabel: 'Turn off email code',
       submit: (code) async {
         await ref.read(engineAccountProvider).twoStepEmailDisable(code);
@@ -184,12 +181,11 @@ class _TwoStepScreenState extends ConsumerState<TwoStepScreen> {
   Future<void> _turnDeviceOff() => _openSheet(
     title: 'Turn off tap on another device',
     success: 'Tap on another device is off.',
-    sheet: _TwoStepSheet(
+    sheet: TwoStepCodeSheet(
       intro:
           'Enter a code from your authenticator app, your email or a backup '
           'code to turn it off.',
-      codeLabel: 'Code',
-      codeHint: 'App, email or backup code',
+      sendCode: ref.read(engineAccountProvider).twoStepEmailSend,
       submitLabel: 'Turn off tap on another device',
       submit: (code) async {
         await ref.read(engineAccountProvider).twoStepDeviceDisable(code);
@@ -201,12 +197,11 @@ class _TwoStepScreenState extends ConsumerState<TwoStepScreen> {
   Future<void> _openBackupCodes() => _openSheet(
     title: 'Backup codes',
     success: 'Backup codes are replaced.',
-    sheet: _TwoStepSheet(
+    sheet: TwoStepCodeSheet(
       intro:
           'Enter a code from your authenticator app, your email or a backup '
           'code. New backup codes replace every old code.',
-      codeLabel: 'Code',
-      codeHint: 'App, email or backup code',
+      sendCode: ref.read(engineAccountProvider).twoStepEmailSend,
       submitLabel: 'Make new codes',
       submit: (code) async {
         final codes = await ref
@@ -361,14 +356,17 @@ class _TwoStepScreenState extends ConsumerState<TwoStepScreen> {
 
 /// A sheet with an optional set-up step, one code field and one submit. When
 /// [submit] returns a value and [resultBuilder] is set, the sheet shows that
-/// value once instead of closing.
-class _TwoStepSheet extends StatefulWidget {
-  const _TwoStepSheet({
+/// value once instead of closing. It closes with true.
+class TwoStepCodeSheet extends StatefulWidget {
+  const TwoStepCodeSheet({
+    super.key,
     required this.intro,
-    required this.codeLabel,
-    required this.codeHint,
+    this.codeLabel = 'Code',
+    this.codeHint = 'App, email or backup code',
     required this.submitLabel,
     required this.submit,
+    this.sendCode,
+    this.sendAtOnce = false,
     this.codeLength,
     this.numeric = false,
     this.prepare,
@@ -383,6 +381,14 @@ class _TwoStepSheet extends StatefulWidget {
   final int? codeLength;
   final bool numeric;
 
+  /// Sends a code to the account's email. Null when only one kind of code
+  /// works here.
+  final Future<Object?> Function()? sendCode;
+
+  /// Sends that code when the sheet opens. Another code still works when the
+  /// email does not go out.
+  final bool sendAtOnce;
+
   /// Runs once when the sheet opens, before the code is asked for.
   final Future<Object?> Function()? prepare;
   final Widget Function(BuildContext context, Object prepared)? preparedBuilder;
@@ -392,15 +398,17 @@ class _TwoStepSheet extends StatefulWidget {
   final Widget Function(BuildContext context, Object result)? resultBuilder;
 
   @override
-  State<_TwoStepSheet> createState() => _TwoStepSheetState();
+  State<TwoStepCodeSheet> createState() => _TwoStepCodeSheetState();
 }
 
-class _TwoStepSheetState extends State<_TwoStepSheet> {
+class _TwoStepCodeSheetState extends State<TwoStepCodeSheet> {
   final _code = TextEditingController();
   Object? _prepared;
   String? _prepareError;
   Object? _result;
   bool _busy = false;
+  bool _sending = false;
+  bool _sent = false;
   String? _error;
 
   @override
@@ -408,6 +416,32 @@ class _TwoStepSheetState extends State<_TwoStepSheet> {
     super.initState();
     final prepare = widget.prepare;
     if (prepare != null) unawaited(_runPrepare(prepare));
+    if (widget.sendAtOnce) unawaited(_send());
+  }
+
+  Future<void> _send() async {
+    final send = widget.sendCode;
+    if (send == null || _sending) return;
+    setState(() {
+      _sending = true;
+      _sent = false;
+      _error = null;
+    });
+    String? error;
+    try {
+      await send();
+    } on Object catch (failure) {
+      error = accountErrorText(
+        failure,
+        fallback: "Couldn't send the code. Try again.",
+      );
+    }
+    if (!mounted) return;
+    setState(() {
+      _sending = false;
+      _sent = error == null;
+      _error = error;
+    });
   }
 
   @override
@@ -521,6 +555,19 @@ class _TwoStepSheetState extends State<_TwoStepSheet> {
             onChanged: (_) => setState(() {}),
             onFieldSubmitted: (_) => _submit(),
           ),
+          if (widget.sendCode != null) ...[
+            const SizedBox(height: 4),
+            ToneLink(
+              key: TwoStepKeys.sendCode,
+              color: ToneRole.device.accent(Theme.of(context).brightness),
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              padding: const EdgeInsets.only(bottom: 4),
+              label: _sent ? 'Send another code' : 'Send a code to my email',
+              onTap: _busy || _sending ? null : _send,
+            ),
+            if (_sent) const _SentNote(),
+          ],
           if (_error != null) ...[
             const SizedBox(height: 12),
             Semantics(
