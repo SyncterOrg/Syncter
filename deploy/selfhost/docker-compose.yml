@@ -32,8 +32,7 @@ services:
       # the host mapping below decide exposure.
       APP_ENV: ${APP_ENV:-production}
       PORT: "8080"
-      # The server currently opens "sync.db" relative to WORKDIR=/data. Setting
-      # DB_PATH is forward-compatible; both resolve to the same persistent file.
+      # On the data volume. restore.sh writes the database to this same path.
       DB_PATH: /data/sync.db
       # Never allow cloud telemetry in a self-host deployment.
       TELEMETRY: "off"

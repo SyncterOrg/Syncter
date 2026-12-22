@@ -70,8 +70,8 @@ curl -fsS http://127.0.0.1:8080/api/v1/health
 ./smoke.sh
 ```
 
-`smoke.sh` creates no account. It checks health, key derivation, a refused
-sign-in, and that removed routes answer 404.
+`smoke.sh` creates no account. It checks health, key derivation and a refused
+sign-in.
 
 The default bind is `127.0.0.1:8080`. Put a TLS reverse proxy on the same host,
 or set `SYNCTER_HTTP_BIND=0.0.0.0` only behind a firewall.

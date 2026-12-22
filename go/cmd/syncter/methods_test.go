@@ -276,8 +276,8 @@ func TestPasswordSurfaceIsGone(t *testing.T) {
 	}
 }
 
-// TestCLIPasswordMethodsRefused checks the removed methods fail as unknown
-// methods, which is what `syncter call <method>` shows for them.
+// TestCLIPasswordMethodsRefused checks that `syncter call` knows no method that
+// takes a repository password.
 func TestCLIPasswordMethodsRefused(t *testing.T) {
 	for _, name := range []string{"ResticCheckAdvanced", "RcloneListDir", "RcloneInit"} {
 		_, err := dispatchMethod(name, `{}`)

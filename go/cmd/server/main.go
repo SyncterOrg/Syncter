@@ -227,7 +227,7 @@ func (s *SyncServer) serve(ctx context.Context, httpServer *http.Server, listene
 }
 
 // registerRoutes wires every API route and the embedded web app. Tests build the
-// same router, so a removed route can be checked against the real table.
+// same router.
 func (s *SyncServer) registerRoutes(mux *http.ServeMux) {
 	// Auth endpoints
 	mux.HandleFunc("POST /api/v1/oauth/start", s.corsMiddleware(s.optionalAuth(s.handleStartOAuth)))

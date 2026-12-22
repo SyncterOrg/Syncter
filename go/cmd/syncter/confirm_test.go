@@ -171,7 +171,6 @@ func TestWorkspaceStorageOpensTheVault(t *testing.T) {
 // --reconnect, and only after the question.
 func TestWorkspaceStorageReconnectAsksFirst(t *testing.T) {
 	newSandboxDB(t)
-	t.Setenv("SYNCTER_VAULT_PASSWORD", "")
 	mustRunCLI(t, "vault", "init")
 	const remote = "team-storage"
 	t.Cleanup(func() { fsconfig.DeleteRemote(remote) })

@@ -17,15 +17,12 @@ alone with `cd go && go build -o syncter ./cmd/syncter`.
 
 The CLI opens the local vault with this computer's device key, so it asks for no
 vault password. Account commands ask for a password on the terminal without echo, or
-read it from stdin with `--password-stdin`. `SYNCTER_VAULT_PASSWORD` and
-`--vault-password-file` only convert a vault made with a password.
+read it from stdin with `--password-stdin`.
 
 A new recovery key is printed once, on stderr, by the command that makes it:
 `syncter vault init`, `syncter vault recovery renew`, and `syncter account sign-in`
 when it sets up your keys. `syncter vault init --json` puts it in the JSON instead.
-A vault made with a password gets its recovery key when a command first opens it;
-without a terminal that command prints no key, so that none ends up in a log, and
-names `syncter vault recovery renew`. No command prints a backup's access key.
+No command prints a backup's access key.
 
 With `--json` a command prints its result as JSON on stdout. Warnings, progress and
 errors are plain text on stderr, with or without `--json`. Scripts should look at the
@@ -93,11 +90,10 @@ Available Commands:
   workspace   Manage workspaces: members, roles, policies, invites, restores and the audit log
 
 Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-  -h, --help                         help for syncter
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+  -h, --help              help for syncter
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 
 Use "syncter [command] --help" for more information about a command.
 ````
@@ -131,10 +127,9 @@ Flags:
   -h, --help   help for account
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 
 Use "syncter account [command] --help" for more information about a command.
 ````
@@ -155,10 +150,9 @@ Flags:
   -h, --help   help for alerts
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 
 Use "syncter account alerts [command] --help" for more information about a command.
 ````
@@ -175,10 +169,9 @@ Flags:
   -h, --help   help for list
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter account alerts read
@@ -193,10 +186,9 @@ Flags:
   -h, --help   help for read
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter account approvals
@@ -215,10 +207,9 @@ Flags:
   -h, --help   help for approvals
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 
 Use "syncter account approvals [command] --help" for more information about a command.
 ````
@@ -236,10 +227,9 @@ Flags:
       --not-me   answer that the request is not this person's
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter account approvals list
@@ -254,10 +244,9 @@ Flags:
   -h, --help   help for list
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter account delete
@@ -280,10 +269,9 @@ Flags:
       --yes              skip the email question (for scripts)
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter account devices
@@ -302,10 +290,9 @@ Flags:
   -h, --help   help for devices
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 
 Use "syncter account devices [command] --help" for more information about a command.
 ````
@@ -322,10 +309,9 @@ Flags:
   -h, --help   help for list
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter account devices sign-out
@@ -345,10 +331,9 @@ Flags:
       --yes    sign the device out without asking
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter account not-me
@@ -364,10 +349,9 @@ Flags:
   -h, --help   help for not-me
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter account passkeys
@@ -387,10 +371,9 @@ Flags:
   -h, --help   help for passkeys
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 
 Use "syncter account passkeys [command] --help" for more information about a command.
 ````
@@ -407,10 +390,9 @@ Flags:
   -h, --help   help for list
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter account passkeys remove
@@ -422,14 +404,14 @@ Usage:
   syncter account passkeys remove <id> [flags]
 
 Flags:
-  -h, --help   help for remove
-      --yes    remove without asking
+      --code-stdin   read the second-step code from stdin
+  -h, --help         help for remove
+      --yes          remove without asking
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter account passkeys rename
@@ -444,10 +426,9 @@ Flags:
   -h, --help   help for rename
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter account password
@@ -466,10 +447,9 @@ Flags:
   -h, --help   help for password
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 
 Use "syncter account password [command] --help" for more information about a command.
 ````
@@ -489,10 +469,9 @@ Flags:
       --password-stdin   read the current and the new password from stdin, one per line
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter account password set-after-not-me
@@ -511,10 +490,9 @@ Flags:
       --password-stdin   read the new password from stdin, one line
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter account sign-in
@@ -538,10 +516,9 @@ Flags:
       --with string          sign in through the browser with google, apple, microsoft or github
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter account sign-out
@@ -559,10 +536,9 @@ Flags:
       --yes    sign out without asking
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter account status
@@ -577,10 +553,9 @@ Flags:
   -h, --help   help for status
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter account two-step
@@ -599,13 +574,13 @@ Available Commands:
   status       Show which second steps are on
 
 Flags:
-  -h, --help   help for two-step
+      --code-stdin   read the second-step code from stdin
+  -h, --help         help for two-step
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 
 Use "syncter account two-step [command] --help" for more information about a command.
 ````
@@ -626,10 +601,10 @@ Flags:
   -h, --help   help for app
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --code-stdin        read the second-step code from stdin
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 
 Use "syncter account two-step app [command] --help" for more information about a command.
 ````
@@ -646,10 +621,10 @@ Flags:
   -h, --help   help for off
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --code-stdin        read the second-step code from stdin
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter account two-step app on
@@ -664,10 +639,10 @@ Flags:
   -h, --help   help for on
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --code-stdin        read the second-step code from stdin
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter account two-step backup-codes
@@ -682,10 +657,10 @@ Flags:
   -h, --help   help for backup-codes
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --code-stdin        read the second-step code from stdin
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter account two-step device
@@ -704,10 +679,10 @@ Flags:
   -h, --help   help for device
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --code-stdin        read the second-step code from stdin
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 
 Use "syncter account two-step device [command] --help" for more information about a command.
 ````
@@ -724,10 +699,10 @@ Flags:
   -h, --help   help for off
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --code-stdin        read the second-step code from stdin
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter account two-step device on
@@ -742,10 +717,10 @@ Flags:
   -h, --help   help for on
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --code-stdin        read the second-step code from stdin
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter account two-step email
@@ -759,16 +734,16 @@ Usage:
 Available Commands:
   off         Turn the email code step off
   on          Turn the email code step on
-  send        Email a code, for turning off a step with it
+  send        Email a code for a change to the second steps
 
 Flags:
   -h, --help   help for email
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --code-stdin        read the second-step code from stdin
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 
 Use "syncter account two-step email [command] --help" for more information about a command.
 ````
@@ -785,10 +760,10 @@ Flags:
   -h, --help   help for off
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --code-stdin        read the second-step code from stdin
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter account two-step email on
@@ -803,16 +778,16 @@ Flags:
   -h, --help   help for on
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --code-stdin        read the second-step code from stdin
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter account two-step email send
 
 ````text
-Email a code, for turning off a step with it
+Email a code for a change to the second steps
 
 Usage:
   syncter account two-step email send [flags]
@@ -821,10 +796,10 @@ Flags:
   -h, --help   help for send
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --code-stdin        read the second-step code from stdin
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter account two-step status
@@ -839,10 +814,10 @@ Flags:
   -h, --help   help for status
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --code-stdin        read the second-step code from stdin
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ## syncter backup
@@ -868,10 +843,9 @@ Flags:
       --tag stringArray               snapshot tag (repeatable)
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ## syncter backups
@@ -888,10 +862,9 @@ Flags:
   -h, --help   help for backups
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ## syncter call
@@ -908,10 +881,9 @@ Flags:
       --list              print all method names and exit
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ## syncter check
@@ -927,10 +899,9 @@ Flags:
       --read-data   read all pack data, not only metadata
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ## syncter completion
@@ -952,10 +923,9 @@ Flags:
   -h, --help   help for completion
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 
 Use "syncter completion [command] --help" for more information about a command.
 ````
@@ -992,10 +962,9 @@ Flags:
       --no-descriptions   disable completion descriptions
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter completion fish
@@ -1021,10 +990,9 @@ Flags:
       --no-descriptions   disable completion descriptions
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter completion powershell
@@ -1047,10 +1015,9 @@ Flags:
       --no-descriptions   disable completion descriptions
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter completion zsh
@@ -1087,10 +1054,9 @@ Flags:
       --no-descriptions   disable completion descriptions
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ## syncter connection
@@ -1108,10 +1074,9 @@ Flags:
   -h, --help   help for connection
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 
 Use "syncter connection [command] --help" for more information about a command.
 ````
@@ -1131,10 +1096,9 @@ Flags:
   -h, --help   help for list
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ## syncter daemon
@@ -1148,9 +1112,7 @@ bar/notification area and exits; the app runs the schedules. Use
 --once, --interval, --sync-interval and --data-dir work only with --headless.
 Only one process runs schedules: the daemon waits while the Syncter app holds
 the scheduler lock, and the app leaves schedules to a running daemon.
-The vault opens with this device's key. A vault made with a password converts
-once: the password comes from SYNCTER_VAULT_PASSWORD, --vault-password-file or a
-prompt, and is ignored after that.
+The vault opens with this device's key.
 
 Usage:
   syncter daemon [flags]
@@ -1163,10 +1125,9 @@ Flags:
       --sync-interval duration   how often to check folder pairs that sync when files change (default 15m0s)
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ## syncter diff
@@ -1181,10 +1142,9 @@ Flags:
   -h, --help   help for diff
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ## syncter dump
@@ -1202,10 +1162,9 @@ Flags:
       --out string        destination file, "-" for stdout (default: the file's base name)
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ## syncter files
@@ -1230,10 +1189,9 @@ Flags:
   -h, --help   help for files
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 
 Use "syncter files [command] --help" for more information about a command.
 ````
@@ -1255,10 +1213,9 @@ Flags:
   -h, --help   help for index
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 
 Use "syncter files index [command] --help" for more information about a command.
 ````
@@ -1275,10 +1232,9 @@ Flags:
   -h, --help   help for off
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter files index on
@@ -1293,10 +1249,9 @@ Flags:
   -h, --help   help for on
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter files index rebuild
@@ -1311,16 +1266,17 @@ Flags:
   -h, --help   help for rebuild
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter files pin
 
 ````text
-Keep a connection file or folder on this device
+Keep a connection file or folder on this device. The command only records the
+item: the copy is made while the Syncter app or "syncter daemon" runs. See
+"syncter files pins" for how far it is.
 
 Usage:
   syncter files pin <connection-location> [flags]
@@ -1329,10 +1285,9 @@ Flags:
   -h, --help   help for pin
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter files pins
@@ -1347,10 +1302,9 @@ Flags:
   -h, --help   help for pins
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter files search
@@ -1365,10 +1319,9 @@ Flags:
   -h, --help   help for search
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter files unpin
@@ -1377,16 +1330,15 @@ Global Flags:
 Stop keeping a file or folder on this device and remove the copy
 
 Usage:
-  syncter files unpin <connection-location> [flags]
+  syncter files unpin <connection-location|pin-id> [flags]
 
 Flags:
   -h, --help   help for unpin
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter files versions
@@ -1401,10 +1353,9 @@ Flags:
   -h, --help   help for versions
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ## syncter forget
@@ -1428,10 +1379,9 @@ Flags:
       --yes                confirm removing snapshots
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ## syncter install
@@ -1448,10 +1398,9 @@ Flags:
   -h, --help         help for install
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ## syncter jobs
@@ -1478,10 +1427,9 @@ Flags:
   -h, --help   help for jobs
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 
 Use "syncter jobs [command] --help" for more information about a command.
 ````
@@ -1498,10 +1446,9 @@ Flags:
   -h, --help   help for cancel
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter jobs list
@@ -1517,10 +1464,9 @@ Flags:
       --limit int   maximum number of jobs to show (default 20)
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter jobs pause
@@ -1536,10 +1482,9 @@ Flags:
   -h, --help   help for pause
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter jobs resume
@@ -1554,10 +1499,9 @@ Flags:
   -h, --help   help for resume
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ## syncter key
@@ -1580,10 +1524,9 @@ Flags:
   -h, --help   help for key
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 
 Use "syncter key [command] --help" for more information about a command.
 ````
@@ -1604,10 +1547,9 @@ Flags:
       --user string   username stored with the key
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter key list
@@ -1622,10 +1564,9 @@ Flags:
   -h, --help   help for list
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter key remove
@@ -1641,10 +1582,9 @@ Flags:
       --yes    confirm removing the key
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ## syncter ls
@@ -1659,10 +1599,9 @@ Flags:
   -h, --help   help for ls
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ## syncter pair
@@ -1690,10 +1629,9 @@ Flags:
   -h, --help   help for pair
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 
 Use "syncter pair [command] --help" for more information about a command.
 ````
@@ -1725,10 +1663,9 @@ Flags:
       --to string                     destination <connection>:<path> (remote only)
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter pair conflicts
@@ -1744,10 +1681,9 @@ Flags:
   -h, --help   help for conflicts
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter pair disable
@@ -1762,10 +1698,9 @@ Flags:
   -h, --help   help for disable
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter pair edit
@@ -1796,10 +1731,9 @@ Flags:
       --to string                     destination <connection>:<path> (remote only)
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter pair enable
@@ -1814,10 +1748,9 @@ Flags:
   -h, --help   help for enable
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter pair list
@@ -1832,10 +1765,9 @@ Flags:
   -h, --help   help for list
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter pair remove
@@ -1851,10 +1783,9 @@ Flags:
       --yes    confirm the removal
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter pair resolve
@@ -1871,10 +1802,9 @@ Flags:
       --keep string   keep one side: local, remote or both
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter pair run
@@ -1893,10 +1823,9 @@ Flags:
       --resync-mode string   two-way resync: which side wins when both differ (default "newer")
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter pair runs
@@ -1912,10 +1841,9 @@ Flags:
       --limit int   maximum number of runs to show (default 10)
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter pair show
@@ -1930,10 +1858,9 @@ Flags:
   -h, --help   help for show
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ## syncter policy
@@ -1952,10 +1879,9 @@ Flags:
   -h, --help   help for policy
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 
 Use "syncter policy [command] --help" for more information about a command.
 ````
@@ -1987,10 +1913,9 @@ Flags:
       --yes                  skip the confirmation
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter policy show
@@ -2005,10 +1930,9 @@ Flags:
   -h, --help   help for show
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ## syncter prefs
@@ -2029,10 +1953,9 @@ Flags:
   -h, --help   help for prefs
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 
 Use "syncter prefs [command] --help" for more information about a command.
 ````
@@ -2049,10 +1972,9 @@ Flags:
   -h, --help   help for get
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter prefs list
@@ -2067,10 +1989,9 @@ Flags:
   -h, --help   help for list
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter prefs set
@@ -2085,10 +2006,9 @@ Flags:
   -h, --help   help for set
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter prefs unset
@@ -2103,10 +2023,9 @@ Flags:
   -h, --help   help for unset
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ## syncter prune
@@ -2124,10 +2043,9 @@ Flags:
       --repack-uncompressed   repack uncompressed data
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ## syncter repair
@@ -2146,10 +2064,9 @@ Flags:
   -h, --help   help for repair
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 
 Use "syncter repair [command] --help" for more information about a command.
 ````
@@ -2168,10 +2085,9 @@ Flags:
       --yes              confirm rewriting the index
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter repair snapshots
@@ -2189,10 +2105,9 @@ Flags:
       --yes       confirm rewriting snapshot data
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ## syncter repo
@@ -2214,10 +2129,9 @@ Flags:
   -h, --help   help for repo
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 
 Use "syncter repo [command] --help" for more information about a command.
 ````
@@ -2241,10 +2155,9 @@ Flags:
       --type string            repository type: local or the rclone remote type (default "local")
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter repo edit
@@ -2266,10 +2179,9 @@ Flags:
       --name string                   new name
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter repo list
@@ -2287,10 +2199,9 @@ Flags:
   -h, --help   help for list
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter repo remove
@@ -2307,10 +2218,9 @@ Flags:
       --yes          confirm removing the repository
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter repo show
@@ -2325,10 +2235,9 @@ Flags:
   -h, --help   help for show
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ## syncter restore
@@ -2350,10 +2259,9 @@ Flags:
       --yes                confirm destructive operations
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ## syncter snapshots
@@ -2368,10 +2276,9 @@ Flags:
   -h, --help   help for snapshots
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ## syncter stats
@@ -2386,10 +2293,9 @@ Flags:
   -h, --help   help for stats
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ## syncter status
@@ -2404,10 +2310,9 @@ Flags:
   -h, --help   help for status
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ## syncter unlock
@@ -2424,10 +2329,9 @@ Flags:
       --yes          confirm removing all locks
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ## syncter vault
@@ -2449,10 +2353,9 @@ Flags:
   -h, --help   help for vault
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 
 Use "syncter vault [command] --help" for more information about a command.
 ````
@@ -2460,7 +2363,7 @@ Use "syncter vault [command] --help" for more information about a command.
 ### syncter vault check
 
 ````text
-Unlock the vault and count the stored keys
+Unlock the vault and count the backup keys this device can use: those in the vault and, signed in, those in the account.
 
 Usage:
   syncter vault check [flags]
@@ -2469,17 +2372,16 @@ Flags:
   -h, --help   help for check
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter vault init
 
 ````text
 Create the vault on a machine where the app was never set up.
-The vault has no password. This device's key opens it: the engine keeps the key in
+This device's key opens the vault. The engine keeps the key in
 the macOS Keychain or Windows Credential Manager, or in a file only you can read on Linux.
 The recovery key is printed once, on stderr. Save it: it reopens the vault on another device.
 
@@ -2490,16 +2392,15 @@ Flags:
   -h, --help   help for init
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter vault recover
 
 ````text
-Open the password-free vault with its recovery key, and make a new device key
+Open the vault with its recovery key, and make a new device key
 for this device. The recovery key is read from the terminal, or from stdin when
 stdin is not a terminal.
 
@@ -2510,10 +2411,9 @@ Flags:
   -h, --help   help for recover
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter vault recovery
@@ -2531,10 +2431,9 @@ Flags:
   -h, --help   help for recovery
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 
 Use "syncter vault recovery [command] --help" for more information about a command.
 ````
@@ -2552,10 +2451,9 @@ Flags:
       --yes    renew without asking
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter vault status
@@ -2570,10 +2468,9 @@ Flags:
   -h, --help   help for status
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ## syncter version
@@ -2588,10 +2485,9 @@ Flags:
   -h, --help   help for version
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ## syncter workspace
@@ -2634,10 +2530,9 @@ Flags:
   -h, --help   help for workspace
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 
 Use "syncter workspace [command] --help" for more information about a command.
 ````
@@ -2654,10 +2549,9 @@ Flags:
   -h, --help   help for accept
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter workspace approve
@@ -2672,10 +2566,9 @@ Flags:
   -h, --help   help for approve
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter workspace audit
@@ -2694,10 +2587,9 @@ Flags:
       --text string   search text: action, backup id, actor email or file names
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter workspace create
@@ -2712,10 +2604,9 @@ Flags:
   -h, --help   help for create
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter workspace delete
@@ -2731,10 +2622,9 @@ Flags:
       --yes    do it without asking
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter workspace domain
@@ -2755,10 +2645,9 @@ Flags:
   -h, --help   help for domain
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 
 Use "syncter workspace domain [command] --help" for more information about a command.
 ````
@@ -2775,10 +2664,9 @@ Flags:
   -h, --help   help for add
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter workspace domain list
@@ -2793,10 +2681,9 @@ Flags:
   -h, --help   help for list
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter workspace domain remove
@@ -2812,10 +2699,9 @@ Flags:
       --yes    do it without asking
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter workspace domain verify
@@ -2830,10 +2716,9 @@ Flags:
   -h, --help   help for verify
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter workspace hand-over
@@ -2849,10 +2734,9 @@ Flags:
       --yes    do it without asking
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter workspace invite
@@ -2868,10 +2752,9 @@ Flags:
       --role string   role for the invite: admin, member or restore_only, or a custom role id (default "member")
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter workspace invite-link
@@ -2887,10 +2770,9 @@ Flags:
       --role string   role for the invite: owner is refused, admin, member or restore_only, or a custom role id (default "member")
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter workspace invites
@@ -2905,10 +2787,9 @@ Flags:
   -h, --help   help for invites
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter workspace leave
@@ -2924,10 +2805,9 @@ Flags:
       --yes    do it without asking
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter workspace list
@@ -2942,10 +2822,9 @@ Flags:
   -h, --help   help for list
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter workspace members
@@ -2960,10 +2839,9 @@ Flags:
   -h, --help   help for members
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter workspace policies
@@ -2982,10 +2860,9 @@ Flags:
   -h, --help   help for policies
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 
 Use "syncter workspace policies [command] --help" for more information about a command.
 ````
@@ -3003,10 +2880,9 @@ Flags:
   -h, --help          help for set
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter workspace policies show
@@ -3021,10 +2897,9 @@ Flags:
   -h, --help   help for show
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter workspace remove
@@ -3040,10 +2915,9 @@ Flags:
       --yes    do it without asking
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter workspace rename
@@ -3058,10 +2932,9 @@ Flags:
   -h, --help   help for rename
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter workspace restore
@@ -3084,10 +2957,9 @@ Flags:
   -h, --help   help for restore
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 
 Use "syncter workspace restore [command] --help" for more information about a command.
 ````
@@ -3106,10 +2978,9 @@ Flags:
   -h, --help      help for restore-answer
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter workspace restore restore-approvers
@@ -3124,10 +2995,9 @@ Flags:
   -h, --help   help for restore-approvers
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter workspace restore restore-request
@@ -3147,10 +3017,9 @@ Flags:
       --version-at string    version time (RFC 3339), empty for the latest
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter workspace restore restore-requests
@@ -3165,10 +3034,9 @@ Flags:
   -h, --help   help for restore-requests
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter workspace restore restore-status
@@ -3183,10 +3051,9 @@ Flags:
   -h, --help   help for restore-status
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter workspace restore restore-use
@@ -3201,10 +3068,9 @@ Flags:
   -h, --help   help for restore-use
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter workspace revoke-invite
@@ -3219,10 +3085,9 @@ Flags:
   -h, --help   help for revoke-invite
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter workspace role-delete
@@ -3238,10 +3103,9 @@ Flags:
       --yes    do it without asking
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter workspace role-save
@@ -3258,10 +3122,9 @@ Flags:
       --role-id string       id of the custom role to change (empty creates one)
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter workspace roles
@@ -3276,10 +3139,9 @@ Flags:
   -h, --help   help for roles
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter workspace set-role
@@ -3294,10 +3156,9 @@ Flags:
   -h, --help   help for set-role
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter workspace sso
@@ -3317,10 +3178,9 @@ Flags:
   -h, --help   help for sso
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 
 Use "syncter workspace sso [command] --help" for more information about a command.
 ````
@@ -3338,10 +3198,9 @@ Flags:
       --yes    do it without asking
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter workspace sso set
@@ -3362,10 +3221,9 @@ Flags:
       --require-sign-in    members on verified domains must sign in with company sign-in
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter workspace sso show
@@ -3380,10 +3238,9 @@ Flags:
   -h, --help   help for show
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter workspace storage
@@ -3403,10 +3260,9 @@ Flags:
   -h, --help   help for storage
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 
 Use "syncter workspace storage [command] --help" for more information about a command.
 ````
@@ -3418,18 +3274,22 @@ Reads the login as a JSON object of text values on stdin: the rclone config of
 the remote, for example {"type":"s3","access_key_id":"...","secret_access_key":"..."}.
 A secret is never read from a flag. The login goes to the workspace's bundle, for
 every member's device. Needs the role's permission to create backups.
+Write a password as you would type it, not in rclone's hidden form.
+With --reconnect the login replaces the one that has this name. The backups
+that use it then sign in with the new login, so give it the same storage.
 
 Usage:
   syncter workspace storage add <id> <remote-name> [flags]
 
 Flags:
-  -h, --help   help for add
+  -h, --help        help for add
+      --reconnect   replace the login that has this name
+      --yes         do it without asking
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter workspace storage list
@@ -3444,10 +3304,9 @@ Flags:
   -h, --help   help for list
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter workspace storage remove
@@ -3463,10 +3322,9 @@ Flags:
       --yes    do it without asking
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter workspace sync
@@ -3481,8 +3339,7 @@ Flags:
   -h, --help   help for sync
 
 Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````

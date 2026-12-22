@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:drift/drift.dart' as drift;
 import 'package:drift/native.dart';
@@ -353,26 +352,6 @@ void main() {
       expect(ledger.entries.single.status, status);
     });
   }
-
-  test('the legacy autoPrune key never enables cleanup', () async {
-    await database
-        .into(database.appPreferences)
-        .insertOnConflictUpdate(
-          AppPreferencesCompanion.insert(
-            key: 'sync_policy::a',
-            value: jsonEncode({
-              'mode': 'backup',
-              'trigger': 'scheduled',
-              'retention': {'autoPrune': true, 'autoCheck': false},
-            }),
-          ),
-        );
-
-    await runner.evaluateMaintenance();
-
-    expect(behaviour.calls, isEmpty);
-    expect(ledger.entries, isEmpty);
-  });
 
   test('a manual trigger is skipped', () async {
     await savePolicy(

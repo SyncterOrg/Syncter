@@ -76,10 +76,10 @@ files in `frontend/android/app/src/main/jniLibs/`.
 
 The local repository journey opens `Set up your first backup.` → `Set up` →
 `Create backup location` → `What should we back up?` → `Skip for now` →
-**Files** (`No files yet`) → **Settings** → **Backup** → backup detail →
-`Backup settings` → **Files** → **Backup** → system back to the Backup root.
-The Backup tab has no versions yet, so Files shows `No files yet` with
-`Go to Backup`.
+**Files** → `verify-repo` (`No versions found.`) → **Settings** → **Backup** →
+backup detail → `Backup settings` → **Files** → **Backup** → system back to the
+Backup root. The backup has no versions yet, so there is nothing to open in
+Files.
 
 ## iOS Simulator
 

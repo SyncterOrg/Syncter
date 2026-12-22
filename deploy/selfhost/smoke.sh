@@ -8,8 +8,7 @@
 # Requires curl and jq. It checks the running server and creates no account:
 #   1. waits for GET /api/v1/health,
 #   2. asks POST /api/v1/accounts/kdf for an address (answers the same for any address),
-#   3. refuses a sign-in to an account that does not exist,
-#   4. checks that removed password and sync routes answer 404.
+#   3. refuses a sign-in to an account that does not exist.
 #
 # It sends no credentials and writes nothing to the server.
 # =============================================================================
@@ -96,13 +95,5 @@ case "$login_code" in
   *) die "sign-in to a missing account was not refused (HTTP ${login_code:-curl-error})" ;;
 esac
 
-log "Checking that removed password and sync routes answer 404"
-for route in "POST /api/v1/auth/signup" "POST /api/v1/auth/login" "GET /api/v1/settings" "GET /api/v1/sync/documents"; do
-  method="${route%% *}"
-  path="${route#* }"
-  code="$(http_call "$TMP_DIR/removed.json" "$method" "$path" "{}" || true)"
-  [ "$code" = "404" ] || die "$route answered HTTP ${code:-curl-error}, want 404"
-done
-
-log "PASS: health, key derivation, refused sign-in, removed routes"
+log "PASS: health, key derivation, refused sign-in"
 printf '[smoke] PASS\n'

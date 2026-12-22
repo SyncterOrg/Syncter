@@ -609,7 +609,7 @@ void main() {
     expect(rows.where((r) => r.key == 'pending_transfers_v1'), isEmpty);
     expect(await store.load(), isEmpty);
 
-    // Even a hand-written record from an older build is ignored on load.
+    // A stored record that needs the browser's folder is ignored on load.
     await database
         .into(database.appPreferences)
         .insert(
