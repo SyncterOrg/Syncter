@@ -97,6 +97,11 @@ type RateLimiter struct {
 // MAIN
 // ============================================================================
 
+// SQLite keeps a time as text with its zone and compares the text, so every time
+// has to be in one zone. A server in another zone, or a clock change there, would
+// otherwise end sign-ins and clean up hours off.
+func init() { time.Local = time.UTC }
+
 func main() {
 	// Distroless images have no wget/curl; Docker probes health through the binary.
 	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
