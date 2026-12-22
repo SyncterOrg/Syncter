@@ -96,6 +96,18 @@ void main() {
       expect(item.icon, 'refresh-cw');
     });
 
+    test('a run into the storage of a backup says so', () {
+      final item = stopped(
+        errorMessage:
+            'BACKUP_STORAGE: the destination folder is in the storage of a '
+            'backup or holds one',
+      );
+      expect(item.title, 'Sync stopped');
+      expect(item.subtitle, 'Documents mirror · A backup is stored there');
+      expect(item.role, ToneRole.rose);
+      expect(item.openPairPage, isTrue);
+    });
+
     test('a run that only skipped files reads “N files skipped”', () {
       final item = folderRunActivityItem(
         id: 'run-2',

@@ -1019,6 +1019,9 @@ func (r *rcloneSyncRunner) Run(parent context.Context, req *syncStartRequest, re
 	if err != nil {
 		return err
 	}
+	if err := guardBackupStorage(parent, req); err != nil {
+		return err
+	}
 	// Every run needs its own accounting group: rclone keeps the delete
 	// counter behind --max-delete and the IO-error flag there, and a run
 	// without one shares the process-wide group with every other run. The
@@ -1620,6 +1623,14 @@ func (r *rcloneSyncRunner) preflight(ctx context.Context, req *syncStartRequest,
 			excluded.addAll(dstRes.exclusions)
 			sourceFiles := excluded.filterFiles(srcRes.files)
 			destFiles := excluded.filterFiles(dstRes.files)
+			if (req.Mode == syncModeMove || req.Mode == syncModeTwoWay) && syncBackupIn(sourceFiles, nil) {
+				return nil, nil, newSyncBackupStorageError(syncSideSource)
+			}
+			// An encrypted copy may hold a synced backup; a real one does not
+			// show there.
+			if !isPairCrypt(destination.Remote) && !isPinCopy(destEndpoint) && syncBackupIn(destFiles, sourceFiles) {
+				return nil, nil, newSyncBackupStorageError(syncSideDestination)
+			}
 			// The re-probe after a failed attempt works from this list: only
 			// files the rules let through can be skipped, and a file skipped
 			// by the rules is not touched at all.

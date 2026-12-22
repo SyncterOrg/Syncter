@@ -3,6 +3,7 @@ package locations
 import (
 	"path"
 	"path/filepath"
+	"strings"
 )
 
 // Repository is a connected restic repository, by the address the engine
@@ -142,6 +143,9 @@ func within(local bool, child, parent string) bool {
 	c, p := clean(child), clean(parent)
 	if c == p {
 		return true
+	}
+	if !local && p == "." { // the top of a connection
+		return c[0] != '/' && c != ".." && !strings.HasPrefix(c, "../")
 	}
 	if p != "" && p[len(p)-1:] != sep {
 		p += sep

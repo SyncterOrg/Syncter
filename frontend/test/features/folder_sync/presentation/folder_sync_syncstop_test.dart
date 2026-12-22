@@ -12,6 +12,7 @@ import 'package:syncter/src/core/theme/app_theme.dart';
 import 'package:syncter/src/core/widgets/tone/tone_tokens.dart';
 import 'package:syncter/src/features/connections/data/connection_service.dart';
 import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
+import 'package:syncter/src/features/folder_sync/application/folder_sync_run_history.dart';
 import 'package:syncter/src/features/folder_sync/application/folder_sync_runner.dart';
 import 'package:syncter/src/features/folder_sync/application/folder_sync_scheduler.dart';
 import 'package:syncter/src/features/folder_sync/data/folder_sync_metadata_sync_service.dart';
@@ -253,6 +254,47 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
   });
 
+  testWidgets('a pair into the storage of a backup says why it stopped', (
+    tester,
+  ) async {
+    final pair = _pair(status: SyncPairStatus.error);
+    final run = SyncRun(
+      id: 'run-1',
+      pairId: pair.id,
+      mode: SyncMode.twoWay,
+      status: SyncRunStatus.failed,
+      startedAt: DateTime(2026, 12, 16, 9, 40),
+      finishedAt: DateTime(2026, 12, 16, 9, 41),
+      errorMessage:
+          'BACKUP_STORAGE: the destination folder is in the storage of a '
+          'backup or holds one',
+    );
+    late SyncPairRecord row;
+    await tester.runAsync(() async {
+      await pairs.save(pair);
+      await pairs.saveRun(run);
+      row = await database.select(database.syncPairs).getSingle();
+    });
+    expect(
+      folderSyncRunJob(run: run, pair: row).stopDetail,
+      'Sync stopped · A backup is stored there',
+    );
+    await pumpDetail(tester, pair);
+    await _waitFor(
+      tester,
+      () => find
+          .text(
+            'A folder of this pair is in the storage of a backup or holds '
+            'one. A sync there can destroy the backup. Nothing was changed. '
+            'Choose another folder.',
+          )
+          .evaluate()
+          .isNotEmpty,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 50));
+  });
+
   testWidgets('Try again on the stopped card runs the pair', (tester) async {
     final pair = _pair(mode: SyncMode.copy, status: SyncPairStatus.error);
     await tester.runAsync(() async {
@@ -483,9 +525,26 @@ void main() {
       mode: SyncMode.twoWay,
       status: SyncPairStatus.idle,
     );
+    final risky = _pair(
+      id: 'pair-3',
+      name: 'Music',
+      status: SyncPairStatus.error,
+    );
     await tester.runAsync(() async {
       await pairs.save(stopped);
       await pairs.save(other);
+      await pairs.save(risky);
+      await pairs.saveRun(
+        SyncRun(
+          id: 'run-2',
+          pairId: risky.id,
+          mode: SyncMode.twoWay,
+          status: SyncRunStatus.failed,
+          startedAt: DateTime(2026, 12, 16, 9, 40),
+          finishedAt: DateTime(2026, 12, 16, 9, 41),
+          errorMessage: 'BACKUP_STORAGE: the source folder holds one',
+        ),
+      );
       await pairs.saveRun(
         SyncRun(
           id: 'run-1',
@@ -523,6 +582,10 @@ void main() {
     );
     expect(status.style?.color, ToneRole.rose.accent(Brightness.dark));
     expect(find.text('Two-way · Up to date'), findsOneWidget);
+    expect(
+      find.text('Sync stopped · A backup is stored there'),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 50));

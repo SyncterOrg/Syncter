@@ -389,6 +389,43 @@ func TestPairRunCLIPrintsSkippedWarningsAndExitsThree(t *testing.T) {
 	}
 }
 
+// A pair that this device did not check when it was saved is stopped by its run.
+func TestPairRunRefusesTheStorageOfABackup(t *testing.T) {
+	_, dbPath := newSandboxDB(t)
+	srcDir, repoDir := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(srcDir, "a.txt"), []byte("a"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.UpsertRepository(store.Repository{ID: "repo-near", Name: "Near", Path: repoDir, Type: "local"}); err != nil {
+		t.Fatal(err)
+	}
+	side := func(dir string) json.RawMessage {
+		raw, _ := json.Marshal([]map[string]string{{"kind": "local", "localPath": dir}})
+		return raw
+	}
+	now := time.Now().UnixMilli()
+	if err := st.SaveSyncPair(store.SyncPair{
+		ID: "pair-risky", RepositoryID: "repo-near", Name: "risky", Mode: "mirror", Enabled: true,
+		ScheduleType: "manual", Status: "idle", Sources: side(srcDir), Destinations: side(filepath.Join(repoDir, "data")),
+		Filters: json.RawMessage("[]"), EncryptionMode: "none", TrashEnabled: true, TrashPath: "_trash", CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := runCLICapture(t, "pair", "run", "risky")
+	if exitCodeOf(err) != 1 || !strings.Contains(out, "risky: failed") ||
+		!strings.Contains(out, "a sync there can destroy the backup") {
+		t.Fatalf("exit %d (%v), out %q", exitCodeOf(err), err, out)
+	}
+	if left, err := os.ReadDir(repoDir); err != nil || len(left) != 0 {
+		t.Fatalf("the backup's storage holds %v, %v", left, err)
+	}
+}
+
 func TestBackupCLIPrintsIgnoreProblemsAsWarningsAndExitsZero(t *testing.T) {
 	_, _ = newSandboxDB(t)
 	repoDir := filepath.Join(t.TempDir(), "repo")

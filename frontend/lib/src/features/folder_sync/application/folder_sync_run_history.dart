@@ -86,6 +86,8 @@ SyncJob folderSyncRunJob({required SyncRun run, required SyncPairRecord pair}) {
             write: write,
             folder: _baseName(write ? _destination(pair) : _source(pair)),
           )
+        : code == 'BACKUP_STORAGE'
+        ? 'Sync stopped · $syncBackupStorageCause'
         : null,
     emptySideDetail: emptySide == null
         ? null

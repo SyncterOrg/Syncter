@@ -284,6 +284,9 @@ String syncStoppedStatusLine({required bool write, required String folder}) =>
     ? "Sync stopped · Can't write $folder"
     : "Sync stopped · Can't read $folder";
 
+/// Why a pair stopped whose folder is, lies in or holds a backup's storage.
+const syncBackupStorageCause = 'A backup is stored there';
+
 /// What stopped a sync before it changed anything. [reason] is the engine's
 /// `review.reason`: many files of [folder] deleted, every file of it changed,
 /// or, without a reason, the folder empty.
@@ -523,6 +526,17 @@ UiErrorCopy? _copyForCode(
         message:
             'Check the drive or server. To use the other backup, connect it '
             'again.',
+        tone: UiErrorTone.error,
+        details: details,
+      );
+    case 'BACKUP_STORAGE':
+      return UiErrorCopy(
+        code: code,
+        title: 'A backup is stored there',
+        message:
+            'A folder of this pair is in the storage of a backup or holds '
+            'one. A sync there can destroy the backup. Nothing was changed. '
+            'Choose another folder.',
         tone: UiErrorTone.error,
         details: details,
       );

@@ -56,8 +56,9 @@ func ListEntries(ctx context.Context, r Resolved) ([]Entry, error) {
 // the root of a backup repository. On a storage it asks for each folder's
 // config file and lists a folder only when it has one, so a folder with many
 // files costs one request. An error means the storage could not say. A login
-// that may not look at a path is no error: such a login could never write.
-func inRepository(ctx context.Context, r Resolved) (bool, error) {
+// that may not look at a path is no error: such a login could never write. above
+// is how many folders above r a storage is asked about, -1 for all of them.
+func inRepository(ctx context.Context, r Resolved, above int) (bool, error) {
 	if r.Remote == "local" {
 		for rel := r.ID.Rel; ; rel = parentRel(rel) {
 			if repoLayoutAt(r.At(rel).Path()) {
@@ -73,7 +74,7 @@ func inRepository(ctx context.Context, r Resolved) (bool, error) {
 		return false, unlessAbsent(err)
 	}
 	opCtx := rfs.OpContext(ctx)
-	for rel := r.ID.Rel; ; rel = parentRel(rel) {
+	for rel := r.ID.Rel; ; rel, above = parentRel(rel), above-1 {
 		at := r.At(rel)
 		// The top level of an object store holds only buckets.
 		if at.Path() != "" || !rclone.ObjectStore(r.Backend) {
@@ -93,7 +94,7 @@ func inRepository(ctx context.Context, r Resolved) (bool, error) {
 				}
 			}
 		}
-		if rel == "" {
+		if rel == "" || above == 0 {
 			return false, nil
 		}
 	}
@@ -148,25 +149,39 @@ func GuardWrite(ctx context.Context, src Sources, op Action, targets ...Resolved
 				}
 			}
 		}
-		if found, err := inRepository(ctx, t); err != nil {
+		if err := GuardRepositories(ctx, src.Repositories(), t, removes, -1); err != nil {
 			return ioError(err)
-		} else if found {
-			return failf("REPOSITORY_WRITE_BLOCKED", "this would change a backup repository")
 		}
+	}
+	return nil
+}
 
-		local := t.Remote == "local"
-		target := t.Path()
-		for _, repo := range src.Repositories() {
-			if repo.Remote != t.Remote {
-				continue
-			}
-			if within(local, target, repo.Path) {
-				return failf("REPOSITORY_WRITE_BLOCKED", "this is inside a backup repository")
-			}
-			if removes && within(local, repo.Path, target) {
-				return failf("REPOSITORY_WRITE_BLOCKED", "this contains a backup repository")
-			}
+// GuardRepositories is the part of GuardWrite that keeps backups whole, for one
+// target. repos are the repositories known so far; holds also refuses a target
+// that contains one of them. above is how many folders above the target a
+// storage is asked about, -1 for all. A refusal is an *Error with the code
+// REPOSITORY_WRITE_BLOCKED; any other error is the storage's own and means that
+// it could not say.
+func GuardRepositories(ctx context.Context, repos []Repository, t Resolved, holds bool, above int) error {
+	local := t.Remote == "local"
+	target := t.Path()
+	for _, repo := range repos {
+		if repo.Remote != t.Remote {
+			continue
 		}
+		if within(local, target, repo.Path) {
+			return failf("REPOSITORY_WRITE_BLOCKED", "this is inside a backup repository")
+		}
+		if holds && within(local, repo.Path, target) {
+			return failf("REPOSITORY_WRITE_BLOCKED", "this contains a backup repository")
+		}
+	}
+	found, err := inRepository(ctx, t, above)
+	if err != nil {
+		return err
+	}
+	if found {
+		return failf("REPOSITORY_WRITE_BLOCKED", "this would change a backup repository")
 	}
 	return nil
 }
