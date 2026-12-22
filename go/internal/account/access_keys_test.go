@@ -231,6 +231,8 @@ func TestSignOutReplacesReachableKeysAgainstRealRepositories(t *testing.T) {
 		st, err := a.Status()
 		return err == nil && st.AccessKeysPending == 0
 	})
+	// The background pass still removes the old keys. This one waits until it has ended.
+	mustOK(t, a.rotateAccessKeys())
 
 	pw := freshKey(t, a, "backup-1")
 	if pw == "" || pw == "old-key" {
