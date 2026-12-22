@@ -360,8 +360,7 @@ func newPlaceKey() (string, error) {
 
 // resolveLocation is locations.Resolve for a request. A connection this process
 // has not registered is registered from its login first, so a device that holds
-// only the login token can list, change and transfer on it. A login saved without
-// a remote name is registered under a derived name; its ID keeps the token.
+// only the login token can list, change and transfer on it.
 func resolveLocation(raw string) (locations.Resolved, error) {
 	r, _, err := resolveOrWait(raw)
 	return r, err
@@ -395,8 +394,12 @@ func resolveOrWait(raw string) (r locations.Resolved, wait bool, err error) {
 		saved, connErr := savedBackup(id, row)
 		return saved, mayPass(connErr), connErr
 	}
-	remote, loginErr := connectionRemote(id.Head)
-	r, err = resolveConnection(raw, id, remote)
+	_, loginErr := connectionRemote(id.Head)
+	var refused *locations.Error
+	if errors.As(loginErr, &refused) {
+		return r, false, loginErr
+	}
+	r, err = locations.Resolve(raw, engineSources{})
 	return r, err != nil && mayPass(loginErr), err
 }
 
@@ -437,20 +440,6 @@ func backupPassword(r locations.Resolved) (string, bool) {
 	return driveVaultPassword(row.ID)
 }
 
-// resolveConnection resolves a connection's Location, which rclone holds as remote.
-func resolveConnection(raw string, id locations.ID, remote string) (locations.Resolved, error) {
-	if remote == "" || locations.ConnectionToken(remote) == id.Head {
-		return locations.Resolve(raw, engineSources{})
-	}
-	alias := locations.ID{Kind: locations.KindConn, Head: locations.ConnectionToken(remote), Rel: id.Rel}
-	r, err := locations.Resolve(alias.Format(), engineSources{})
-	if err != nil {
-		return r, err
-	}
-	r.ID.Head = id.Head
-	return r, nil
-}
-
 // connectionRemote returns the rclone remote of the connection with token,
 // registering it from its login when rclone does not hold it yet.
 func connectionRemote(token string) (string, error) {
@@ -462,7 +451,7 @@ func connectionRemote(token string) (string, error) {
 	// One that was read and refused is not used.
 	var refused *AccessError
 	if errors.As(err, &refused) {
-		return "", err
+		return "", &locations.Error{Code: refused.Code, Message: refused.Message}
 	}
 	for _, remote := range (engineSources{}).Remotes() {
 		if locations.ConnectionToken(remote) == token {
