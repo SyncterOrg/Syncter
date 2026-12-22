@@ -6,6 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
+	"net"
+	"net/url"
 	"os"
 	"path"
 	"strings"
@@ -50,8 +53,11 @@ func NewRESTAdapter(rfs *rclone.RcloneFS) *RESTAdapter {
 // IsNotFound reports whether err means that the object or directory does not
 // exist. rclone backends return the fs.ErrorObjectNotFound/ErrorDirNotFound
 // sentinels; the string checks cover backends that surface provider errors.
+//
+// It must never be true when the storage could not be asked: callers read
+// "not found" as an empty folder, and a clean-up would delete everything.
 func IsNotFound(err error) bool {
-	if err == nil {
+	if err == nil || IsUnreachable(err) {
 		return false
 	}
 	if errors.Is(err, fs.ErrorObjectNotFound) || errors.Is(err, fs.ErrorDirNotFound) {
@@ -63,8 +69,33 @@ func IsNotFound(err error) bool {
 	// Reads and deletes of cached objects skip the HEAD that would have
 	// reported fs.ErrorObjectNotFound, so they see the provider's own words:
 	// S3 "NoSuchKey", OneDrive "itemNotFound", Dropbox/Box/B2 "not_found".
+	// A bare "no such" is not one of them: "no such host" is a network error.
 	s := strings.ToLower(err.Error())
-	for _, marker := range []string{"not found", "not_found", "notfound", "no such", "nosuchkey", "does not exist"} {
+	for _, marker := range []string{"not found", "not_found", "notfound", "no such file", "nosuchkey", "does not exist"} {
+		if strings.Contains(s, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsUnreachable reports errors of the connection: the storage gave no answer,
+// or the sign-in to it failed. Some of their texts contain "not found" (an
+// OAuth client, a Windows network path).
+func IsUnreachable(err error) bool {
+	var (
+		dnsErr *net.DNSError
+		opErr  *net.OpError
+		urlErr *url.Error
+	)
+	if errors.As(err, &dnsErr) || errors.As(err, &opErr) || errors.As(err, &urlErr) || isNetworkPathError(err) {
+		return true
+	}
+	s := strings.ToLower(err.Error())
+	for _, marker := range []string{
+		"no such host", "network path", "network name", "connection lost", "connection reset", "connection refused",
+		"oauth2:", "fetch token",
+	} {
 		if strings.Contains(s, marker) {
 			return true
 		}
@@ -229,7 +260,11 @@ func (a *RESTAdapter) GetBlobRange(ctx context.Context, basePath, blobType, name
 	return rc, nil
 }
 
-// SaveBlob saves a blob to rclone filesystem
+// SaveBlob saves a blob to rclone filesystem. Files that every device reads
+// on opening the repository (index, snapshot, key, lock, config) must never
+// be visible half written: one such file makes every later backup fail. On
+// storage that shows uploads in progress they get a temporary name first, in
+// the form restic uses and ignores itself.
 // Maps to: POST /{type}/{name}?create=true
 func (a *RESTAdapter) SaveBlob(ctx context.Context, basePath, blobType, name string, data io.Reader) error {
 	blobPath := path.Join(basePath, blobType, name)
@@ -250,27 +285,63 @@ func (a *RESTAdapter) SaveBlob(ctx context.Context, basePath, blobType, name str
 		size = int64(r.Len())
 	}
 
-	srcInfo := &fileInfo{
-		// Use the full path relative to the FS root (not just the base name).
-		// path.Join("/", "key", "abc") = "/key/abc"; strip the leading slash
-		// so rclone stores the file at <root>/key/abc, not at <root>/abc.
-		name:    strings.TrimPrefix(blobPath, "/"),
-		size:    size,
-		modTime: time.Now(),
+	isPack := strings.HasPrefix(blobType, "data")
+	features := a.rfs.Features()
+	viaTemp := !isPack && features.PartialUploads && features.Move != nil
+
+	// Use the full path relative to the FS root (not just the base name).
+	// path.Join("/", "key", "abc") = "/key/abc"; strip the leading slash
+	// so rclone stores the file at <root>/key/abc, not at <root>/abc.
+	finalName := strings.TrimPrefix(blobPath, "/")
+	uploadName := finalName
+	if viaTemp {
+		uploadName = tempName(finalName)
 	}
+	srcInfo := &fileInfo{name: uploadName, size: size, modTime: time.Now()}
 	started := time.Now()
 	obj, err := a.rfs.Put(ctx, data, srcInfo)
 	traceOp("put", blobPath, started)
+	if err == nil && size >= 0 && obj.Size() >= 0 && obj.Size() != size {
+		err = fmt.Errorf("the storage kept %d of %d bytes", obj.Size(), size)
+	}
+	if err == nil {
+		err = a.syncLocalFile(uploadName)
+	}
+	if err == nil && viaTemp {
+		started = time.Now()
+		var moved fs.Object
+		moved, err = features.Move(ctx, obj, finalName)
+		traceOp("rename", blobPath, started)
+		if err == nil {
+			obj = moved
+			err = a.syncLocalDir(path.Dir(finalName))
+		}
+	}
 	if err != nil {
+		if viaTemp && obj != nil {
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			_ = obj.Remove(cleanup)
+			cancel()
+		}
 		return fmt.Errorf("failed to save blob %s: %w", blobPath, err)
 	}
 	// Locks, index and snapshot files are read or deleted again soon; packs
 	// are not, and there can be many of them.
-	if !strings.HasPrefix(blobType, "data") {
+	if !isPack {
 		a.objects.put(obj)
 	}
 	return nil
 }
+
+// tempMarker is part of every temporary upload name, as in restic's own local
+// storage. No repository file has it in its name.
+const tempMarker = "-tmp-"
+
+func tempName(name string) string {
+	return fmt.Sprintf("%s%s%08x", name, tempMarker, rand.Uint32())
+}
+
+func isTempName(name string) bool { return strings.Contains(name, tempMarker) }
 
 // EnsureDir creates dir unless this adapter knows it exists (see ensureDir).
 func (a *RESTAdapter) EnsureDir(ctx context.Context, dir string) {
@@ -341,6 +412,19 @@ func (a *RESTAdapter) StatBlob(ctx context.Context, basePath, blobType, name str
 	return &fileInfo{name: obj.Remote(), size: obj.Size()}, nil
 }
 
+// list lists dir. rclone's local storage answers "not found" for every folder
+// it cannot look at and an empty list for one it may not read. A folder that
+// looks empty is therefore opened once more to learn why.
+func (a *RESTAdapter) list(ctx context.Context, dir string) (fs.DirEntries, error) {
+	entries, err := a.rfs.List(ctx, dir)
+	if len(entries) == 0 && (err == nil || IsNotFound(err)) {
+		if localErr := a.checkLocalDir(dir); localErr != nil {
+			return nil, localErr
+		}
+	}
+	return entries, err
+}
+
 // ListBlobsWithInfo lists all blobs (names and sizes) in a directory. A
 // missing directory is reported as empty.
 func (a *RESTAdapter) ListBlobsWithInfo(ctx context.Context, basePath, blobType string) ([]*fileInfo, error) {
@@ -350,7 +434,7 @@ func (a *RESTAdapter) ListBlobsWithInfo(ctx context.Context, basePath, blobType 
 		return nil, err
 	}
 	started := time.Now()
-	entries, err := a.rfs.List(ctx, listPath)
+	entries, err := a.list(ctx, listPath)
 	traceOp("list", listPath, started)
 	if err != nil {
 		if IsNotFound(err) {
@@ -361,7 +445,7 @@ func (a *RESTAdapter) ListBlobsWithInfo(ctx context.Context, basePath, blobType 
 
 	blobs := make([]*fileInfo, 0, len(entries))
 	for _, entry := range entries {
-		if obj, ok := entry.(fs.Object); ok {
+		if obj, ok := entry.(fs.Object); ok && !isTempName(obj.Remote()) {
 			// Do not call obj.ModTime: it costs a HEAD request per object on
 			// some backends, and restic only needs name and size.
 			blobs = append(blobs, &fileInfo{name: path.Base(obj.Remote()), size: obj.Size()})
@@ -387,6 +471,9 @@ func (a *RESTAdapter) ListBlobsRecursive(ctx context.Context, basePath, dir stri
 	)
 	started := time.Now()
 	defer traceOp("listr", listPath, started)
+	if root, ok := a.rfs.LocalPath(listPath); ok {
+		return listLocalTree(ctx, root)
+	}
 	err = walk.ListR(ctx, a.rfs.Fs, listPath, true, -1, walk.ListObjects, func(entries fs.DirEntries) error {
 		mu.Lock()
 		defer mu.Unlock()
@@ -399,7 +486,12 @@ func (a *RESTAdapter) ListBlobsRecursive(ctx context.Context, basePath, dir stri
 	})
 	if err != nil {
 		if IsNotFound(err) {
-			return nil, nil
+			// The answer can also mean a folder below dir that was removed
+			// during the listing. Only a missing dir itself is empty.
+			if entries, topErr := a.list(ctx, listPath); len(entries) == 0 && (topErr == nil || IsNotFound(topErr)) {
+				return nil, nil
+			}
+			return nil, fmt.Errorf("failed to list blobs below %s: the folder changed: %v", listPath, err)
 		}
 		return nil, fmt.Errorf("failed to list blobs below %s: %w", listPath, err)
 	}
@@ -413,7 +505,7 @@ func (a *RESTAdapter) ListEntries(ctx context.Context, basePath, dir string) (fi
 	if err != nil {
 		return nil, nil, err
 	}
-	entries, err := a.rfs.List(ctx, path.Join(basePath, dir))
+	entries, err := a.list(ctx, path.Join(basePath, dir))
 	if err != nil {
 		if IsNotFound(err) {
 			return nil, nil, nil

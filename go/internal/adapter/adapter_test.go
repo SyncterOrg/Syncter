@@ -6,7 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
+	"net/url"
 	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/SyncterOrg/Syncter/go/internal/rclone"
@@ -119,6 +124,99 @@ func TestIsNotFound(t *testing.T) {
 	}
 	if !IsNotFound(fmt.Errorf("open: %w", os.ErrNotExist)) {
 		t.Error("os.ErrNotExist is not-found")
+	}
+	// The storage gave no answer: nothing is known about the file.
+	dns := &net.DNSError{Err: "no such host", Name: "storage.example", IsNotFound: true}
+	for _, unreachable := range []error{
+		dns,
+		&net.OpError{Op: "dial", Net: "tcp", Err: dns},
+		&net.OpError{Op: "dial", Net: "unix", Err: os.ErrNotExist},
+		&url.Error{Op: "Post", URL: "https://token.example", Err: errors.New("the OAuth client was not found")},
+		errors.New("dial tcp: lookup storage.example: no such host"),
+		errors.New(`CreateFile \\nas\backup: The network path was not found.`),
+		errors.New("oauth2: \"invalid_client\" \"The OAuth client was not found.\""),
+	} {
+		if IsNotFound(fmt.Errorf("list: %w", unreachable)) {
+			t.Errorf("IsNotFound(%q) = true for a connection error", unreachable)
+		}
+	}
+}
+
+// A folder that exists but may not be read must not look empty: a clean-up
+// would take every version and data file for gone.
+func TestUnreadableFolderIsNotEmpty(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("needs a folder this user may not read")
+	}
+	ctx := context.Background()
+	dir := t.TempDir()
+	a := newLocalAdapter(t, dir)
+	if err := a.SaveBlob(ctx, "", "snapshots", "abc", strings.NewReader("x")); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SaveBlob(ctx, "", "data/ab", "abcd", strings.NewReader("x")); err != nil {
+		t.Fatal(err)
+	}
+	for _, sub := range []string{"snapshots", "data/ab"} {
+		name := filepath.Join(dir, sub)
+		if err := os.Chmod(name, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(name, 0o700) })
+	}
+	if found, err := a.ListBlobs(ctx, "", "snapshots"); err == nil {
+		t.Errorf("listing an unreadable folder = %v without an error", found)
+	}
+	if _, _, err := a.ListEntries(ctx, "", "snapshots"); err == nil {
+		t.Error("listing the entries of an unreadable folder gave no error")
+	}
+	if found, err := a.ListBlobsRecursive(ctx, "", "data"); err == nil {
+		t.Errorf("listing with an unreadable folder below = %v without an error", found)
+	}
+	if found, err := a.ListBlobsRecursive(ctx, "", "nothing"); err != nil || len(found) != 0 {
+		t.Errorf("listing a missing folder = %v, %v; want empty", found, err)
+	}
+}
+
+type failingReader struct{ sent bool }
+
+func (r *failingReader) Read(p []byte) (int, error) {
+	if r.sent {
+		return 0, errors.New("connection lost")
+	}
+	r.sent = true
+	return copy(p, "half"), nil
+}
+
+// An upload that stops half way must not leave a file under the final name:
+// a cut-off index or snapshot file makes every later backup fail.
+func TestSaveBlobNeverShowsHalfAFile(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	a := newLocalAdapter(t, dir)
+	for _, blobType := range []string{"index", "snapshots", "keys", "locks"} {
+		if err := a.SaveBlob(ctx, "", blobType, "abc", &failingReader{}); err == nil {
+			t.Fatal("the failed upload reported success")
+		}
+		if entries, _ := os.ReadDir(filepath.Join(dir, blobType)); len(entries) != 0 {
+			t.Errorf("%s holds %v after a failed upload", blobType, entries)
+		}
+		if err := a.SaveBlob(ctx, "", blobType, "abc", strings.NewReader("whole")); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := os.ReadFile(filepath.Join(dir, blobType, "abc")); err != nil || string(got) != "whole" {
+			t.Errorf("%s/abc = %q, %v", blobType, got, err)
+		}
+		if entries, _ := os.ReadDir(filepath.Join(dir, blobType)); len(entries) != 1 {
+			t.Errorf("%s holds %v, want the one file", blobType, entries)
+		}
+	}
+	// What a killed app leaves behind is not a repository file.
+	if err := os.WriteFile(filepath.Join(dir, "snapshots", tempName("def")), []byte("ha"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if names, err := a.ListBlobs(ctx, "", "snapshots"); err != nil || len(names) != 1 {
+		t.Errorf("listing = %v, %v; want only abc", names, err)
 	}
 }
 
