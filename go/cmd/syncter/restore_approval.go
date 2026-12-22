@@ -12,14 +12,17 @@ import (
 )
 
 // approvalRequest is the --approval flag of restore and dump: the ID of an
-// approved restore request, from `syncter workspace restore-request`.
+// approved restore request, from `syncter workspace restore restore-request`.
 var approvalRequest string
 
-// Restore scopes the approval rule names. A restore of a whole backup asks as
-// whole_backup, a bulk download as bulk_download, a copy out as copy_out.
+// Restore scopes the approval rule names. A restore of chosen items asks as
+// restore, of a whole backup as whole_backup, a bulk download as bulk_download,
+// a copy out as copy_out.
 const (
-	scopeWholeBackup = "whole_backup"
-	scopeCopyOut     = "copy_out"
+	scopeItems        = account.ScopeRestore
+	scopeWholeBackup  = account.ScopeWholeBackup
+	scopeBulkDownload = account.ScopeBulkDownload
+	scopeCopyOut      = account.ScopeCopyOut
 )
 
 // restoreAccount is the account side of the approval check. The CLI uses the
@@ -48,7 +51,8 @@ type restoreRequest struct {
 
 // checkRestoreApproval refuses a restore, download or copy out of a workspace
 // backup unless the workspace's approval is granted for this backup and scope.
-// Personal backups and workspaces that do not require approval pass.
+// Personal backups and workspaces that do not require approval pass. An approval
+// can work once, so call this last, after every check that can still fail.
 func checkRestoreApproval(acc restoreAccount, backupID, scope, approval string) error {
 	ws, err := acc.WorkspaceOf(backupID)
 	if err != nil || ws == "" {
@@ -65,7 +69,7 @@ func checkRestoreApproval(acc restoreAccount, backupID, scope, approval string) 
 		return account.Fail("approver_missing")
 	}
 	if approval == "" {
-		return fmt.Errorf("This restore needs approval. Ask first with: syncter workspace restore-request %s %s --scope %s, then pass --approval <request-id>.", ws, backupID, scope)
+		return fmt.Errorf("This restore needs approval. Ask first with: syncter workspace restore restore-request %s %s --scope %s, then pass --approval <request-id>.", ws, backupID, scope)
 	}
 	req, err := acc.Request(ws, approval)
 	if err != nil {
@@ -96,6 +100,9 @@ func serverKind(scope string) string {
 	}
 	return scope
 }
+
+// approvals is the account the commands ask. Tests replace it.
+var approvals restoreAccount = engineRestoreAccount{}
 
 // engineRestoreAccount reads the account through the engine exports.
 type engineRestoreAccount struct{}

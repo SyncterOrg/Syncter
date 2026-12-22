@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -47,14 +48,14 @@ var restoreCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		if !restoreDryRun {
-			if err := checkRestoreApproval(engineRestoreAccount{}, s.Repo.ID, scopeWholeBackup, approvalRequest); err != nil {
-				return err
-			}
-		}
 		snapshotID, err := s.resolveSnapshot(args[0])
 		if err != nil {
 			return err
+		}
+		if !restoreDryRun {
+			if err := checkRestoreApproval(approvals, s.Repo.ID, scopeWholeBackup, approvalRequest); err != nil {
+				return err
+			}
 		}
 		req := s.target()
 		req["snapshot_id"] = snapshotID
@@ -68,12 +69,46 @@ var restoreCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		if jsonFlag {
-			return printJSON(data)
+		verb := "restored "
+		if restoreDryRun {
+			verb = "would restore "
 		}
-		lipgloss.Println(okStyle.Render("restored " + shortID(snapshotID) + " to " + dest))
-		return nil
+		return printRestored(data, verb+shortID(snapshotID)+" to "+dest)
 	},
+}
+
+// printRestored prints the result of a restore. One that could not write every
+// file never reads as restored: it lists the files and exits 3.
+func printRestored(data json.RawMessage, done string) error {
+	var result struct {
+		Status      string `json:"status"`
+		FailedCount int    `json:"failed_count"`
+		FailedFiles []struct {
+			Path   string `json:"path"`
+			Reason string `json:"reason"`
+		} `json:"failed_files"`
+	}
+	_ = json.Unmarshal(data, &result)
+	incomplete := result.Status == "incomplete"
+	if jsonFlag {
+		if err := printJSON(data); err != nil {
+			return err
+		}
+	} else if !incomplete {
+		lipgloss.Println(okStyle.Render(done))
+	} else {
+		lipgloss.Println(errorStyle.Render(fmt.Sprintf("%d file(s) could not be restored", result.FailedCount)))
+		for _, file := range result.FailedFiles {
+			lipgloss.Println(dimStyle.Render(fmt.Sprintf("not restored %s (%s)", file.Path, file.Reason)))
+		}
+		if more := result.FailedCount - len(result.FailedFiles); more > 0 {
+			lipgloss.Println(dimStyle.Render(fmt.Sprintf("... and %d more", more)))
+		}
+	}
+	if incomplete {
+		return &silentExitError{code: 3, message: fmt.Sprintf("%d file(s) not restored", result.FailedCount)}
+	}
+	return nil
 }
 
 func init() {

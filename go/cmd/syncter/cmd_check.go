@@ -28,9 +28,6 @@ var checkCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		if jsonFlag {
-			return printJSON(data)
-		}
 		var result struct {
 			Healthy bool     `json:"healthy"`
 			Errors  []string `json:"errors"`
@@ -41,6 +38,15 @@ var checkCmd = &cobra.Command{
 				Code:    "BAD_RESPONSE",
 				Message: "invalid check result: " + err.Error(),
 			}
+		}
+		if jsonFlag {
+			if err := printJSON(data); err != nil {
+				return err
+			}
+			if !result.Healthy {
+				return &silentExitError{code: 1, message: "check found problems"}
+			}
+			return nil
 		}
 		if result.Healthy {
 			lipgloss.Println(okStyle.Render("repository is healthy"))

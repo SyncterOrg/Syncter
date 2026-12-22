@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"sort"
+	"strings"
 
 	"charm.land/huh/v2"
 	"github.com/SyncterOrg/Syncter/go/internal/appdirs"
@@ -18,6 +19,37 @@ import (
 func confirmFlag(yes bool, what string) error {
 	if !yes {
 		return fmt.Errorf("%s; pass --yes to confirm", what)
+	}
+	return nil
+}
+
+// canAsk reports whether a person can answer a question here. Tests replace it.
+var canAsk = func() bool { return stdinIsTTY() && stderrIsTTY() }
+
+// askLine asks on the terminal and reads one line. The question goes to stderr
+// so stdout stays clean for pipes. Tests replace it.
+var askLine = func(question string) (string, error) {
+	fmt.Fprint(os.Stderr, question)
+	return readStdinLine(os.Stdin)
+}
+
+// confirmLoss asks before something is lost that cannot be brought back. --yes
+// answers it for scripts. Without a terminal and without --yes it refuses. With
+// a name, the person types that name instead of "yes".
+func confirmLoss(yes bool, lost, name string) error {
+	if yes || !canAsk() {
+		return confirmFlag(yes, lost)
+	}
+	want, question := "yes", lost+".\nType yes to go on: "
+	if name != "" {
+		want, question = name, lost+".\nType "+name+" to go on: "
+	}
+	answer, err := askLine(question)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(answer) != strings.TrimSpace(want) {
+		return errors.New("stopped; nothing was changed")
 	}
 	return nil
 }
