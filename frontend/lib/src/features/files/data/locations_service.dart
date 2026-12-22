@@ -4,11 +4,26 @@ import '../domain/location_models.dart';
 import 'engine_call.dart';
 
 class LocationsBatch {
-  const LocationsBatch({required this.items, required this.done});
+  const LocationsBatch({
+    required this.items,
+    required this.done,
+    this.offline = false,
+  });
 
   final List<FileEntry> items;
   final bool done;
+
+  /// The storage could not be reached: the listing holds only the items that
+  /// are kept on this device.
+  final bool offline;
 }
+
+/// The places of this device and its connections. [closed] are standard folders
+/// that the system keeps closed to the app until the person picks them.
+typedef LocationsRead = ({
+  List<FileLocation> locations,
+  List<({String id, String root})> closed,
+});
 
 /// A listing that has started. [cachedAt] is set when the engine answers from
 /// its memory: the time that list was read from the place.
@@ -21,12 +36,24 @@ class LocationsService {
 
   final LocationsInvoker _invoke;
 
-  Future<List<FileLocation>> list() async {
+  Future<List<FileLocation>> list() async => (await read()).locations;
+
+  /// [list], with the folders that are still closed to the app.
+  Future<LocationsRead> read() async {
     final data = await _call('list', '');
-    return [
-      for (final entry in data['locations'] as List? ?? const [])
-        FileLocation.fromJson(Map<String, dynamic>.from(entry as Map)),
-    ];
+    return (
+      locations: [
+        for (final entry in data['locations'] as List? ?? const [])
+          FileLocation.fromJson(Map<String, dynamic>.from(entry as Map)),
+      ],
+      closed: [
+        for (final entry in data['needs_access'] as List? ?? const [])
+          (
+            id: (entry as Map)['id'] as String,
+            root: entry['root'] as String? ?? '',
+          ),
+      ],
+    );
   }
 
   /// The Location ID of a connection, from the rclone remote name the app
@@ -88,6 +115,7 @@ class LocationsService {
           FileEntry.fromJson(Map<String, dynamic>.from(item as Map)),
       ],
       done: data['done'] == true,
+      offline: data['offline'] == true,
     );
   }
 

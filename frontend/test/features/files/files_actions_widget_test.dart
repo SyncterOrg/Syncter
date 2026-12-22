@@ -199,6 +199,51 @@ void main() {
       });
     });
 
+    for (final (picked, opens) in [
+      ('/Users/me/Documents/', true),
+      ('/Users/me/Projects', false),
+    ]) {
+      testWidgets('a closed folder asks for itself and '
+          '${opens ? 'opens' : 'adds the other one that was picked'}', (
+        tester,
+      ) async {
+        final engine = _engine();
+        final asked = <String>[];
+        await _pump(
+          tester,
+          const DesktopFilesView(),
+          engine: engine,
+          size: const Size(1280, 800),
+          places: groupPlaces({
+            PlaceGroup.thisDevice: [
+              const PlaceItem(
+                key: 'local:documents',
+                title: 'Documents',
+                subtitle: 'Choose this folder to open it here',
+                target: ClosedTarget('/Users/me/Documents'),
+              ),
+            ],
+          }),
+          overrides: [
+            closedFolderPickerProvider.overrideWithValue((root) async {
+              asked.add(root);
+              return picked;
+            }),
+          ],
+        );
+        expect(find.text('Choose this folder to open it here'), findsOneWidget);
+        await tester.tap(find.text('Documents').first);
+        await _settle(tester);
+
+        expect(asked, ['/Users/me/Documents']);
+        expect(engine.callsTo('addLocal'), hasLength(opens ? 0 : 1));
+        expect([
+          for (final call in engine.callsTo('listStart'))
+            jsonDecode(call.payload)['id'],
+        ], opens ? ['local:documents'] : isEmpty);
+      });
+    }
+
     testWidgets('phone first run offers Add a folder and Add a connection', (
       tester,
     ) async {

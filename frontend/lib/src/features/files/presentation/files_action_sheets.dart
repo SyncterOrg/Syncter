@@ -18,6 +18,7 @@ import '../application/files_preferences.dart';
 import '../application/files_providers.dart';
 import '../application/place_sections.dart';
 import '../domain/file_actions.dart';
+import '../domain/folder_path.dart';
 import '../domain/location_models.dart';
 import '../domain/places.dart';
 import 'files_batch.dart';
@@ -32,12 +33,42 @@ const filesNameFieldKey = ValueKey<String>('files.name-field');
 /// [FolderAccessService].
 Future<void> addFolderOnDevice(BuildContext context, WidgetRef ref) async {
   final path = await ref.read(folderPickerProvider)();
-  if (path == null || path.trim().isEmpty) return;
+  if (path == null || path.trim().isEmpty || !context.mounted) return;
+  await _addPickedFolder(context, ref, path);
+}
+
+/// Opens a standard folder that the system keeps closed, once the person picks
+/// it. Another folder picked there is added as a place.
+Future<void> openClosedPlace(
+  BuildContext context,
+  WidgetRef ref, {
+  required PlaceItem item,
+  required ValueChanged<FolderPath> onOpenFolder,
+}) async {
+  final target = item.target;
+  if (target is! ClosedTarget) return;
+  final picked = await ref.read(closedFolderPickerProvider)(target.root);
+  if (picked == null || picked.trim().isEmpty || !context.mounted) return;
+  if (!p.equals(picked, target.root)) {
+    return _addPickedFolder(context, ref, picked);
+  }
+  unawaited(ref.read(folderAccessServiceProvider).remember(picked));
+  ref.invalidate(placeSectionsProvider);
+  ref.invalidate(localPlaceRootsProvider);
+  onOpenFolder(FolderPath([FolderRef(id: item.key, title: item.title)]));
+}
+
+Future<void> _addPickedFolder(
+  BuildContext context,
+  WidgetRef ref,
+  String path,
+) async {
   unawaited(ref.read(folderAccessServiceProvider).remember(path));
   try {
-    final location = await ref.read(locationsServiceProvider).addLocal(path);
     final prefs = ref.read(filesPreferencesProvider.notifier);
+    final location = await ref.read(locationsServiceProvider).addLocal(path);
     await prefs.setFolderName(location.id, p.basename(path));
+    if (!context.mounted) return;
     ref.invalidate(placeSectionsProvider);
     ref.invalidate(localPlaceRootsProvider);
   } catch (error) {

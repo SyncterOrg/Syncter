@@ -226,6 +226,15 @@ class _FolderEntriesViewState extends ConsumerState<FolderEntriesView> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (path.locationId.startsWith('local:')) const FilesAccessNotice(),
+        if (listing.value?.offline ?? false)
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: ToneBanner(
+              role: ToneRole.amber,
+              title: "Couldn't reach this place",
+              body: 'Only items kept on this device are shown.',
+            ),
+          ),
         if (isPairRootId(path.locationId))
           PairPlaceHeader(pairId: pairIdOf(path.locationId)),
         if (isSnapshotLocationId(path.locationId))

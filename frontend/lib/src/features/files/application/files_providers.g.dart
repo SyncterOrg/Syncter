@@ -336,6 +336,63 @@ final class FolderPickerProvider
 
 String _$folderPickerHash() => r'008be5e7bf200ac3f36657c6b423c080fa5be7b5';
 
+/// Asks for the folder at [root], which the system opens to the app once the
+/// person confirms it. Tests replace it with a fake.
+
+@ProviderFor(closedFolderPicker)
+final closedFolderPickerProvider = ClosedFolderPickerProvider._();
+
+/// Asks for the folder at [root], which the system opens to the app once the
+/// person confirms it. Tests replace it with a fake.
+
+final class ClosedFolderPickerProvider
+    extends
+        $FunctionalProvider<
+          Future<String?> Function(String root),
+          Future<String?> Function(String root),
+          Future<String?> Function(String root)
+        >
+    with $Provider<Future<String?> Function(String root)> {
+  /// Asks for the folder at [root], which the system opens to the app once the
+  /// person confirms it. Tests replace it with a fake.
+  ClosedFolderPickerProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'closedFolderPickerProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$closedFolderPickerHash();
+
+  @$internal
+  @override
+  $ProviderElement<Future<String?> Function(String root)> $createElement(
+    $ProviderPointer pointer,
+  ) => $ProviderElement(pointer);
+
+  @override
+  Future<String?> Function(String root) create(Ref ref) {
+    return closedFolderPicker(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(Future<String?> Function(String root) value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride:
+          $SyncValueProvider<Future<String?> Function(String root)>(value),
+    );
+  }
+}
+
+String _$closedFolderPickerHash() =>
+    r'bc4d0e02c424cd739cf82fd6ee4c64c26f356baf';
+
 /// Asks for the folder a download goes into. Tests replace it with a fake.
 
 @ProviderFor(downloadFolderPicker)

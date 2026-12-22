@@ -136,6 +136,9 @@ void main() {
                       'capabilities': {'read': true},
                     },
                   ],
+                  'needs_access': [
+                    {'id': 'local:documents', 'root': '/Users/me/Documents'},
+                  ],
                 });
               }
               return okEnvelope({'id': 'conn:0123456789abcdef'});
@@ -147,7 +150,10 @@ void main() {
       final sections = await container.read(placeSectionsProvider.future);
 
       final byGroup = {for (final s in sections) s.group: s.items};
-      expect(byGroup[PlaceGroup.thisDevice]!.single.title, 'Home');
+      final [home, documents] = byGroup[PlaceGroup.thisDevice]!;
+      expect(home.title, 'Home');
+      expect(documents.title, 'Documents');
+      expect((documents.target as ClosedTarget).root, '/Users/me/Documents');
       expect(byGroup[PlaceGroup.connections]!.single.title, 'Work S3');
       expect(byGroup[PlaceGroup.backups]!.single.title, 'Work backup');
       // A pair whose repository is gone is left out, not shown broken.

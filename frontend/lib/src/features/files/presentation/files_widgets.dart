@@ -50,6 +50,15 @@ class PlaceRow extends ConsumerWidget {
             onOpenFolder(path);
           case BackupTarget(:final repository):
             unawaited(_openBackup(context, ref, repository, onOpenFolder));
+          case ClosedTarget():
+            unawaited(
+              openClosedPlace(
+                context,
+                ref,
+                item: item,
+                onOpenFolder: onOpenFolder,
+              ),
+            );
           case UnbrowsableTarget():
             onOpenFolder(
               FolderPath([

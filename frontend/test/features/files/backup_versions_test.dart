@@ -211,6 +211,12 @@ Map<String, dynamic> _accountCall(
   return _ok({});
 }
 
+/// The restores that [engine] was asked to start, without the checks.
+List<FakeCall> _restoresOf(FakeEngine engine) => [
+  for (final call in engine.callsTo('transfersAddRestore'))
+    if (jsonDecode(call.payload)['check'] != true) call,
+];
+
 /// Leaves the approval screen without asking, which the app counts as denied.
 Future<void> _declineApproval(WidgetTester tester) async {
   tester.state<NavigatorState>(find.byType(Navigator).first).pop();
@@ -970,7 +976,32 @@ void main() {
       await _settle(tester);
       expect(find.byType(RestoreApprovalScreen), findsOneWidget);
       await _declineApproval(tester);
-      expect(engine.callsTo('transfersAddRestore'), isEmpty);
+      expect(_restoresOf(engine), isEmpty);
+    });
+
+    testWidgets('a restore without room for it spends no approval', (
+      tester,
+    ) async {
+      final engine = _engine(
+        more: {
+          ..._liveHit,
+          'transfersAddRestore': (_) => failEnvelope('NOT_ENOUGH_SPACE'),
+        },
+      );
+      await openRestore(
+        tester,
+        engine: engine,
+        workspaceId: 'ws-1',
+        approvalRequired: true,
+      );
+      await tester.tap(find.text('RESTORE'));
+      await _settle(tester);
+      expect(find.byType(RestoreApprovalScreen), findsNothing);
+      expect(
+        find.textContaining('This device has no room for the copy'),
+        findsOneWidget,
+      );
+      expect(_restoresOf(engine), isEmpty);
     });
 
     testWidgets('a refused folder spends no approval', (tester) async {
@@ -1211,8 +1242,15 @@ void main() {
       await tester.tap(find.text('CHOOSE THIS FOLDER'));
       await _settle(tester);
       expect(find.byType(RestoreApprovalScreen), findsOneWidget);
+      expect(jsonDecode(engine.callsTo('transfersAddRestore').single.payload), {
+        'id': _returnFile.id,
+        'dest': 'conn:s3/',
+        'choice': 'folder',
+        'check': true,
+      });
       await _declineApproval(tester);
       expect(engine.callsTo('transfersAdd'), isEmpty);
+      expect(_restoresOf(engine), isEmpty);
     });
 
     test('a thumbnail of a backup item is read from its backup', () async {

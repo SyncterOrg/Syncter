@@ -253,10 +253,17 @@ class LocationsException implements Exception {
 /// Entries collected so far for one folder. [done] is true once the
 /// engine has sent the last batch.
 class FolderListing {
-  const FolderListing({this.items = const [], this.done = false});
+  const FolderListing({
+    this.items = const [],
+    this.done = false,
+    this.offline = false,
+  });
 
   final List<FileEntry> items;
   final bool done;
+
+  /// The storage could not be reached: only kept items are in [items].
+  final bool offline;
 }
 
 /// A kept copy on this device, from `FilesPins`.

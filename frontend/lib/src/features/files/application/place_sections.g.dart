@@ -55,4 +55,4 @@ final class PlaceSectionsProvider
   }
 }
 
-String _$placeSectionsHash() => r'c2da6eb1ad6daafdb3b25b02b36277116f7f9df0';
+String _$placeSectionsHash() => r'24022bf05bdebc11d90c5cfe2dec5ffe6cfd9e57';

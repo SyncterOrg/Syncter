@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/widgets/tone/tone_toast.dart';
 import '../application/file_actions_controller.dart';
+import '../application/files_providers.dart';
 import '../domain/backup_versions.dart';
 import '../domain/folder_path.dart';
 import '../domain/location_models.dart';
@@ -89,10 +90,23 @@ Future<List<FileEntry>> startTransfers(
       if (context.mounted) showFilesError(context, error);
       return entries;
     }
-    if (!context.mounted ||
-        !await approveCopyOut(context, ref, entries: entries)) {
-      return entries;
-    }
+    if (!context.mounted) return entries;
+    final transfers = ref.read(transfersServiceProvider);
+    final approved = await approveCopyOut(
+      context,
+      ref,
+      entries: entries,
+      check: () async {
+        for (final entry in entries) {
+          await transfers.checkRestore(
+            id: entry.id,
+            dest: dest.locationId,
+            choice: RestoreChoice.folder,
+          );
+        }
+      },
+    );
+    if (!approved) return entries;
   }
   if (!context.mounted) return entries;
   return runForEach(

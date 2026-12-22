@@ -166,6 +166,19 @@ void main() {
       expect(names, ['old']);
       expect(starts, 2);
     });
+
+    test('is not replaced by only the items kept on this device', () async {
+      final (names, starts) = await open(
+        listedAt: '2026-12-19T00:00:00Z',
+        fresh: () => okEnvelope({
+          'items': [entryJson('kept')],
+          'done': true,
+          'offline': true,
+        }),
+      );
+      expect(names, ['old']);
+      expect(starts, 2);
+    });
   });
 
   test('a rebuilt listing still takes its entries', () async {

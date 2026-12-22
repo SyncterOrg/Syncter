@@ -33,6 +33,14 @@ class FolderTarget extends PlaceTarget {
   final FolderPath path;
 }
 
+/// A standard folder of this device that the system keeps closed to the app
+/// until the person picks it. [root] is its path.
+class ClosedTarget extends PlaceTarget {
+  const ClosedTarget(this.root);
+
+  final String root;
+}
+
 /// A backup repository, browsed as its latest version.
 class BackupTarget extends PlaceTarget {
   const BackupTarget(this.repository);

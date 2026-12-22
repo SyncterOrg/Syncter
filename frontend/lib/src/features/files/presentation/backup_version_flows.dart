@@ -65,6 +65,15 @@ Future<void> showRestoreVersionDialog(
     final workspaceId = await ref.read(
       backupWorkspaceIdProvider(repository.id).future,
     );
+    final transfers = ref.read(transfersServiceProvider);
+    if (workspaceId.isNotEmpty) {
+      await transfers.checkRestore(
+        id: entry.id,
+        dest: pick.dest,
+        choice: pick.choice,
+        current: pick.current,
+      );
+    }
     if (!context.mounted) return;
     final approved = await requireRestoreApproval(
       context,
@@ -80,14 +89,12 @@ Future<void> showRestoreVersionDialog(
       ),
     );
     if (!approved || !context.mounted) return;
-    await ref
-        .read(transfersServiceProvider)
-        .addRestore(
-          id: entry.id,
-          dest: pick.dest,
-          choice: pick.choice,
-          current: pick.current,
-        );
+    await transfers.addRestore(
+      id: entry.id,
+      dest: pick.dest,
+      choice: pick.choice,
+      current: pick.current,
+    );
     if (context.mounted) {
       showToneToast(
         context,

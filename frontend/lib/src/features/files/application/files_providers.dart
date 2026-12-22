@@ -38,6 +38,15 @@ FilesPreferencesStore filesPreferencesStore(Ref ref) =>
 Future<String?> Function() folderPicker(Ref ref) =>
     () => FilePicker.getDirectoryPath(dialogTitle: 'Add a folder');
 
+/// Asks for the folder at [root], which the system opens to the app once the
+/// person confirms it. Tests replace it with a fake.
+@riverpod
+Future<String?> Function(String root) closedFolderPicker(Ref ref) =>
+    (root) => FilePicker.getDirectoryPath(
+      dialogTitle: 'Choose this folder',
+      initialDirectory: root,
+    );
+
 /// Asks for the folder a download goes into. Tests replace it with a fake.
 @riverpod
 Future<String?> Function() downloadFolderPicker(Ref ref) =>

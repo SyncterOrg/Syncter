@@ -89,7 +89,8 @@ class FolderEntries extends _$FolderEntries {
   }
 
   /// Reads the folder again behind the list on screen, which stays until the
-  /// new one is complete. Without a network the old list stays.
+  /// new one is complete. Without a network the old list stays: it has more
+  /// than the items kept on this device.
   Future<void> _reread() async {
     final generation = _stopActive();
     try {
@@ -104,6 +105,10 @@ class FolderEntries extends _$FolderEntries {
         final batch = await _service.next(listing.id);
         if (!_isCurrent(generation)) return;
         collected.addAll(batch.items);
+        if (batch.offline) {
+          _listingId = null;
+          return;
+        }
         if (batch.done) break;
       }
       _listingId = null;
@@ -159,6 +164,7 @@ class FolderEntries extends _$FolderEntries {
             FolderListing(
               items: List.unmodifiable(collected),
               done: batch.done,
+              offline: batch.offline,
             ),
           );
         }
