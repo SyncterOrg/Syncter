@@ -70,6 +70,27 @@ class RepositoryConfigService {
     await _ensureSelectedRepositoryId(updated, preferredId: repo.id);
   }
 
+  /// Applies [change] to backup [id] as it is stored now, and saves that row
+  /// only: a change made elsewhere in the meantime is kept. Returns the row as
+  /// saved.
+  Future<RepositoryConfig> updateRepository(
+    String id,
+    RepositoryConfig Function(RepositoryConfig current) change,
+  ) async {
+    await _ensureMigrated();
+    return _database.transaction(() async {
+      final row = await (_database.select(
+        _database.repositories,
+      )..where((table) => table.id.equals(id))).getSingleOrNull();
+      if (row == null) throw StateError('Repository not found: $id');
+      final updated = change(_withReadableName(_mapRepositoryRow(row)));
+      await (_database.update(_database.repositories)
+            ..where((table) => table.id.equals(id)))
+          .write(_mapRepositoryToCompanion(updated.copyWith(id: id)));
+      return updated;
+    });
+  }
+
   Future<void> removeRepository(String id) async {
     final current = await getRepositories();
     final repo = current.firstWhere(
