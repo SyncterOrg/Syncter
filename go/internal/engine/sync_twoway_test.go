@@ -276,6 +276,14 @@ func TestTwoWayWithoutUsableListings(t *testing.T) {
 	})
 }
 
+// The other modes make a destination folder that is not there yet.
+func TestTwoWayMakesANewDestinationFolder(t *testing.T) {
+	_, left, right, _, _, newReq := newTwoWayPair(t)
+	writeSyncFiles(t, left, "a.txt")
+	mustSync(t, newReq("prime"))
+	wantFiles(t, right, "a.txt")
+}
+
 // The remote of an encrypted destination keeps its name when the person picks
 // another folder; the listings of the old folder must not be used on it.
 func TestTwoWayEncryptedDestinationMoved(t *testing.T) {

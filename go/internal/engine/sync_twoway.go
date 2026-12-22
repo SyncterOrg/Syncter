@@ -16,7 +16,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -250,10 +249,8 @@ func shortenBisyncNames(source, destination *syncPlanFs) {
 	source.root, destination.root = short+"/1", short+"/2"
 }
 
-// errSyncBulkChange is rclone's own stop before a run that deletes many files
-// or finds every file changed. Nothing has been changed at that point.
-var errSyncBulkChange = errors.New("too many files changed at once")
-
+// isBisyncBulkStop recognizes rclone's own stop before a run that deletes many
+// files or finds every file changed. Nothing has been changed at that point.
 func isBisyncBulkStop(err error) bool {
 	return err != nil && (err.Error() == "too many deletes" || err.Error() == "all files were changed")
 }

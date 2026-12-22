@@ -237,8 +237,8 @@ func localEndpoints() (sources, destinations string) {
 }
 
 // TestRunCopyPair covers a copy pair from a local source to a remote
-// destination with encryption off: exact request, one registration, the run
-// and pair rows, and a recorded conflict.
+// destination with encryption off: exact request, one registration, and the run
+// and pair rows.
 func TestRunCopyPair(t *testing.T) {
 	st, raw := newTestStore(t)
 	insertConnection(t, raw, "conn-1", `{"type":"s3","provider":"AWS"}`)
@@ -251,13 +251,7 @@ func TestRunCopyPair(t *testing.T) {
 	})
 
 	eng := &fakeEngine{pollFn: func(string) (map[string]any, error) {
-		return map[string]any{
-			"status": "success",
-			"conflicts": []any{
-				map[string]any{"path": "a.txt", "side": "path1"},
-				map[string]any{"path": "", "side": "path2"}, // skipped
-			},
-		}, nil
+		return map[string]any{"status": "success"}, nil
 	}}
 	remotes := &remoteRecorder{}
 	r := newRunner(t, st, eng, remotes)
@@ -340,26 +334,6 @@ func TestRunCopyPair(t *testing.T) {
 	if pairStatus != "idle" || lastRunID != run.ID || needsResync != 0 {
 		t.Errorf("pair = status %q lastRun %q needsResync %d, want idle/%s/0",
 			pairStatus, lastRunID, needsResync, run.ID)
-	}
-
-	var conflictRunID, localMeta, remoteMeta string
-	err = raw.QueryRow(
-		`SELECT run_id, local_meta_json, remote_meta_json
-		 FROM sync_conflicts WHERE id = ?`, "pair-1:path1:a.txt").
-		Scan(&conflictRunID, &localMeta, &remoteMeta)
-	if err != nil {
-		t.Fatalf("conflict row: %v", err)
-	}
-	if conflictRunID != run.ID || localMeta != `{"side":"path1"}` || remoteMeta != "{}" {
-		t.Errorf("conflict = run %q local %q remote %q", conflictRunID, localMeta, remoteMeta)
-	}
-	var skipped int
-	if err := raw.QueryRow(
-		`SELECT COUNT(*) FROM sync_conflicts WHERE pair_id = ?`, "pair-1").Scan(&skipped); err != nil {
-		t.Fatalf("count conflicts: %v", err)
-	}
-	if skipped != 1 {
-		t.Errorf("conflict rows = %d, want 1 (empty path skipped)", skipped)
 	}
 }
 

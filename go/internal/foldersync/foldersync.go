@@ -340,7 +340,7 @@ func (r *Runner) poll(ctx context.Context, pair store.SyncPair, run store.SyncRu
 			continue
 		}
 
-		if err := r.recordConflicts(pair, run.ID, data); err != nil {
+		if err := r.recordConflicts(pair, run, data); err != nil {
 			return run, false, err
 		}
 		needsResync := strings.Contains(strings.ToUpper(run.ErrorMessage), "NEEDS_RESYNC")
@@ -376,24 +376,26 @@ func waitingEmptySide(data map[string]any) bool {
 	return ok
 }
 
-// recordConflicts saves every conflict the run reported, like the app's
-// _recordConflicts.
-func (r *Runner) recordConflicts(pair store.SyncPair, runID string, data map[string]any) error {
-	raw, ok := data["conflicts"]
-	if !ok {
+// recordConflicts keeps one row per file that changed on both sides, like the
+// app's _recordConflicts. A finished run that found fewer files than before
+// closes the rows of the others.
+func (r *Runner) recordConflicts(pair store.SyncPair, run store.SyncRun, data map[string]any) error {
+	list, _ := data["conflicts"].([]any)
+	complete := run.Status == "success"
+	if run.DryRun || run.Mode != "twoWay" || (len(list) == 0 && !complete) {
 		return nil
 	}
-	list, ok := raw.([]any)
-	if !ok {
-		return nil
+	originalOf := func(path string) string {
+		original, _ := engine.SplitConflictCopy(path, pair.ConflictSuffix)
+		return original
 	}
+	open := map[string]store.SyncConflict{}
 	for _, entry := range list {
 		obj, ok := entry.(map[string]any)
 		if !ok {
 			continue
 		}
-		path := strings.TrimSpace(toString(obj["path"]))
-		side := strings.TrimSpace(toString(obj["side"]))
+		path, side := toString(obj["path"]), toString(obj["side"])
 		if path == "" || side == "" {
 			continue
 		}
@@ -401,18 +403,16 @@ func (r *Runner) recordConflicts(pair store.SyncPair, runID string, data map[str
 		if err != nil {
 			return err
 		}
-		if err := r.Store.SaveSyncConflict(store.SyncConflict{
-			ID:             pair.ID + ":" + side + ":" + path,
-			PairID:         pair.ID,
-			RunID:          runID,
-			Path:           path,
-			LocalMetaJSON:  string(meta),
-			RemoteMetaJSON: "{}",
-		}); err != nil {
-			return err
+		original := originalOf(path)
+		open[original] = store.SyncConflict{
+			ID:            pair.ID + ":" + original,
+			PairID:        pair.ID,
+			RunID:         run.ID,
+			Path:          path,
+			LocalMetaJSON: string(meta),
 		}
 	}
-	return nil
+	return r.Store.ReplaceSyncConflicts(pair.ID, open, originalOf, complete)
 }
 
 // maxRefusedReported bounds the refused list one run stores; refused_count stays exact.

@@ -997,8 +997,8 @@ func TestRcloneSyncRunnerTwoWayReportsConflicts(t *testing.T) {
 	if err := (&rcloneSyncRunner{}).Run(context.Background(), req, reporter); err != nil {
 		t.Fatalf("conflict run: %v", err)
 	}
-	if len(reporter.conflicts) < 2 {
-		t.Fatalf("conflicts = %v; want at least one per side", reporter.conflicts)
+	if len(reporter.conflicts) != 1 {
+		t.Fatalf("conflicts = %v; want one for the file", reporter.conflicts)
 	}
 
 	resolveReq := &syncConflictResolveRequest{
@@ -1017,8 +1017,8 @@ func TestRcloneSyncRunnerTwoWayReportsConflicts(t *testing.T) {
 			t.Fatalf("%s = %q, %v; want left edit", file, got, err)
 		}
 	}
-	matches, _ := filepath.Glob(filepath.Join(left, "file.txt.syncter-conflict*"))
-	rightMatches, _ := filepath.Glob(filepath.Join(right, "file.txt.syncter-conflict*"))
+	matches, _ := filepath.Glob(filepath.Join(left, "file.txt..syncter-conflict*"))
+	rightMatches, _ := filepath.Glob(filepath.Join(right, "file.txt..syncter-conflict*"))
 	if len(matches) != 0 || len(rightMatches) != 0 {
 		t.Fatalf("conflict files remain: %v %v", matches, rightMatches)
 	}

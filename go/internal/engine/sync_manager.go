@@ -215,9 +215,12 @@ type syncPollData struct {
 	Review  *syncReview      `json:"review,omitempty"`
 }
 
+// syncConflictInfo is one file with conflict copies: Path is the newest copy,
+// Side is where it lies and Original is the file's own name.
 type syncConflictInfo struct {
-	Path string `json:"path"`
-	Side string `json:"side"`
+	Path     string `json:"path"`
+	Side     string `json:"side"`
+	Original string `json:"original"`
 }
 
 type syncReporter interface {
@@ -2042,7 +2045,7 @@ func (r *rcloneSyncRunner) runBisyncPlan(ctx context.Context, req *syncStartRequ
 		opts.ConflictSuffixFlag = req.ConflictSuffix
 	}
 	if opts.ConflictSuffixFlag == "" {
-		opts.ConflictSuffixFlag = ".syncter-conflict"
+		opts.ConflictSuffixFlag = defaultConflictSuffix
 	}
 	if req.MaxLockSeconds > 0 {
 		opts.MaxLock = fs.Duration(time.Duration(req.MaxLockSeconds) * time.Second)
@@ -2063,6 +2066,14 @@ func (r *rcloneSyncRunner) runBisyncPlan(ctx context.Context, req *syncStartRequ
 
 	reporter.reportPhase("bisyncing")
 	base := bisyncListingBase(ctx, plan, opts.Workdir)
+	if plan.firstRun != "" && !req.DryRun {
+		// The other modes make a new destination folder; bisync only fails.
+		if _, err := plan.dstFs.List(ctx, ""); errors.Is(err, fs.ErrorDirNotFound) {
+			if err := plan.dstFs.Mkdir(ctx, ""); err != nil {
+				return newSyncError(syncCodeDestinationError, "make the folder %q: %v", plan.destPath, err)
+			}
+		}
+	}
 	if !req.DryRun {
 		if err := waitForBisyncLock(ctx, base, time.Duration(opts.MaxLock)); err != nil {
 			return err
@@ -2093,27 +2104,14 @@ func (r *rcloneSyncRunner) runBisyncPlan(ctx context.Context, req *syncStartRequ
 		return newSyncError(syncCodeSyncError, "bisync failed: %v", err)
 	}
 
-	suffix := req.ConflictSuffix
-	if strings.TrimSpace(suffix) == "" {
-		suffix = ".syncter-conflict"
-	}
-	conflicts := scanSyncConflicts(ctx, plan.srcFs, "path1", suffix)
-	conflicts = append(conflicts, scanSyncConflicts(ctx, plan.dstFs, "path2", suffix)...)
-	if reporter, ok := reporter.(syncConflictReporter); ok {
+	if reporter, ok := reporter.(syncConflictReporter); ok && !req.DryRun {
+		conflicts, err := readSyncConflicts(base, req.ConflictSuffix)
+		if err != nil {
+			return newSyncError(syncCodeSyncError, "read the conflicts: %v", err)
+		}
 		reporter.reportConflicts(conflicts)
 	}
 	return nil
-}
-
-func scanSyncConflicts(ctx context.Context, f fs.Fs, side, suffix string) []syncConflictInfo {
-	var conflicts []syncConflictInfo
-	_ = operations.ListFn(ctx, f, func(object fs.Object) {
-		name := object.Remote()
-		if strings.Contains(filepath.Base(name), suffix) {
-			conflicts = append(conflicts, syncConflictInfo{Path: name, Side: side})
-		}
-	})
-	return conflicts
 }
 
 func parseBisyncPrefer(raw string, fallback bisync.Prefer) bisync.Prefer {

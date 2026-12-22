@@ -1043,6 +1043,11 @@ type SyncConflict struct {
 	DetectedAt     int64  `json:"detectedAt,omitempty"`
 }
 
+// execer is satisfied by *sql.DB and *sql.Tx.
+type execer interface {
+	Exec(query string, args ...any) (sql.Result, error)
+}
+
 // SaveSyncConflict inserts a conflict or resets an existing row to the
 // 'unresolved' state with no resolution timestamp. Empty metadata becomes
 // '{}'.
@@ -1050,6 +1055,10 @@ func (s *Store) SaveSyncConflict(c SyncConflict) error {
 	if err := s.checkWritable(); err != nil {
 		return err
 	}
+	return saveSyncConflict(s.db, c)
+}
+
+func saveSyncConflict(db execer, c SyncConflict) error {
 	local, remote := c.LocalMetaJSON, c.RemoteMetaJSON
 	if strings.TrimSpace(local) == "" {
 		local = "{}"
@@ -1057,7 +1066,7 @@ func (s *Store) SaveSyncConflict(c SyncConflict) error {
 	if strings.TrimSpace(remote) == "" {
 		remote = "{}"
 	}
-	_, err := s.db.Exec(`
+	_, err := db.Exec(`
 		INSERT INTO sync_conflicts
 			(id, pair_id, run_id, path, local_meta_json, remote_meta_json,
 			 resolution, resolved_at)
@@ -1072,6 +1081,54 @@ func (s *Store) SaveSyncConflict(c SyncConflict) error {
 			resolved_at = NULL`,
 		c.ID, c.PairID, c.RunID, c.Path, local, remote)
 	return err
+}
+
+// ReplaceSyncConflicts stores the conflicts one run found, open, by the file
+// they belong to. A dismissed conflict stays dismissed while its newest copy is
+// the same. The other rows of these files are closed, and with complete (the
+// run saw every file) also the rows of files that have no copies any more.
+// Older versions kept a row per copy; originalOf names the file of a row.
+func (s *Store) ReplaceSyncConflicts(pairID string, open map[string]SyncConflict, originalOf func(path string) string, complete bool) error {
+	if err := s.checkWritable(); err != nil {
+		return err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	stored, err := syncConflicts(tx, pairID)
+	if err != nil {
+		return err
+	}
+	dismissed := map[string]bool{}
+	for _, row := range stored {
+		original := originalOf(row.Path)
+		now, found := open[original]
+		if row.Resolution == "dismissed" && found && row.Path == now.Path {
+			dismissed[original] = true
+			continue
+		}
+		waiting := row.Resolution == "" || row.Resolution == "unresolved"
+		// Closing a dismissed row too lets the next conflict of the file, which
+		// may use the same copy names again, show up.
+		if (waiting && found && row.ID != now.ID) || (complete && !found && (waiting || row.Resolution == "dismissed")) {
+			if _, err := tx.Exec(
+				`UPDATE sync_conflicts SET resolution = 'resolved', resolved_at = ? WHERE id = ?`,
+				time.Now().UnixMilli(), row.ID); err != nil {
+				return err
+			}
+		}
+	}
+	for original, conflict := range open {
+		if dismissed[original] {
+			continue
+		}
+		if err := saveSyncConflict(tx, conflict); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // syncConflictColumns lists the SyncConflict columns with NULLs normalized
@@ -1091,7 +1148,13 @@ func scanSyncConflict(row scanner) (SyncConflict, error) {
 // SyncConflicts lists every conflict of a sync pair ordered by path, like the
 // app's conflicts().
 func (s *Store) SyncConflicts(pairID string) ([]SyncConflict, error) {
-	rows, err := s.db.Query(`
+	return syncConflicts(s.db, pairID)
+}
+
+func syncConflicts(db interface {
+	Query(query string, args ...any) (*sql.Rows, error)
+}, pairID string) ([]SyncConflict, error) {
+	rows, err := db.Query(`
 		SELECT `+syncConflictColumns+`
 		FROM sync_conflicts c
 		LEFT JOIN sync_runs r ON r.id = c.run_id
