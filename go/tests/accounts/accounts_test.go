@@ -402,6 +402,7 @@ func TestAccountEngineAgainstRealServer(t *testing.T) {
 
 	// Start over on a fifth device. Its own copies are gone, and the other
 	// devices holding copies are signed out first.
+	deleteCopy(t, a, "password")
 	e := newDevice(t)
 	signIn, err = e.svc.SignIn(account.SignInInput{Email: email, Password: accountPassword, DeviceName: "Spare Phone", Platform: "android", ServerURL: root})
 	must(t, err)

@@ -61,6 +61,14 @@ func (s *Service) receiveHandover(st *state) error {
 	if err != nil || opened {
 		return err
 	}
+	if w := st.HandoverWait; w != nil {
+		// Another device may have made the password copy meanwhile.
+		if cp, err := s.getCopy(st, "password", ""); err == nil {
+			if key, err := openAEAD(w.PasswordKey, aadPasswordCopy, cp.WrappedKey); err == nil {
+				return s.openedLocked(st, s.adoptBundle(st, key, resp, true))
+			}
+		}
+	}
 	return s.noteHandoverExpiry(st, resp.Handover)
 }
 

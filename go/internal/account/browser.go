@@ -306,8 +306,7 @@ func (s *Service) openBrowserKeys(st *state) (open bool, recovery string, err er
 	if err := s.notePasswordLocked(st); err != nil {
 		return false, "", err
 	}
-	open, err = s.openForNewDevice(st, nil, KDF{})
-	return open, "", err
+	return s.openForNewDevice(st, nil, KDF{})
 }
 
 // dropBrowserLocked forgets the browser sign-in and wipes its keys.
