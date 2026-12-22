@@ -119,10 +119,6 @@ func (c TreeCache) evict(keep string, limit int64) int64 {
 		if err != nil || e.IsDir() || !strings.HasSuffix(p, ".json") {
 			return nil
 		}
-		if filepath.Dir(p) == filepath.Clean(c.Dir) {
-			_ = os.Remove(p) // from before each repository had its folder
-			return nil
-		}
 		if fi, err := e.Info(); err == nil {
 			files = append(files, file{p, fi.Size(), fi.ModTime()})
 			total += fi.Size()

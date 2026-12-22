@@ -240,44 +240,34 @@ func TestUnpinMakesRoomForAWaitingPin(t *testing.T) {
 }
 
 // A kept folder is a mirror on a timer, and its pair names the storage by its
-// remote. A pair from before that is changed when the queue starts.
+// remote.
 func TestKeptFolderPairIsAMirrorOnATimer(t *testing.T) {
 	filesEnv(t)
 	base := memoryConnection(t, "syncter-pin-pair", "docs/one.txt", "one")
 	pin := pinItem(t, base+"/docs")
-	check := func(when string) store.SyncPair {
-		t.Helper()
-		st, err := openDriveStore()
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer st.Close()
-		p, err := st.SyncPair("pin-" + pin.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		src := pinPairSources(p)
-		if p.Mode != "mirror" || p.ScheduleType != "interval" || p.IntervalMinutes != 60 || !p.TrashEnabled ||
-			len(src) != 1 || src[0].ConnectionID != "" || src[0].RemoteName != "syncter-pin-pair" || src[0].Path != "docs" {
-			t.Fatalf("%s: pair = %+v, sources %+v", when, p, src)
-		}
-		return p
-	}
-	pair := check("new pin")
-
-	pair.Mode, pair.ScheduleType, pair.IntervalMinutes, pair.TrashEnabled = "copy", "manual", 0, false
-	pair.Sources, _ = json.Marshal([]drive.PairEndpoint{{Kind: "remote", ConnectionID: "0123", RemoteName: "syncter-pin-pair", Path: "docs"}})
 	st, err := openDriveStore()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SaveSyncPair(pair); err != nil {
+	defer st.Close()
+	p, err := st.SyncPair("pin-" + pin.ID)
+	if err != nil {
 		t.Fatal(err)
 	}
-	st.Close()
+	var src []drive.PairEndpoint
+	if err := json.Unmarshal(p.Sources, &src); err != nil {
+		t.Fatal(err)
+	}
+	if p.Mode != "mirror" || p.ScheduleType != "interval" || p.IntervalMinutes != 60 || !p.TrashEnabled ||
+		len(src) != 1 || src[0].ConnectionID != "" || src[0].RemoteName != "syncter-pin-pair" || src[0].Path != "docs" {
+		t.Fatalf("pair = %+v, sources %+v", p, src)
+	}
+}
+
+func TestStartRemovesCopiesWithoutAPin(t *testing.T) {
+	filesEnv(t)
 	writeTestFile(t, filepath.Join(pinRoot(), "pgone", "old.txt"), "left by a stopped copy")
-	readyPins()
-	check("after the start")
+	startQueue(t)
 	if _, err := os.Stat(filepath.Join(pinRoot(), "pgone")); !os.IsNotExist(err) {
 		t.Errorf("a copy without a pin is still there: %v", err)
 	}

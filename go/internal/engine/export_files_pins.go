@@ -218,25 +218,19 @@ func folderBytes(ctx context.Context, r locations.Resolved) (int64, error) {
 	return total, err
 }
 
-// savePinPair stores the hidden pair of a folder pin: a one-way mirror of the
-// connection folder in the pin's cache folder, on a timer. The source is named
-// by its remote alone. A kept folder has no connection row to look up: the
-// connection may be known from its login only. Nothing is written when the pair
-// is stored like this already.
+// savePinPair stores the hidden pair of a folder pin, unless it is there: a
+// one-way mirror of the connection folder in the pin's cache folder, on a timer.
+// The source is named by its remote alone. A kept folder has no connection row
+// to look up: the connection may be known from its login only.
 func savePinPair(st *store.Store, pin store.Pin, remote string) error {
+	if _, err := st.SyncPair(pin.PairID); !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
 	id, err := locations.Parse(pin.Location)
 	if err != nil {
 		return err
 	}
-	from := drive.PairEndpoint{Kind: "remote", RemoteName: remote, Path: id.Rel}
-	old, err := st.SyncPair(pin.PairID)
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
-		return err
-	}
-	if old.Mode == "mirror" && old.IntervalMinutes == pinPairMinutes && slices.Equal(pinPairSources(old), []drive.PairEndpoint{from}) {
-		return nil
-	}
-	src, err := json.Marshal([]drive.PairEndpoint{from})
+	src, err := json.Marshal([]drive.PairEndpoint{{Kind: "remote", RemoteName: remote, Path: id.Rel}})
 	if err != nil {
 		return err
 	}
@@ -258,16 +252,8 @@ func savePinPair(st *store.Store, pin store.Pin, remote string) error {
 		TrashPath:          pinTrash,
 		TrashRetentionDays: 1,
 		EncryptionMode:     "none",
-		LastRunID:          old.LastRunID,
 		UpdatedAt:          time.Now().UnixMilli(),
 	})
-}
-
-// pinPairSources reads the sources of a hidden pair.
-func pinPairSources(pair store.SyncPair) []drive.PairEndpoint {
-	var out []drive.PairEndpoint
-	_ = json.Unmarshal(pair.Sources, &out) // unreadable: none
-	return out
 }
 
 // removePinPair deletes the hidden pair of a folder pin, if it has one.
@@ -277,11 +263,9 @@ func removePinPair(st *store.Store, pin store.Pin) {
 	}
 }
 
-// readyPins prepares the kept items when the queue starts. Pairs that an older
-// version stored as a single copy become the mirror on a timer. The copy of an
-// item that is not kept any more goes: a copy that ran while it was removed can
-// have left some of it.
-func readyPins() {
+// sweepPins removes the copies of items that are not kept any more: a copy that
+// ran while its item was removed can have left some of it.
+func sweepPins() {
 	st, err := openDriveStore()
 	if err != nil {
 		return
@@ -294,18 +278,6 @@ func readyPins() {
 	kept := map[string]bool{pinTrash: true}
 	for _, p := range pins {
 		kept[filepath.Base(p.CachePath)] = true
-		if p.PairID == "" {
-			continue
-		}
-		pair, err := st.SyncPair(p.PairID)
-		if err != nil {
-			continue // its job stores the pair again
-		}
-		if src := pinPairSources(pair); len(src) == 1 {
-			if err := savePinPair(st, p, drive.PairRemote(src[0])); err != nil {
-				debuglog.Printf("[Files] kept folder not put on the timer: %v", err)
-			}
-		}
 	}
 	for _, dir := range []string{pinRoot(), filepath.Join(pinRoot(), pinTrash)} {
 		entries, _ := os.ReadDir(dir)

@@ -40,7 +40,7 @@ func transferManager() *transfers.Manager {
 
 // startTransfers starts the queue, or tries its waiting jobs when it runs.
 func startTransfers() error {
-	readyPins()
+	sweepPins()
 	return transferManager().Start()
 }
 

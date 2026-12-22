@@ -69,9 +69,6 @@ func TestMergePairWithinPrecision(t *testing.T) {
 
 func TestTreeCacheForgetsOneBackupAndKeepsItsLimit(t *testing.T) {
 	c := TreeCache{Dir: t.TempDir(), Limit: 100}
-	if err := os.WriteFile(filepath.Join(c.Dir, "0abc.json"), []byte("from an older version"), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	store := func(repo, id string, size int) {
 		t.Helper()
 		if err := c.Store(repo, id, make([]byte, size)); err != nil {
@@ -81,9 +78,6 @@ func TestTreeCacheForgetsOneBackupAndKeepsItsLimit(t *testing.T) {
 	has := func(repo, id string) bool { _, ok := c.Load(repo, id); return ok }
 	store("aa", "01", 40)
 	store("bb", "02", 40)
-	if _, err := os.Stat(filepath.Join(c.Dir, "0abc.json")); !os.IsNotExist(err) {
-		t.Error("a tree that belongs to no backup folder stays for ever")
-	}
 	past := time.Now().Add(-time.Hour)
 	if err := os.Chtimes(filepath.Join(c.Dir, "aa", "01.json"), past, past); err != nil {
 		t.Fatal(err)
