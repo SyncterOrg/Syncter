@@ -40,7 +40,8 @@ class ToneCard extends StatelessWidget {
         border: Border.all(color: mono.line),
         borderRadius: radius,
       ),
-      child: body,
+      // The ink of focus and hover is painted above the card's colour.
+      child: Material(type: MaterialType.transparency, child: body),
     );
     if (onTap == null && semanticLabel == null) return body;
     return Semantics(

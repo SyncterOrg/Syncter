@@ -566,93 +566,97 @@ class _DesktopRail extends StatelessWidget {
         color: mono.canvas,
         border: Border(right: BorderSide(color: mono.line)),
       ),
-      child: SafeArea(
-        right: false,
-        child: Stack(
-          children: [
-            // The T6 dot field sits under the icons and glides to the active
-            // tab's row (240 ms, calm curve, no spring).
-            AnimatedPositioned(
-              duration: reduced ? Duration.zero : AppMotion.slow,
-              curve: AppMotion.standardCurve,
-              left: 0,
-              top: 15 + 66.0 * selected,
-              width: 72,
-              height: 96,
-              child: IgnorePointer(
-                child: CustomPaint(
-                  painter: HalftonePainter(
-                    kind: HalftoneKind.railMarker,
-                    color: accent,
-                    opacity: 0.5,
+      // The ink of focus and hover is painted above the rail's colour.
+      child: Material(
+        type: MaterialType.transparency,
+        child: SafeArea(
+          right: false,
+          child: Stack(
+            children: [
+              // The T6 dot field sits under the icons and glides to the active
+              // tab's row (240 ms, calm curve, no spring).
+              AnimatedPositioned(
+                duration: reduced ? Duration.zero : AppMotion.slow,
+                curve: AppMotion.standardCurve,
+                left: 0,
+                top: 15 + 66.0 * selected,
+                width: 72,
+                height: 96,
+                child: IgnorePointer(
+                  child: CustomPaint(
+                    painter: HalftonePainter(
+                      kind: HalftoneKind.railMarker,
+                      color: accent,
+                      opacity: 0.5,
+                    ),
                   ),
                 ),
               ),
-            ),
-            Column(
-              children: [
-                // rail: the design draws no mark above the tabs; the title bar
-                // owns the wordmark. First icon centre sits 63 px below it.
-                const SizedBox(height: 30),
-                for (var i = 0; i < 3; i++)
-                  SizedBox(
-                    width: 72,
-                    height: 66,
-                    child: Stack(
-                      clipBehavior: Clip.none,
-                      alignment: Alignment.center,
-                      children: [
-                        Semantics(
-                          container: true,
-                          button: true,
-                          selected: selected == i,
-                          label: _labels[i],
-                          onTap: () => onSelected(i),
-                          excludeSemantics: true,
-                          child: Tooltip(
-                            message: _labels[i],
-                            excludeFromSemantics: true,
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(12),
-                              onTap: () => onSelected(i),
-                              child: SizedBox(
-                                width: 40,
-                                height: 40,
-                                child: Stack(
-                                  alignment: Alignment.center,
-                                  children: [
-                                    if (selected == i)
-                                      Positioned.fill(
-                                        child: IgnorePointer(
-                                          child: CustomPaint(
-                                            painter: HalftonePainter(
-                                              kind: HalftoneKind.iconSpot,
-                                              color: accent,
-                                              opacity: 0.95,
-                                              radius: 22,
+              Column(
+                children: [
+                  // rail: the design draws no mark above the tabs; the title bar
+                  // owns the wordmark. First icon centre sits 63 px below it.
+                  const SizedBox(height: 30),
+                  for (var i = 0; i < 3; i++)
+                    SizedBox(
+                      width: 72,
+                      height: 66,
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        alignment: Alignment.center,
+                        children: [
+                          Semantics(
+                            container: true,
+                            button: true,
+                            selected: selected == i,
+                            label: _labels[i],
+                            onTap: () => onSelected(i),
+                            excludeSemantics: true,
+                            child: Tooltip(
+                              message: _labels[i],
+                              excludeFromSemantics: true,
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(12),
+                                onTap: () => onSelected(i),
+                                child: SizedBox(
+                                  width: 40,
+                                  height: 40,
+                                  child: Stack(
+                                    alignment: Alignment.center,
+                                    children: [
+                                      if (selected == i)
+                                        Positioned.fill(
+                                          child: IgnorePointer(
+                                            child: CustomPaint(
+                                              painter: HalftonePainter(
+                                                kind: HalftoneKind.iconSpot,
+                                                color: accent,
+                                                opacity: 0.95,
+                                                radius: 22,
+                                              ),
                                             ),
                                           ),
                                         ),
+                                      QuietGlyph(
+                                        _icons[i],
+                                        size: 22,
+                                        color: selected == i
+                                            ? mono.ink
+                                            : mono.muted,
                                       ),
-                                    QuietGlyph(
-                                      _icons[i],
-                                      size: 22,
-                                      color: selected == i
-                                          ? mono.ink
-                                          : mono.muted,
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-              ],
-            ),
-          ],
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -730,11 +734,18 @@ class _TabCrossFadeState extends State<_TabCrossFade>
     return Positioned.fill(
       child: Offstage(
         offstage: opacity == 0,
-        child: Opacity(
-          opacity: opacity,
-          child: IgnorePointer(
-            ignoring: i != widget.index,
-            child: widget.tabs[i],
+        // A hidden tab takes no keyboard focus and runs no animations.
+        child: TickerMode(
+          enabled: opacity != 0,
+          child: ExcludeFocus(
+            excluding: i != widget.index,
+            child: Opacity(
+              opacity: opacity,
+              child: IgnorePointer(
+                ignoring: i != widget.index,
+                child: widget.tabs[i],
+              ),
+            ),
           ),
         ),
       ),

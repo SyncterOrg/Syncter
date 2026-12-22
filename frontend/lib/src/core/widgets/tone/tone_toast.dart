@@ -9,6 +9,7 @@ import 'package:flutter/scheduler.dart' show SchedulerPhase;
 
 import '../../theme/app_theme.dart';
 import '../../theme/app_tokens.dart';
+import '../app_icons.dart';
 import 'tone_icon.dart';
 import 'tone_progress.dart';
 import 'tone_sheet.dart' show toneSheetBreakpoint;
@@ -115,6 +116,7 @@ class ToneToast extends StatelessWidget {
     this.icon,
     this.actionLabel,
     this.onAction,
+    this.onClose,
     this.countdown,
   });
 
@@ -140,6 +142,9 @@ class ToneToast extends StatelessWidget {
   /// Fires when [actionLabel] is tapped.
   final VoidCallback? onAction;
 
+  /// Shows a close button. For a toast that stays until it is dismissed.
+  final VoidCallback? onClose;
+
   /// Remaining time as 0..1; draws the thin rose countdown along the bottom.
   final double? countdown;
 
@@ -154,6 +159,7 @@ class ToneToast extends StatelessWidget {
 
     return Semantics(
       container: true,
+      onDismiss: onClose,
       child: Container(
         clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
@@ -251,6 +257,35 @@ class ToneToast extends StatelessWidget {
                           ),
                         ),
                       ],
+                      if (onClose != null) ...[
+                        const SizedBox(width: 8),
+                        ToneTapTarget(
+                          minSize: 44,
+                          layoutHeight: 20,
+                          child: Semantics(
+                            container: true,
+                            button: true,
+                            label: 'Close',
+                            onTap: onClose,
+                            excludeSemantics: true,
+                            child: InkWell(
+                              onTap: onClose,
+                              borderRadius: BorderRadius.circular(6),
+                              child: SizedBox(
+                                width: 28,
+                                height: 20,
+                                child: Center(
+                                  child: QuietGlyph(
+                                    'x',
+                                    size: 16,
+                                    color: mono.muted,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -316,7 +351,9 @@ void showToneToast(
 /// Shows the undo toast: the caller has already applied the change, and
 /// the toast offers [duration] (5 s by default) to take it back.
 ///
-/// * [onCommit] runs when the toast expires, is replaced by a newer toast,
+/// With assistive navigation the toast stays until it is answered or closed.
+///
+/// * [onCommit] runs when the toast expires, is closed, is replaced by a newer toast,
 ///   leaves the tree for any other reason, or when the app goes to the
 ///   background or quits. A confirmed action is never silently dropped.
 ///   Return the action's future, so quitting can wait for it.
@@ -702,8 +739,25 @@ class _ToneToastViewState extends State<_ToneToastView>
       return;
     }
     _controller.addStatusListener(_onStatus);
-    _controller.forward();
     _enter.forward();
+  }
+
+  /// With a screen reader or a switch control nobody reaches Undo in five
+  /// seconds: the toast then waits until it is answered or closed.
+  bool _waits = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (widget.leaving) return;
+    _waits =
+        widget.job.actionLabel != null &&
+        MediaQuery.accessibleNavigationOf(context);
+    if (_waits) {
+      _controller.stop();
+    } else if (!_controller.isCompleted) {
+      _controller.forward();
+    }
   }
 
   @override
@@ -719,6 +773,10 @@ class _ToneToastViewState extends State<_ToneToastView>
     if (status == AnimationStatus.completed) {
       _ToneToastOverlay.instance._finish(widget.job, commit: true);
     }
+  }
+
+  void _close() {
+    _ToneToastOverlay.instance._finish(widget.job, commit: true);
   }
 
   /// Undo: the action is rolled back, so never commit.
@@ -760,7 +818,10 @@ class _ToneToastViewState extends State<_ToneToastView>
               onAction: job.actionLabel == null || widget.leaving
                   ? null
                   : _undo,
-              countdown: job.onCommit == null ? null : 1 - _controller.value,
+              onClose: _waits && !widget.leaving ? _close : null,
+              countdown: job.onCommit == null || _waits
+                  ? null
+                  : 1 - _controller.value,
             ),
           ),
         );

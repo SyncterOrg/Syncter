@@ -896,63 +896,80 @@ class _ManageVersionRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mono = context.mono;
-    return Semantics(
-      container: true,
-      button: true,
-      checked: selected,
-      enabled: enabled,
-      label: '${formatVersionTime(context, version.time)}, $dateLabel',
+    return InkWell(
       onTap: enabled ? () => onSelected(!selected) : null,
-      excludeSemantics: true,
-      child: InkWell(
-        onTap: enabled ? () => onSelected(!selected) : null,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 56),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-            child: Row(
-              children: [
-                ToneCheckbox(
-                  value: selected,
-                  onChanged: enabled ? (value) => onSelected(value) : null,
-                  semanticLabel: formatVersionTime(context, version.time),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.center,
+      excludeFromSemantics: true,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 56),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          child: Row(
+            children: [
+              // The version is one control for a screen reader, the Rewrite
+              // button beside it another.
+              Expanded(
+                child: Semantics(
+                  container: true,
+                  button: true,
+                  checked: selected,
+                  enabled: enabled,
+                  label:
+                      '${formatVersionTime(context, version.time)}, $dateLabel',
+                  onTap: enabled ? () => onSelected(!selected) : null,
+                  excludeSemantics: true,
+                  child: Row(
                     children: [
-                      Text(
-                        formatVersionTime(context, version.time),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: context.codeTextStyle(
-                          TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: mono.ink,
+                      ExcludeFocus(
+                        child: ToneCheckbox(
+                          value: selected,
+                          onChanged: enabled
+                              ? (value) => onSelected(value)
+                              : null,
+                          semanticLabel: formatVersionTime(
+                            context,
+                            version.time,
                           ),
                         ),
                       ),
-                      const SizedBox(height: 6),
-                      Text(
-                        dateLabel,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: context.toneBody.copyWith(fontSize: 12.5),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              formatVersionTime(context, version.time),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: context.codeTextStyle(
+                                TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: mono.ink,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              dateLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: context.toneBody.copyWith(fontSize: 12.5),
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(width: 8),
-                ToneIconButton(
-                  icon: 'pencil',
-                  tooltip: 'Rewrite (exclude paths)',
-                  onPressed: enabled ? onRewrite : null,
-                ),
-              ],
-            ),
+              ),
+              const SizedBox(width: 8),
+              ToneIconButton(
+                icon: 'pencil',
+                tooltip: 'Rewrite (exclude paths)',
+                onPressed: enabled ? onRewrite : null,
+              ),
+            ],
           ),
         ),
       ),

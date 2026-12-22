@@ -314,21 +314,24 @@ class _ToneFieldState extends State<ToneField> {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (widget.label != null) ...[
-          Text(
-            widget.label!,
-            style:
-                widget.labelStyle ??
-                TextStyle(
-                  fontFamily: 'Inter',
-                  fontSize: 12.5,
-                  height: 16 / 12.5,
-                  fontWeight: FontWeight.w600,
-                  color: mono.ink,
-                ),
+          // A screen reader hears it as the name of the field below.
+          ExcludeSemantics(
+            child: Text(
+              widget.label!,
+              style:
+                  widget.labelStyle ??
+                  TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 12.5,
+                    height: 16 / 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: mono.ink,
+                  ),
+            ),
           ),
           const SizedBox(height: 6),
         ],
-        field,
+        Semantics(label: widget.label, child: field),
         if (noteText != null) ...[
           const SizedBox(height: 8),
           Semantics(

@@ -86,18 +86,22 @@ class ToneSelectField<T> extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          label!,
-          style: TextStyle(
-            fontFamily: 'Inter',
-            fontSize: 12.5,
-            height: 16 / 12.5,
-            fontWeight: FontWeight.w600,
-            color: mono.ink,
+        ExcludeSemantics(
+          child: Text(
+            label!,
+            style: TextStyle(
+              fontFamily: 'Inter',
+              fontSize: 12.5,
+              height: 16 / 12.5,
+              fontWeight: FontWeight.w600,
+              color: mono.ink,
+            ),
           ),
         ),
         const SizedBox(height: 6),
-        field,
+        MergeSemantics(
+          child: Semantics(label: label, child: field),
+        ),
       ],
     );
   }

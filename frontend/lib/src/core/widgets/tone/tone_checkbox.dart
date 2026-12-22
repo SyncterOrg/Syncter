@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../theme/app_theme.dart';
 import '../app_icons.dart';
+import '../surface_card.dart';
 import 'tone_tap_target.dart';
 import 'tone_tokens.dart';
 
@@ -38,14 +40,30 @@ class ToneCheckbox extends StatelessWidget {
           ? const QuietGlyph('check', size: 14, color: Colors.white)
           : null,
     );
-    final box = GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: enabled ? () => onChanged!(!value) : null,
-      child: SizedBox(
-        width: 44,
-        height: 44,
-        child: Center(
-          child: Opacity(opacity: enabled ? 1 : 0.45, child: visual),
+    final box = FocusableActionDetector(
+      enabled: enabled,
+      mouseCursor: enabled ? SystemMouseCursors.click : MouseCursor.defer,
+      shortcuts: const {
+        SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+        SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+      },
+      actions: {
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (_) => onChanged?.call(!value),
+        ),
+      },
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: enabled ? () => onChanged!(!value) : null,
+        child: SizedBox(
+          width: 44,
+          height: 44,
+          child: Center(
+            child: Opacity(
+              opacity: enabled ? 1 : 0.45,
+              child: AppFocusRing(radius: 6, child: visual),
+            ),
+          ),
         ),
       ),
     );
@@ -92,17 +110,20 @@ class ToneCheckboxRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mono = context.mono;
-    final box = ToneCheckbox(
-      key: checkboxKey,
-      value: value,
-      onChanged: (next) => onChanged(next),
+    // The whole row takes the focus, so the box in it does not.
+    final box = ExcludeFocus(
+      child: ToneCheckbox(
+        key: checkboxKey,
+        value: value,
+        onChanged: (next) => onChanged(next),
+      ),
     );
     final rowHeight = subtitle != null ? 44.0 : 30.0;
     return MergeSemantics(
       child: Semantics(
         checked: value,
         button: true,
-        label: label,
+        label: subtitle == null ? label : '$label. $subtitle',
         onTap: () => onChanged(!value),
         excludeSemantics: true,
         child: ToneTapTarget(

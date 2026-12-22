@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 
 import '../theme/app_theme.dart';
@@ -97,6 +100,7 @@ class _CommandPaletteState extends State<CommandPalette> {
       _selectedIndex = (_selectedIndex - 1).clamp(0, _filtered.length - 1);
     });
     _scrollToSelected();
+    _announceSelected();
   }
 
   void _navigateDown() {
@@ -105,6 +109,20 @@ class _CommandPaletteState extends State<CommandPalette> {
       _selectedIndex = (_selectedIndex + 1).clamp(0, _filtered.length - 1);
     });
     _scrollToSelected();
+    _announceSelected();
+  }
+
+  /// The focus stays in the search line, so a screen reader is told which
+  /// command the arrow keys reached.
+  void _announceSelected() {
+    if (!MediaQuery.supportsAnnounceOf(context)) return;
+    unawaited(
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        _filtered[_selectedIndex].label,
+        Directionality.of(context),
+      ),
+    );
   }
 
   void _dismiss() {
@@ -311,67 +329,77 @@ class _CommandPaletteState extends State<CommandPalette> {
                                           padding: const EdgeInsets.symmetric(
                                             horizontal: 8,
                                           ),
-                                          child: InkWell(
-                                            onTap: () {
-                                              Navigator.of(context).maybePop();
-                                              cmd.onInvoke();
-                                            },
-                                            borderRadius: BorderRadius.circular(
-                                              8,
-                                            ),
-                                            child: Ink(
-                                              decoration: BoxDecoration(
-                                                color: selected
-                                                    ? mono.ink.withValues(
-                                                        alpha: 0.06,
-                                                      )
-                                                    : Colors.transparent,
-                                                borderRadius:
-                                                    BorderRadius.circular(8),
-                                              ),
-                                              child: SizedBox(
-                                                height: 38,
-                                                child: Padding(
-                                                  padding:
-                                                      const EdgeInsets.only(
-                                                        left: 10,
-                                                        right: 7,
-                                                      ),
-                                                  child: Row(
-                                                    children: [
-                                                      QuietGlyph(
-                                                        cmd.glyph,
-                                                        size: 16,
-                                                        color: selected
-                                                            ? mono.ink
-                                                            : mono.muted,
-                                                      ),
-                                                      const SizedBox(width: 12),
-                                                      Expanded(
-                                                        child: Text(
-                                                          cmd.label,
-                                                          maxLines: 1,
-                                                          overflow: TextOverflow
-                                                              .ellipsis,
-                                                          style: TextStyle(
-                                                            fontFamily: 'Inter',
-                                                            fontSize: 14,
-                                                            height: 20 / 14,
-                                                            fontWeight: selected
-                                                                ? FontWeight
-                                                                      .w600
-                                                                : FontWeight
-                                                                      .w500,
-                                                            color: mono.ink,
+                                          child: Semantics(
+                                            button: true,
+                                            selected: selected,
+                                            child: InkWell(
+                                              onTap: () {
+                                                Navigator.of(context)
+                                                    .maybePop();
+                                                cmd.onInvoke();
+                                              },
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                              child: Ink(
+                                                decoration: BoxDecoration(
+                                                  color: selected
+                                                      ? mono.ink.withValues(
+                                                          alpha: 0.06,
+                                                        )
+                                                      : Colors.transparent,
+                                                  borderRadius:
+                                                      BorderRadius.circular(8),
+                                                ),
+                                                child: SizedBox(
+                                                  height: 38,
+                                                  child: Padding(
+                                                    padding:
+                                                        const EdgeInsets.only(
+                                                          left: 10,
+                                                          right: 7,
+                                                        ),
+                                                    child: Row(
+                                                      children: [
+                                                        QuietGlyph(
+                                                          cmd.glyph,
+                                                          size: 16,
+                                                          color: selected
+                                                              ? mono.ink
+                                                              : mono.muted,
+                                                        ),
+                                                        const SizedBox(
+                                                          width: 12,
+                                                        ),
+                                                        Expanded(
+                                                          child: Text(
+                                                            cmd.label,
+                                                            maxLines: 1,
+                                                            overflow:
+                                                                TextOverflow
+                                                                    .ellipsis,
+                                                            style: TextStyle(
+                                                              fontFamily:
+                                                                  'Inter',
+                                                              fontSize: 14,
+                                                              height: 20 / 14,
+                                                              fontWeight:
+                                                                  selected
+                                                                  ? FontWeight
+                                                                        .w600
+                                                                  : FontWeight
+                                                                        .w500,
+                                                              color: mono.ink,
+                                                            ),
                                                           ),
                                                         ),
-                                                      ),
-                                                      if (cmd.shortcut != null)
-                                                        _ShortcutHint(
-                                                          shortcut:
-                                                              cmd.shortcut!,
-                                                        ),
-                                                    ],
+                                                        if (cmd.shortcut !=
+                                                            null)
+                                                          _ShortcutHint(
+                                                            shortcut:
+                                                                cmd.shortcut!,
+                                                          ),
+                                                      ],
+                                                    ),
                                                   ),
                                                 ),
                                               ),

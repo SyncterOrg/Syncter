@@ -209,7 +209,7 @@ class _AddPathRow extends StatelessWidget {
     return Semantics(
       button: true,
       enabled: onTap != null,
-      label: 'Add path',
+      label: 'Add path. Choose a file or folder, or type a pattern.',
       onTap: onTap,
       excludeSemantics: true,
       child: InkWell(
