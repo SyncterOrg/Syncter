@@ -38,8 +38,7 @@ frontend/.pub/
 frontend/web/restic_client_ffi.wasm
 frontend/web/syncter_ffi.wasm
 frontend/web/wasm_exec.js
-frontend/web/drift_worker.dart.js.deps
-frontend/web/drift_worker.dart.js.map
+frontend/web/drift_worker.dart.js*
 # Additional Flutter web build artifacts
 frontend/web/canvaskit/
 frontend/web/skwasm*.wasm

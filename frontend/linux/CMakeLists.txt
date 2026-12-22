@@ -131,22 +131,16 @@ if(NOT CMAKE_BUILD_TYPE MATCHES "Debug")
     COMPONENT Runtime)
 endif()
 
-# ── Bundle Go FFI shared library ───────────────────────────────────────────────
-set(RESTIC_FFI_LIB "${CMAKE_CURRENT_SOURCE_DIR}/../../go/librestic_ffi.so")
-if(EXISTS "${RESTIC_FFI_LIB}")
-  install(FILES "${RESTIC_FFI_LIB}"
-    DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
-    COMPONENT Runtime)
-else()
-  message(WARNING
-    "librestic_ffi.so not found at ${RESTIC_FFI_LIB}. "
-    "Run: cd go && go build -buildmode=c-shared -o librestic_ffi.so ./cmd/ffi/")
-endif()
-
-# ── Bundle the syncter CLI ─────────────────────────────────────────────────
-set(SYNCTER_CLI "${CMAKE_CURRENT_SOURCE_DIR}/../../go/syncter")
-if(EXISTS "${SYNCTER_CLI}")
-  install(PROGRAMS "${SYNCTER_CLI}" DESTINATION "${CMAKE_INSTALL_PREFIX}/bin" COMPONENT Runtime)
-else()
-  message(WARNING "syncter CLI not found at ${SYNCTER_CLI}. Run: ./build_ffi.sh linux")
-endif()
+# ── Bundle the Go engine and the syncter CLI ───────────────────────────────
+get_filename_component(SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
+install(CODE "
+  set(ENGINE_LIBRARY \"${SOURCE_DIR}/go/librestic_ffi.so\")
+  set(SYNCTER_CLI \"${SOURCE_DIR}/go/syncter\")
+  set(BUILD_COMMAND \"./build_ffi.sh linux\")
+  set(SOURCE_DIR \"${SOURCE_DIR}\")
+  include(\"${SOURCE_DIR}/frontend/cmake/check_engine.cmake\")
+  " COMPONENT Runtime)
+install(FILES "${SOURCE_DIR}/go/librestic_ffi.so"
+  DESTINATION "${INSTALL_BUNDLE_LIB_DIR}" COMPONENT Runtime)
+install(PROGRAMS "${SOURCE_DIR}/go/syncter"
+  DESTINATION "${CMAKE_INSTALL_PREFIX}/bin" COMPONENT Runtime OPTIONAL)

@@ -90,10 +90,11 @@ const BG_KEY_OFF =
   'Signing a device out of your account removes its keys, and its backups stop until you sign in again.';
 
 const CAN_SEE = [
-  'Account email, devices, sessions and security alerts, stored readable',
+  'Account email, devices and their city, sessions and security alerts, stored readable. Your internet address is used for limits and for the city, and is not stored',
   'Whether two-step sign-in is on, and which ways you chose',
-  'Workspace membership, roles and policies',
-  'OAuth brokering for storage providers',
+  'Workspace names, members, roles and policies, and the email addresses of invited people',
+  'Restore requests in a workspace: who asked, for which backup, and who approved. For each audit entry: who made it, when, and its kind',
+  'Google Drive, OneDrive and Dropbox sign-ins. They pass through the server when you connect and when they renew; it does not store them',
   'Share details you upload: the recipient email, file path and snapshot ID are stored readable; shared file contents are encrypted on your device before upload',
 ];
 
@@ -101,17 +102,18 @@ const CANNOT_SEE = [
   'Your recovery key, your account password, or your device key',
   'Your passkey’s PRF output',
   'Your backed-up files, or backup contents and restores',
-  'Your backup access keys or storage logins, in readable form',
+  'Your backup access keys, in readable form',
+  'SFTP, S3 and other storage logins that you type, in readable form',
 ];
 
 const LOCAL_BODY =
-  'Syncter is local-first. Backup execution stays on your device. The account server handles sign-in and holds the encrypted copies of your keys that your devices open. It does not run backups or store your backed-up files. Backup contents and backup keys are encrypted on your device; Syncter cannot decrypt them.';
+  'Syncter is local-first. Backup execution stays on your device. The account server handles sign-in and holds the encrypted copies of your keys that your devices open. It does not run backups or store your backed-up files. Backup contents and backup keys are encrypted on your device; Syncter cannot decrypt them. The server also hands out the public keys that shared files and team keys are locked to. A dishonest server could name a wrong one, and what you share after that would open for somebody else.';
 
 const APPROVAL_BODY =
   'A workspace can require an admin’s approval before a whole-backup restore, a bulk download, or copying items out of a team backup. The Syncter apps and the syncter command-line tool check that approval. Encryption does not enforce it: a modified app, or a direct call to the engine such as syncter call, can skip the check.';
 
 const OPEN_BULLETS = [
-  "Restic-based: repositories use restic's standard layout, so the restic CLI can open them with an exported key.",
+  "Restic-based: repositories use restic's standard layout, so the restic CLI can open them with a password key that you add in the backup's settings.",
   'Built on restic and rclone, with a native Go engine.',
   "Syncter source license: AGPL-3.0 for Syncter's own code; the restic fork stays BSD-2-Clause.",
   'Formal encryption guarantees: none published yet.',
@@ -386,7 +388,7 @@ export default function SecurityPage() {
                     <span>$</span> restic -r &lt;repo&gt; snapshots
                   </p>
                   <p className="sec-code-line sec-code-comment">
-                    # open a Syncter repository with an exported key
+                    # asks for a password key that you added in Syncter
                   </p>
                 </div>
               </div>

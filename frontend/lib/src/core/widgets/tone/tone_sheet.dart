@@ -98,26 +98,30 @@ Future<T?> showToneSheet<T>(
             foregroundDecoration: BoxDecoration(
               border: Border.all(color: mono.line),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _ToneSheetHeader(
-                  title: title,
-                  subtitle: subtitle,
-                  onClose: () => Navigator.of(sheetContext).pop(),
-                ),
-                Expanded(
-                  child: SingleChildScrollView(
-                    padding: EdgeInsets.fromLTRB(
-                      32,
-                      subtitle == null ? 26 : 20,
-                      32,
-                      32,
-                    ),
-                    child: builder(sheetContext),
+            // The ink of focus and hover is painted above the panel's colour.
+            child: Material(
+              type: MaterialType.transparency,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _ToneSheetHeader(
+                    title: title,
+                    subtitle: subtitle,
+                    onClose: () => Navigator.of(sheetContext).pop(),
                   ),
-                ),
-              ],
+                  Expanded(
+                    child: SingleChildScrollView(
+                      padding: EdgeInsets.fromLTRB(
+                        32,
+                        subtitle == null ? 26 : 20,
+                        32,
+                        32,
+                      ),
+                      child: builder(sheetContext),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -163,29 +167,32 @@ Future<T?> showToneSheet<T>(
                 top: Radius.circular(ToneRadius.sheet),
               ),
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const _Grabber(),
-                _ToneSheetHeader(
-                  title: title,
-                  subtitle: subtitle,
-                  showClose: showClose,
-                  onClose: () => Navigator.of(sheetContext).pop(),
-                ),
-                Flexible(
-                  child: SingleChildScrollView(
-                    padding: EdgeInsets.fromLTRB(
-                      24,
-                      subtitle == null ? 18 : 16,
-                      24,
-                      16,
-                    ),
-                    child: builder(sheetContext),
+            child: Material(
+              type: MaterialType.transparency,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const _Grabber(),
+                  _ToneSheetHeader(
+                    title: title,
+                    subtitle: subtitle,
+                    showClose: showClose,
+                    onClose: () => Navigator.of(sheetContext).pop(),
                   ),
-                ),
-              ],
+                  Flexible(
+                    child: SingleChildScrollView(
+                      padding: EdgeInsets.fromLTRB(
+                        24,
+                        subtitle == null ? 18 : 16,
+                        24,
+                        16,
+                      ),
+                      child: builder(sheetContext),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

@@ -433,6 +433,7 @@ class FFIBridge {
     required String recoveryKey,
     required String remote,
     required String path,
+    String workspaceId = '',
   }) async {
     return {
       'success': false,
@@ -443,11 +444,13 @@ class FFIBridge {
 
   static Future<Map<String, dynamic>> keyStoreConnectBackup(
     String backupId,
-    String password,
-  ) {
+    String password, {
+    String workspaceId = '',
+  }) {
     return _invoke('keyStoreConnectBackup', {
       'backupId': backupId,
       'password': password,
+      if (workspaceId.isNotEmpty) 'workspaceId': workspaceId,
     });
   }
 
@@ -581,12 +584,14 @@ class FFIBridge {
     required String backupId,
     required Map<String, dynamic> policy,
     Map<String, bool>? groupBy,
+    Map<String, dynamic>? filter,
     bool dryRun = false,
   }) {
     return _invoke('forgetByPolicy', {
       'backupId': backupId,
       'policy': policy,
       'groupBy': groupBy ?? {'host': true, 'path': true, 'tag': false},
+      if (filter != null) 'filter': filter,
       'dryRun': dryRun,
     });
   }

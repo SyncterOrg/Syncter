@@ -1,10 +1,10 @@
 # Build And Run
 
-## Toolchain baseline (verified 2026-10-23)
+## Toolchain baseline (verified 2026-12-15)
 
 | Component | Version |
 |---|---|
-| Flutter | 3.50.1 stable (Dart 3.14.0) |
+| Flutter | 3.50.1 stable (Dart 3.14.0), set in [`.flutter-version`](../.flutter-version) |
 | Android Gradle Plugin | 9.1.1 |
 | Gradle wrapper | 9.3.1 |
 | Kotlin | 2.4.0 (AGP built-in Kotlin; no standalone `kotlin-android` plugin) |
@@ -18,10 +18,22 @@ with `yes | flutter doctor --android-licenses`.
 
 ## Requirements
 
-- Flutter SDK **3.50+** (Dart **3.14+**); enforced by `frontend/pubspec.yaml`
-- Go **1.26+** (the `go` module now requires 1.26; 1.27 recommended)
+- the Flutter version in [`.flutter-version`](../.flutter-version), which CI
+  reads too; `frontend/pubspec.yaml` refuses anything older than 3.50
+- Go **1.26.10+** (the `go` module requires 1.26.10)
 - platform toolchains for the targets you want to build
 - Android NDK **and** the FFI artifacts for Android FFI builds
+
+## Get the source
+
+The Go module uses a restic fork that is a git submodule, so clone with it:
+
+```bash
+git clone --recurse-submodules https://github.com/SyncterOrg/Syncter.git
+```
+
+In a clone made without it, run `git submodule update --init` once. Without the
+fork every Go build stops with a missing-directory error.
 
 ## Android
 
@@ -71,8 +83,9 @@ Rebuild the app after the dylib is embedded:
 (cd frontend && flutter build macos --debug)
 ```
 
-Set `CODESIGN_IDENTITY` for a real Developer ID. Release pipelines must embed
-and sign the dylib with their normal identity. Android needs the per-ABI `.so` files from `./build_ffi.sh android` in
+A Release or Profile build stops when the dylib or the `syncter` CLI is missing,
+or when the CLI was built from another commit; run `./build_ffi.sh macos` again.
+Signing with a Developer ID is described in [Signing](signing.md). Android needs the per-ABI `.so` files from `./build_ffi.sh android` in
 `frontend/android/app/src/main/jniLibs/` before local repository creation works
 on a device.
 
@@ -128,10 +141,10 @@ Regenerate all FFI/Wasm/codegen artifacts **before testing or building**:
 ./regen_all.sh
 ```
 
-The script builds macOS/Linux FFI for the host, iOS static archives on macOS,
-Android per-ABI `.so` files, the web Wasm module, then runs `build_runner` and
-`flutter pub get`. See [Platform E2E](platform-e2e.md).
-
+The script runs `flutter pub get`, builds the FFI library for the host, iOS static
+archives on macOS, Android per-ABI `.so` files and the web files, then runs
+`build_runner`. Without Xcode or an Android NDK it skips that platform and says so
+at the end; in CI a missing tool is an error. See [Platform E2E](platform-e2e.md).
 
 ## Main build helper
 
@@ -157,8 +170,21 @@ Common targets:
 
 - native shared libraries such as `librestic_ffi.so` and `librestic_ffi.dylib`
 - Windows `restic_ffi.dll`
+- the `syncter` CLI that ships in the desktop apps
 - the web Wasm module at `frontend/web/syncter_ffi.wasm`
 - the Go `wasm_exec.js` runtime shim
+
+For the web it also downloads the two files the web database needs,
+`frontend/web/sqlite3.wasm` and `frontend/web/drift_worker.dart.js`. They must be
+the releases that belong to `sqlite3` and `drift` in `frontend/pubspec.lock`. The
+script knows their versions and SHA-256 hashes and stops when a version, a hash or
+a download is wrong. After an upgrade of one of the packages, set the new version
+and hash in `build_web`.
+
+On Linux and Windows, `flutter build` copies the engine and the CLI into the app
+([`frontend/cmake/check_engine.cmake`](../frontend/cmake/check_engine.cmake)). It
+stops when the engine is missing, and in Release and Profile also when the CLI is
+missing or was built from another commit.
 
 The browser bootstrap script is [`frontend/web/syncter_wasm.js`](../frontend/web/syncter_wasm.js).
 

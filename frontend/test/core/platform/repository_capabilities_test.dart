@@ -18,6 +18,35 @@ void main() {
   );
 
   group('RepositoryCapabilities runtime mapping', () {
+    test('the web app of a server chooses files and folders in the browser', () {
+      final runtime = AppRuntime.profileForVariant(
+        AppVariant.webEmbedded,
+        supportsBrowserRestoreDirectoriesFeature: true,
+      );
+
+      expect(
+        RepositoryCapabilities.backupUiForProfile(
+          remoteRepository,
+          runtime,
+        ).usesBrowserUploadMode,
+        isTrue,
+      );
+      expect(
+        RepositoryCapabilities.restoreUiForProfile(
+          remoteRepository,
+          runtime,
+        ).supportsDirectBrowserRestore,
+        isTrue,
+      );
+      expect(
+        RepositoryCapabilities.describeForProfile(
+          localRepository,
+          runtime,
+        ).reason,
+        'This backup opens only in the desktop app or the CLI.',
+      );
+    });
+
     test('standalone web without directory restore keeps local repos unavailable and remote restore download-only', () {
       final runtime = AppRuntime.profileForVariant(
         AppVariant.webStandalone,
@@ -73,7 +102,7 @@ void main() {
       );
     });
 
-    test('embedded web keeps machine-local repositories available but direct browser restore unavailable', () {
+    test('the web app of a server offers no local folder, only storages', () {
       final runtime = AppRuntime.profileForVariant(AppVariant.webEmbedded);
 
       final localCreation =
@@ -89,10 +118,25 @@ void main() {
         runtime,
       );
 
-      expect(localCreation.isAvailable, isTrue);
-      expect(localCreation.supportsFolderPicker, isFalse);
-      expect(localOps.availability.isAvailable, isTrue);
-      expect(localOps.restore.isAvailable, isTrue);
+      expect(localCreation.isAvailable, isFalse);
+      expect(localCreation.supportedBackendsSummary, isNot(contains('Local')));
+      expect(localOps.availability.isAvailable, isFalse);
+      for (final action in [
+        localOps.backup,
+        localOps.restore,
+        localOps.prune,
+        localOps.manageSnapshots,
+        localOps.multiExtract,
+      ]) {
+        expect(action.isAvailable, isFalse);
+      }
+      final remoteOps = RepositoryCapabilities.operationsForProfile(
+        remoteRepository,
+        runtime,
+      );
+      expect(remoteOps.backup.isAvailable, isTrue);
+      expect(remoteOps.restore.isAvailable, isTrue);
+      expect(remoteRestoreUi.usesBrowserDownloadMode, isTrue);
       expect(remoteRestoreUi.supportsDirectBrowserRestore, isFalse);
     });
   });

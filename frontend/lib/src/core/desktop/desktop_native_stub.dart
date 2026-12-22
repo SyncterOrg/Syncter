@@ -9,6 +9,8 @@ LoginItemPort createNativeLoginItemPort() => const NoopLoginItemPort();
 
 String nativeExecutablePath() => '';
 
+String? nativeCommandLineToolPath() => null;
+
 bool nativeStartedAtLoginEnvironment() => false;
 
 bool nativeClaimSingleInstance(String identifier, List<String> arguments) =>

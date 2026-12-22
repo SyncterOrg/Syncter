@@ -8,12 +8,9 @@ import 'package:syncter/src/core/ffi/repository.dart';
 import 'package:syncter/src/features/connections/data/connection_service.dart';
 import 'package:syncter/src/features/connections/domain/connection.dart';
 import 'package:syncter/src/features/files/application/files_providers.dart';
-import 'package:syncter/src/features/files/data/file_actions_service.dart';
 import 'package:syncter/src/features/files/data/locations_service.dart';
 import 'package:syncter/src/features/files/domain/location_models.dart';
 import 'package:syncter/src/features/setup/application/repository_setup_controller.dart';
-import 'package:syncter/src/features/auth/data/sync_client_service.dart';
-import 'package:syncter/src/features/setup/data/oauth_service.dart';
 
 /// The folder picker lists through the engine. The login is registered from
 /// the connection's stored token first, and the app sends no provider token.
@@ -29,14 +26,10 @@ void main() {
     engine = _FakeEngine();
     container = ProviderContainer(
       overrides: [
-        oAuthServiceProvider.overrideWithValue(_NoOAuth()),
         connectionServiceProvider.overrideWithValue(ConnectionService(db)),
         ffiRepositoryProvider.overrideWithValue(repository),
         locationsServiceProvider.overrideWithValue(
           LocationsService(engine.call),
-        ),
-        fileActionsServiceProvider.overrideWithValue(
-          FileActionsService(engine.call),
         ),
       ],
     );
@@ -57,7 +50,7 @@ void main() {
       _entry('Alpha', folder: true),
     ];
 
-    await controller().setup(connection: _connection(), password: 'pw');
+    await controller().setup(connection: _connection());
 
     expect(repository.registered, ['c1']);
     expect(
@@ -78,38 +71,13 @@ void main() {
       'Sign in to this storage again.',
     );
 
-    await controller().setup(connection: _connection(), password: 'pw');
+    await controller().setup(connection: _connection());
 
     final state = container.read(repositorySetupControllerProvider);
     expect(state.hasError, isTrue);
     expect((state.error as LocationsException).code, 'REMOTE_AUTH_EXPIRED');
     expect(controller().pendingFolders, isEmpty);
   });
-
-  test('an empty folder name is refused before the engine is called', () async {
-    await controller().setup(connection: _connection(), password: 'pw');
-    engine.methods.clear();
-
-    await controller().createFolder('   ');
-
-    final step = container.read(repositorySetupControllerProvider).requireValue;
-    expect(step.actionError, 'Folder name is required.');
-    expect(engine.methods, isEmpty);
-  });
-
-  test(
-    'a folder created in the picker goes to the engine with the login',
-    () async {
-      await controller().setup(connection: _connection(), password: 'pw');
-      engine.created = _entry('Photos', folder: true);
-
-      await controller().createFolder('Photos');
-
-      final newFolder = engine.payloads['newFolder'];
-      expect(newFolder, isNotNull);
-      expect(jsonDecode(newFolder!), {'parent': 'conn:c1', 'name': 'Photos'});
-    },
-  );
 }
 
 Connection _connection() {
@@ -132,15 +100,6 @@ FileEntry _entry(String name, {required bool folder}) => FileEntry(
   size: 0,
 );
 
-class _NoOAuth extends OAuthService {
-  _NoOAuth() : super(_NoSyncClient());
-}
-
-class _NoSyncClient implements SyncClientService {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => throw UnimplementedError();
-}
-
 class _FakeRepository implements FFIRepository {
   final registered = <String>[];
 
@@ -159,14 +118,11 @@ class _FakeRepository implements FFIRepository {
 /// A stand-in for the engine's location exports.
 class _FakeEngine {
   final methods = <String>[];
-  final payloads = <String, String>{};
   List<FileEntry> listed = const [];
   LocationsException? listError;
-  FileEntry? created;
 
   Future<Map<String, dynamic>> call(String method, String payload) async {
     methods.add(method);
-    payloads[method] = payload;
     final Map<String, dynamic> data = switch (method) {
       'connectionId' => {'id': 'conn:c1'},
       'listStart' => {'listing_id': 'L1'},
@@ -182,13 +138,6 @@ class _FakeEngine {
             },
         ],
         'done': true,
-      },
-      'newFolder' => {
-        'id': created?.id ?? 'x',
-        'name': created?.name ?? '',
-        'path': created?.path ?? '',
-        'is_folder': true,
-        'size': 0,
       },
       _ => const {},
     };

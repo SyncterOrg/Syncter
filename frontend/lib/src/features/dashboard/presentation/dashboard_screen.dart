@@ -44,7 +44,6 @@ import '../../activity/application/latest_run_providers.dart';
 import '../../backup/application/backup_exclude_rules_editor.dart';
 import '../../backup/application/backup_plan_provider.dart';
 import '../../backup/data/backup_settings_writer.dart';
-import '../application/other_device_backups.dart';
 import '../../backup/application/backup_queue_controller.dart';
 import '../../backup/domain/backup_plan.dart';
 import '../../backup/presentation/backup_plan_screen.dart';
@@ -64,14 +63,19 @@ import '../../sync/data/device_conditions.dart';
 import '../../sync/data/sync_policy_service.dart';
 import '../../sync/domain/sync_types.dart';
 import '../../sync/presentation/sync_home_screen.dart';
+import '../application/backup_health.dart';
+import '../application/device_condition_changes.dart';
 import '../application/device_name_provider.dart';
+import '../application/other_device_backups.dart';
 import '../application/recent_files_controller.dart';
 import '../application/repository_browser_controller.dart';
+import '../application/storage_check.dart';
 import '../data/repository_config_service.dart';
 import '../domain/recent_file.dart';
 import '../domain/repository_config.dart';
 import '../domain/snapshot_group.dart';
 import '../domain/snapshot_summary.dart';
+import '../domain/storage_kind.dart';
 import 'activity_screen.dart';
 import 'repository_detail_screen.dart';
 import 'version_history_screen.dart';
@@ -140,11 +144,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         : queueState.jobs.any(
             (job) => job.repository.id == selected.id && job.isPaused,
           );
-    final failedForSelected =
-        selected != null &&
-        _latestTerminalJob(queueState, selected.id)?.status ==
-            BackupQueueJobStatus.failed;
-
     repositoriesAsync.whenData((repositories) {
       if (repositories.isEmpty) return;
 
@@ -171,6 +170,15 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final statsAsync = selected == null
         ? null
         : ref.watch(repositoryStatsProvider(selected));
+    // The versions stay on screen while the storage cannot be opened; this
+    // says that they were not checked.
+    final storageError = selected == null
+        ? null
+        : statsAsync?.error ??
+              ref.watch(
+                storageCheckProvider(selected.id)
+                    .select((check) => check.error),
+              );
     final recentAsync = selected == null
         ? null
         : ref.watch(recentFilesProvider(selected));
@@ -186,23 +194,28 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     } else if (repositories.isEmpty) {
       subtitle = 'No backups yet';
     } else {
-      final attention =
-          repositories
-              .where(
-                (repository) =>
-                    !RepositoryCapabilities.describe(repository).isAvailable,
-              )
-              .length +
-          (selected != null &&
-                  RepositoryCapabilities.describe(selected).isAvailable &&
-                  ((statsAsync?.hasError ?? false) &&
-                          !(statsAsync?.error is FfiException &&
-                              (statsAsync!.error as FfiException).code ==
-                                  'LOCAL_NETWORK_DENIED') ||
-                      (!_hasActiveJob(queueState, selected) &&
-                          failedForSelected))
-              ? 1
-              : 0);
+      bool needsAttention(RepositoryConfig repository) {
+        final checkError = ref.watch(
+          storageCheckProvider(repository.id).select((check) => check.error),
+        );
+        final runFailed = _lastRunFailed(ref, queueState, repository.id);
+        if (!RepositoryCapabilities.describe(repository).isAvailable) {
+          return true;
+        }
+        if (runFailed && !_hasActiveJob(queueState, repository)) return true;
+        final isSelected = repository.id == selected?.id;
+        final error = isSelected ? storageError : checkError;
+        // The banner above the card already asks to sign in again.
+        if (isSelected && _needsSignIn(error)) return false;
+        return error != null &&
+            !(error is FfiException && error.code == 'LOCAL_NETWORK_DENIED');
+      }
+
+      // Every row is asked, so each one's records are watched.
+      final attention = repositories
+          .map(needsAttention)
+          .where((needed) => needed)
+          .length;
       if (attention > 0) {
         subtitle =
             '$attention ${attention == 1 ? 'backup needs' : 'backups need'} '
@@ -242,8 +255,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     void refresh() {
       ref.invalidate(repositoriesProvider);
       if (selected != null) {
-        ref.invalidate(repositoryStatsProvider(selected));
-        ref.invalidate(recentFilesProvider(selected));
+        // Statistics and recent files are read again with the versions.
+        ref.invalidate(repositorySnapshotsProvider(selected));
       }
     }
 
@@ -302,21 +315,20 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     Widget leftColumn = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (selected != null && _cloudAuthExpired(statsAsync))
+        if (selected != null && _needsSignIn(storageError))
           Padding(
             padding: const EdgeInsets.only(bottom: 16),
             child: _ReconnectBanner(
               repository: selected,
-              onReconnected: () {
-                ref.invalidate(repositoriesProvider);
-                ref.invalidate(repositoryStatsProvider(selected));
-              },
+              error: storageError!,
+              onReconnected: refresh,
             ),
           ),
         if (selected != null)
           _BackupStatusCard(
             repository: selected,
             statsAsync: statsAsync,
+            storageError: storageError,
             onRetry: refresh,
             onRetryFailedJob: _retryBackupJob,
             onBackUpNow: () => _backUpNow(context, ref, selected),
@@ -536,10 +548,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     );
   }
 
-  static bool _cloudAuthExpired(AsyncValue<DashboardStats>? statsAsync) {
-    final error = statsAsync?.error;
-    return error is FfiException && error.isRemoteAuthExpired;
-  }
+  static bool _needsSignIn(Object? error) =>
+      (error is FfiException && error.isRemoteAuthExpired) ||
+      storageNeedsSignIn(error);
 
   void _push(BuildContext context, Widget screen) {
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
@@ -571,6 +582,22 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       _push(
         context,
         BackupPlanScreen(repository: repository, backUpWhenSaved: true),
+      );
+      return;
+    }
+    if (ref
+        .read(backupQueueControllerProvider)
+        .jobs
+        .any(
+          (job) =>
+              job.repository.id == repository.id &&
+              !job.isTerminal &&
+              !job.isPaused,
+        )) {
+      showToneToast(
+        context,
+        message: 'This backup is already running.',
+        type: ToneToastType.info,
       );
       return;
     }
@@ -739,7 +766,8 @@ class _HomeMenuButton extends StatelessWidget {
             value: 'one-time',
             child: Text('One-time backup'),
           ),
-        const PopupMenuItem(value: 'add', child: Text('Add location')),
+        if (onAddBackup != null)
+          const PopupMenuItem(value: 'add', child: Text('Add location')),
         const PopupMenuItem(value: 'refresh', child: Text('Refresh')),
       ],
     );
@@ -750,6 +778,7 @@ class _BackupStatusCard extends ConsumerStatefulWidget {
   const _BackupStatusCard({
     required this.repository,
     required this.statsAsync,
+    required this.storageError,
     required this.onRetry,
     required this.onRetryFailedJob,
     required this.onBackUpNow,
@@ -758,6 +787,9 @@ class _BackupStatusCard extends ConsumerStatefulWidget {
 
   final RepositoryConfig repository;
   final AsyncValue<DashboardStats>? statsAsync;
+
+  /// Why the storage could not be opened the last time, or null.
+  final Object? storageError;
   final VoidCallback onRetry;
   final ValueChanged<BackupQueueJob> onRetryFailedJob;
   final VoidCallback onBackUpNow;
@@ -804,8 +836,10 @@ class _BackupStatusCardState extends ConsumerState<_BackupStatusCard> {
     final count = stats?.totalSnapshots;
     final hasVersions = count != null && count > 0;
     final loading = (statsAsync?.isLoading ?? false) || statsAsync == null;
-    final failed = statsAsync?.hasError ?? false;
-    final authExpired = _DashboardScreenState._cloudAuthExpired(statsAsync);
+    // While it is tried again the card says so, not the error of before.
+    final storageError = loading ? null : widget.storageError;
+    final failed = storageError != null;
+    final needsSignIn = _DashboardScreenState._needsSignIn(storageError);
     final queueState = ref.watch(backupQueueControllerProvider);
     final policyAsync = ref.watch(backupPolicyProvider(repository.id));
     final policy = policyAsync.asData?.value;
@@ -830,10 +864,20 @@ class _BackupStatusCardState extends ConsumerState<_BackupStatusCard> {
         break;
       }
     }
-    final latestTerminal = _latestTerminalJob(queueState, repository.id);
-    final failedJob = latestTerminal?.status == BackupQueueJobStatus.failed
-        ? latestTerminal
-        : null;
+    final failedJob = _failedJob(ref, queueState, repository.id);
+    // A failure from before the app was opened is only in the run records.
+    final runFailed = _lastRunFailed(ref, queueState, repository.id);
+    final runTimes = ref.watch(
+      backupRunTimesProvider(repository.id).select((it) => it.value),
+    );
+    ref.listen(
+      backupRunTimesProvider(repository.id).select((it) => it.value),
+      (_, _) => ref.invalidate(latestBackupRunProvider(repository.id)),
+    );
+    final overdue = overdueBackup(
+      policy,
+      lastGood: runTimes?.good ?? stats?.lastBackupTime,
+    );
     // The skipped card follows the newest finished run, so it
     // survives a restart and clears after a clean run or "Always skip".
     final latestRun = ref
@@ -862,9 +906,21 @@ class _BackupStatusCardState extends ConsumerState<_BackupStatusCard> {
         pausedJob == null &&
         (activeJob == null || activeJob.repository.id == repository.id);
 
+    if (widget.storageError != null) {
+      // The storage may be back when the network is.
+      ref.listen(deviceConditionChangesProvider, (_, _) => widget.onRetry());
+    }
     if (policy != null) {
+      // Asked again when the charger or the network changes.
+      final hasRule =
+          policy.batteryAware ||
+          policy.chargingOnly ||
+          policy.network != NetworkConstraint.any;
+      final conditions = hasRule
+          ? ref.watch(deviceConditionChangesProvider).value
+          : null;
       final policyKey =
-          '${repository.id}:${policy.batteryAware}:${policy.chargingOnly}:${policy.network.name}';
+          '${repository.id}:${policy.batteryAware}:${policy.chargingOnly}:${policy.network.name}:$conditions';
       if (_pausedPolicyKey != policyKey) {
         _pausedPolicyKey = policyKey;
         _pausedFuture = ref
@@ -891,11 +947,11 @@ class _BackupStatusCardState extends ConsumerState<_BackupStatusCard> {
         }
         final paused =
             activeJob == null &&
-            failedJob == null &&
+            !runFailed &&
             pausedReason != null &&
             availability.isAvailable &&
             !failed;
-        final isOffline = !availability.isAvailable || (failed && !authExpired);
+        final isOffline = !availability.isAvailable || (failed && !needsSignIn);
 
         final Color labelColor;
         final String label;
@@ -1082,7 +1138,7 @@ class _BackupStatusCardState extends ConsumerState<_BackupStatusCard> {
           secondaryButtonIcon = null;
           secondaryButtonAction = null;
           progressValue = null;
-        } else if (failedJob != null) {
+        } else if (runFailed) {
           glowRole = ToneRole.rose;
           label = 'Backup failed';
           labelColor = ToneRole.rose.accent(brightness);
@@ -1091,7 +1147,9 @@ class _BackupStatusCardState extends ConsumerState<_BackupStatusCard> {
           art = ToneIllustrationSubject.error;
           buttonLabel = 'Retry';
           buttonIcon = 'refresh-cw';
-          buttonAction = () => widget.onRetryFailedJob(failedJob);
+          buttonAction = failedJob == null
+              ? widget.onBackUpNow
+              : () => widget.onRetryFailedJob(failedJob);
           secondaryButtonLabel = null;
           secondaryButtonIcon = null;
           secondaryButtonAction = null;
@@ -1117,11 +1175,10 @@ class _BackupStatusCardState extends ConsumerState<_BackupStatusCard> {
           progressValue = null;
         } else if (isOffline) {
           permissionSub = true;
-          final statsError = statsAsync?.error;
           final localNetworkDenied =
               failedError?.code == 'LOCAL_NETWORK_DENIED' ||
-              (statsError is FfiException &&
-                  statsError.code == 'LOCAL_NETWORK_DENIED');
+              (storageError is FfiException &&
+                  storageError.code == 'LOCAL_NETWORK_DENIED');
           glowRole = ToneRole.amber;
           label = 'Offline';
           labelColor = ToneRole.amber.accent(brightness);
@@ -1159,6 +1216,20 @@ class _BackupStatusCardState extends ConsumerState<_BackupStatusCard> {
           buttonLabel = null;
           buttonIcon = null;
           buttonAction = null;
+          secondaryButtonLabel = null;
+          secondaryButtonIcon = null;
+          secondaryButtonAction = null;
+          progressValue = null;
+        } else if (overdue != null) {
+          glowRole = ToneRole.amber;
+          label = 'Overdue';
+          labelColor = ToneRole.amber.accent(brightness);
+          title = 'No backup for\n${_ageWords(overdue)}';
+          sub = 'This backup should run\n${_rhythmWords(policy!)}.';
+          art = ToneIllustrationSubject.paused;
+          buttonLabel = 'Back up now';
+          buttonIcon = 'hard-drive-upload';
+          buttonAction = widget.onBackUpNow;
           secondaryButtonLabel = null;
           secondaryButtonIcon = null;
           secondaryButtonAction = null;
@@ -1207,13 +1278,13 @@ class _BackupStatusCardState extends ConsumerState<_BackupStatusCard> {
           secondaryButtonAction = null;
           progressValue = null;
           primaryButtonHeight = 44;
-        } else if (authExpired) {
-          glowRole = ToneRole.cloud;
-          label = 'Protected';
-          labelColor = mono.ok;
-          title = 'Your files\nare protected';
-          sub = 'Reconnect to check\nthis backup.';
-          art = ToneIllustrationSubject.protected;
+        } else if (needsSignIn) {
+          glowRole = ToneRole.amber;
+          label = 'Not checked';
+          labelColor = ToneRole.amber.accent(brightness);
+          title = 'Reconnect to\ncheck this backup';
+          sub = 'Syncter cannot open\nits storage.';
+          art = ToneIllustrationSubject.signin;
           buttonLabel = 'Back up now';
           buttonIcon = 'hard-drive-upload';
           buttonAction = widget.onBackUpNow;
@@ -1491,6 +1562,51 @@ String? _lostFolderPath(
   return null;
 }
 
+/// Whether the newest backup run of a backup failed: this session's queue, or
+/// the records of the runs before the app was opened.
+bool _lastRunFailed(
+  WidgetRef ref,
+  BackupQueueState queueState,
+  String repositoryId,
+) {
+  final recorded = ref.watch(
+    backupRunTimesProvider(repositoryId)
+        .select((times) => times.value?.lastRunFailed ?? false),
+  );
+  return recorded || _failedJob(ref, queueState, repositoryId) != null;
+}
+
+/// This session's newest finished run when it failed and no later run, for
+/// example one of the background service, went well.
+BackupQueueJob? _failedJob(
+  WidgetRef ref,
+  BackupQueueState queueState,
+  String repositoryId,
+) {
+  final good = ref.watch(
+    backupRunTimesProvider(repositoryId).select((times) => times.value?.good),
+  );
+  final latest = _latestTerminalJob(queueState, repositoryId);
+  if (latest?.status != BackupQueueJobStatus.failed) return null;
+  final finished = latest!.finishedAt;
+  final superseded = good != null && finished != null && good.isAfter(finished);
+  return superseded ? null : latest;
+}
+
+/// "5 hours", "4 days", "3 weeks".
+String _ageWords(Duration age) {
+  if (age.inHours < 48) return '${age.inHours} hours';
+  if (age.inDays < 14) return '${age.inDays} days';
+  return '${age.inDays ~/ 7} weeks';
+}
+
+String _rhythmWords(SyncPolicy policy) =>
+    switch (policy.cronExpression?.trim()) {
+      '@hourly' => 'every hour',
+      '@weekly' => 'every week',
+      _ => 'every day',
+    };
+
 String _lastBackupLine(DashboardStats? stats) {
   final time = stats?.lastBackupTime;
   if (time != null) {
@@ -1706,63 +1822,46 @@ class _QuickActions extends StatelessWidget {
 class _ReconnectBanner extends ConsumerWidget {
   const _ReconnectBanner({
     required this.repository,
+    required this.error,
     required this.onReconnected,
   });
 
   final RepositoryConfig repository;
+
+  /// Why the storage has to be connected again.
+  final Object error;
   final VoidCallback onReconnected;
 
-  String? get _provider {
-    final raw = repository.rcloneConfig?.trim();
-    if (raw == null || raw.isEmpty) {
-      if (repository.type == 'google' || repository.type == 'onedrive') {
-        return repository.type;
-      }
-      return null;
-    }
-    try {
-      final decoded = _decodeConfig(raw);
-      switch (decoded) {
-        case 'drive':
-        case 'google':
-          return 'google';
-        case 'onedrive':
-          return 'onedrive';
-      }
-    } catch (_) {}
-    return repository.type == 'google' || repository.type == 'onedrive'
-        ? repository.type
-        : null;
-  }
-
-  static String? _decodeConfig(String raw) {
-    // Avoid importing dart:convert at the top for one lookup.
-    final match = RegExp(r'"type"\s*:\s*"([^"]+)"').firstMatch(raw);
-    return match?.group(1);
-  }
-
   String get _reconnectLabel {
-    switch (_provider) {
-      case 'google':
-        return 'Reconnect Google Drive';
-      case 'onedrive':
-        return 'Reconnect OneDrive';
-      default:
-        return 'Reconnect';
-    }
+    return switch (storageKindOf(repository)) {
+      'google' => 'Reconnect Google Drive',
+      'onedrive' => 'Reconnect OneDrive',
+      'dropbox' => 'Reconnect Dropbox',
+      _ => 'Reconnect',
+    };
   }
+
+  bool get _expired =>
+      error is FfiException && (error as FfiException).isRemoteAuthExpired;
+
+  /// Null for a sign-in that expired, which has its own words.
+  UiErrorCopy? get _otherReason => _expired ? null : uiErrorCopy(error);
+
+  String get _title => _expired
+      ? 'Reconnect Cloud Account'
+      : _otherReason?.title ?? 'The storage refused the sign-in';
 
   Future<void> _openSheet(BuildContext context, WidgetRef ref) async {
     await showToneSheet<void>(
       context,
-      title: 'Reconnect Cloud Account',
+      title: _title,
       builder: (sheetContext) {
         return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Cloud access for this backup has expired. Reconnect the account to keep browsing this version without leaving the current screen.',
+              _otherReason?.message ?? 'Cloud access for this backup has expired. Reconnect the account to keep browsing this version without leaving the current screen.',
               style: sheetContext.toneBody,
             ),
             const SizedBox(height: 24),
@@ -1803,7 +1902,7 @@ class _ReconnectBanner extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     return ToneBanner(
       role: ToneRole.amber,
-      title: 'Reconnect Cloud Account',
+      title: _title,
       icon: 'key-round',
       actionLabel: 'Reconnect',
       onAction: () => _openSheet(context, ref),
@@ -1858,14 +1957,20 @@ class _RepositoryRow extends ConsumerWidget {
         : repository.name;
     final wide = MediaQuery.sizeOf(context).width >= 760;
     final unavailableReason = availability.reason;
-    final kind = _backupKind(repository);
+    final kind = storageKindLabel(repository);
     final lostFolderPath = _lostFolderPath(policy, folderStatuses);
     final latestError = latestTerminal?.error is FfiException
         ? latestTerminal!.error as FfiException
         : null;
-    final statsError = statsAsync?.error;
+    final storageError =
+        statsAsync?.error ??
+        ref.watch(
+          storageCheckProvider(repository.id).select((check) => check.error),
+        );
     final localNetworkDenied =
-        statsError is FfiException && statsError.code == 'LOCAL_NETWORK_DENIED';
+        storageError is FfiException &&
+        storageError.code == 'LOCAL_NETWORK_DENIED';
+    final runFailed = _lastRunFailed(ref, queueState, repository.id);
 
     void handleTap() {
       if (isAvailable) {
@@ -1885,12 +1990,13 @@ class _RepositoryRow extends ConsumerWidget {
         : '$deviceTitle, unavailable. '
               '${unavailableReason ?? 'Tap for availability details.'}';
 
-    final provider = _providerBrand(repository);
+    final provider = storageKindBrand(repository);
     final Widget leading;
-    final isNetwork =
-        repository.type == 'sftp' ||
-        repository.type == 'smb' ||
-        repository.type == 'webdav';
+    final isNetwork = const {
+      'sftp',
+      'smb',
+      'webdav',
+    }.contains(storageKindOf(repository));
     if (!isAvailable) {
       leading = const ToneTile(role: ToneRole.amber, icon: 'server', size: 40);
     } else if (provider != null) {
@@ -1935,6 +2041,12 @@ class _RepositoryRow extends ConsumerWidget {
       subtitle = latestError!.allExcluded
           ? '$kind · No files left to back up'
           : '$kind · This folder has no files';
+    } else if (runFailed) {
+      subtitle = '$kind · Backup failed';
+    } else if (_DashboardScreenState._needsSignIn(storageError)) {
+      subtitle = '$kind · Sign in again';
+    } else if (storageError != null && statsAsync?.error == null) {
+      subtitle = '$kind · Offline';
     } else {
       subtitle = _rowSubtitle(repository, statsAsync, isAvailable: isAvailable);
     }
@@ -2038,26 +2150,6 @@ BackupQueueJob? _latestTerminalJob(
   return null;
 }
 
-String? _providerBrand(RepositoryConfig repository) {
-  switch (repository.type) {
-    case 'google':
-    case 'drive':
-      return 'google-drive';
-    case 'onedrive':
-      return 'onedrive';
-    case 'dropbox':
-      return 'dropbox';
-    case 'cloudflare':
-      return 'cloudflare';
-    case 'b2':
-      return 'backblaze';
-    case 's3':
-      return 'amazon-s3';
-    default:
-      return null;
-  }
-}
-
 class _SelectedBackupPane extends ConsumerWidget {
   const _SelectedBackupPane({
     required this.repository,
@@ -2077,7 +2169,7 @@ class _SelectedBackupPane extends ConsumerWidget {
     final repo = repository;
     if (repo == null) return const SizedBox.shrink();
     final stats = statsAsync?.value;
-    final kind = _backupKind(repo);
+    final kind = storageKindLabel(repo);
     final snapshotsAsync = ref.watch(repositorySnapshotsProvider(repo));
     final snapshots = snapshotsAsync.asData?.value ?? const <SnapshotSummary>[];
     final groups = SnapshotGroup.groupSnapshots(
@@ -2086,7 +2178,7 @@ class _SelectedBackupPane extends ConsumerWidget {
     );
     final count = stats?.totalSnapshots;
     final loaded = stats?.statsLoaded ?? false;
-    final provider = _providerBrand(repo);
+    final provider = storageKindBrand(repo);
 
     Widget factRow(String label, String value) => Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
@@ -2489,41 +2581,13 @@ class _RecentFileCard extends StatelessWidget {
   }
 }
 
-String? _backupKind(RepositoryConfig repository) {
-  switch (repository.type) {
-    case 'local':
-      return 'This device';
-    case 'google':
-    case 'drive':
-      return 'Google Drive';
-    case 'onedrive':
-      return 'OneDrive';
-    case 'dropbox':
-      return 'Dropbox';
-    case 'cloudflare':
-      return 'Cloudflare R2';
-    case 'sftp':
-      return 'SFTP';
-    case 'smb':
-      return 'SMB';
-    case 'webdav':
-      return 'WebDAV';
-    case 'b2':
-      return 'Backblaze B2';
-    case 's3':
-      return 'S3-compatible storage';
-    default:
-      return repository.remoteName.isEmpty ? 'Backup' : 'Cloud storage';
-  }
-}
-
 String _rowSubtitle(
   RepositoryConfig repository,
   AsyncValue<DashboardStats>? statsAsync, {
   required bool isAvailable,
 }) {
   if (!isAvailable) return 'Unavailable in this app';
-  final kind = _backupKind(repository);
+  final kind = storageKindLabel(repository);
   if (statsAsync == null) return '$kind · Checking status…';
   return statsAsync.when(
     data: (stats) => '$kind · ${_statsSummary(stats)}',

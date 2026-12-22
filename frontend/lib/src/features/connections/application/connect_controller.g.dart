@@ -8,13 +8,19 @@ part of 'connect_controller.dart';
 
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
+/// Connects a new storage, or signs a backup in to its storage again when a
+/// call names the backup to `reconnect`.
 
 @ProviderFor(ConnectController)
 final connectControllerProvider = ConnectControllerProvider._();
 
+/// Connects a new storage, or signs a backup in to its storage again when a
+/// call names the backup to `reconnect`.
 final class ConnectControllerProvider
     extends
         $NotifierProvider<ConnectController, AsyncValue<ConnectProgressState>> {
+  /// Connects a new storage, or signs a backup in to its storage again when a
+  /// call names the backup to `reconnect`.
   ConnectControllerProvider._()
     : super(
         from: null,
@@ -44,7 +50,10 @@ final class ConnectControllerProvider
   }
 }
 
-String _$connectControllerHash() => r'9f0d21fab96a00141ac024d957ec00b068f48064';
+String _$connectControllerHash() => r'c8c017588e54bbac7ecd5a31bb994be34e652eb1';
+
+/// Connects a new storage, or signs a backup in to its storage again when a
+/// call names the backup to `reconnect`.
 
 abstract class _$ConnectController
     extends $Notifier<AsyncValue<ConnectProgressState>> {

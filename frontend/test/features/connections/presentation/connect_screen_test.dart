@@ -8,35 +8,54 @@ import 'package:syncter/src/core/widgets/app_test_keys.dart';
 import 'package:syncter/src/core/widgets/tone/tone_progress.dart';
 import 'package:syncter/src/core/widgets/tone/tone_steps.dart';
 import 'package:syncter/src/features/connections/application/connect_controller.dart';
-import 'package:syncter/src/features/connections/domain/connection.dart';
 import 'package:syncter/src/features/connections/presentation/connect_screen.dart';
+import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
 
 class _TestConnectController extends ConnectController {
   Object? startError;
   int startOAuthCalls = 0;
   int staticCalls = 0;
+  final staticConfigs = <Map<String, String>>[];
+  final reconnects = <RepositoryConfig?>[];
+  final webAnswers = <Uri>[];
 
   @override
-  Future<Connection> startWithStaticConfig({
+  Future<void> startWithStaticConfig({
     required String provider,
     required Map<String, String> rcloneConfig,
     required String displayName,
+    RepositoryConfig? reconnect,
   }) async {
     staticCalls++;
-    throw startError!;
+    staticConfigs.add(rcloneConfig);
+    reconnects.add(reconnect);
+    if (startError != null) throw startError!;
+  }
+
+  @override
+  Future<void> resumeFromWebCallback(
+    Uri answer, {
+    RepositoryConfig? reconnect,
+  }) async {
+    webAnswers.add(answer);
+    reconnects.add(reconnect);
   }
 
   @override
   AsyncValue<ConnectProgressState> build() =>
       const AsyncData(ConnectProgressState.idle());
 
-  void setDone({String detail = 'Google Drive is connected and ready.'}) {
+  void setDone({
+    String detail = 'Google Drive is connected and ready.',
+    String? resultConnectionId = 'c1',
+  }) {
     state = AsyncData(
       ConnectProgressState(
         step: ConnectStep.done,
         provider: 'google',
         title: 'Connected',
         detail: detail,
+        resultConnectionId: resultConnectionId,
       ),
     );
   }
@@ -57,18 +76,18 @@ class _TestConnectController extends ConnectController {
     required String provider,
     bool useCustomProviderCredentials = false,
     String? clientIdHint,
-    String? reconnectConnectionId,
-    Map<String, String>? existingRcloneConfig,
+    RepositoryConfig? reconnect,
   }) async {
     startOAuthCalls++;
-    state = AsyncError(startError!, StackTrace.current);
+    reconnects.add(reconnect);
+    if (startError != null) state = AsyncError(startError!, StackTrace.current);
   }
 }
 
 Future<ProviderContainer> _pumpConnect(
   WidgetTester tester,
   _TestConnectController Function() create, {
-  String? reconnectConnectionId,
+  ConnectScreen screen = const ConnectScreen(),
 }) async {
   final container = ProviderContainer(
     overrides: [connectControllerProvider.overrideWith(create)],
@@ -83,7 +102,7 @@ Future<ProviderContainer> _pumpConnect(
           preset: AppThemeCatalog.presets.first,
           brightness: Brightness.dark,
         ),
-        home: ConnectScreen(reconnectConnectionId: reconnectConnectionId),
+        home: screen,
       ),
     ),
   );
@@ -135,7 +154,7 @@ void main() {
 
     expect(find.text('Connected!'), findsNWidgets(2));
     expect(
-      find.text('The connection succeeded and the backup is available to use.'),
+      find.text('This storage is ready. Next, choose where the backup goes.'),
       findsOneWidget,
     );
     expect(find.text('Google Drive is connected and ready.'), findsOneWidget);
@@ -220,8 +239,8 @@ void main() {
       provider: 'cloudflare',
     );
     await tester.pump();
-    expect(find.text('Step 7 of 7'), findsOneWidget);
-    expect(find.text('Save the backup location'), findsOneWidget);
+    expect(find.text('Step 2 of 2'), findsOneWidget);
+    expect(find.text('Save the connection'), findsOneWidget);
     semantics.dispose();
   });
 
@@ -265,10 +284,115 @@ void main() {
     expect(find.text('SETTINGS'), findsOneWidget);
     expect(find.text('TRY AGAIN'), findsOneWidget);
     expect(find.textContaining('local network denied'), findsNothing);
-    final controller =
-        container.read(connectControllerProvider.notifier)
-            as _TestConnectController;
+    final controller = container.read(
+      connectControllerProvider.notifier,
+    ) as _TestConnectController;
     expect(controller.staticCalls, 1);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('R2 asks for its endpoint and keys', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    final container = await _pumpConnect(tester, _TestConnectController.new);
+    await tester.tap(find.text('Cloudflare R2'));
+    await tester.pumpAndSettle();
+    await _type(tester, 'url', 'https://acc1.r2.cloudflarestorage.com/photos');
+    await _type(tester, 'access-key', 'AK');
+    await _type(tester, 'secret-key', 'SK');
+    await tester.tap(find.text('SAVE CONNECTION'));
+    await tester.pumpAndSettle();
+
+    expect(_controller(container).staticConfigs.single, {
+      'type': 's3',
+      'provider': 'Cloudflare',
+      'access_key_id': 'AK',
+      'secret_access_key': 'SK',
+      'endpoint': 'https://acc1.r2.cloudflarestorage.com',
+      'region': 'auto',
+      'no_check_bucket': 'true',
+    });
+  });
+
+  testWidgets('a backup on a server reconnects with the form filled in', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 640);
+    addTearDown(tester.view.reset);
+    const backup = RepositoryConfig(
+      id: 'b1',
+      name: 'Work',
+      path: 'backups',
+      type: 'rclone',
+      remoteName: 'nas-1',
+      rcloneConfig:
+          '{"type":"sftp","host":"nas.local","port":"2222","user":"alex"}',
+    );
+    final container = await _pumpConnect(
+      tester,
+      _TestConnectController.new,
+      screen: const ConnectScreen(reconnectRepository: backup),
+    );
+
+    expect(find.text('Reconnect SFTP'), findsOneWidget);
+    expect(find.text('Sign in again to use “Work”.'), findsOneWidget);
+    expect(find.text('nas.local'), findsOneWidget);
+    expect(find.text('2222'), findsOneWidget);
+    await _type(tester, 'password', 'new password');
+    await tester.ensureVisible(find.text('RECONNECT'));
+    await tester.tap(find.text('RECONNECT'));
+    await tester.pump();
+
+    final controller = _controller(container);
+    expect(controller.reconnects, [backup]);
+    expect(controller.staticConfigs.single['pass'], 'new password');
+    expect(controller.startOAuthCalls, 0);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a backup on a cloud drive reconnects in the browser at once', (
+    tester,
+  ) async {
+    const backup = RepositoryConfig(
+      id: 'b1',
+      name: 'Photos',
+      path: 'restic-backups',
+      type: 'rclone',
+      remoteName: 'drive-1',
+      rcloneConfig: '{"type":"drive"}',
+    );
+    final container = await _pumpConnect(
+      tester,
+      _TestConnectController.new,
+      screen: const ConnectScreen(reconnectRepository: backup),
+    );
+
+    final controller = _controller(container);
+    expect(controller.startOAuthCalls, 1);
+    expect(controller.reconnects, [backup]);
+  });
+
+  testWidgets('a web sign-in that came back is finished once', (tester) async {
+    final answer = Uri.parse('https://app.example.test/?code=c&state=s');
+    final container = await _pumpConnect(
+      tester,
+      _TestConnectController.new,
+      screen: ConnectScreen(webReturn: answer),
+    );
+    await tester.pump();
+
+    expect(_controller(container).webAnswers, [answer]);
+  });
+}
+
+_TestConnectController _controller(ProviderContainer container) =>
+    container.read(connectControllerProvider.notifier)
+        as _TestConnectController;
+
+Future<void> _type(WidgetTester tester, String field, String text) async {
+  final target = find.byKey(AppTestKeys.connectionField(field));
+  await tester.ensureVisible(target);
+  await tester.enterText(target, text);
 }

@@ -1,6 +1,6 @@
 ---
 title: FFI and bridge
-description: Native FFI, browser Wasm, Flutter bridge, and embedded-web transport.
+description: Native FFI, browser Wasm, and the Flutter bridge.
 ---
 
 Syncter runs the same Go engine from native apps and from the browser through
@@ -59,7 +59,7 @@ platform app before testing:
 ./build_ffi.sh macos          # macOS
 ./build_ios_ffi.sh            # iOS static archives (macOS host)
 ./build_ffi.sh android        # per-ABI .so into jniLibs
-./build_ffi.sh web            # Wasm + wasm_exec.js
+./build_ffi.sh web            # Wasm, wasm_exec.js, and the web database files
 ```
 
 FFI/Wasm outputs are git-ignored and must not be hand-edited. On iOS,
@@ -78,11 +78,17 @@ authenticator.
 
 ## OAuth and remote registration
 
-Cloud providers use OAuth-assisted setup for Google Drive, OneDrive, Dropbox,
-and Cloudflare R2. Native builds use `syncter://oauth/callback` (OneDrive) or a
-localhost loopback (Google/Dropbox); web uses the deployed origin. The adapter
-also supports `registerRemote` for rclone-based connections and server-managed
-OAuth brokering.
+Google Drive, OneDrive, and Dropbox use a browser sign-in that the sync server
+brokers. The browser returns to one of these addresses:
+
+- `syncter://oauth/callback` for OneDrive on Android, iOS, and macOS
+- `http://localhost:<port>/oauth/callback` for Google Drive and Dropbox on every
+  native platform, and for OneDrive on Windows and Linux
+- the deployed origin for the web app
+
+Cloudflare R2 and other S3 storage use an access key, a secret key, and an
+endpoint. `registerRemote` hands every login to the engine, which keeps it in the
+key store.
 
 ## FFI method names
 

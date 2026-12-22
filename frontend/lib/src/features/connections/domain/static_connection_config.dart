@@ -42,6 +42,7 @@ class StaticConnectionConfig {
     final normalizedProvider = provider.trim().toLowerCase();
     return switch (normalizedProvider) {
       's3' => _s3Config(),
+      'cloudflare' => _r2Config(),
       'b2' => _b2Config(),
       'sftp' => _sftpConfig(),
       'smb' => _smbConfig(),
@@ -57,6 +58,7 @@ class StaticConnectionConfig {
     return switch (normalizedProvider) {
       's3' => 'S3 — ${_endpointLabel(url)}',
       'b2' => 'Backblaze B2',
+      'cloudflare' => 'Cloudflare R2',
       'sftp' => 'SFTP — ${host.trim()}',
       'smb' => 'SMB — ${host.trim()}',
       'webdav' => 'WebDAV — ${_endpointLabel(url)}',
@@ -86,6 +88,24 @@ class StaticConnectionConfig {
       if (endpoint.isNotEmpty) 'endpoint': _withoutTrailingSlash(endpoint),
       if (region.trim().isNotEmpty) 'region': region.trim(),
       if (endpoint.isNotEmpty) 'force_path_style': 'true',
+    };
+  }
+
+  Map<String, String> _r2Config() {
+    _require(url, 'Account endpoint is required for Cloudflare R2');
+    _requireHttpUrl(url.trim(), 'Account endpoint');
+    _require(accessKey, 'Access key is required for Cloudflare R2');
+    _require(secretKey, 'Secret key is required for Cloudflare R2');
+    return {
+      'type': 's3',
+      'provider': 'Cloudflare',
+      'access_key_id': accessKey.trim(),
+      'secret_access_key': secretKey.trim(),
+      // A bucket's own page shows the endpoint with the bucket name behind it.
+      'endpoint': Uri.parse(url.trim()).origin,
+      'region': 'auto',
+      // R2 keys made for one bucket may not look for or create buckets.
+      'no_check_bucket': 'true',
     };
   }
 

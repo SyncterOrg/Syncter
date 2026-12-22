@@ -910,9 +910,9 @@ class FFIRepository {
   Future<BrowserUploadSession> stageBrowserUploadSession(
     List<BrowserUploadFile> files,
   ) async {
-    if (!AppRuntime.isStandaloneWeb) {
+    if (!AppRuntime.isWeb) {
       throw const FfiException(
-        'Browser upload sessions are only available in the standalone web build.',
+        'Browser upload sessions are only available in the web app.',
         code: 'UNSUPPORTED_PLATFORM',
       );
     }
@@ -1210,8 +1210,13 @@ class FFIRepository {
   Future<void> connectBackupKey({
     required String backupId,
     required String password,
+    String workspaceId = '',
   }) async {
-    final result = await FFIBridge.keyStoreConnectBackup(backupId, password);
+    final result = await FFIBridge.keyStoreConnectBackup(
+      backupId,
+      password,
+      workspaceId: workspaceId,
+    );
     _require(result, 'connectBackupKey');
   }
 
@@ -1222,12 +1227,14 @@ class FFIRepository {
     required String recoveryKey,
     required String remote,
     required String path,
+    String workspaceId = '',
   }) async {
     final result = await FFIBridge.keyStoreConnectWithRecoveryKey(
       backupId: backupId,
       recoveryKey: recoveryKey,
       remote: remote,
       path: path,
+      workspaceId: workspaceId,
     );
     _require(result, 'connectBackupWithRecoveryKey');
   }
@@ -1392,18 +1399,22 @@ class FFIRepository {
         .forgetSnapshots(snapshotIds: snapshotIds, backupId: backupId);
   }
 
-  /// Forget snapshots according to a retention policy.
+  /// Forget snapshots according to a retention policy. With a [filter]
+  /// (`{"host": …, "paths": […]}`) only versions of exactly that host and
+  /// those paths are looked at.
   /// Returns `{groups, removed, dry_run}`.
   Future<Map<String, dynamic>> forgetByPolicy({
     required String backupId,
     required Map<String, dynamic> policy,
     Map<String, bool>? groupBy,
+    Map<String, dynamic>? filter,
     bool dryRun = false,
   }) async {
     return _requireConnectedTransport('forgetByPolicy').forgetByPolicy(
       backupId: backupId,
       policy: policy,
       groupBy: groupBy,
+      filter: filter,
       dryRun: dryRun,
     );
   }

@@ -20,9 +20,4 @@ abstract final class RuntimeConfig {
     'DROPBOX_API_BASE_URL',
     defaultValue: 'https://api.dropboxapi.com/2',
   );
-
-  static const cloudflareApiBase = String.fromEnvironment(
-    'CLOUDFLARE_API_BASE_URL',
-    defaultValue: 'https://api.cloudflare.com/client/v4',
-  );
 }

@@ -55,6 +55,7 @@ import '../../sync/presentation/sync_conflicts_screen.dart';
 import '../application/pending_sign_out_provider.dart';
 import '../data/backup_defaults_service.dart';
 import '../data/sync_preferences_service.dart';
+import 'command_line_row.dart';
 import 'desktop_background_section.dart';
 import 'security_screen.dart';
 import 'tone_form_widgets.dart';
@@ -758,6 +759,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
         ],
       ),
+      if (bundledCommandLineTool case final tool?)
+        CommandLineRow(tool: tool, minHeight: rowH),
     ];
     return ToneGroup(label: 'Advanced', children: children);
   }

@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/ffi/repository.dart';
 import 'package:syncter/src/core/utils/user_facing_errors.dart';
+import 'package:syncter/src/features/auth/data/sync_client_service.dart';
 import 'package:syncter/src/features/folder_sync/application/folder_sync_runner.dart';
 
 void main() {
@@ -458,6 +459,49 @@ void main() {
       );
       expect(writeCard.title, "Syncter can't write to “Backup”");
       expect(writeCard.actionLabel, 'Choose another folder');
+    });
+
+    test('a server with a new identity says what it means', () {
+      final copy = uiErrorCopy(
+        const FfiException('knownhosts: key mismatch', code: 'HOST_KEY_CHANGED'),
+      );
+      expect(copy.title, 'This server shows a new identity');
+      expect(copy.message, contains('another computer answers in its place'));
+      expect(copy.actionLabel, 'Reconnect');
+    });
+
+    test('only a storage that wants a new sign-in needs one', () {
+      for (final error in const [
+        FfiException('x', code: 'REMOTE_AUTH_EXPIRED'),
+        FfiException('x', code: 'HOST_KEY_CHANGED'),
+        FfiException('ssh: unable to authenticate, attempted methods [none]'),
+        FfiException('InvalidAccessKeyId: status code 403'),
+      ]) {
+        expect(storageNeedsSignIn(error), isTrue, reason: '$error');
+      }
+      for (final error in [
+        null,
+        const FfiException('authentication failed', code: 'WRONG_PASSWORD'),
+        const FfiException('no route to host'),
+        Exception('stats unavailable'),
+      ]) {
+        expect(storageNeedsSignIn(error), isFalse, reason: '$error');
+      }
+    });
+
+    test('answers of the Syncter server say what to do', () {
+      String text(String message, [String? code]) =>
+          uiErrorMessage(SyncServerException(message, code: code));
+
+      for (final code in ['invalid_token', 'session_ended']) {
+        expect(text('x', code), contains('Sign in to your account again'));
+      }
+      expect(text('x', 'busy'), contains('Wait a few minutes'));
+      expect(text('x', 'network_error'), contains('Check your connection'));
+      expect(
+        text('your own app could not be read; save it again in Settings'),
+        contains('Enter its client ID and secret again'),
+      );
     });
 
     test('the skipped line helpers never say backed up on a sync state', () {

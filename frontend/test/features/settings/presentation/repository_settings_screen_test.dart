@@ -212,6 +212,7 @@ class _FakeFfi implements FFIRepository {
   Future<void> connectBackupKey({
     required String backupId,
     required String password,
+    String workspaceId = '',
   }) async {
     connectedBackupIds.add(backupId);
   }

@@ -40,7 +40,6 @@ import 'features/backup/application/backup_queue_controller.dart';
 import 'features/backup/data/backup_settings_writer.dart';
 import 'features/backup/presentation/backup_plan_screen.dart';
 import 'features/backup/presentation/backup_screen.dart';
-import 'features/connections/application/connect_controller.dart';
 import 'features/connections/presentation/connect_screen.dart';
 import 'features/dashboard/application/repository_browser_controller.dart';
 import 'features/dashboard/application/snapshot_version_controller.dart';
@@ -785,8 +784,8 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
     } on Object catch (error) {
       debugPrint('[AppRoot] folder access restore skipped: $error');
     }
-    await _resumePendingWebOAuthIfNeeded();
     await _checkRepos();
+    await _resumePendingWebOAuthIfNeeded();
   }
 
   void _retryStartup() {
@@ -927,30 +926,60 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
     }
   }
 
+  /// A sign-in at a storage provider leaves the page on the web and comes back
+  /// here. The page that finishes it opens on top of the home page, so its
+  /// Back and Cancel lead somewhere.
   Future<void> _resumePendingWebOAuthIfNeeded() async {
     if (!kIsWeb) {
       return;
     }
 
-    final query = Uri.base.queryParameters;
+    final answer = Uri.base;
+    final query = answer.queryParameters;
     if (!query.containsKey('code') && !query.containsKey('error')) {
       return;
     }
 
-    final pending = await ref.read(pendingOAuthSessionServiceProvider).load();
+    final sessions = ref.read(pendingOAuthSessionServiceProvider);
+    final pending = await sessions.load();
     if (pending == null) {
       return;
     }
-
-    if (mounted) {
-      setState(() {
-        _showSetupForOAuthResume = true;
-      });
+    final backupId = pending.reconnectRepositoryId;
+    final backup = backupId == null
+        ? null
+        : await ref
+              .read(repositoryConfigServiceProvider)
+              .getRepository(backupId);
+    if (backupId != null && backup == null) {
+      // The backup to reconnect was removed meanwhile.
+      await sessions.clear();
+      return;
     }
+    if (!mounted) return;
 
-    await ref
-        .read(connectControllerProvider.notifier)
-        .resumeFromWebCallback(Uri.base);
+    setState(() => _showSetupForOAuthResume = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(_showWebSignIn(answer, backup));
+    });
+  }
+
+  Future<void> _showWebSignIn(Uri answer, RepositoryConfig? backup) async {
+    final reconnected = await Navigator.of(context).push<Object?>(
+      MaterialPageRoute<Object?>(
+        builder: (_) =>
+            ConnectScreen(webReturn: answer, reconnectRepository: backup),
+      ),
+    );
+    if (!mounted) return;
+    setState(() => _showSetupForOAuthResume = false);
+    final preferences = ref.read(syncPreferencesControllerProvider).value;
+    if (preferences != null) _configurePeriodicSync(preferences);
+    if (reconnected is RepositoryConfig) {
+      ref.invalidate(repositoriesProvider);
+      ref.invalidate(repositoryStatsProvider(reconnected));
+    }
   }
 
   Future<void> _checkRepos() async {
@@ -1016,10 +1045,6 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
 
     if (_starting || _hasRepos == null) {
       return const StartupLoadingView();
-    }
-
-    if (_showSetupForOAuthResume) {
-      return const ConnectScreen();
     }
 
     // Local-first: one decision, two doors. Setup/Connect remain the flows

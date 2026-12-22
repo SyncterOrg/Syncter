@@ -70,7 +70,10 @@ Future<void> main([List<String> args = const <String>[]]) async {
   );
   await container.read(schedulerLifecycleProvider).initialize();
   // Tray, login item and close behaviour. Native platforms only.
-  await startDesktopShell(container, args);
+  if (!await startDesktopShell(container, args)) {
+    // Without the tray nothing else could bring a hidden window up.
+    WindowManager.instance.getCurrent()?.show();
+  }
   // Opens the local vault, or routes to first setup or the locked screen.
   await container.read(vaultGateControllerProvider.notifier).start();
 

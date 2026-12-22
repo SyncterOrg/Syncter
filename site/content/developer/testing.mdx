@@ -17,8 +17,8 @@ flutter analyze
 flutter test
 
 cd ../go
-go test ./cmd/server ./internal/recoverykms
-go vet ./cmd/server ./internal/recoverykms
+go vet ./cmd/... ./internal/... ./tests/accounts
+go test ./cmd/... ./internal/... ./tests/accounts
 ```
 
 Go integration tests for storage backends live under `go/tests/integration/`.
@@ -41,11 +41,11 @@ The legacy Appium Flutter driver is not recommended (its screenshot path is
 broken against Flutter 3.47). Patrol was removed: it forced a native plugin
 into the app and complicated release builds.
 
-### Local fork for macOS
+### Patched driver for macOS
 
-`forks/appium-flutter-integration-driver` fixes the bundled
-WebDriverAgentMac deployment target (10.15 is rejected by Xcode 27; the fork
-uses 12.0). macOS also needs a one-time admin action:
+The upstream driver bundles a WebDriverAgentMac with deployment target 10.15,
+which Xcode 27 rejects. `forks/0001-macos-wda-deployment-target.patch` raises it
+to 12.0. macOS also needs a one-time admin action:
 
 ```bash
 sudo automationmodetool enable-automationmode-without-authentication
@@ -53,10 +53,15 @@ sudo automationmodetool enable-automationmode-without-authentication
 
 Without it WDA builds but the runner fails waiting for Automation Mode.
 
-Install the fork:
+The driver itself is not in this repository. Clone it, apply the patch, and
+install it:
 
 ```bash
-cd forks/appium-flutter-integration-driver
+cd forks
+git clone https://github.com/AppiumTestDistribution/appium-flutter-integration-driver
+cd appium-flutter-integration-driver
+git checkout 941401d
+git apply ../0001-macos-wda-deployment-target.patch
 npm install --legacy-peer-deps --ignore-scripts
 npx tsc
 appium driver uninstall flutter-integration
@@ -188,24 +193,29 @@ UI text; Android/web runs attach a screenshot when supported.
 
 ## Continuous integration
 
-The only workflow is `.github/workflows/self-hosted.yml`, a single job
-`linux-android` on a dedicated self-hosted Linux runner (labels `self-hosted`,
-`Linux`, `X64`, `syncter-linux`). On every push to `main`, pull request, and
-manual dispatch it runs:
+Two workflows check Syncter. Both read the Flutter version from
+`.flutter-version`.
+
+`.github/workflows/pull-request.yml` runs for every pull request on GitHub's own
+machines and gets no secrets. It analyzes and tests the app, and vets and tests
+the Go code.
+
+`.github/workflows/self-hosted.yml` runs on a dedicated self-hosted Linux runner
+(labels `self-hosted`, `Linux`, `X64`, `syncter-linux`), on every push to `main`
+and on manual dispatch. Its job `linux-android` runs:
 
 1. checkout with `submodules: recursive`
 2. `flutter pub get`
 3. `./regen_all.sh` (Linux FFI, Android FFI, Go Wasm, and `build_runner`)
 4. `flutter analyze`
 5. `flutter test` (unit and widget tests)
-6. `go test ./cmd/server ./internal/recoverykms` and
-   `go vet ./cmd/server ./internal/recoverykms`
+6. `go vet` and `go test` for `./cmd/...`, `./internal/...`, and
+   `./tests/accounts`
 7. Linux desktop `integration_test/smoke_test.dart` under `xvfb-run`
 8. Android emulator (`syncter-ci-api34`) smoke and local-repository journey
 9. `flutter build apk --release --split-per-abi` and upload of the APKs as an
    artifact
 
-On a push to `main`, a further stage builds the embedded web client, builds the
-API container image, and deploys it. macOS, iOS, Windows, and the web lane run
-on healthy self-hosted runners or manually; they are not in the current
-workflow.
+On a push to `main`, the job `deploy-api` then builds the embedded web client
+and the API container image, and deploys it. macOS, iOS, Windows, and the web lane
+are run by hand; no workflow covers them.

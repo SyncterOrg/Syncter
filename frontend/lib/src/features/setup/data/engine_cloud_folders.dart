@@ -2,22 +2,22 @@ import 'dart:async';
 
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import '../../../core/ffi/repository.dart';
 import '../../files/application/files_providers.dart';
-import '../../files/data/file_actions_service.dart';
 import '../../files/data/locations_service.dart';
+import '../../files/domain/location_models.dart';
 import '../domain/cloud_folder.dart';
 
 part 'engine_cloud_folders.g.dart';
 
-/// Lists and creates a connection's top-level folders through the engine.
+/// Lists a connection's top-level folders through the engine.
 ///
 /// The engine holds the login for [remoteName], so the app sends no provider
 /// token. The remote must already be registered before these calls run.
 class EngineCloudFolders {
-  const EngineCloudFolders(this._locations, this._actions);
+  const EngineCloudFolders(this._locations);
 
   final LocationsService _locations;
-  final FileActionsService _actions;
 
   /// The folders at the top of the connection, sorted by name.
   Future<List<CloudFolder>> listFolders(String remoteName) async {
@@ -48,11 +48,39 @@ class EngineCloudFolders {
     return folders;
   }
 
-  /// Creates a folder at the top of the connection.
-  Future<CloudFolder> createFolder(String remoteName, String name) async {
-    final connectionId = await _locations.connectionId(remoteName);
-    final entry = await _actions.newFolder(parent: connectionId, name: name);
-    return _folder(entry.id, entry.name, entry.path);
+  /// Opens the top of the connection once, to prove that its login works.
+  ///
+  /// A login that may not list the top, such as a key for a single bucket, did
+  /// sign in and passes.
+  Future<void> checkAccess(String remoteName) async {
+    final listingId = await _locations.startListing(
+      await _locations.connectionId(remoteName),
+      refresh: true,
+    );
+    Future<void> firstEntries() async {
+      LocationsBatch batch;
+      do {
+        batch = await _locations.next(listingId);
+      } while (!batch.done && batch.items.isEmpty);
+    }
+
+    try {
+      await firstEntries().timeout(const Duration(seconds: 60));
+    } on LocationsException catch (error) {
+      if (_listingRefused(error.message)) return;
+      // The message names the cause; the listing's own code does not.
+      throw FfiException(error.message, code: error.code);
+    } finally {
+      await _locations.cancel(listingId).catchError((_) {});
+    }
+  }
+
+  static bool _listingRefused(String message) {
+    final text = message.toLowerCase();
+    return text.contains('accessdenied') ||
+        text.contains('access denied') ||
+        text.contains('access_denied') ||
+        text.contains('permission denied');
   }
 
   static CloudFolder _folder(String id, String name, String path) =>
@@ -60,7 +88,5 @@ class EngineCloudFolders {
 }
 
 @riverpod
-EngineCloudFolders engineCloudFolders(Ref ref) => EngineCloudFolders(
-  ref.watch(locationsServiceProvider),
-  ref.watch(fileActionsServiceProvider),
-);
+EngineCloudFolders engineCloudFolders(Ref ref) =>
+    EngineCloudFolders(ref.watch(locationsServiceProvider));

@@ -95,16 +95,19 @@ final class AppRuntime {
           variantLabel: 'standalone web build',
         );
       case AppVariant.webEmbedded:
-        return const AppRuntimeProfile._(
+        // Differs from the standalone web build only in where it comes from:
+        // the server opens no files or backups on its own machine.
+        return AppRuntimeProfile._(
           variant: AppVariant.webEmbedded,
           isWeb: true,
           isNative: false,
           isStandaloneWeb: false,
           isEmbeddedWeb: true,
-          supportsLocalRepositoryCreation: true,
-          supportsMachineLocalRepositories: true,
+          supportsLocalRepositoryCreation: false,
+          supportsMachineLocalRepositories: false,
           supportsNativeFolderSelection: false,
-          supportsBrowserFolderRestore: false,
+          supportsBrowserFolderRestore:
+              supportsBrowserRestoreDirectoriesFeature,
           supportsNativeZipExport: false,
           variantLabel: 'embedded web build',
         );

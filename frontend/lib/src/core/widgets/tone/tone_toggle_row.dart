@@ -27,7 +27,7 @@ class ToneToggleRow extends StatelessWidget {
     return Semantics(
       container: true,
       excludeSemantics: true,
-      label: title,
+      label: subtitle == null ? title : '$title. $subtitle',
       toggled: value,
       enabled: enabled,
       onTap: enabled ? () => onChanged(!value) : null,

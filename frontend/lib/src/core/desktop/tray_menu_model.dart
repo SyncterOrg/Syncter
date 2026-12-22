@@ -65,7 +65,7 @@ class TrayMenuEntry {
   bool get isStatus => action == null && !isSeparator;
 }
 
-/// The tray menu and tooltip for one scheduler snapshot (BG-1, plan §7.1).
+/// The tray menu and tooltip for one scheduler snapshot.
 class TrayMenuModel {
   const TrayMenuModel({
     required this.kind,

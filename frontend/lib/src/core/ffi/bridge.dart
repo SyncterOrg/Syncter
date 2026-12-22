@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart'
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../../features/dashboard/data/current_device_name.dart';
 import 'repository_target.dart';
 
 // ── Debug logger ─────────────────────────────────────────────────────────────
@@ -773,6 +774,7 @@ class FFIBridge {
     required String backupId,
     required Map<String, dynamic> policy,
     Map<String, bool>? groupBy,
+    Map<String, dynamic>? filter,
     bool dryRun = false,
   }) async {
     final stopwatch = Stopwatch()..start();
@@ -785,6 +787,7 @@ class FFIBridge {
       'backupId': backupId,
       'policy': policy,
       'group_by': groupBy ?? {'host': true, 'path': true, 'tag': false},
+      if (filter != null) 'filter': filter,
       'dry_run': dryRun,
     });
     try {
@@ -1222,22 +1225,39 @@ class FFIBridge {
     }
   }
 
+  @visibleForTesting
+  static Map<String, Object> engineConfiguration({
+    required String cacheRoot,
+    required String tempRoot,
+    required String? deviceName,
+  }) => {
+    'cache_dir': p.join(cacheRoot, 'restic'),
+    'temp_dir': p.join(tempRoot, 'restic'),
+    // Left out when unknown: the engine then keeps the name it has.
+    'device_name': ?deviceName,
+    'debug_logging': kDebugMode,
+  };
+
   /// Applies process-wide native settings: restic's local cache directory
   /// (index, snapshot and tree data then stay on disk instead of being
   /// downloaded on every repository open) and diagnostic logging, which is
   /// only enabled in debug builds because it writes repository locations to
-  /// the system log. Call once per process before connecting.
+  /// the system log. A phone has no host name of its own, so its versions
+  /// carry the name it shows to people. Call once per process before
+  /// connecting.
   static Future<void> configure() async {
     try {
       final cacheRoot = await getApplicationCacheDirectory();
       final tempRoot = await getTemporaryDirectory();
       final result = _callSyncFFI(
         'SyncterConfigure',
-        jsonEncode({
-          'cache_dir': p.join(cacheRoot.path, 'restic'),
-          'temp_dir': p.join(tempRoot.path, 'restic'),
-          'debug_logging': kDebugMode,
-        }),
+        jsonEncode(
+          engineConfiguration(
+            cacheRoot: cacheRoot.path,
+            tempRoot: tempRoot.path,
+            deviceName: await currentDeviceName(),
+          ),
+        ),
       );
       if (result['success'] != true) {
         _ffiLog('SyncterConfigure failed: ${result['error']}');
@@ -1582,6 +1602,7 @@ class FFIBridge {
     required String recoveryKey,
     required String remote,
     required String path,
+    String workspaceId = '',
   }) async {
     _ffiLogCall('KeyStoreConnectWithRecoveryKey', {
       'backupId': backupId,
@@ -1594,6 +1615,7 @@ class FFIBridge {
         'recoveryKey': recoveryKey,
         'remote': remote,
         'path': path,
+        if (workspaceId.isNotEmpty) 'workspaceId': workspaceId,
       }),
     );
     _ffiLogResult('KeyStoreConnectWithRecoveryKey', result);
@@ -1604,15 +1626,20 @@ class FFIBridge {
   /// The key is never returned.
   static Future<Map<String, dynamic>> keyStoreConnectBackup(
     String backupId,
-    String password,
-  ) async {
+    String password, {
+    String workspaceId = '',
+  }) async {
     _ffiLogCall('KeyStoreConnectBackup', {
       'backupId': backupId,
       'password': '***',
     });
     final result = _callSyncFFI(
       'KeyStoreConnectBackup',
-      jsonEncode({'backupId': backupId, 'password': password}),
+      jsonEncode({
+        'backupId': backupId,
+        'password': password,
+        if (workspaceId.isNotEmpty) 'workspaceId': workspaceId,
+      }),
     );
     _ffiLogResult('KeyStoreConnectBackup', result);
     return result;

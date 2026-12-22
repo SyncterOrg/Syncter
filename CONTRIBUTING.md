@@ -27,7 +27,8 @@ Syncter is licensed under the GNU Affero General Public License v3.0
 (`AGPL-3.0-only`). By contributing, you license your contribution to everyone
 under that licence, and you grant SyncterOrg the additional rights in the CLA.
 
-`restic-fork/` stays BSD-2-Clause and `forks/appium-flutter-integration-driver/`
-stays MIT. Changes to those folders are contributed under that upstream licence.
+`restic-fork/` stays BSD-2-Clause, and the patch in `forks/` for
+`appium-flutter-integration-driver` stays MIT. Changes to those folders are
+contributed under that upstream licence.
 
 Never include secrets, credentials or personal data in commits, tests or logs.

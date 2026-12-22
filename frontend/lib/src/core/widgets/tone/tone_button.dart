@@ -152,7 +152,7 @@ class ToneButton extends StatelessWidget {
           QuietGlyph(icon!, size: 16, color: labelColor),
           const SizedBox(width: 8),
         ],
-        if (expand) Flexible(child: labelText) else labelText,
+        Flexible(child: labelText),
       ],
     );
     // Busy keeps the label and draws a small loader at the right edge
@@ -160,13 +160,14 @@ class ToneButton extends StatelessWidget {
     final horizontalPadding = compact ? 6.0 : 20.0;
     final content = loading
         ? SizedBox(
-            height: height,
             width: expand ? double.infinity : null,
             child: Stack(
               clipBehavior: Clip.none,
               alignment: Alignment.center,
               children: [
                 Center(
+                  widthFactor: expand ? null : 1,
+                  heightFactor: 1,
                   child: expand
                       // Keep the label centred and clear of the loader at
                       // the right edge (18 px glyph at x + w - 34).
@@ -176,7 +177,10 @@ class ToneButton extends StatelessWidget {
                         )
                       : Row(
                           mainAxisSize: MainAxisSize.min,
-                          children: [labelRow, const SizedBox(width: 26)],
+                          children: [
+                            Flexible(child: labelRow),
+                            const SizedBox(width: 26),
+                          ],
                         ),
                 ),
                 Positioned(
@@ -204,11 +208,16 @@ class ToneButton extends StatelessWidget {
             child: AnimatedContainer(
               duration: pressed ? AppMotion.fast : AppMotion.standard,
               curve: AppMotion.standardCurve,
-              height: height,
-              padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-              constraints: expand
-                  ? const BoxConstraints(minWidth: double.infinity)
-                  : null,
+              padding: EdgeInsets.symmetric(
+                horizontal: horizontalPadding,
+                vertical: 4,
+              ),
+              // At least the drawn height: large text over two lines makes the
+              // button taller instead of cutting it.
+              constraints: BoxConstraints(
+                minWidth: expand ? double.infinity : 0,
+                minHeight: height,
+              ),
               decoration: BoxDecoration(
                 color: fill,
                 gradient: gradient,
@@ -268,7 +277,7 @@ class ToneButton extends StatelessWidget {
     // Short design buttons keep their drawn height but at least a 44 px tap
     // area on phones (Activity job buttons use 38x44 directly).
     if (MediaQuery.sizeOf(context).width < 760 && height < 44) {
-      result = ToneTapTarget(minSize: 44, layoutHeight: height, child: result);
+      result = ToneTapTarget(minSize: 44, child: result);
     }
     return result;
   }

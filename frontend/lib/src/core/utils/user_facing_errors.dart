@@ -56,6 +56,17 @@ bool isCancelledError(Object error) =>
     _errorCode(error) == 'CANCELLED' ||
     error.toString().toLowerCase().contains('cancelled');
 
+/// Whether signing in to the storage again can solve [error]: the sign-in
+/// expired or was refused, or the server shows a new identity.
+bool storageNeedsSignIn(Object? error) {
+  if (error == null) return false;
+  final code = _errorCode(error);
+  if (code == 'REMOTE_AUTH_EXPIRED' || code == 'HOST_KEY_CHANGED') return true;
+  // A wrong key of the backup also says "authentication", with its own code.
+  if (code == 'WRONG_PASSWORD' || code == 'AUTH_ERROR') return false;
+  return _storageRefusedSignIn(error.toString().toLowerCase());
+}
+
 String uiErrorMessage(
   Object error, {
   String fallback = 'Something went wrong. Please try again.',
@@ -636,6 +647,17 @@ UiErrorCopy? _copyForCode(
         tone: UiErrorTone.error,
         details: details,
       );
+    case 'HOST_KEY_CHANGED':
+      return UiErrorCopy(
+        code: code,
+        title: 'This server shows a new identity',
+        message:
+            'It was set up again, or another computer answers in its place. '
+            'If you know why, choose Reconnect and sign in again.',
+        actionLabel: 'Reconnect',
+        tone: UiErrorTone.warning,
+        details: details,
+      );
     case 'LOGIN_OTHER_SPACE':
       return UiErrorCopy(
         code: code,
@@ -649,6 +671,34 @@ UiErrorCopy? _copyForCode(
         code: code,
         title: 'Sign in to use this workspace',
         message: 'Sign in to your account, then try again.',
+        tone: UiErrorTone.error,
+        details: details,
+      );
+    // Answers of the Syncter server, and of the engine that renews the session.
+    case 'invalid_token':
+    case 'session_ended':
+    case 'device_wipe_required':
+      return UiErrorCopy(
+        code: code,
+        title: 'Your sign-in to Syncter has ended',
+        message: 'Sign in to your account again, then try once more.',
+        tone: UiErrorTone.error,
+        details: details,
+      );
+    case 'busy':
+    case 'rate_limited':
+      return UiErrorCopy(
+        code: code,
+        title: 'Too many attempts right now',
+        message: 'Wait a few minutes, then try again.',
+        tone: UiErrorTone.error,
+        details: details,
+      );
+    case 'network_error':
+      return UiErrorCopy(
+        code: code,
+        message:
+            'Could not reach the service. Check your connection and try again.',
         tone: UiErrorTone.error,
         details: details,
       );
@@ -706,17 +756,28 @@ bool _allExcluded(Object error) {
   return false;
 }
 
+/// The storage's own sign-in failed, not the key of the backup.
+bool _storageRefusedSignIn(String lowerCaseText) =>
+    lowerCaseText.contains('unable to authenticate') ||
+    lowerCaseText.contains('invalidaccesskeyid') ||
+    lowerCaseText.contains('signaturedoesnotmatch') ||
+    lowerCaseText.contains('attempted logon is invalid') ||
+    lowerCaseText.contains('logon failure') ||
+    lowerCaseText.contains('authentication failed');
+
 String _legacyMessage(Object error, String fallback) {
   final text = error.toString().toLowerCase();
   if (text.contains('timeout') || text.contains('timed out')) {
     return 'That took too long and timed out. Check your connection and try again.';
   }
+  if (_storageRefusedSignIn(text)) {
+    return 'The storage refused the sign-in. Check the user name, password or keys and try again.';
+  }
   if (text.contains('wrong_password') ||
       text.contains('wrong password') ||
       text.contains('invalid password') ||
       text.contains('incorrect password') ||
-      text.contains('auth_error') ||
-      text.contains('authentication failed')) {
+      text.contains('auth_error')) {
     return 'That password is incorrect for this repository.';
   }
   if (text.contains('repository_locked') ||
@@ -766,6 +827,8 @@ String _legacyMessage(Object error, String fallback) {
       text.contains('connection refused') ||
       text.contains('connection failed') ||
       text.contains('failed to connect') ||
+      text.contains('no such host') ||
+      text.contains('no route to host') ||
       text.contains('host unreachable')) {
     return 'Could not reach the service. Check your connection and try again.';
   }
@@ -773,6 +836,9 @@ String _legacyMessage(Object error, String fallback) {
       text.contains('access denied') ||
       text.contains('forbidden')) {
     return 'Access was denied. Check the credentials or permissions and try again.';
+  }
+  if (text.contains('your own app could not be read')) {
+    return 'Your own OAuth app could not be read. Enter its client ID and secret again, then connect.';
   }
   if (text.contains('no space') ||
       text.contains('disk full') ||

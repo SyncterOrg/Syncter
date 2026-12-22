@@ -23,6 +23,7 @@ import '../../snapshot_browser/presentation/snapshot_browser_screen.dart';
 import '../application/other_device_backups.dart';
 import '../application/repository_browser_controller.dart';
 import '../application/snapshot_version_controller.dart';
+import '../application/storage_check.dart';
 import '../domain/repository_config.dart';
 import '../domain/snapshot_group.dart';
 import '../domain/snapshot_summary.dart';
@@ -71,6 +72,9 @@ class _VersionHistoryScreenState extends ConsumerState<VersionHistoryScreen> {
         }
       }
     }
+    final unreadable = ref.watch(
+      storageCheckProvider(repository.id).select((check) => check.unreadable),
+    );
     final versions = group.versions;
     final host = group.hostname.trim().isEmpty
         ? repository.name
@@ -157,6 +161,18 @@ class _VersionHistoryScreenState extends ConsumerState<VersionHistoryScreen> {
                     ),
                 ],
               ),
+              if (unreadable > 0)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                  child: Text(
+                    unreadable == 1
+                        ? "1 version of this backup can't be read, so it is "
+                              'not listed.'
+                        : "$unreadable versions of this backup can't be read, "
+                              'so they are not listed.',
+                    style: context.toneCaption,
+                  ),
+                ),
             ],
           );
 

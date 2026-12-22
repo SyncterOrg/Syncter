@@ -1,0 +1,74 @@
+name: Pull request
+
+# Checks code from anybody, so it runs on GitHub's own machines, without
+# secrets and with a read-only token.
+on:
+  pull_request:
+
+concurrency:
+  group: pull-request-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    name: Analyze and test the app
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the Flutter version
+        run: echo "FLUTTER_VERSION=$(cat .flutter-version)" >> "$GITHUB_ENV"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Generate Dart code
+        working-directory: frontend
+        run: |
+          flutter pub get
+          dart run build_runner build
+
+      - name: Analyze
+        working-directory: frontend
+        run: flutter analyze --no-fatal-infos
+
+      - name: Unit and widget tests
+        working-directory: frontend
+        run: flutter test
+
+  engine:
+    name: Test the engine, CLI and server
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # go/go.mod replaces github.com/restic/restic with ../restic-fork.
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+
+      - name: Vet and test
+        working-directory: go
+        run: |
+          go vet ./cmd/... ./internal/... ./tests/accounts
+          go test -timeout 40m ./cmd/... ./internal/... ./tests/accounts

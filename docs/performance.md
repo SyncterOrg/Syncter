@@ -130,7 +130,7 @@ restic fork → `internal/backend` → `internal/adapter` → rclone.
 
 | User action | Dart entry point | Go export | Storage requests (R2, after) |
 | --- | --- | --- | --- |
-| Add location (create) | `RepositorySetupController`, `OAuthController` → `initRepository` | `RcloneInitForBackup` | put config, put key, list snapshots, list keys; scrypt calibration (~3 s CPU) |
+| Add location (create) | `RepositorySetupController`, `SetupScreen` → `initRepository` | `RcloneInitForBackup` | put config, put key, list snapshots, list keys; scrypt calibration (~3 s CPU) |
 | Add location (connect existing) | same → `connect` + `check` | `RcloneConnect`, `ResticCheckAdvancedByBackup` | see open + check |
 | Open a location (Files tab, dashboard) | `RepositoryBrowserController`, `repositorySnapshotsProvider` → `prepareRepository`, `listSnapshots`, `getSnapshotSummariesBatch` | `RclonePrepareRepositoryByBackup`, `RcloneListSnapshots`, `RcloneGetSnapshotSummariesBatchByBackup` | list keys, get key, scrypt (~0.5 s CPU), get config, list index, get index files |
 | Back up now / scheduled backup | `BackupQueueController._runJob` → `backup`, `getBackupProgress` (500 ms poll), `getSnapshotSummariesBatch` | `RcloneBackupAdvancedByBackup`, `RcloneGetBackupProgress` | put lock, 200 ms wait, list locks ×2, list index, put data packs, put index, put snapshot, delete lock |
@@ -291,7 +291,7 @@ gain only on tiny backups).
 | Recent files read the stored root listing | `recent_files_controller.dart` | no repository open (key derivation) to render the dashboard |
 | Version summaries load at the backend's connection count (10, was 4) | `repository_helpers.go`, `cmd/wasm/helpers.go` | first load of many versions ~2.5x faster |
 | Folder-sync status polls at 50 ms, doubling to 500 ms | `folder_sync_runner.dart` | short syncs report done ~0.4 s sooner |
-| Removed fixed 400-500 ms pauses before OAuth sign-in and the Cloudflare token flow | `connect_controller.dart`, `oauth_controller.dart` | sign-in starts at once |
+| Removed fixed 400-500 ms pauses before OAuth sign-in | `connect_controller.dart` | sign-in starts at once |
 
 Two more bugs fixed on the way:
 

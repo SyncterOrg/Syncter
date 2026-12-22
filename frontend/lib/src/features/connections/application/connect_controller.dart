@@ -7,10 +7,14 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/ffi/repository.dart';
+import '../../../core/ffi/selected_repository_session.dart';
 import '../../../core/ffi/storage_login.dart';
 import '../../../core/oauth/oauth_constants.dart';
 import '../../../core/oauth/oauth_loopback_server.dart';
 import '../../account/application/workspace_providers.dart';
+import '../../dashboard/data/repository_config_service.dart';
+import '../../dashboard/domain/repository_config.dart';
+import '../../setup/data/engine_cloud_folders.dart';
 import '../../setup/data/oauth_service.dart';
 import '../../setup/data/pending_oauth_session_service.dart';
 import '../data/connection_service.dart';
@@ -27,14 +31,12 @@ enum ConnectStep {
   connecting,
   launching,
   waitingForBrowser,
-  receivingCallback,
   exchangingToken,
   fetchingCloudMetadata,
   creatingRemoteConfig,
-  selectBucket,
+  verifyingAccess,
   savingConnection,
   done,
-  error,
 }
 
 class ConnectProgressState {
@@ -42,8 +44,6 @@ class ConnectProgressState {
   final String provider;
   final String title;
   final String detail;
-  final bool isBusy;
-  final String? actionError;
   final String? resultConnectionId;
 
   const ConnectProgressState({
@@ -51,8 +51,6 @@ class ConnectProgressState {
     required this.provider,
     required this.title,
     required this.detail,
-    this.isBusy = false,
-    this.actionError,
     this.resultConnectionId,
   });
 
@@ -61,8 +59,6 @@ class ConnectProgressState {
       provider = '',
       title = '',
       detail = '',
-      isBusy = false,
-      actionError = null,
       resultConnectionId = null;
 }
 
@@ -70,35 +66,27 @@ class ConnectProgressState {
 // CONTROLLER
 // ============================================================================
 
+/// Connects a new storage, or signs a backup in to its storage again when a
+/// call names the backup to `reconnect`.
 @riverpod
 class ConnectController extends _$ConnectController {
   StreamSubscription<Uri>? _linkSub;
   OAuthLoopbackServer? _loopbackServer;
 
-  String? _pendingState;
-  String? _pendingProvider;
-  String? _pendingRedirectUri;
-  OAuthTokens? _pendingTokens;
-  String? _pendingCfApiToken;
-  Map<String, String>? _pendingRcloneConfig;
-  List<({String accountId, String bucketName})> _pendingBuckets = [];
-  bool _pendingUseCustomProviderCredentials = false;
-  String? _pendingClientIdHint;
-  String? _pendingReconnectConnectionId;
+  /// Counts the attempts. Every step carries the number of its own attempt and
+  /// stops when another one is current: the person cancelled, started again or
+  /// left the screen.
+  int _attempt = 0;
+  String _provider = '';
 
   void _log(String message) {
     debugPrint('[ConnectController] $message');
   }
 
-  String _mask(String? value, {int visible = 8}) {
-    if (value == null || value.isEmpty) return '<empty>';
-    if (value.length <= visible) return value;
-    return '${value.substring(0, visible)}...';
-  }
-
   @override
   AsyncValue<ConnectProgressState> build() {
     ref.onDispose(() {
+      _attempt++;
       _linkSub?.cancel();
       _loopbackServer?.close();
     });
@@ -106,46 +94,28 @@ class ConnectController extends _$ConnectController {
   }
 
   // --------------------------------------------------------------------------
-  // Public API: start OAuth flow
+  // Public API: sign in at the provider, in the browser
   // --------------------------------------------------------------------------
-
-  bool _usesLoopbackCallback(String provider) {
-    // Web completes the callback by reloading the page with the query string;
-    // only native targets can bind a localhost loopback server.
-    return !kIsWeb && (provider == 'google' || provider == 'dropbox');
-  }
 
   Future<void> startOAuth({
     required String provider,
     bool useCustomProviderCredentials = false,
     String? clientIdHint,
-    String? reconnectConnectionId,
-    Map<String, String>? existingRcloneConfig,
+    RepositoryConfig? reconnect,
   }) async {
-    _log('startOAuth provider=$provider');
-    _reset();
-
-    final effectiveClientIdHint = clientIdHint?.trim().isNotEmpty == true
-        ? clientIdHint!.trim()
-        : existingRcloneConfig?['client_id']?.trim();
-
-    _pendingProvider = provider;
-    _pendingUseCustomProviderCredentials = useCustomProviderCredentials;
-    _pendingClientIdHint = effectiveClientIdHint;
-    _pendingReconnectConnectionId = reconnectConnectionId;
-    _pendingRcloneConfig = existingRcloneConfig;
-
-    _setProgress(
+    _log('startOAuth provider=$provider reconnect=${reconnect != null}');
+    final attempt = _begin(provider);
+    final name = _providerDisplayName(provider);
+    _show(
+      attempt,
       ConnectStep.connecting,
-      title: reconnectConnectionId == null
-          ? 'Connecting to ${_providerDisplayName(provider)}'
-          : 'Reconnecting ${_providerDisplayName(provider)}',
-      detail: reconnectConnectionId == null
+      title: reconnect == null ? 'Connecting to $name' : 'Reconnecting $name',
+      detail: reconnect == null
           ? 'Preparing the secure sign-in flow. Your browser will open shortly.'
-          : 'Preparing a secure re-authorization flow.',
+          : 'Preparing a secure re-authorization flow. Your browser will open shortly.',
     );
-
-    _setProgress(
+    _show(
+      attempt,
       ConnectStep.launching,
       title: 'Preparing secure sign-in',
       detail: 'Opening the provider authorization page and setting up the callback.',
@@ -153,273 +123,137 @@ class ConnectController extends _$ConnectController {
 
     try {
       final service = ref.read(oAuthServiceProvider);
+      final sessions = ref.read(pendingOAuthSessionServiceProvider);
+      final loopback = OAuthService.usesLoopbackCallback(provider);
+      String? sentState;
+      Future<void> onAnswer(Uri answer) => _finishOAuth(
+        attempt,
+        provider,
+        answer,
+        sentState: sentState,
+        reconnect: reconnect,
+      );
+
       int? loopbackPort;
-      if (_usesLoopbackCallback(provider)) {
-        final registeredPorts = OAuthConstants.loopbackPortsForProvider(
-          provider,
-        );
-        loopbackPort = await _startLoopbackServer(
-          preferredPorts: registeredPorts,
+      if (loopback) {
+        final server = await startOAuthLoopbackServer(
+          callbackPath: OAuthConstants.localhostCallbackPath,
+          onCallback: (answer) async {
+            // The query holds the authorization code: log the path only.
+            _log('Loopback callback received path=${answer.path}');
+            _closeLoopbackServer();
+            unawaited(onAnswer(answer));
+          },
+          preferredPorts: OAuthConstants.loopbackPortsForProvider(provider),
           allowFallbackPort: !OAuthConstants.requiresRegisteredLoopbackPort(
             provider,
           ),
         );
-        _log('Loopback server started for $provider on port=$loopbackPort');
+        if (attempt != _attempt) {
+          unawaited(server.close());
+          return;
+        }
+        _loopbackServer = server;
+        loopbackPort = server.port;
       }
 
-      final (:url, :state, :pkceVerifier, :redirectUri) = await service
-          .buildAuthUrl(
-            provider,
-            loopbackPort: loopbackPort,
-            useCustomProviderCredentials: useCustomProviderCredentials,
-            clientIdHint: effectiveClientIdHint,
-          );
-      _pendingState = state;
-      _pendingRedirectUri = redirectUri;
-
-      _log(
-        'OAuth prepared provider=$provider redirectUri=$redirectUri '
-        'state=${_mask(state)} verifier=${_mask(pkceVerifier)}',
+      final auth = await service.buildAuthUrl(
+        provider,
+        loopbackPort: loopbackPort,
+        useCustomProviderCredentials: useCustomProviderCredentials,
+        clientIdHint: clientIdHint,
       );
+      if (attempt != _attempt) return;
+      sentState = auth.state;
 
       if (kIsWeb) {
-        await _savePendingWebSession();
+        await sessions.save(
+          PendingOAuthSession(
+            provider: provider,
+            reconnectRepositoryId: reconnect?.id,
+          ),
+        );
       }
 
       final launched = await launchUrl(
-        Uri.parse(url),
+        Uri.parse(auth.url),
         mode: LaunchMode.externalApplication,
       );
-      _log('Browser launch result for provider=$provider launched=$launched');
       if (!launched) throw Exception('Could not open browser');
+      if (attempt != _attempt) return;
 
-      _setProgress(
+      _show(
+        attempt,
         ConnectStep.waitingForBrowser,
-        title: reconnectConnectionId == null
+        title: reconnect == null
             ? 'Waiting for browser sign-in'
             : 'Waiting for browser re-authorization',
-        detail:
-            'Finish authorizing ${_providerDisplayName(provider)} in your browser.',
+        detail: 'Finish authorizing $name in your browser.',
       );
-      if (!_usesLoopbackCallback(provider)) {
-        _log('Listening for deep-link callback for provider=$provider');
-        _listenForDeepLink();
-      } else {
-        _log('Waiting for loopback callback for provider=$provider');
-      }
-    } catch (e, st) {
-      _log('startOAuth failed for provider=$provider error=$e');
-      _closeLoopbackServer();
-      unawaited(_clearPendingWebSession());
-      state = AsyncError(e, st);
+      if (!loopback && !kIsWeb) _listenForDeepLink(attempt, onAnswer);
+    } catch (error, stackTrace) {
+      _log('startOAuth failed for provider=$provider error=$error');
+      _fail(attempt, error, stackTrace);
     }
   }
 
-  // --------------------------------------------------------------------------
-  // Public API: start reconnect
-  // --------------------------------------------------------------------------
-
-  Future<void> startReconnect({required String connectionId}) async {
-    final connectionService = ref.read(connectionServiceProvider);
-    final connection = await connectionService.getConnection(connectionId);
-    if (connection == null) {
-      throw Exception('Connection not found: $connectionId');
-    }
-
-    // The row keeps no secret: the display fields name the provider.
-    final existingConfig = storageLoginDisplayOf(connection.rcloneConfig);
-    if (existingConfig.isEmpty) {
-      throw Exception('Stored connection configuration is invalid.');
-    }
-
-    final service = ref.read(oAuthServiceProvider);
-    final provider = service.providerForRcloneConfig(existingConfig);
-    if (provider != 'google' &&
-        provider != 'onedrive' &&
-        provider != 'dropbox') {
-      throw Exception(
-        'Reconnect is currently available for Google Drive, OneDrive, and Dropbox connections only.',
-      );
-    }
-
-    await startOAuth(
-      provider: provider!,
-      reconnectConnectionId: connectionId,
-      existingRcloneConfig: existingConfig,
-      clientIdHint: existingConfig['client_id'],
-    );
-  }
-
-  // --------------------------------------------------------------------------
-  // Public API: Cloudflare R2 guided flow
-  // --------------------------------------------------------------------------
-
-  Future<void> startCloudflareGuided({required String apiToken}) async {
-    _reset();
-
-    _pendingProvider = 'cloudflare';
-    _pendingCfApiToken = apiToken;
-
-    _setProgress(
-      ConnectStep.connecting,
-      title: 'Connecting to Cloudflare R2',
-      detail: 'Validating your API token and preparing the connection.',
-    );
-    _setProgress(
-      ConnectStep.fetchingCloudMetadata,
-      title: 'Reading Cloudflare account',
-      detail: 'Validating your API token and loading available R2 buckets.',
-    );
-
-    try {
-      final service = ref.read(oAuthServiceProvider);
-      _pendingBuckets = await service.listR2Buckets(apiToken);
-
-      if (_pendingBuckets.isEmpty) {
-        throw Exception('No R2 buckets found for this API token');
-      }
-
-      if (_pendingBuckets.length == 1) {
-        final bucket = _pendingBuckets.first;
-        await _saveR2Connection(
-          accountId: bucket.accountId,
-          bucketName: bucket.bucketName,
-        );
-      } else {
-        _setProgress(
-          ConnectStep.selectBucket,
-          title: 'Choose a bucket',
-          detail: 'Select which R2 bucket to connect to.',
-        );
-      }
-    } catch (e, st) {
-      state = AsyncError(e, st);
-    }
-  }
-
-  Future<void> selectR2Bucket(String bucketName) async {
-    _setProgress(
-      ConnectStep.fetchingCloudMetadata,
-      title: 'Preparing cloud access',
-      detail: 'Creating temporary credentials for the selected bucket.',
-    );
-
-    try {
-      final entry = _pendingBuckets.firstWhere(
-        (b) => b.bucketName == bucketName,
-        orElse: () => throw Exception('Bucket not found: $bucketName'),
-      );
-      await _saveR2Connection(
-        accountId: entry.accountId,
-        bucketName: bucketName,
-      );
-    } catch (e, st) {
-      state = AsyncError(e, st);
-    }
-  }
-
-  Future<void> _saveR2Connection({
-    required String accountId,
-    required String bucketName,
+  /// Finishes a sign-in that left the page: [answer] is the address the
+  /// provider sent the browser back to, [reconnect] the backup the sign-in was
+  /// started for.
+  Future<void> resumeFromWebCallback(
+    Uri answer, {
+    RepositoryConfig? reconnect,
   }) async {
-    final apiToken = _pendingCfApiToken!;
-    final service = ref.read(oAuthServiceProvider);
-    final creds = await service.createR2Credentials(
-      apiToken: apiToken,
-      accountId: accountId,
-      bucketName: bucketName,
-    );
-    final config = service.buildRcloneConfig(
-      provider: 'cloudflare',
-      tokens: const OAuthTokens(accessToken: ''),
-      r2AccessKey: creds.accessKeyId,
-      r2SecretKey: creds.secretAccessKey,
-      r2AccountId: accountId,
-      r2SessionToken: creds.sessionToken,
-    );
-
-    await _saveConnection(
-      provider: 'cloudflare',
-      rcloneConfig: config,
-      displayName: 'Cloudflare R2 — $bucketName',
-    );
+    final sessions = ref.read(pendingOAuthSessionServiceProvider);
+    final attempt = _begin('');
+    try {
+      final pending = await sessions.load();
+      // The answer is used once: a reload must not send its code again.
+      await sessions.clear();
+      if (pending == null || attempt != _attempt) return;
+      _provider = pending.provider;
+      await _finishOAuth(
+        attempt,
+        pending.provider,
+        answer,
+        reconnect: reconnect,
+      );
+    } catch (error, stackTrace) {
+      _fail(attempt, error, stackTrace);
+    }
   }
 
   // --------------------------------------------------------------------------
-  // Public API: static config (manual backends)
+  // Public API: a login the person typed
   // --------------------------------------------------------------------------
 
-  Future<Connection> startWithStaticConfig({
+  Future<void> startWithStaticConfig({
     required String provider,
     required Map<String, String> rcloneConfig,
     required String displayName,
+    RepositoryConfig? reconnect,
   }) async {
-    _reset();
-    _pendingProvider = provider;
-    return _saveConnection(
-      provider: provider,
-      rcloneConfig: rcloneConfig,
-      displayName: displayName,
-    );
-  }
-
-  // --------------------------------------------------------------------------
-  // Public API: resume from web callback
-  // --------------------------------------------------------------------------
-
-  Future<void> resumeFromWebCallback(Uri uri) async {
-    if (!kIsWeb) return;
-
-    final hasOAuthParams =
-        uri.queryParameters.containsKey('code') ||
-        uri.queryParameters.containsKey('error');
-    if (!hasOAuthParams) return;
-
-    final pending = await ref.read(pendingOAuthSessionServiceProvider).load();
-    if (pending == null) return;
-
-    _reset();
-    _pendingProvider = pending.provider;
-    _pendingUseCustomProviderCredentials = pending.useCustomProviderCredentials;
-    _pendingClientIdHint = pending.clientIdHint;
-    _pendingRedirectUri = ref
-        .read(oAuthServiceProvider)
-        .redirectUriForProvider(pending.provider);
-    _pendingReconnectConnectionId = pending.reconnectRepositoryId;
-
-    final error = uri.queryParameters['error'];
-    if (error != null) {
-      await _clearPendingWebSession();
-      state = AsyncError(
-        Exception(
-          'OAuth error from provider: $error '
-          '(${uri.queryParameters['error_description'] ?? ''})',
-        ),
-        StackTrace.current,
-      );
-      return;
+    final attempt = _begin(provider);
+    try {
+      if (reconnect == null) {
+        await _connect(
+          attempt,
+          provider: provider,
+          rcloneConfig: rcloneConfig,
+          displayName: displayName,
+        );
+      } else {
+        await _reconnect(attempt, reconnect, rcloneConfig);
+      }
+    } catch (error, stackTrace) {
+      _log('typed login failed for provider=$provider error=$error');
+      if (attempt != _attempt) return;
+      // The form answers this one itself, with its fields kept.
+      if (error is FfiException && error.code == 'LOCAL_NETWORK_DENIED') {
+        rethrow;
+      }
+      _fail(attempt, error, stackTrace);
     }
-
-    final returnedState = uri.queryParameters['state'];
-    final code = uri.queryParameters['code'];
-    if (returnedState == null ||
-        returnedState.isEmpty ||
-        code == null ||
-        code.isEmpty) {
-      await _clearPendingWebSession();
-      state = AsyncError(
-        Exception('OAuth callback missing authorization state or code'),
-        StackTrace.current,
-      );
-      return;
-    }
-
-    _setProgress(
-      ConnectStep.receivingCallback,
-      title: 'Authorization received',
-      detail: 'Verifying the callback and exchanging the authorization code.',
-    );
-    await _exchangeCode(code, returnedState: returnedState);
   }
 
   // --------------------------------------------------------------------------
@@ -427,413 +261,269 @@ class ConnectController extends _$ConnectController {
   // --------------------------------------------------------------------------
 
   void cancel() {
-    unawaited(_clearPendingWebSession());
-    _reset();
+    if (kIsWeb) {
+      unawaited(ref.read(pendingOAuthSessionServiceProvider).clear());
+    }
+    _begin('');
     state = const AsyncData(ConnectProgressState.idle());
   }
 
   // --------------------------------------------------------------------------
-  // Public getters for UI
+  // The provider's answer
   // --------------------------------------------------------------------------
 
-  List<({String accountId, String bucketName})> get pendingBuckets =>
-      List.unmodifiable(_pendingBuckets);
-
-  // --------------------------------------------------------------------------
-  // Deep-link handling
-  // --------------------------------------------------------------------------
-
-  void _listenForDeepLink() {
-    _log('Subscribing to app-links deep-link stream');
+  void _listenForDeepLink(int attempt, Future<void> Function(Uri) onAnswer) {
     _linkSub?.cancel();
     _linkSub = AppLinks().uriLinkStream.listen(
-      _onDeepLink,
-      onError: (Object e, StackTrace st) {
-        _log('Deep-link stream error: $e');
-        state = AsyncError(e, st);
+      (answer) {
+        // The query holds the authorization code: log scheme and path only.
+        _log(
+          'Deep link received ${answer.scheme}://${answer.host}${answer.path}',
+        );
+        if (!OAuthConstants.isNativeCallback(answer)) return;
+        _linkSub?.cancel();
+        _linkSub = null;
+        unawaited(onAnswer(answer));
       },
+      onError: (Object error, StackTrace stackTrace) =>
+          _fail(attempt, error, stackTrace),
     );
-  }
-
-  void _onDeepLink(Uri uri) {
-    // The query holds the authorization code: log scheme and path only.
-    _log('Deep-link callback received ${uri.scheme}://${uri.host}${uri.path}');
-    if (!OAuthConstants.isNativeCallback(uri)) {
-      _log('Ignoring unrelated deep-link callback uri=$uri');
-      return;
-    }
-
-    _linkSub?.cancel();
-    _linkSub = null;
-
-    final error = uri.queryParameters['error'];
-    if (error != null) {
-      state = AsyncError(
-        Exception(
-          'OAuth error from provider: $error '
-          '(${uri.queryParameters['error_description'] ?? ''})',
-        ),
-        StackTrace.current,
-      );
-      return;
-    }
-
-    final returnedState = uri.queryParameters['state'];
-    if (_pendingState != null && returnedState != _pendingState) {
-      state = AsyncError(
-        Exception('OAuth state mismatch — possible CSRF attempt'),
-        StackTrace.current,
-      );
-      return;
-    }
-
-    final code = uri.queryParameters['code'];
-    if (code == null || code.isEmpty) {
-      state = AsyncError(
-        Exception('OAuth callback missing authorization code'),
-        StackTrace.current,
-      );
-      return;
-    }
-
-    _log(
-      'Deep-link callback validated state=${_mask(returnedState)} '
-      'code=${_mask(code)}',
-    );
-    _setProgress(
-      ConnectStep.receivingCallback,
-      title: 'Authorization received',
-      detail: 'Verifying the callback and exchanging the authorization code.',
-    );
-    unawaited(_exchangeCode(code, returnedState: returnedState));
-  }
-
-  Future<int> _startLoopbackServer({
-    List<int> preferredPorts = const <int>[],
-    bool allowFallbackPort = true,
-  }) async {
-    final server = await startOAuthLoopbackServer(
-      callbackPath: OAuthConstants.localhostCallbackPath,
-      onCallback: _handleLoopbackCallback,
-      preferredPorts: preferredPorts,
-      allowFallbackPort: allowFallbackPort,
-    );
-
-    _loopbackServer = server;
-    _log(
-      'Loopback HTTP server bound to localhost:${server.port} '
-      '(tried ${preferredPorts.join(', ')})',
-    );
-    return server.port;
-  }
-
-  Future<void> _handleLoopbackCallback(Uri uri) async {
-    // The query holds the authorization code: log the path only.
-    _log('Loopback callback received path=${uri.path}');
-    _closeLoopbackServer();
-    _log('Loopback callback handled; server closed');
-
-    final error = uri.queryParameters['error'];
-    if (error != null) {
-      state = AsyncError(
-        Exception(
-          'OAuth error from provider: $error '
-          '(${uri.queryParameters['error_description'] ?? ''})',
-        ),
-        StackTrace.current,
-      );
-      return;
-    }
-
-    final returnedState = uri.queryParameters['state'];
-    if (_pendingState != null && returnedState != _pendingState) {
-      state = AsyncError(
-        Exception('OAuth state mismatch — possible CSRF attempt'),
-        StackTrace.current,
-      );
-      return;
-    }
-
-    final code = uri.queryParameters['code'];
-    if (code == null || code.isEmpty) {
-      state = AsyncError(
-        Exception('OAuth callback missing authorization code'),
-        StackTrace.current,
-      );
-      return;
-    }
-
-    _log(
-      'Loopback callback validated state=${_mask(returnedState)} '
-      'code=${_mask(code)}',
-    );
-    _setProgress(
-      ConnectStep.receivingCallback,
-      title: 'Authorization received',
-      detail: 'Verifying the browser callback and exchanging the authorization code.',
-    );
-    unawaited(_exchangeCode(code, returnedState: returnedState));
   }
 
   void _closeLoopbackServer() {
-    if (_loopbackServer != null) {
-      _log('Closing loopback server resources');
-    }
     final server = _loopbackServer;
     _loopbackServer = null;
-    if (server != null) {
-      unawaited(server.close());
-    }
+    if (server != null) unawaited(server.close());
   }
 
-  // --------------------------------------------------------------------------
-  // Token exchange — branches by provider, saves Connection
-  // --------------------------------------------------------------------------
+  /// The code and state in [answer]. The web app has no [sentState] after its
+  /// reload; there the server alone checks the state.
+  ({String code, String state}) _codeFrom(Uri answer, String? sentState) {
+    final query = answer.queryParameters;
+    final error = query['error'];
+    if (error != null) {
+      throw Exception(
+        'OAuth error from provider: $error '
+        '(${query['error_description'] ?? ''})',
+      );
+    }
+    final returnedState = query['state'] ?? '';
+    final code = query['code'] ?? '';
+    if (sentState != null && returnedState != sentState) {
+      throw Exception('OAuth state mismatch — possible CSRF attempt');
+    }
+    if (returnedState.isEmpty || code.isEmpty) {
+      throw Exception('OAuth callback missing authorization state or code');
+    }
+    return (code: code, state: returnedState);
+  }
 
-  Future<void> _exchangeCode(String code, {String? returnedState}) async {
-    _log(
-      'Starting token exchange provider=$_pendingProvider '
-      'redirectUri=$_pendingRedirectUri code=${_mask(code)}',
-    );
-    _setProgress(
-      ConnectStep.exchangingToken,
-      title: 'Getting cloud credentials',
-      detail: 'Exchanging the authorization code for cloud access tokens.',
-    );
-
+  Future<void> _finishOAuth(
+    int attempt,
+    String provider,
+    Uri answer, {
+    String? sentState,
+    RepositoryConfig? reconnect,
+  }) async {
+    if (attempt != _attempt) return;
     try {
-      final effectiveState = returnedState ?? _pendingState;
-      if (effectiveState == null || effectiveState.isEmpty) {
-        throw Exception(
-          'OAuth session state is missing. Start the sign-in flow again.',
-        );
-      }
-
       final service = ref.read(oAuthServiceProvider);
+      final (:code, state: returnedState) = _codeFrom(answer, sentState);
+      _show(
+        attempt,
+        ConnectStep.exchangingToken,
+        title: 'Getting cloud credentials',
+        detail: 'Exchanging the authorization code for cloud access tokens.',
+      );
       final tokens = await service.exchangeCode(
-        provider: _pendingProvider!,
+        provider: provider,
         code: code,
-        state: effectiveState,
+        state: returnedState,
       );
-      _pendingTokens = tokens;
-      await _clearPendingWebSession();
+      if (attempt != _attempt) return;
 
-      _log(
-        'Token exchange complete provider=$_pendingProvider '
-        'hasRefresh=${tokens.refreshToken?.isNotEmpty == true} '
-        'expiresAt=${tokens.expiresAt}',
-      );
-
-      final provider = _pendingProvider!;
-      final reconnectConnectionId = _pendingReconnectConnectionId;
-
-      if (provider == 'google') {
-        if (reconnectConnectionId != null) {
-          final reconnectConfig = service.withTokensOnRcloneConfig(
-            _pendingRcloneConfig ??
-                service.buildRcloneConfig(provider: 'google', tokens: tokens),
-            tokens,
-          );
-          await _saveConnection(
-            provider: provider,
-            rcloneConfig: reconnectConfig,
-            displayName: 'Google Drive',
-            existingConnectionId: reconnectConnectionId,
-          );
-          return;
-        }
-        _setProgress(
-          ConnectStep.creatingRemoteConfig,
-          title: 'Preparing Google Drive connection',
-          detail: 'Building the local connection profile.',
-        );
-        final config = service.buildRcloneConfig(
-          provider: 'google',
-          tokens: tokens,
-        );
-        await _saveConnection(
-          provider: provider,
-          rcloneConfig: config,
-          displayName: 'Google Drive',
-          accessToken: tokens.accessToken,
-        );
-        return;
-      }
-
+      final name = _providerDisplayName(provider);
       if (provider == 'onedrive') {
-        if (reconnectConnectionId != null) {
-          var reconnectConfig = service.withTokensOnRcloneConfig(
-            _pendingRcloneConfig ??
-                service.buildRcloneConfig(provider: 'onedrive', tokens: tokens),
-            tokens,
-          );
-          if ((reconnectConfig['drive_id']?.trim().isEmpty ?? true) ||
-              (reconnectConfig['drive_type']?.trim().isEmpty ?? true)) {
-            final driveInfo = await service.fetchOneDriveInfo(
-              tokens.accessToken,
-            );
-            reconnectConfig = {
-              ...reconnectConfig,
-              if (reconnectConfig['drive_id']?.trim().isNotEmpty != true)
-                'drive_id': driveInfo.driveId,
-              if (reconnectConfig['drive_type']?.trim().isNotEmpty != true)
-                'drive_type': driveInfo.driveType,
-            };
-          }
-          await _saveConnection(
-            provider: provider,
-            rcloneConfig: reconnectConfig,
-            displayName: 'Microsoft OneDrive',
-            existingConnectionId: reconnectConnectionId,
-          );
-          return;
-        }
-        _setProgress(
+        _show(
+          attempt,
           ConnectStep.fetchingCloudMetadata,
           title: 'Reading OneDrive details',
           detail: 'Loading drive metadata for the OneDrive connection.',
         );
-        final driveInfo = await service.fetchOneDriveInfo(tokens.accessToken);
-        _setProgress(
-          ConnectStep.creatingRemoteConfig,
-          title: 'Preparing OneDrive connection',
-          detail: 'Building the local connection profile.',
-        );
-        final config = service.buildRcloneConfig(
-          provider: 'onedrive',
-          tokens: tokens,
-          driveId: driveInfo.driveId,
-          driveType: driveInfo.driveType,
-        );
-        await _saveConnection(
-          provider: provider,
-          rcloneConfig: config,
-          displayName: 'Microsoft OneDrive',
-        );
-        return;
       }
-
-      if (provider == 'dropbox') {
-        if (reconnectConnectionId != null) {
-          final reconnectConfig = service.withTokensOnRcloneConfig(
-            _pendingRcloneConfig ??
-                service.buildRcloneConfig(provider: 'dropbox', tokens: tokens),
-            tokens,
-          );
-          await _saveConnection(
-            provider: provider,
-            rcloneConfig: reconnectConfig,
-            displayName: 'Dropbox',
-            existingConnectionId: reconnectConnectionId,
-          );
-          return;
-        }
-        _setProgress(
-          ConnectStep.creatingRemoteConfig,
-          title: 'Preparing Dropbox connection',
-          detail: 'Building the local connection profile.',
-        );
-        final config = service.buildRcloneConfig(
-          provider: 'dropbox',
-          tokens: tokens,
-        );
-        await _saveConnection(
-          provider: provider,
-          rcloneConfig: config,
-          displayName: 'Dropbox',
-        );
-        return;
-      }
-
-      throw StateError(
-        'Unexpected provider in OAuth callback: $_pendingProvider',
+      final config = await service.loginConfig(
+        provider,
+        tokens,
+        existing: storageLoginDisplayOf(reconnect?.rcloneConfig),
       );
-    } catch (e, st) {
-      _log('Token exchange flow failed provider=$_pendingProvider error=$e');
-      await _clearPendingWebSession();
-      state = AsyncError(e, st);
+      if (attempt != _attempt) return;
+      _show(
+        attempt,
+        ConnectStep.creatingRemoteConfig,
+        title: 'Preparing $name connection',
+        detail: 'Building the local connection profile for $name.',
+      );
+
+      if (reconnect == null) {
+        await _connect(
+          attempt,
+          provider: provider,
+          rcloneConfig: config,
+          displayName: provider == 'onedrive' ? 'Microsoft OneDrive' : name,
+          tokenExpiresAt: tokens.expiresAt,
+        );
+      } else {
+        await _reconnect(attempt, reconnect, config);
+      }
+    } catch (error, stackTrace) {
+      _log('sign-in failed for provider=$provider error=$error');
+      _fail(attempt, error, stackTrace);
     }
   }
 
   // --------------------------------------------------------------------------
-  // Save as Connection
+  // Save the login
   // --------------------------------------------------------------------------
 
-  Future<Connection> _saveConnection({
+  /// Stores a new login, tries it once and saves the connection. A login that
+  /// does not work, or that the person gave up, is forgotten again.
+  Future<void> _connect(
+    int attempt, {
     required String provider,
     required Map<String, String> rcloneConfig,
     required String displayName,
-    String? existingConnectionId,
-    String? accessToken,
+    DateTime? tokenExpiresAt,
   }) async {
-    _setProgress(
-      ConnectStep.savingConnection,
-      title: 'Saving connection',
-      detail: 'Storing the cloud connection profile.',
+    final repository = ref.read(ffiRepositoryProvider);
+    final folders = ref.read(engineCloudFoldersProvider);
+    final connections = ref.read(connectionServiceProvider);
+    // The connection's remote is named after the connection, so two servers of
+    // the same kind never share a login.
+    final id = const Uuid().v4();
+
+    _show(
+      attempt,
+      ConnectStep.verifyingAccess,
+      title: 'Checking the connection',
+      detail: 'Opening $displayName once before it is saved.',
     );
-
-    final connectionService = ref.read(connectionServiceProvider);
-    final now = DateTime.now();
-    final id = existingConnectionId ?? const Uuid().v4();
-    // The connection's remote is named after the connection. The engine keeps
-    // the login; the row keeps its token and display fields only.
-    // A login made while a workspace is shown lives in that workspace only.
-    final storedConfig = await ref
-        .read(ffiRepositoryProvider)
-        .registerRemote(
-          id,
-          rcloneConfig,
-          workspaceId: ref.read(activeSpaceProvider),
-        );
-
-    final connection = Connection(
-      id: id,
-      provider: provider,
-      displayName: displayName,
-      rcloneConfig: storedConfig,
-      tokenExpiresAt: _pendingTokens?.expiresAt != null
-          ? _pendingTokens!.expiresAt!
-          : null,
-      createdAt: existingConnectionId != null ? now : now,
-      updatedAt: now,
+    // The engine keeps the login; the row keeps its token and display fields
+    // only. A login made while a workspace is shown lives in that workspace.
+    final storedConfig = await repository.registerRemote(
+      id,
+      rcloneConfig,
+      workspaceId: ref.read(activeSpaceProvider),
     );
+    var saved = false;
+    try {
+      if (attempt == _attempt) await folders.checkAccess(id);
+      if (attempt != _attempt) return;
 
-    await connectionService.addOrUpdateConnection(connection);
-    _log('Connection saved id=${connection.id} provider=$provider');
-
-    _setProgress(
+      _show(
+        attempt,
+        ConnectStep.savingConnection,
+        title: 'Saving connection',
+        detail: 'Storing the cloud connection profile.',
+      );
+      final now = DateTime.now();
+      await connections.addOrUpdateConnection(
+        Connection(
+          id: id,
+          provider: provider,
+          displayName: displayName,
+          rcloneConfig: storedConfig,
+          tokenExpiresAt: tokenExpiresAt,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+      saved = true;
+    } finally {
+      if (!saved) await _forgetLogin(repository, storedConfig);
+    }
+    _show(
+      attempt,
       ConnectStep.done,
       title: 'Connected',
       detail: '$displayName is connected and ready.',
-      resultConnectionId: connection.id,
+      resultConnectionId: id,
     );
-
-    return connection;
   }
 
-  // --------------------------------------------------------------------------
-  // Web session helpers
-  // --------------------------------------------------------------------------
-
-  Future<void> _savePendingWebSession() async {
-    if (!kIsWeb || _pendingProvider == null) return;
-
-    await ref
-        .read(pendingOAuthSessionServiceProvider)
-        .save(
-          PendingOAuthSession(
-            provider: _pendingProvider!,
-            path: '',
-            reconnectRepositoryId: _pendingReconnectConnectionId,
-            useCustomProviderCredentials: _pendingUseCustomProviderCredentials,
-            clientIdHint: _pendingClientIdHint,
-          ),
-        );
+  Future<void> _forgetLogin(
+    FFIRepository repository,
+    String storedConfig,
+  ) async {
+    final token = storageLoginTokenOf(storedConfig);
+    if (token == null) return;
+    try {
+      await repository.forgetStorageLogin(token);
+    } on Object catch (error) {
+      _log('forget unused login failed: $error');
+    }
   }
 
-  Future<void> _clearPendingWebSession() async {
-    if (!kIsWeb) return;
-    await ref.read(pendingOAuthSessionServiceProvider).clear();
+  /// Replaces the login of [backup] and opens the backup with it.
+  Future<void> _reconnect(
+    int attempt,
+    RepositoryConfig backup,
+    Map<String, String> rcloneConfig,
+  ) async {
+    final repository = ref.read(ffiRepositoryProvider);
+    final sessions = ref.read(selectedRepositorySessionFacadeProvider);
+    final backups = ref.read(repositoryConfigServiceProvider);
+
+    _show(
+      attempt,
+      ConnectStep.verifyingAccess,
+      title: 'Updating cloud connection',
+      detail: 'Writing the refreshed cloud credentials locally.',
+    );
+    final storedConfig = await repository.registerRemote(
+      backup.remoteName.trim(),
+      rcloneConfig,
+      workspaceId: await _workspaceOf(repository, backup.id),
+    );
+    if (attempt != _attempt) return;
+
+    _show(
+      attempt,
+      ConnectStep.verifyingAccess,
+      title: 'Verifying backup access',
+      detail: 'Reconnecting to the existing backup and verifying access.',
+    );
+    final session = await sessions.connectRepository(
+      backup,
+      serializedRemoteConfig: storedConfig,
+    );
+    await session.ffiRepository.check(backup.id);
+    if (attempt != _attempt) return;
+
+    _show(
+      attempt,
+      ConnectStep.savingConnection,
+      title: 'Saving existing backup',
+      detail: 'The existing backup was verified and is being stored locally.',
+    );
+    await backups.updateRepository(
+      backup.id,
+      (row) => row.copyWith(rcloneConfig: storedConfig),
+    );
+    _show(
+      attempt,
+      ConnectStep.done,
+      title: 'Cloud account reconnected',
+      detail: 'The cloud account was reconnected. You can continue on the same repository.',
+    );
+  }
+
+  /// The workspace a backup belongs to, `''` for Personal. Its login must stay
+  /// in that space, whatever space this device shows now.
+  Future<String> _workspaceOf(FFIRepository repository, String backupId) async {
+    for (final row in await repository.listBackupSettings()) {
+      if (row['id'] == backupId) return (row['workspaceId'] ?? '').toString();
+    }
+    return '';
   }
 
   // --------------------------------------------------------------------------
@@ -845,45 +535,39 @@ class ConnectController extends _$ConnectController {
       'google' => 'Google Drive',
       'onedrive' => 'OneDrive',
       'dropbox' => 'Dropbox',
-      'cloudflare' => 'Cloudflare R2',
       _ => provider,
     };
   }
 
-  void _reset() {
-    _log('Resetting ConnectController state');
+  /// Ends the attempt before and returns the number of the new one.
+  int _begin(String provider) {
     _linkSub?.cancel();
     _linkSub = null;
     _closeLoopbackServer();
-    _pendingState = null;
-    _pendingProvider = null;
-    _pendingRedirectUri = null;
-    _pendingTokens = null;
-    _pendingCfApiToken = null;
-    _pendingRcloneConfig = null;
-    _pendingBuckets = [];
-    _pendingUseCustomProviderCredentials = false;
-    _pendingClientIdHint = null;
-    _pendingReconnectConnectionId = null;
+    _provider = provider;
+    return ++_attempt;
   }
 
-  void _setProgress(
+  void _fail(int attempt, Object error, StackTrace stackTrace) {
+    if (attempt != _attempt) return;
+    _closeLoopbackServer();
+    state = AsyncError(error, stackTrace);
+  }
+
+  void _show(
+    int attempt,
     ConnectStep step, {
     required String title,
     required String detail,
-    bool isBusy = false,
-    String? actionError,
     String? resultConnectionId,
   }) {
-    final provider = _pendingProvider ?? '';
+    if (attempt != _attempt) return;
     state = AsyncData(
       ConnectProgressState(
         step: step,
-        provider: provider,
+        provider: _provider,
         title: title,
         detail: detail,
-        isBusy: isBusy,
-        actionError: actionError,
         resultConnectionId: resultConnectionId,
       ),
     );

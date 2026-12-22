@@ -8,39 +8,29 @@ final pendingOAuthSessionServiceProvider = Provider<PendingOAuthSessionService>(
   (ref) => PendingOAuthSessionService(ref.watch(appDatabaseProvider)),
 );
 
+/// A provider sign-in that left the web page, kept until the browser comes back.
 class PendingOAuthSession {
   final String provider;
-  final String path;
+
+  /// The backup being signed in again; null when a new storage is connected.
   final String? reconnectRepositoryId;
-  final bool useCustomProviderCredentials;
-  final String? clientIdHint;
 
   const PendingOAuthSession({
     required this.provider,
-    required this.path,
     this.reconnectRepositoryId,
-    required this.useCustomProviderCredentials,
-    this.clientIdHint,
   });
 
   Map<String, dynamic> toJson() {
     return {
       'provider': provider,
-      'path': path,
       'reconnectRepositoryId': reconnectRepositoryId,
-      'useCustomProviderCredentials': useCustomProviderCredentials,
-      'clientIdHint': clientIdHint,
     };
   }
 
   factory PendingOAuthSession.fromJson(Map<String, dynamic> json) {
     return PendingOAuthSession(
       provider: (json['provider'] as String?)?.trim() ?? '',
-      path: (json['path'] as String?)?.trim() ?? '',
       reconnectRepositoryId: (json['reconnectRepositoryId'] as String?)?.trim(),
-      useCustomProviderCredentials:
-          json['useCustomProviderCredentials'] == true,
-      clientIdHint: (json['clientIdHint'] as String?)?.trim(),
     );
   }
 }

@@ -101,6 +101,7 @@ class _Handle implements FFIRepository {
     required String backupId,
     required Map<String, dynamic> policy,
     Map<String, bool>? groupBy,
+    Map<String, dynamic>? filter,
     bool dryRun = false,
   }) async {
     behaviour.calls.add('forget $path $backupId');

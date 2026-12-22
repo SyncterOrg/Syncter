@@ -104,4 +104,4 @@ final class DesktopShellProvider
   }
 }
 
-String _$desktopShellHash() => r'714cfc70d460b3f6ed38b270c5609f47dfc37fd8';
+String _$desktopShellHash() => r'af9afcb37bc4ad6c2be51eb3ab62257f48f35a61';

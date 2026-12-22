@@ -65,27 +65,6 @@ class OAuthService {
     return DateTime.fromMillisecondsSinceEpoch(raw * 1000, isUtc: true);
   }
 
-  Map<String, dynamic>? _decodeRcloneToken(Map<String, String> config) {
-    final raw = config['token']?.trim();
-    if (raw == null || raw.isEmpty) {
-      return null;
-    }
-
-    final decoded = jsonDecode(raw);
-    if (decoded is! Map<String, dynamic>) {
-      return null;
-    }
-    return decoded;
-  }
-
-  DateTime? _parseTokenExpiry(Map<String, dynamic>? tokenData) {
-    final raw = tokenData?['expiry'];
-    if (raw is! String || raw.trim().isEmpty) {
-      return null;
-    }
-    return DateTime.tryParse(raw.trim())?.toUtc();
-  }
-
   bool _isUnauthorizedStatus(int statusCode) {
     return statusCode == 401 || statusCode == 403;
   }
@@ -99,43 +78,17 @@ class OAuthService {
     };
   }
 
-  OAuthTokens? tokensFromRcloneConfig(Map<String, String> config) {
-    final tokenData = _decodeRcloneToken(config);
-    final accessToken = (tokenData?['access_token'] as String?)?.trim();
-    if (accessToken == null || accessToken.isEmpty) {
-      return null;
-    }
-    final refreshToken = (tokenData?['refresh_token'] as String?)?.trim();
-    return OAuthTokens(
-      accessToken: accessToken,
-      refreshToken: refreshToken?.isNotEmpty == true ? refreshToken : null,
-      expiresAt: _parseTokenExpiry(tokenData),
-      clientIdHint: config['client_id']?.trim(),
-    );
-  }
-
-  Map<String, String> withTokensOnRcloneConfig(
-    Map<String, String> config,
-    OAuthTokens tokens,
-  ) {
-    final tokenData = _decodeRcloneToken(config) ?? <String, dynamic>{};
-    final currentRefreshToken = (tokenData['refresh_token'] as String?)?.trim();
-    final updatedToken = <String, dynamic>{
-      ...tokenData,
-      'access_token': tokens.accessToken,
-      'token_type':
-          (tokenData['token_type'] as String?)?.trim().isNotEmpty == true
-          ? (tokenData['token_type'] as String).trim()
-          : 'Bearer',
-      'refresh_token': tokens.refreshToken ?? currentRefreshToken ?? '',
-      'expiry': tokens.expiresAt?.toUtc().toIso8601String() ?? '',
-    };
-
-    return {
-      ...config,
-      if (tokens.clientIdHint?.trim().isNotEmpty == true)
-        'client_id': tokens.clientIdHint!.trim(),
-      'token': jsonEncode(updatedToken),
+  /// Whether the provider's answer comes back to a port on this device. The web
+  /// app gets it by a page load. Windows and Linux register no `syncter://`
+  /// link, so OneDrive answers on a port there too.
+  static bool usesLoopbackCallback(String provider) {
+    if (kIsWeb) return false;
+    return switch (provider) {
+      'google' || 'dropbox' => true,
+      'onedrive' =>
+        defaultTargetPlatform == TargetPlatform.windows ||
+            defaultTargetPlatform == TargetPlatform.linux,
+      _ => false,
     };
   }
 
@@ -157,7 +110,7 @@ class OAuthService {
       return redirectUri;
     }
 
-    if (provider == 'google' || provider == 'dropbox') {
+    if (usesLoopbackCallback(provider)) {
       if (loopbackPort == null) {
         throw ArgumentError(
           '$provider OAuth requires a loopback port for the redirect URI',
@@ -302,132 +255,6 @@ class OAuthService {
   }
 
   // --------------------------------------------------------------------------
-  // Step 3b (Cloudflare R2 guided): List R2 buckets via API token
-  // --------------------------------------------------------------------------
-
-  /// Returns a flat list of (accountId, bucketName) tuples across all accounts
-  /// the API token can access.
-  Future<List<({String accountId, String bucketName})>> listR2Buckets(
-    String apiToken,
-  ) async {
-    final accountsResp = await http
-        .get(
-          Uri.parse('${RuntimeConfig.cloudflareApiBase}/accounts'),
-          headers: {'Authorization': 'Bearer $apiToken'},
-        )
-        .timeout(
-          const Duration(seconds: 30),
-          onTimeout: () => throw TimeoutException(
-            'Cloudflare accounts list timed out after 30 seconds',
-          ),
-        );
-
-    if (accountsResp.statusCode != 200) {
-      throw Exception(
-        'Failed to list CF accounts (${accountsResp.statusCode}): '
-        '${accountsResp.body}',
-      );
-    }
-
-    final accountsData = jsonDecode(accountsResp.body) as Map<String, dynamic>;
-    final accounts = (accountsData['result'] as List<dynamic>?) ?? const [];
-
-    if (accounts.isEmpty) {
-      throw Exception('No Cloudflare accounts accessible with this token');
-    }
-
-    final results = <({String accountId, String bucketName})>[];
-
-    for (final account in accounts) {
-      final accountId = account['id'] as String;
-      final bucketsResp = await http
-          .get(
-            Uri.parse(
-              '${RuntimeConfig.cloudflareApiBase}/accounts/$accountId/r2/buckets',
-            ),
-            headers: {'Authorization': 'Bearer $apiToken'},
-          )
-          .timeout(
-            const Duration(seconds: 30),
-            onTimeout: () => throw TimeoutException(
-              'R2 buckets list timed out after 30 seconds',
-            ),
-          );
-
-      if (bucketsResp.statusCode == 200) {
-        final bucketsData =
-            jsonDecode(bucketsResp.body) as Map<String, dynamic>;
-        final buckets =
-            (bucketsData['result']?['buckets'] as List<dynamic>?) ?? const [];
-        for (final bucket in buckets) {
-          results.add((
-            accountId: accountId,
-            bucketName: bucket['name'] as String,
-          ));
-        }
-      }
-    }
-
-    return results;
-  }
-
-  // --------------------------------------------------------------------------
-  // Step 3c (Cloudflare R2): Create temporary S3 credentials for a bucket
-  //
-  // Uses POST /accounts/:account_id/storage/r2/temporary_credentials which
-  // returns { access_key_id, secret_access_key, session_token, expiration }.
-  // These credentials are valid for [durationSeconds] seconds (default 1 day).
-  // --------------------------------------------------------------------------
-
-  Future<({String accessKeyId, String secretAccessKey, String? sessionToken})>
-  createR2Credentials({
-    required String apiToken,
-    required String accountId,
-    required String bucketName,
-    int durationSeconds = 86400,
-  }) async {
-    final response = await http
-        .post(
-          Uri.parse(
-            '${RuntimeConfig.cloudflareApiBase}/accounts/$accountId/storage/r2/temporary_credentials',
-          ),
-          headers: {
-            'Authorization': 'Bearer $apiToken',
-            'Content-Type': 'application/json',
-          },
-          body: jsonEncode({
-            'name': 'syncter-$bucketName',
-            'duration': durationSeconds,
-            'permissions': ['READ', 'WRITE'],
-            'buckets': [bucketName],
-          }),
-        )
-        .timeout(
-          const Duration(seconds: 30),
-          onTimeout: () => throw TimeoutException(
-            'R2 credential creation timed out after 30 seconds',
-          ),
-        );
-
-    if (response.statusCode != 200) {
-      throw Exception(
-        'Failed to create R2 credentials (${response.statusCode}): '
-        '${response.body}',
-      );
-    }
-
-    final data = jsonDecode(response.body) as Map<String, dynamic>;
-    // The API returns the fields at the top level (not nested under 'result')
-    // when using the temporary_credentials endpoint.
-    final result = (data['result'] as Map<String, dynamic>?) ?? data;
-    return (
-      accessKeyId: result['access_key_id'] as String,
-      secretAccessKey: result['secret_access_key'] as String,
-      sessionToken: result['session_token'] as String?,
-    );
-  }
-
-  // --------------------------------------------------------------------------
   // Build the rclone config map to pass to FFI RcloneRegisterRemote
   // --------------------------------------------------------------------------
 
@@ -437,10 +264,6 @@ class OAuthService {
     required OAuthTokens tokens,
     String? driveId, // OneDrive
     String? driveType, // OneDrive
-    String? r2AccessKey, // R2
-    String? r2SecretKey, // R2
-    String? r2AccountId, // R2
-    String? r2SessionToken, // R2 (temporary credentials only)
   }) {
     final tokenJson = jsonEncode({
       'access_token': tokens.accessToken,
@@ -479,19 +302,28 @@ class OAuthService {
       };
     }
 
-    if (provider == 'cloudflare') {
-      return {
-        'type': 's3',
-        'provider': 'Cloudflare',
-        'access_key_id': r2AccessKey ?? '',
-        'secret_access_key': r2SecretKey ?? '',
-        'endpoint': 'https://$r2AccountId.r2.cloudflarestorage.com',
-        if (r2SessionToken != null && r2SessionToken.isNotEmpty)
-          'session_token': r2SessionToken,
-      };
-    }
-
     throw ArgumentError('Unknown OAuth provider: $provider');
+  }
+
+  /// The login to store for [tokens]. [existing] holds the kept fields of the
+  /// login they replace, if any. OneDrive also needs the drive they open.
+  Future<Map<String, String>> loginConfig(
+    String provider,
+    OAuthTokens tokens, {
+    Map<String, String> existing = const {},
+  }) async {
+    final drive = provider == 'onedrive'
+        ? await fetchOneDriveInfo(tokens.accessToken)
+        : null;
+    return {
+      ...existing,
+      ...buildRcloneConfig(
+        provider: provider,
+        tokens: tokens,
+        driveId: drive?.driveId,
+        driveType: drive?.driveType,
+      ),
+    };
   }
 }
 

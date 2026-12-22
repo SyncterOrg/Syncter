@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/ffi/repository.dart';
+import 'package:syncter/src/core/notifications/root_navigator_key.dart';
 import 'package:syncter/src/core/theme/app_theme.dart';
 import 'package:syncter/src/core/widgets/app_test_keys.dart';
 import 'package:syncter/src/core/widgets/tone/tone_progress.dart';
@@ -18,13 +21,14 @@ import 'package:syncter/src/features/setup/presentation/repository_create_screen
 /// REPOSITORY_EXISTS; Connect passes [connectExisting] and never creates.
 class _ExistingBackupController extends RepositorySetupController {
   final List<bool> connectFlags = [];
+  final List<String?> passwords = [];
 
   @override
   AsyncValue<RepoSetupProgressState> build() =>
       const AsyncData(RepoSetupProgressState.idle());
 
   @override
-  Future<RepositoryConfig> createFromConnection({
+  Future<RepositoryConfig?> createFromConnection({
     required Connection connection,
     required String path,
     String? password,
@@ -32,6 +36,7 @@ class _ExistingBackupController extends RepositorySetupController {
     bool usesRecoveryKey = false,
   }) async {
     connectFlags.add(connectExisting);
+    passwords.add(password);
     if (!connectExisting) {
       throw const FfiException(
         '[REPOSITORY_EXISTS, exit 1] init failed',
@@ -42,6 +47,66 @@ class _ExistingBackupController extends RepositorySetupController {
     throw const FfiException('connect stopped here', code: 'CONNECT_ERROR');
   }
 }
+
+/// A cloud drive without folders, driven by the test.
+class _PickerController extends RepositorySetupController {
+  _PickerController({this.finishing = false});
+
+  final bool finishing;
+  final selected = <String?>[];
+  int setups = 0;
+
+  void show({bool isBusy = false, String? actionError}) =>
+      _set(RepoSetupStep.selectFolder, isBusy, actionError);
+
+  void showProgress() =>
+      _set(RepoSetupStep.initializingRepository, false, null);
+
+  void showHoldsBackup(String path) =>
+      state = AsyncData(RepoSetupProgressState.idle(holdsBackupAt: path));
+
+  void _set(RepoSetupStep step, bool isBusy, String? actionError) {
+    state = AsyncData(
+      RepoSetupProgressState(
+        step: step,
+        title: 'Title',
+        detail: 'Detail',
+        currentStage: 2,
+        totalStages: 6,
+        isBusy: isBusy,
+        actionError: actionError,
+      ),
+    );
+  }
+
+  @override
+  AsyncValue<RepoSetupProgressState> build() =>
+      const AsyncData(RepoSetupProgressState.idle());
+
+  @override
+  Future<void> setup({required Connection connection, String? path}) async {
+    setups++;
+    show();
+  }
+
+  @override
+  Future<void> selectFolder(String? parentPath) async =>
+      selected.add(parentPath);
+
+  @override
+  bool cancel() {
+    super.cancel();
+    return finishing;
+  }
+}
+
+Future<void> enterPath(WidgetTester tester, String path) => tester.enterText(
+  find.descendant(
+    of: find.byKey(AppTestKeys.repositoryPath),
+    matching: find.byType(EditableText),
+  ),
+  path,
+);
 
 void main() {
   final connection = Connection(
@@ -243,6 +308,7 @@ void main() {
       );
       await tester.pump();
 
+      await enterPath(tester, 'bucket/photos');
       await tester.tap(find.text('CREATE BACKUP'));
       await tester.pump(const Duration(milliseconds: 300));
 
@@ -260,7 +326,7 @@ void main() {
             .widget<EditableText>(find.byType(EditableText).first)
             .controller
             .text,
-        'restic-backups',
+        'bucket/photos',
       );
       expect(tester.takeException(), isNull);
 
@@ -302,6 +368,7 @@ void main() {
         ),
       );
       await tester.pump();
+      await enterPath(tester, 'bucket/photos');
       await tester.tap(find.text('CREATE BACKUP'));
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('This folder already holds a backup'), findsOneWidget);
@@ -313,4 +380,149 @@ void main() {
       expect(find.text('CREATE BACKUP'), findsOneWidget);
     },
   );
+
+  Future<void> openFor(
+    WidgetTester tester,
+    String provider,
+    RepositorySetupController controller, {
+    bool connectExisting = false,
+  }) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          repositorySetupControllerProvider.overrideWith(() => controller),
+        ],
+        child: MaterialApp(
+          navigatorKey: rootNavigatorKey,
+          theme: AppThemeBuilder.build(
+            preset: AppThemeCatalog.presets.first,
+            brightness: Brightness.dark,
+          ),
+          home: const Scaffold(body: Text('Home')),
+        ),
+      ),
+    );
+    unawaited(
+      rootNavigatorKey.currentState!.push(
+        MaterialPageRoute<void>(
+          builder: (_) => RepositoryCreateScreen(
+            connection: connection.copyWith(provider: provider),
+            connectExisting: connectExisting,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  for (final (provider, label, suggested) in const [
+    ('google', 'Folder name', 'restic-backups'),
+    ('sftp', 'Backup folder', 'restic-backups'),
+    ('s3', 'Bucket / path', ''),
+    ('b2', 'Bucket / path', ''),
+    ('cloudflare', 'Bucket / path', ''),
+    ('smb', 'Share / path', ''),
+  ]) {
+    testWidgets('$provider asks for "$label"', (tester) async {
+      await openFor(tester, provider, _ExistingBackupController());
+
+      expect(find.text(label), findsOneWidget);
+      expect(
+        tester
+            .widget<EditableText>(find.byType(EditableText).first)
+            .controller
+            .text,
+        suggested,
+      );
+    });
+  }
+
+  testWidgets('a password goes to the engine with its spaces', (tester) async {
+    final controller = _ExistingBackupController();
+    await openFor(tester, 'sftp', controller, connectExisting: true);
+    await tester.enterText(
+      find.descendant(
+        of: find.byKey(AppTestKeys.repositoryPassword),
+        matching: find.byType(EditableText),
+      ),
+      ' two words ',
+    );
+    await tester.tap(find.text('CONNECT EXISTING BACKUP'));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(controller.passwords, [' two words ']);
+  });
+
+  testWidgets('the folder picker shows that it works, and what failed', (
+    tester,
+  ) async {
+    final controller = _PickerController();
+    await openFor(tester, 'google', controller);
+
+    await tester.tap(find.text('CREATE BACKUP'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('No folders found. Your backup goes to the top level.'),
+      findsOneWidget,
+    );
+
+    controller.show(isBusy: true);
+    await tester.pump();
+    await tester.tap(find.text('Root'));
+    expect(controller.selected, isEmpty);
+
+    controller.show(actionError: 'Could not reach the service.');
+    await tester.pump();
+    expect(find.text('Could not reach the service.'), findsOneWidget);
+    await tester.tap(find.text('Root'));
+    expect(controller.selected, [null]);
+
+    // Back from the picker, the form can be sent again.
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('CREATE BACKUP'));
+    await tester.pumpAndSettle();
+    expect(controller.setups, 2);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a folder that turns out to hold a backup opens Connect', (
+    tester,
+  ) async {
+    final controller = _PickerController();
+    await openFor(tester, 'google', controller);
+
+    controller.showHoldsBackup('Backups/photos');
+    await tester.pump();
+
+    expect(find.text('This folder already holds a backup'), findsOneWidget);
+    expect(find.text('Backup folder'), findsOneWidget);
+    expect(
+      tester
+          .widget<EditableText>(find.byType(EditableText).first)
+          .controller
+          .text,
+      'Backups/photos',
+    );
+  });
+
+  testWidgets('Cancel while the backup is written says that it still comes', (
+    tester,
+  ) async {
+    final controller = _PickerController(finishing: true);
+    await openFor(tester, 'google', controller);
+    controller.showProgress();
+    await tester.pump();
+
+    await tester.tap(find.text('CANCEL'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(find.text('Home'), findsOneWidget);
+    expect(find.text('Syncter is finishing this backup'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 10));
+  });
 }

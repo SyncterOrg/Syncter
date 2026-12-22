@@ -12,30 +12,36 @@ Open **Backup**, open the **⋯** menu, and choose **Add location** (or choose
 **New backup** when there are none). The **Add a backup location** screen
 offers:
 
-- **This device** — a folder on this device. It is not available in the
-  standalone web build.
+- **This device** — a folder on this device. It is not available in the browser.
 - **Cloud or remote storage** — opens **Use cloud storage** (**Connect a
   provider you already use.**) with three groups:
   - **Cloud** — Google Drive, OneDrive, Dropbox
   - **Object storage** — Cloudflare R2, Backblaze B2, S3 compatible
   - **Self-hosted** — SFTP, SMB, WebDAV
 
-  Cloud providers use a sign-in through Syncter's OAuth broker. Cloudflare R2
-  has a guided flow that asks for an **API token** and lets you pick a bucket.
-  The manual setup form offers **S3 / compatible object storage**, **Backblaze
-  B2**, **SFTP**, **SMB / CIFS**, and **WebDAV**. Network providers ask for a
-  **Connection name**, host and port, username, and **Connection password**;
-  SMB also asks for a **Domain**. WebDAV asks for a **WebDAV URL**, a **WebDAV
-  vendor**, username, and **WebDAV password**.
+  The cloud providers open their sign-in page in your browser. The others ask for
+  what the storage gave you:
+
+  - Cloudflare R2: **Account endpoint**, **Access key ID**, and **Secret access
+    key**. Cloudflare shows them when you create an R2 API token.
+  - S3 compatible: the same two keys, an **Endpoint URL**, and a **Region**.
+  - Backblaze B2: **Application key ID** and **Application key**.
+  - SFTP and SMB: host, port, user name, and **Connection password**. SFTP also
+    takes a private key file; SMB also asks for a **Domain**.
+  - WebDAV: **WebDAV URL**, **WebDAV vendor**, and, if needed, a user name and
+    password.
+
+  Syncter opens the storage once before it saves it.
 - **Connect an existing backup** — point at a backup you already created and
-  enter its **Existing backup password**.
+  enter its **Existing backup password**, or choose **Use a recovery key instead**.
 
 On desktop and mobile, choose a folder for a new backup location. Syncter
 creates a backup sub-folder inside the folder you pick. The default name shown
 in the setup screen is `restic-backups`; you can change it. Choose **Create
 backup** to finish, or **Connect an existing backup** when reusing an existing
-repository. On the remote setup form the path hint depends on the storage, such
-as `mybucket/restic-backups` or `teamshare/restic-backups`.
+repository. On S3, R2, and B2 the field is **Bucket / path**, such as
+`mybucket/restic-backups`; on SMB it is **Share / path**, such as
+`teamshare/restic-backups`.
 
 ## Choose what to protect
 

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/ffi/storage_login.dart';
 import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/user_facing_errors.dart';
@@ -27,6 +28,9 @@ import '../../../core/widgets/tone/tone_toast.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
 import '../../account/application/workspace_providers.dart';
 import '../../auth/data/sync_client_service.dart';
+import '../../dashboard/data/repository_config_service.dart';
+import '../../dashboard/domain/repository_config.dart';
+import '../../dashboard/domain/storage_kind.dart';
 import '../../permissions/presentation/permission_widgets.dart';
 import '../../settings/presentation/tone_form_widgets.dart';
 import '../../setup/presentation/repository_create_screen.dart';
@@ -36,9 +40,22 @@ import '../data/connection_service.dart';
 import '../domain/static_connection_config.dart';
 
 class ConnectScreen extends ConsumerStatefulWidget {
-  final String? reconnectConnectionId;
+  /// The backup whose storage signs in again. The screen then closes with the
+  /// saved row. Null connects a new storage.
+  final RepositoryConfig? reconnectRepository;
 
-  const ConnectScreen({super.key, this.reconnectConnectionId});
+  /// Where the browser came back to when a sign-in on the web left the page.
+  final Uri? webReturn;
+
+  /// Goes on to a backup already stored there instead of creating one.
+  final bool connectExisting;
+
+  const ConnectScreen({
+    super.key,
+    this.reconnectRepository,
+    this.webReturn,
+    this.connectExisting = false,
+  });
 
   @override
   ConsumerState<ConnectScreen> createState() => _ConnectScreenState();
@@ -46,25 +63,46 @@ class ConnectScreen extends ConsumerStatefulWidget {
 
 class _ConnectScreenState extends ConsumerState<ConnectScreen> {
   bool _handledCompletion = false;
-  bool _startedReconnect = false;
   _ProviderAttempt? _lastAttempt;
   String? _selectedProvider;
   _ProviderAttempt? _paneAttempt;
   UiErrorCopy? _paneNetworkNotice;
 
+  /// The storage type of the backup to reconnect, null when its row does not
+  /// say: the person then picks it from the list.
+  late final String? _reconnectProvider = _providerOf(
+    widget.reconnectRepository,
+  );
+
   @override
   void initState() {
     super.initState();
-    final reconnectId = widget.reconnectConnectionId;
-    if (reconnectId == null) return;
+    final webReturn = widget.webReturn;
+    if (webReturn == null && !_isOAuthProvider(_reconnectProvider)) return;
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _startedReconnect) return;
-      _startedReconnect = true;
+      if (!mounted) return;
+      if (webReturn == null) return _startOAuthReconnect();
+      unawaited(
+        ref
+            .read(connectControllerProvider.notifier)
+            .resumeFromWebCallback(
+              webReturn,
+              reconnect: widget.reconnectRepository,
+            ),
+      );
+    });
+  }
+
+  void _startOAuthReconnect() {
+    unawaited(
       ref
           .read(connectControllerProvider.notifier)
-          .startReconnect(connectionId: reconnectId);
-    });
+          .startOAuth(
+            provider: _reconnectProvider!,
+            reconnect: widget.reconnectRepository,
+          ),
+    );
   }
 
   void _showProviderSheet(
@@ -72,7 +110,6 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
     _ProviderAttempt? initialAttempt,
     UiErrorCopy? networkNotice,
   }) {
-    final isCloudflare = provider == 'cloudflare';
     if (MediaQuery.sizeOf(context).width >= 1200) {
       // Desktop: the provider form replaces the illustration card in the
       // right-hand pane instead of opening a side panel.
@@ -90,7 +127,7 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
       showClose: true,
       builder: (ctx) => _ProviderSheet(
         provider: provider,
-        isCloudflareGuided: isCloudflare,
+        reconnect: widget.reconnectRepository,
         ref: ref,
         initialAttempt: initialAttempt,
         networkNotice: networkNotice,
@@ -132,40 +169,26 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
 
   void _retryConnect() {
     final attempt = _lastAttempt;
-    final reconnectId = widget.reconnectConnectionId;
     ref.read(connectControllerProvider.notifier).cancel();
 
-    if (attempt != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        _showProviderSheet(attempt.provider, initialAttempt: attempt);
-      });
+    if (_isOAuthProvider(_reconnectProvider)) {
+      _startOAuthReconnect();
       return;
     }
-
-    if (reconnectId != null) {
-      unawaited(
-        ref
-            .read(connectControllerProvider.notifier)
-            .startReconnect(connectionId: reconnectId)
-            .catchError((Object error) {
-              debugPrint('[ConnectScreen] reconnect retry failed: $error');
-              if (!mounted) return;
-              showToneToast(
-                context,
-                message: uiErrorMessage(
-                  error,
-                  fallback: 'Could not reconnect. Please try again.',
-                ),
-                type: ToneToastType.error,
-              );
-            }),
-      );
-    }
+    // Reconnecting with a typed login: the form is back, with what was typed.
+    if (attempt == null || _reconnectProvider != null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _showProviderSheet(attempt.provider, initialAttempt: attempt);
+    });
   }
 
   void _closeError() {
     ref.read(connectControllerProvider.notifier).cancel();
+    if (_isOAuthProvider(_reconnectProvider)) {
+      unawaited(Navigator.of(context).maybePop());
+      return;
+    }
     if (mounted) {
       setState(() {
         _selectedProvider = null;
@@ -199,13 +222,16 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
       _handledCompletion = true;
       _lastAttempt = null;
 
+      final reconnected = widget.reconnectRepository;
       final detail = next.value?.detail ?? '';
-      showToneToast(
-        context,
-        message: 'Connected!',
-        sub: detail.isEmpty ? null : detail,
-        type: ToneToastType.success,
-      );
+      if (reconnected == null) {
+        showToneToast(
+          context,
+          message: 'Connected!',
+          sub: detail.isEmpty ? null : detail,
+          type: ToneToastType.success,
+        );
+      }
 
       final connectionId = next.value?.resultConnectionId;
       // Stay on the navigator this screen was pushed into: setup runs either
@@ -218,8 +244,13 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
           if (!mounted) return;
           ref.read(connectControllerProvider.notifier).cancel();
 
-          if (widget.reconnectConnectionId != null) {
-            navigator.pop();
+          if (reconnected != null) {
+            ref
+                .read(repositoryConfigServiceProvider)
+                .getRepository(reconnected.id)
+                .then((saved) {
+                  if (mounted) navigator.pop(saved ?? reconnected);
+                });
             return;
           }
 
@@ -231,8 +262,10 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
                   if (!mounted || connection == null) return;
                   navigator.pushReplacement(
                     MaterialPageRoute(
-                      builder: (_) =>
-                          RepositoryCreateScreen(connection: connection),
+                      builder: (_) => RepositoryCreateScreen(
+                        connection: connection,
+                        connectExisting: widget.connectExisting,
+                      ),
                     ),
                   );
                 });
@@ -252,27 +285,56 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
           ? _ConnectOverlay(
               status: status,
               error: connectState.error,
-              provider: _lastAttempt?.provider ?? status.provider,
-              buckets: step == ConnectStep.selectBucket
-                  ? ref.read(connectControllerProvider.notifier).pendingBuckets
-                  : const <({String accountId, String bucketName})>[],
-              onSelectBucket: step == ConnectStep.selectBucket
-                  ? (bucket) => ref
-                        .read(connectControllerProvider.notifier)
-                        .selectR2Bucket(bucket)
-                  : null,
-              onRetry:
-                  _lastAttempt != null || widget.reconnectConnectionId != null
+              provider:
+                  _lastAttempt?.provider ??
+                  _reconnectProvider ??
+                  status.provider,
+              onRetry: _lastAttempt != null || _reconnectProvider != null
                   ? _retryConnect
                   : null,
               onUseThisDevice:
-                  widget.reconnectConnectionId == null &&
+                  widget.reconnectRepository == null &&
                       RepositoryCapabilities.canCreateLocalRepository
                   ? _openLocalSetup
                   : null,
               onClose: _closeError,
             )
+          : _reconnectProvider != null
+          ? _buildReconnectBody(context, _reconnectProvider)
           : _buildBody(context),
+    );
+  }
+
+  /// A typed login (S3, SFTP, SMB, …) signs in again with the same form that
+  /// connected it. Only its secrets have to be typed.
+  Widget _buildReconnectBody(BuildContext context, String provider) {
+    // The browser is about to open.
+    if (_isOAuthProvider(provider)) return const SizedBox.expand();
+    final backup = widget.reconnectRepository!;
+    return QuietPage(
+      maxWidth: 560,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TonePushedHeader(
+            title: 'Reconnect ${_connectProviderLabel(provider)}',
+            subtitle: 'Sign in again to use “${backup.name}”.',
+            onBack: () => Navigator.maybePop(context),
+            wideTitleSize: 32,
+          ),
+          const SizedBox(height: 24),
+          _ProviderSheet(
+            provider: provider,
+            reconnect: backup,
+            ref: ref,
+            initialAttempt: _lastAttempt ?? _attemptFrom(provider, backup),
+            embedded: true,
+            onAttempt: (attempt) => _lastAttempt = attempt,
+            onStartFailed: _showStartFailure,
+          ),
+        ],
+      ),
     );
   }
 
@@ -298,8 +360,10 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
               verticalPadding: 4,
               onTap: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
-                  builder: (_) =>
-                      RepositoryCreateScreen(connection: connection),
+                  builder: (_) => RepositoryCreateScreen(
+                    connection: connection,
+                    connectExisting: widget.connectExisting,
+                  ),
                 ),
               ),
             ),
@@ -450,7 +514,7 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
                     'desktop-pane-$selectedProvider-${attempt?.hashCode ?? 0}',
                   ),
                   provider: selectedProvider,
-                  isCloudflareGuided: selectedProvider == 'cloudflare',
+                  reconnect: widget.reconnectRepository,
                   ref: ref,
                   initialAttempt: attempt,
                   networkNotice: _paneNetworkNotice,
@@ -510,9 +574,9 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
 /// everything the user typed except passwords, keys, and tokens.
 class _ProviderAttempt {
   final String provider;
-  final bool isCloudflareGuided;
   final bool useCustomProviderCredentials;
   final String customClientId;
+  final String account;
   final String host;
   final String port;
   final String username;
@@ -525,9 +589,9 @@ class _ProviderAttempt {
 
   const _ProviderAttempt({
     required this.provider,
-    required this.isCloudflareGuided,
     this.useCustomProviderCredentials = false,
     this.customClientId = '',
+    this.account = '',
     this.host = '',
     this.port = '',
     this.username = '',
@@ -538,6 +602,31 @@ class _ProviderAttempt {
     this.region = '',
     this.sftpKeyFile = '',
   });
+}
+
+bool _isOAuthProvider(String? provider) =>
+    provider == 'google' || provider == 'onedrive' || provider == 'dropbox';
+
+/// The form a backup's storage was connected with, from the fields its row
+/// still shows.
+String? _providerOf(RepositoryConfig? backup) {
+  if (backup == null) return null;
+  final kind = storageKindOf(backup);
+  return kind == 'local' ? null : kind;
+}
+
+_ProviderAttempt _attemptFrom(String provider, RepositoryConfig backup) {
+  final display = storageLoginDisplayOf(backup.rcloneConfig);
+  return _ProviderAttempt(
+    provider: provider,
+    account: display['account'] ?? '',
+    host: display['host'] ?? '',
+    port: display['port'] ?? '',
+    username: display['user'] ?? '',
+    url: display['url'] ?? display['endpoint'] ?? '',
+    s3Provider: display['provider'] ?? 'AWS',
+    region: display['region'] ?? '',
+  );
 }
 
 String _sheetTitleFor(String provider, {UiErrorCopy? networkNotice}) {
@@ -572,7 +661,9 @@ String _sheetTitleFor(String provider, {UiErrorCopy? networkNotice}) {
 
 class _ProviderSheet extends StatefulWidget {
   final String provider;
-  final bool isCloudflareGuided;
+
+  /// The backup that signs in again, null for a new storage.
+  final RepositoryConfig? reconnect;
   final WidgetRef ref;
   final _ProviderAttempt? initialAttempt;
   final UiErrorCopy? networkNotice;
@@ -583,7 +674,7 @@ class _ProviderSheet extends StatefulWidget {
   const _ProviderSheet({
     super.key,
     required this.provider,
-    required this.isCloudflareGuided,
+    this.reconnect,
     required this.ref,
     this.initialAttempt,
     this.networkNotice,
@@ -597,7 +688,6 @@ class _ProviderSheet extends StatefulWidget {
 }
 
 class _ProviderSheetState extends State<_ProviderSheet> {
-  final _cfApiTokenCtrl = TextEditingController();
   final _customClientIdCtrl = TextEditingController();
   final _customClientSecretCtrl = TextEditingController();
   final _hostCtrl = TextEditingController();
@@ -628,6 +718,7 @@ class _ProviderSheetState extends State<_ProviderSheet> {
     if (attempt != null) {
       _useCustomProviderCredentials = attempt.useCustomProviderCredentials;
       _customClientIdCtrl.text = attempt.customClientId;
+      _accountCtrl.text = attempt.account;
       _hostCtrl.text = attempt.host;
       _portCtrl.text = attempt.port;
       _usernameCtrl.text = attempt.username;
@@ -636,7 +727,9 @@ class _ProviderSheetState extends State<_ProviderSheet> {
       }
       _urlCtrl.text = attempt.url;
       _webdavVendor = attempt.webdavVendor;
-      _s3Provider = attempt.s3Provider;
+      _s3Provider = _s3Providers.any((o) => o.value == attempt.s3Provider)
+          ? attempt.s3Provider
+          : 'Other';
       if (attempt.region.isNotEmpty) {
         _regionCtrl.text = attempt.region;
       }
@@ -656,7 +749,6 @@ class _ProviderSheetState extends State<_ProviderSheet> {
 
   @override
   void dispose() {
-    _cfApiTokenCtrl.dispose();
     _customClientIdCtrl.dispose();
     _customClientSecretCtrl.dispose();
     _hostCtrl.dispose();
@@ -675,17 +767,7 @@ class _ProviderSheetState extends State<_ProviderSheet> {
     super.dispose();
   }
 
-  bool get _isOAuthProvider =>
-      widget.provider == 'google' ||
-      widget.provider == 'onedrive' ||
-      widget.provider == 'dropbox';
-
-  bool get _isStaticProvider =>
-      widget.provider == 's3' ||
-      widget.provider == 'b2' ||
-      widget.provider == 'sftp' ||
-      widget.provider == 'smb' ||
-      widget.provider == 'webdav';
+  bool get _signsInInBrowser => _isOAuthProvider(widget.provider);
 
   @override
   Widget build(BuildContext context) {
@@ -697,7 +779,7 @@ class _ProviderSheetState extends State<_ProviderSheet> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (_isOAuthProvider) ...[
+          if (_signsInInBrowser) ...[
             const ToneSectionLabel('OAuth app'),
             ToneSelectField<String>(
               value: _useCustomProviderCredentials ? 'custom' : 'server',
@@ -727,17 +809,7 @@ class _ProviderSheetState extends State<_ProviderSheet> {
             ],
             const SizedBox(height: 24),
           ],
-          if (widget.isCloudflareGuided) ...[
-            const ToneSectionLabel('Cloudflare'),
-            _secretField(
-              _cfApiTokenCtrl,
-              'API token',
-              hint: 'Paste your API token',
-              helper: 'Create at dash.cloudflare.com → My Profile → API Tokens',
-            ),
-            const SizedBox(height: 24),
-          ],
-          if (_isStaticProvider) ...[
+          if (!_signsInInBrowser) ...[
             const ToneSectionLabel('Storage details'),
             ..._buildStaticFields(),
             if (_localNetworkNotice != null) ...[
@@ -755,13 +827,13 @@ class _ProviderSheetState extends State<_ProviderSheet> {
           ],
           ToneButton(
             key: AppTestKeys.connectionSubmit,
-            label: widget.isCloudflareGuided
-                ? 'Fetch buckets'
-                : _localNetworkNotice != null
+            label: _localNetworkNotice != null
                 ? 'Try again'
-                : _isStaticProvider
-                ? 'Save connection'
-                : 'Sign in',
+                : _signsInInBrowser
+                ? 'Sign in'
+                : widget.reconnect != null
+                ? 'Reconnect'
+                : 'Save connection',
             icon: _localNetworkNotice != null ? 'refresh-cw' : null,
             loading: _isLoading,
             expand: true,
@@ -865,13 +937,7 @@ class _ProviderSheetState extends State<_ProviderSheet> {
             label: 'S3 provider',
             fieldKey: AppTestKeys.connectionField('s3-provider'),
             value: _s3Provider,
-            options: const [
-              ToneSelectOption(value: 'AWS', label: 'Amazon S3'),
-              ToneSelectOption(value: 'Minio', label: 'MinIO'),
-              ToneSelectOption(value: 'Ceph', label: 'Ceph'),
-              ToneSelectOption(value: 'Wasabi', label: 'Wasabi'),
-              ToneSelectOption(value: 'Other', label: 'Other compatible'),
-            ],
+            options: _s3Providers,
             onChanged: _isLoading
                 ? null
                 : (value) => setState(() => _s3Provider = value ?? 'AWS'),
@@ -885,6 +951,23 @@ class _ProviderSheetState extends State<_ProviderSheet> {
           keyboardType: TextInputType.url,
         );
         addField(_regionCtrl, 'region', 'Region', hint: 'us-east-1');
+        addField(_accessKeyCtrl, 'access-key', 'Access key ID', secret: true);
+        addField(
+          _secretKeyCtrl,
+          'secret-key',
+          'Secret access key',
+          secret: true,
+        );
+        break;
+      case 'cloudflare':
+        addField(
+          _urlCtrl,
+          'url',
+          'Account endpoint',
+          hint: 'https://<account ID>.r2.cloudflarestorage.com',
+          helper: 'Cloudflare shows it when you create an R2 API token.',
+          keyboardType: TextInputType.url,
+        );
         addField(_accessKeyCtrl, 'access-key', 'Access key ID', secret: true);
         addField(
           _secretKeyCtrl,
@@ -951,8 +1034,13 @@ class _ProviderSheetState extends State<_ProviderSheet> {
               ToneSelectOption(value: 'other', label: 'Generic'),
               ToneSelectOption(value: 'nextcloud', label: 'Nextcloud'),
               ToneSelectOption(value: 'owncloud', label: 'ownCloud'),
+              ToneSelectOption(value: 'fastmail', label: 'Fastmail Files'),
               ToneSelectOption(value: 'rclone', label: 'rclone server'),
               ToneSelectOption(value: 'sharepoint', label: 'SharePoint'),
+              ToneSelectOption(
+                value: 'sharepoint-ntlm',
+                label: 'SharePoint NTLM',
+              ),
             ],
             onChanged: _isLoading
                 ? null
@@ -972,20 +1060,8 @@ class _ProviderSheetState extends State<_ProviderSheet> {
   }
 
   Future<void> _onConnect() async {
-    final apiToken = _cfApiTokenCtrl.text.trim();
     final customClientId = _customClientIdCtrl.text.trim();
     final customClientSecret = _customClientSecretCtrl.text.trim();
-
-    if (widget.isCloudflareGuided) {
-      if (apiToken.isEmpty) {
-        showToneToast(
-          context,
-          message: 'Cloudflare API Token is required',
-          type: ToneToastType.warning,
-        );
-        return;
-      }
-    }
 
     if (_useCustomProviderCredentials &&
         customClientSecret.isNotEmpty &&
@@ -1004,7 +1080,7 @@ class _ProviderSheetState extends State<_ProviderSheet> {
     try {
       StaticConnectionConfig? staticConfig;
       Map<String, String>? staticRcloneConfig;
-      if (_isStaticProvider) {
+      if (!_signsInInBrowser) {
         staticConfig = StaticConnectionConfig(
           provider: widget.provider,
           host: _hostCtrl.text,
@@ -1026,7 +1102,7 @@ class _ProviderSheetState extends State<_ProviderSheet> {
         staticRcloneConfig = staticConfig.toRcloneConfig();
       }
 
-      if (_isOAuthProvider &&
+      if (_signsInInBrowser &&
           _useCustomProviderCredentials &&
           customClientId.isNotEmpty) {
         await widget.ref
@@ -1044,9 +1120,9 @@ class _ProviderSheetState extends State<_ProviderSheet> {
       widget.onAttempt?.call(
         _ProviderAttempt(
           provider: widget.provider,
-          isCloudflareGuided: widget.isCloudflareGuided,
           useCustomProviderCredentials: _useCustomProviderCredentials,
           customClientId: customClientId,
+          account: _accountCtrl.text.trim(),
           host: _hostCtrl.text.trim(),
           port: _portCtrl.text.trim(),
           username: _usernameCtrl.text.trim(),
@@ -1062,19 +1138,19 @@ class _ProviderSheetState extends State<_ProviderSheet> {
       if (!widget.embedded) Navigator.pop(context);
       connectionStarted = true;
 
-      if (widget.isCloudflareGuided) {
-        await notifier.startCloudflareGuided(apiToken: apiToken);
-      } else if (_isStaticProvider) {
+      if (!_signsInInBrowser) {
         await notifier.startWithStaticConfig(
           provider: widget.provider,
           rcloneConfig: staticRcloneConfig!,
           displayName: staticConfig!.displayName,
+          reconnect: widget.reconnect,
         );
       } else {
         await notifier.startOAuth(
           provider: widget.provider,
           useCustomProviderCredentials: _useCustomProviderCredentials,
           clientIdHint: customClientId.isNotEmpty ? customClientId : null,
+          reconnect: widget.reconnect,
         );
       }
     } catch (error) {
@@ -1098,7 +1174,7 @@ class _ProviderSheetState extends State<_ProviderSheet> {
   }
 }
 
-// ── OAuth overlay ────────────────────────────────────────────────────────────
+// ── Progress overlay ────────────────────────────────────────────────────────────
 
 class _ConnectOverlay extends StatelessWidget {
   final ConnectProgressState status;
@@ -1107,8 +1183,6 @@ class _ConnectOverlay extends StatelessWidget {
   final VoidCallback? onRetry;
   final VoidCallback? onUseThisDevice;
   final VoidCallback? onClose;
-  final List<({String accountId, String bucketName})> buckets;
-  final ValueChanged<String>? onSelectBucket;
 
   const _ConnectOverlay({
     required this.status,
@@ -1117,8 +1191,6 @@ class _ConnectOverlay extends StatelessWidget {
     this.onRetry,
     this.onUseThisDevice,
     this.onClose,
-    this.buckets = const [],
-    this.onSelectBucket,
   });
 
   @override
@@ -1127,14 +1199,16 @@ class _ConnectOverlay extends StatelessWidget {
     final content = error != null
         ? _errorContent(context)
         : status.step == ConnectStep.done
-        ? const ToneEmptyState(
+        ? ToneEmptyState(
             subject: ToneIllustrationSubject.done,
-            title: 'Connected!',
-            body:
-                'The connection succeeded and the backup is available to use.',
+            // A new storage has no backup yet; the next page makes it.
+            title: status.resultConnectionId == null
+                ? status.title
+                : 'Connected!',
+            body: status.resultConnectionId == null
+                ? status.detail
+                : 'This storage is ready. Next, choose where the backup goes.',
           )
-        : status.step == ConnectStep.selectBucket
-        ? _bucketContent(context)
         : _progressContent(context);
     final topPad = error != null
         ? 186.0
@@ -1191,16 +1265,7 @@ class _ConnectOverlay extends StatelessWidget {
             textAlign: TextAlign.center,
             style: context.toneBody,
           ),
-          if (status.actionError != null) ...[
-            const SizedBox(height: 12),
-            ToneBanner(
-              role: ToneRole.rose,
-              icon: 'circle-alert',
-              title: status.actionError!,
-            ),
-            const SizedBox(height: 20),
-          ] else
-            const SizedBox(height: 36),
+          const SizedBox(height: 36),
           ToneProgressBar(
             value: fraction.clamp(0.0, 1.0),
             role: ToneRole.cloud,
@@ -1234,69 +1299,6 @@ class _ConnectOverlay extends StatelessWidget {
             ),
         ],
       ),
-    );
-  }
-
-  Widget _bucketContent(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const ToneSteps(count: 7, active: 3, role: ToneRole.cloud),
-        const SizedBox(height: 24),
-        const Center(
-          child: ToneIllustration(ToneIllustrationSubject.connect, size: 180),
-        ),
-        const SizedBox(height: 20),
-        Text(
-          'Select R2 Bucket',
-          textAlign: TextAlign.center,
-          style: context.toneSheetTitle,
-        ),
-        const SizedBox(height: 6),
-        Text(
-          'Choose the bucket to use as the backup destination.',
-          textAlign: TextAlign.center,
-          style: context.toneBody,
-        ),
-        if (status.actionError != null) ...[
-          const SizedBox(height: 12),
-          ToneBanner(
-            role: ToneRole.rose,
-            icon: 'circle-alert',
-            title: status.actionError!,
-          ),
-          const SizedBox(height: 16),
-        ] else
-          const SizedBox(height: 40),
-        ToneGroup(
-          children: [
-            for (final bucket in buckets)
-              ToneListRow(
-                title: bucket.bucketName,
-                subtitle: 'account ${bucket.accountId}',
-                leading: const ToneTile(icon: 'folder', role: ToneRole.cloud),
-                trailingChevron: false,
-                onTap: onSelectBucket == null
-                    ? null
-                    : () => onSelectBucket!(bucket.bucketName),
-              ),
-          ],
-        ),
-        const SizedBox(height: 24),
-        if (onClose != null)
-          Center(
-            child: SizedBox(
-              width: 160,
-              child: ToneButton(
-                label: 'Cancel',
-                kind: ToneButtonKind.quiet,
-                expand: true,
-                onPressed: onClose,
-              ),
-            ),
-          ),
-      ],
     );
   }
 
@@ -1345,31 +1347,27 @@ class _ConnectOverlay extends StatelessWidget {
 
 /// One-based stage for the timeline, matching `_connectStagesFor`.
 int _connectStageFor(ConnectStep step, String provider) {
-  final cloudflare = provider == 'cloudflare';
-  final total = cloudflare ? 7 : 9;
+  if (!_isOAuthProvider(provider)) {
+    return switch (step) {
+      ConnectStep.savingConnection || ConnectStep.done => 2,
+      _ => 1,
+    };
+  }
   return switch (step) {
-    ConnectStep.idle || ConnectStep.error => 0,
+    ConnectStep.idle => 0,
     ConnectStep.connecting || ConnectStep.launching => 1,
     ConnectStep.waitingForBrowser => 2,
-    ConnectStep.receivingCallback || ConnectStep.exchangingToken => 3,
+    ConnectStep.exchangingToken => 3,
     ConnectStep.fetchingCloudMetadata => 4,
-    ConnectStep.creatingRemoteConfig ||
-    ConnectStep.selectBucket => cloudflare ? 4 : 5,
-    ConnectStep.savingConnection || ConnectStep.done => total,
+    ConnectStep.creatingRemoteConfig => 5,
+    ConnectStep.verifyingAccess => 6,
+    ConnectStep.savingConnection || ConnectStep.done => 9,
   };
 }
 
 List<String> _connectStagesFor(String provider) {
-  if (provider == 'cloudflare') {
-    return const [
-      'Read cloud account',
-      'Choose or confirm the destination bucket',
-      'Create cloud credentials',
-      'Build the remote configuration',
-      'Connect the cloud backend',
-      'Create the encrypted backup',
-      'Save the backup location',
-    ];
+  if (!_isOAuthProvider(provider)) {
+    return const ['Check the connection', 'Save the connection'];
   }
   return const [
     'Open the provider authorization page',
@@ -1383,6 +1381,14 @@ List<String> _connectStagesFor(String provider) {
     'Save the backup location',
   ];
 }
+
+const _s3Providers = <ToneSelectOption<String>>[
+  ToneSelectOption(value: 'AWS', label: 'Amazon S3'),
+  ToneSelectOption(value: 'Minio', label: 'MinIO'),
+  ToneSelectOption(value: 'Ceph', label: 'Ceph'),
+  ToneSelectOption(value: 'Wasabi', label: 'Wasabi'),
+  ToneSelectOption(value: 'Other', label: 'Other compatible'),
+];
 
 String? _connectProviderLabel(String provider) {
   return switch (provider) {

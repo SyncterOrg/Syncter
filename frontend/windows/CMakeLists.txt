@@ -107,10 +107,16 @@ install(FILES "${AOT_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   CONFIGURATIONS Profile;Release
   COMPONENT Runtime)
 
-# ── Bundle the syncter CLI ─────────────────────────────────────────────────
-set(SYNCTER_CLI "${CMAKE_CURRENT_SOURCE_DIR}/../../go/syncter.exe")
-if(EXISTS "${SYNCTER_CLI}")
-  install(PROGRAMS "${SYNCTER_CLI}" DESTINATION "${CMAKE_INSTALL_PREFIX}/bin" COMPONENT Runtime)
-else()
-  message(WARNING "syncter CLI not found at ${SYNCTER_CLI}. Run: ./build_ffi.sh windows")
-endif()
+# ── Bundle the Go engine and the syncter CLI ───────────────────────────────
+get_filename_component(SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
+install(CODE "
+  set(ENGINE_LIBRARY \"${SOURCE_DIR}/go/restic_ffi.dll\")
+  set(SYNCTER_CLI \"${SOURCE_DIR}/go/syncter.exe\")
+  set(BUILD_COMMAND \"./build_ffi.sh windows\")
+  set(SOURCE_DIR \"${SOURCE_DIR}\")
+  include(\"${SOURCE_DIR}/frontend/cmake/check_engine.cmake\")
+  " COMPONENT Runtime)
+install(FILES "${SOURCE_DIR}/go/restic_ffi.dll"
+  DESTINATION "${INSTALL_BUNDLE_LIB_DIR}" COMPONENT Runtime)
+install(PROGRAMS "${SOURCE_DIR}/go/syncter.exe"
+  DESTINATION "${CMAKE_INSTALL_PREFIX}/bin" COMPONENT Runtime OPTIONAL)

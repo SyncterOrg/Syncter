@@ -53,6 +53,13 @@ class LocationsService {
     await _call('removeLocal', jsonEncode({'id': id}));
   }
 
+  /// Removes what this device remembers of the names in one backup
+  /// (`snap:<token>`) or connection (`conn:<token>`): its folders, versions and
+  /// name index. Items kept on this device stay.
+  Future<void> forgetPlace(String place) async {
+    await _call('forget', jsonEncode({'place': place}));
+  }
+
   /// Starts a listing and returns its listing ID.
   Future<String> startListing(String locationId, {bool refresh = false}) async {
     final data = await _call(

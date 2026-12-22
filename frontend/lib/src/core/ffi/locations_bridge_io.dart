@@ -49,6 +49,7 @@ const _strArgSymbols = <String, String>{
   'indexOff': 'FilesIndexOff',
   'indexRebuild': 'FilesIndexRebuild',
   'indexCancel': 'FilesIndexCancel',
+  'forget': 'FilesForget',
 };
 
 /// Exports that take no argument, by short name.

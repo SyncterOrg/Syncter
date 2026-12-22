@@ -5,34 +5,20 @@ class RepositoryAvailability {
   final bool isAvailable;
   final String kindLabel;
   final String? reason;
-  final bool deletesStoredData;
 
   const RepositoryAvailability._({
     required this.isAvailable,
     required this.kindLabel,
     this.reason,
-    this.deletesStoredData = false,
   });
 
-  const RepositoryAvailability.available({
-    required String kindLabel,
-    bool deletesStoredData = false,
-  }) : this._(
-         isAvailable: true,
-         kindLabel: kindLabel,
-         deletesStoredData: deletesStoredData,
-       );
+  const RepositoryAvailability.available({required String kindLabel})
+    : this._(isAvailable: true, kindLabel: kindLabel);
 
   const RepositoryAvailability.unavailable({
     required String kindLabel,
     required String reason,
-    bool deletesStoredData = false,
-  }) : this._(
-         isAvailable: false,
-         kindLabel: kindLabel,
-         reason: reason,
-         deletesStoredData: deletesStoredData,
-       );
+  }) : this._(isAvailable: false, kindLabel: kindLabel, reason: reason);
 }
 
 class LocalRepositoryCreationSupport {
@@ -40,14 +26,12 @@ class LocalRepositoryCreationSupport {
   final String supportedBackendsSummary;
   final String? unavailableReason;
   final bool supportsFolderPicker;
-  final String? localPathHelper;
 
   const LocalRepositoryCreationSupport({
     required this.isAvailable,
     required this.supportedBackendsSummary,
     this.unavailableReason,
     this.supportsFolderPicker = false,
-    this.localPathHelper,
   });
 }
 
@@ -142,25 +126,18 @@ final class RepositoryCapabilities {
           ? null
           : localRepositoryCreationUnavailableReason,
       supportsFolderPicker: runtime.supportsNativeFolderSelection,
-      localPathHelper: runtime.isEmbeddedWeb
-          ? 'Enter a filesystem path on the machine running the embedded server. Folder picking is only available in the native app.'
-          : null,
     );
   }
 
-  static String get localRepositoryCreationUnavailableReason {
-    if (AppRuntime.isEmbeddedWeb) {
-      return 'Local repositories stay machine-bound. In the embedded web build they are created and used on the machine running the Go server, so enter a filesystem path on that machine.';
-    }
-
-    return 'Local repositories are accessible only on the machine where they are created. The standalone web build can only create and use non-local backends.';
-  }
+  static const localRepositoryCreationUnavailableReason =
+      'A browser cannot keep backups on this device. Use cloud or remote '
+      'storage here, or the desktop or mobile app.';
 
   static bool get supportsMutatingRepositoryOperations =>
       AppRuntime.isNative || _supportsBrowserRemoteRepositoryOperations;
 
   static bool get supportsBackupAndRestore =>
-      AppRuntime.isNative || AppRuntime.isStandaloneWeb;
+      AppRuntime.isNative || AppRuntime.isWeb;
 
   static bool get supportsRepositoryMaintenance =>
       AppRuntime.isNative || _supportsBrowserRemoteRepositoryOperations;
@@ -203,8 +180,7 @@ final class RepositoryCapabilities {
 
     final canRunOnCurrentRuntime =
         runtime.isNative ||
-        _supportsBrowserRemoteOperationsForProfile(repository, runtime) ||
-        _supportsEmbeddedLocalOperationsForProfile(repository, runtime);
+        _supportsBrowserRemoteOperationsForProfile(repository, runtime);
 
     return RepositoryOperationCapabilities(
       availability: availability,
@@ -224,15 +200,14 @@ final class RepositoryCapabilities {
     AppRuntimeProfile runtime,
   ) {
     // The backup screen can render before the active repository is resolved.
-    // In standalone web, default to the browser-upload flow until a local
-    // repository is known explicitly.
+    // On the web, default to the browser-upload flow until a local repository
+    // is known explicitly.
     final usesBrowserUploadMode =
-        runtime.isStandaloneWeb &&
-        (repository == null || repository.type != 'local');
+        runtime.isWeb && (repository == null || repository.type != 'local');
 
     return BackupUiCapabilities(
       usesBrowserUploadMode: usesBrowserUploadMode,
-      excludeFolderUnavailableReason: 'Folder picking is not available in the standalone web build. Use file selection or the native app for folder-based backups.',
+      excludeFolderUnavailableReason: 'The web app cannot choose a folder to leave out. Choose files instead, or use the desktop or mobile app.',
     );
   }
 
@@ -267,7 +242,7 @@ final class RepositoryCapabilities {
 
   static String unsupportedMutationReasonForProfile(AppRuntimeProfile runtime) {
     if (runtime.isEmbeddedWeb) {
-      return 'Remote repositories in the web build support browser-upload backups, snapshot browsing, zip downloads, and browser-safe maintenance. Direct filesystem restores still require native access. Machine-local repositories remain bound to the server machine and use the embedded Go adapter there.';
+      return 'Remote repositories in the web build support browser-upload backups, snapshot browsing, zip downloads, and browser-safe maintenance. Direct filesystem restores still require native access.';
     }
 
     if (runtime.supportsBrowserFolderRestore) {
@@ -275,13 +250,6 @@ final class RepositoryCapabilities {
     }
 
     return 'The standalone web build supports remote repository browsing, browser-upload backups, snapshot zip downloads, checks, prune, snapshot diffing, forget, retention, rewrite, and multi-file downloads. Local repositories and direct filesystem restores still require the native app.';
-  }
-
-  static bool _supportsEmbeddedLocalOperationsForProfile(
-    RepositoryConfig repository,
-    AppRuntimeProfile runtime,
-  ) {
-    return runtime.isEmbeddedWeb && repository.type == 'local';
   }
 
   static bool _supportsBrowserRemoteOperationsForProfile(
@@ -314,19 +282,12 @@ final class RepositoryCapabilities {
     if (runtime.isNative) {
       return const RepositoryAvailability.available(
         kindLabel: 'Local repository',
-        deletesStoredData: true,
-      );
-    }
-
-    if (runtime.isEmbeddedWeb) {
-      return const RepositoryAvailability.available(
-        kindLabel: 'Local repository',
       );
     }
 
     return const RepositoryAvailability.unavailable(
       kindLabel: 'Local repository',
-      reason: 'This repository is bound to a machine filesystem. The standalone web build can only use remote backends, so open it from the native app on the machine where it was created.',
+      reason: 'This backup opens only in the desktop app or the CLI.',
     );
   }
 

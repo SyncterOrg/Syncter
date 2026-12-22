@@ -33,6 +33,7 @@ void main() {
       keepRunning: false,
       startAtLogin: false,
       closeNoticeShown: true,
+      loginItemRegistered: true,
     );
 
     expect(DesktopPreferences.fromJson(prefs.toJson()), prefs);

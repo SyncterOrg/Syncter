@@ -55,6 +55,7 @@ String _historyWhen(DateTime time) {
   final now = DateTime.now();
   final diff = now.difference(time);
   if (diff.inMinutes < 1) return 'Just now';
+  if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
   if (diff.inHours < 24) return '${diff.inHours}h ago';
   final local = time.toLocal();
   final yesterday = now.subtract(const Duration(days: 1));
@@ -622,6 +623,8 @@ ActivityFeedItem _ledgerActivity(ActivityLedgerEntry event) {
       );
     }
   }
+  // Done, but not all of it: a recovery that could not write every file.
+  final warning = event.status == 'warning';
   return ActivityFeedItem(
     id: 'ledger-${event.id}',
     kind: kind,
@@ -629,6 +632,8 @@ ActivityFeedItem _ledgerActivity(ActivityLedgerEntry event) {
     detail: event.detail,
     time: event.occurredAt,
     bad: event.status == 'error',
+    role: warning ? ToneRole.amber : null,
+    icon: warning ? 'file-warning' : null,
   );
 }
 
@@ -700,7 +705,7 @@ class ActivityScreen extends ConsumerWidget {
         message: 'History cleared',
         icon: 'history',
         duration: const Duration(seconds: 5),
-        onCommit: () => unawaited(cuts.persist(repo.id, now)),
+        onCommit: () => cuts.persist(repo.id, now),
         onUndo: () => cuts.restoreCutoff(repo.id, previous),
       );
     }

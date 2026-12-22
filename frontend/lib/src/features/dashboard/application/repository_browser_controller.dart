@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/ffi/repository.dart';
 import '../../../core/ffi/selected_repository_session.dart';
 import '../../../core/platform/repository_capabilities.dart';
+import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/vault/vault_providers.dart';
 import '../../settings/application/pending_repository_removal_provider.dart';
 import '../../account/application/space_repositories_provider.dart';
@@ -12,6 +14,7 @@ import '../data/repository_config_service.dart';
 import '../data/repository_metadata_cache_service.dart';
 import '../domain/repository_config.dart';
 import '../domain/snapshot_summary.dart';
+import 'storage_check.dart';
 
 final repositoriesProvider = FutureProvider<List<RepositoryConfig>>((
   ref,
@@ -104,6 +107,12 @@ final selectedRepositoryProvider = Provider<AsyncValue<RepositoryConfig?>>((
   });
 });
 
+/// Whether a failed look at the storage says something about the storage: not
+/// when it was stopped, or when a clean-up holds the backup for a moment.
+bool _isStorageProblem(Object error) =>
+    !isCancelledError(error) &&
+    !(error is FfiException && error.isRepositoryLocked);
+
 /// Locations whose version list was checked against the remote in this run.
 final _versionsCheckedThisRun = <String>{};
 
@@ -113,6 +122,7 @@ final repositorySnapshotsProvider = FutureProvider.family<List<SnapshotSummary>,
 ) async {
   final facade = ref.read(selectedRepositorySessionFacadeProvider);
   final store = ref.read(repositoryMetadataStoreProvider);
+  final check = ref.read(storageCheckProvider(repository.id).notifier);
   final storedData = await store.getRepositorySnapshotData(repository.id);
 
   // First load in this run (app start): show the stored list at once and
@@ -125,12 +135,14 @@ final repositorySnapshotsProvider = FutureProvider.family<List<SnapshotSummary>,
       try {
         final session = await facade.connectRepository(repository);
         final ids = await session.ffiRepository.listSnapshots();
+        check.passed();
         final current =
             storedData.snapshotIdsFingerprint ==
                 store.snapshotIdsFingerprint(ids) &&
             storedData.summaries.length == ids.length;
         if (!current && ref.mounted) ref.invalidateSelf();
       } catch (error) {
+        if (_isStorageProblem(error)) check.failed(error);
         debugPrint(
           '[RepositorySnapshots] background check failed repo=${repository.name} error=$error',
         );
@@ -140,21 +152,23 @@ final repositorySnapshotsProvider = FutureProvider.family<List<SnapshotSummary>,
   }
   _versionsCheckedThisRun.add(repository.id);
 
-  final session = await facade.connectRepository(repository);
-  final ffi = session.ffiRepository;
   final stopwatch = Stopwatch()..start();
-  final remote = session.effectiveRemote;
-  debugPrint(
-    '[RepositorySnapshots] start repo=${repository.name} remote=$remote path=${repository.path}',
-  );
-
   try {
+    final session = await facade.connectRepository(repository);
+    final ffi = session.ffiRepository;
+    final remote = session.effectiveRemote;
+    debugPrint(
+      '[RepositorySnapshots] start repo=${repository.name} remote=$remote path=${repository.path}',
+    );
+
     final snapshotIds = await ffi.listSnapshots();
+    check.passed();
     final snapshotFingerprint = store.snapshotIdsFingerprint(snapshotIds);
 
     if (storedData != null &&
         storedData.snapshotIdsFingerprint == snapshotFingerprint &&
         storedData.summaries.length == snapshotIds.length) {
+      check.passed(unreadable: 0);
       await store.markRepositorySnapshotDataCurrent(repository.id);
       debugPrint(
         '[RepositorySnapshots] stored-data-current repo=${repository.name} ids=${snapshotIds.length} elapsed=${stopwatch.elapsedMilliseconds}ms',
@@ -177,6 +191,8 @@ final repositorySnapshotsProvider = FutureProvider.family<List<SnapshotSummary>,
       }
     }
 
+    // The engine leaves out a version it cannot read.
+    check.passed(unreadable: snapshotIds.length - summaries.length);
     summaries.sort((a, b) => b.time.compareTo(a.time));
     await store.upsertRepositorySnapshotData(
       repository.id,
@@ -189,6 +205,7 @@ final repositorySnapshotsProvider = FutureProvider.family<List<SnapshotSummary>,
     );
     return summaries;
   } on Exception catch (error) {
+    if (_isStorageProblem(error)) check.failed(error);
     if (storedData != null) {
       debugPrint(
         '[RepositorySnapshots] using stored-data repo=${repository.name} summaries=${storedData.summaries.length} elapsed=${stopwatch.elapsedMilliseconds}ms error=$error',

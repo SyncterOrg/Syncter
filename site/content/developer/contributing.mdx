@@ -32,7 +32,7 @@ SyncterOrg the additional rights in `CLA.md`.
 Bundled third-party code keeps its upstream licence:
 
 - `restic-fork/` stays BSD-2-Clause (see `restic-fork/LICENSE`).
-- `forks/appium-flutter-integration-driver/` stays MIT (see its `LICENSE`).
+- The patch in `forks/` for `appium-flutter-integration-driver` stays MIT.
 
 ## Layout
 
@@ -41,7 +41,8 @@ Bundled third-party code keeps its upstream licence:
 | `frontend/` | Flutter app, assets, tests, platform runners |
 | `go/` | FFI/Wasm, sync server, CLI, restic/rclone operations, integration tests |
 | `docs/` | Implementation docs and working notes |
-| `design/figcraft/` | Design system scripts, boards, and exports |
+| `restic-fork/` | The restic fork, a Git submodule |
+| `forks/` | A patch for the Appium driver, and notes on both forks |
 | `deploy/` | API and self-host deployment assets |
 | `site/` | This Next.js static site and Fumadocs docs |
 | `tool/`, `scripts/` | Automation and helper scripts |
@@ -77,8 +78,8 @@ flutter analyze
 flutter test
 
 cd ../go
-go test ./cmd/server ./internal/recoverykms
-go vet ./cmd/server ./internal/recoverykms
+go vet ./cmd/... ./internal/... ./tests/accounts
+go test ./cmd/... ./internal/... ./tests/accounts
 ```
 
 Platform E2E commands are in [Testing](/docs/developer/testing); signing
@@ -94,8 +95,9 @@ details are in [Signing](/docs/developer/signing).
   and commit `site/bun.lock` with `site/package.json` changes.
 - Regenerate the CLI reference with
   `site/scripts/generate_cli_docs.sh` when `syncter --help` changes.
-- Generated design exports (H3 art, marks) are reproducible from the scripts in
-  `design/figcraft/` and `site/scripts/`.
+- The site's art and marks are committed under `site/public/`. The design sources
+  they are made from are not in this repository, so ask in the pull request when a
+  picture has to change.
 
 ## Site stack notes
 
