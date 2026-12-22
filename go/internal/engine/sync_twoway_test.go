@@ -5,15 +5,18 @@ package engine
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/rclone/rclone/fs"
 	fsconfig "github.com/rclone/rclone/fs/config"
 	"github.com/rclone/rclone/fs/filter"
+	rclonelog "github.com/rclone/rclone/fs/log"
 )
 
 func runSync(t *testing.T, req *syncStartRequest) error {
@@ -701,4 +704,35 @@ func TestRunningRestoreIsLeftAlone(t *testing.T) {
 		mustSync(t, withTrash(syncRequestFor(syncModeMirror, src, dst, "mirror", nil)))
 		wantFiles(t, dst, partial+"/half.txt", "a.txt")
 	})
+}
+
+// A first run makes the folder it copies into. The dry run says what it would
+// copy there and makes nothing.
+func TestTwoWayDryRunIntoAMissingFolder(t *testing.T) {
+	_, left, right, _, _, newReq := newTwoWayPair(t)
+	writeSyncFiles(t, left, "a.txt", "sub/b.txt")
+	var mu sync.Mutex
+	var log strings.Builder
+	rclonelog.Handler.SetOutput(func(_ slog.Level, text string) {
+		mu.Lock()
+		defer mu.Unlock()
+		log.WriteString(text)
+	})
+	defer rclonelog.Handler.ResetOutput()
+	dry := newReq("prime-dry")
+	dry.DryRun = true
+	mustSync(t, dry)
+	mu.Lock()
+	said := log.String()
+	mu.Unlock()
+	for _, name := range []string{"a.txt", "sub/b.txt"} {
+		if !strings.Contains(said, name+": Skipped copy") {
+			t.Errorf("the dry run does not name %s: %s", name, said)
+		}
+	}
+	if _, err := os.Stat(right); !os.IsNotExist(err) {
+		t.Fatalf("the dry run made the folder (%v)", err)
+	}
+	mustSync(t, newReq("prime"))
+	wantFiles(t, right, "a.txt", "sub/b.txt")
 }

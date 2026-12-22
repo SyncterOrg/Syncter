@@ -2060,9 +2060,15 @@ func (r *rcloneSyncRunner) runBisyncPlan(ctx context.Context, req *syncStartRequ
 
 	reporter.reportPhase("bisyncing")
 	base := bisyncListingBase(ctx, plan, opts.Workdir)
-	if plan.firstRun != "" && !req.DryRun {
+	if plan.firstRun != "" {
 		// The other modes make a new destination folder; bisync only fails.
 		if _, err := plan.dstFs.List(ctx, ""); errors.Is(err, fs.ErrorDirNotFound) {
+			if req.DryRun { // the first run into a new folder copies everything there
+				if err := rclonesync.CopyDir(ctx, plan.dstFs, plan.srcFs, true); err != nil {
+					return newSyncError(syncCodeSyncError, "bisync failed: %v", err)
+				}
+				return nil
+			}
 			if err := plan.dstFs.Mkdir(ctx, ""); err != nil {
 				return newSyncError(syncCodeDestinationError, "make the folder %q: %v", plan.destPath, err)
 			}
