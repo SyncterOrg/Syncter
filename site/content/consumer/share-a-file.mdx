@@ -11,13 +11,19 @@ service. Share links go through your Syncter sync account.
 1. Open a version in **Files** and open a file or folder's item menu.
 2. Choose **Share** or **Share folder**.
 3. Choose who can open it under **Share with**:
-   - **Anyone with the link** — no account needed.
-   - **Syncter account** — enter the recipient's **Recipient email**.
+   - **Anyone with the link** — no account needed, but the other person needs
+     Syncter to open the link.
+   - **Syncter account** — enter the recipient's **Recipient email**. They can open
+     the share on each device where they use Shares.
 4. Choose **Link expires**: **In 1 day**, **In 7 days**, or **In 30 days**.
 5. Choose **Create share**. When it succeeds Syncter shows **Shared** and the
    link.
 
 If you are not signed in, Syncter asks you to **Sign in to share**.
+
+The file is encrypted on your device before upload. The server sees only its name.
+A phone can share files up to 100 MB, a computer up to 500 MB. A folder is shared as
+one ZIP file.
 
 Sharing an item from a workspace backup asks an admin to approve it first, because
 the item leaves the backup. See [Workspaces](/docs/consumer/workspaces#restore-approval).
@@ -32,17 +38,21 @@ my shares**) to see encrypted files shared by you or with you. The screen is
 **Shares** with the subtitle **Encrypted files shared by or with you.** From
 there you can:
 
-- Choose **Open a public share link** and paste a link with **Open link**.
+- Choose **Open a public share link** and paste a link with **Open link**. The link
+  can come from another Syncter server.
 - **Download** a share sent to you.
 - **Revoke** a share you created. Revoking shows an Undo toast before the
   revoke is applied.
 
+A share shows **expired** when its time is over, and **not uploaded** when its upload
+did not finish.
+
 ## rclone public links
 
 A backup's settings **Sharing** section includes **Create rclone public link**:
-**Upload an encrypted file and use the backend public link.** The screen is
+**Upload a file to a connection. Anyone with the link can open it.** The screen is
 **rclone public link** and asks you to choose a file, then fill in
 **Destination connection**, **Destination path**, and **Expires in days**, and
 choose **Create link**. This uploads the file you choose to your storage
 unchanged; the app does not encrypt it, and expiry depends on the storage
-backend.
+backend. If the name is taken, Syncter saves the file under a free name and shows it.
