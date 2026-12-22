@@ -2,11 +2,11 @@ package transfers
 
 import (
 	"context"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -179,15 +179,18 @@ func TestCopyLeavesOutWhatCannotBeRead(t *testing.T) {
 	os.Chmod(closed, 0)
 	os.Chmod(sub, 0)
 	defer os.Chmod(sub, 0o700)
-	if err := syscall.Mkfifo(filepath.Join(f.a, "d", "pipe"), 0o600); err != nil {
+	t.Chdir(filepath.Join(f.a, "d")) // a socket's path must be short
+	socket, err := net.Listen("unix", "socket")
+	if err != nil {
 		t.Fatal(err)
 	}
+	defer socket.Close()
 	restore := holdAt(t, func(n int) bool { return n == 1 }, func(string) { os.Remove(filepath.Join(f.a, "d", "gone")) })
 	defer restore()
 	id := f.add("copy", "local:a/d", "local:b")
 	j := f.waitState(id, StateDone)
 	if got := SkippedItems(j); got != 4 {
-		t.Fatalf("%d items left out, want closed, gone, sub and pipe", got)
+		t.Fatalf("%d items left out, want closed, gone, sub and socket", got)
 	}
 	for _, n := range []string{"a", "z"} {
 		readFile(t, filepath.Join(f.b, "d", n))
@@ -197,7 +200,7 @@ func TestCopyLeavesOutWhatCannotBeRead(t *testing.T) {
 	os.Mkdir(filepath.Join(f.b, "moved"), 0o755)
 	j = f.waitState(f.add("move", "local:a/d", "local:b/moved"), StateDone)
 	if got := SkippedItems(j); got != 2 {
-		t.Fatalf("%d items left out of the move, want sub and pipe", got)
+		t.Fatalf("%d items left out of the move, want sub and socket", got)
 	}
 	os.Chmod(sub, 0o700)
 	readFile(t, filepath.Join(sub, "x"))
