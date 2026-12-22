@@ -59,7 +59,7 @@ func backupJobsForChange(t *testing.T, root string, rules ignore.Rules,
 	}
 	trig, _, _ := newTestTriggers(t, st, queue)
 	trig.OnChange("backup:repo-1:0", []watch.Change{{Path: changePath}})
-	trig.Drain(context.Background())
+	drainAll(trig)
 	jobs, err := st.SyncJobs(10)
 	if err != nil {
 		t.Fatal(err)
@@ -167,7 +167,7 @@ func pairRunsForChange(t *testing.T, root string, rules ignore.Rules,
 		return nil
 	}
 	trig.OnChange("pair:pair-1", []watch.Change{{Path: changePath}})
-	trig.Drain(context.Background())
+	drainAll(trig)
 	return ran
 }
 
@@ -233,20 +233,20 @@ func TestIgnoreFileChangeTriggersAndReloadsRules(t *testing.T) {
 	trig, _, _ := newTestTriggers(t, st, queue)
 
 	trig.OnChange("backup:repo-1:0", []watch.Change{{Path: filepath.Join(root, ".syncterignore")}})
-	trig.Drain(context.Background())
+	drainAll(trig)
 	if runs != 1 {
 		t.Fatalf("change to .syncterignore ran %d backups, want 1", runs)
 	}
 
 	trig.OnChange("backup:repo-1:0", []watch.Change{{Path: filepath.Join(root, "ignored", "a.txt")}})
-	trig.Drain(context.Background())
+	drainAll(trig)
 	if runs != 1 {
 		t.Fatalf("excluded file ran a backup (%d total), want still 1", runs)
 	}
 
 	writeTriggerFile(t, filepath.Join(root, ".syncterignore"), "")
 	trig.OnChange("backup:repo-1:0", []watch.Change{{Path: filepath.Join(root, "ignored", "a.txt")}})
-	trig.Drain(context.Background())
+	drainAll(trig)
 	if runs != 2 {
 		t.Fatalf("after clearing .syncterignore runs = %d, want 2 (rules must reload)", runs)
 	}

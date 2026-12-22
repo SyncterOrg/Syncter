@@ -120,6 +120,9 @@ prompt, and is ignored after that.`,
 		if err := queue.ResumePaused(); err != nil {
 			return err
 		}
+		if _, err := st.PruneHistory(time.Now().Add(-scheduler.HistoryKept)); err != nil {
+			logger.Printf("clean up the history: %v", err)
+		}
 		runner := &foldersync.Runner{Store: st, Vault: v}
 		// A folder sync that stepped aside into its empty-side wait keeps
 		// polling in the background; it must finish before the store closes
@@ -138,7 +141,7 @@ prompt, and is ignored after that.`,
 		// runs and exits. A failed watcher only disables the triggers —
 		// the periodic round stays the fallback.
 		var trig *scheduler.Triggers
-		var wake <-chan struct{}
+		var wake chan struct{}
 		if !daemonOnce && scheduler.FileWatchersSupported() {
 			wakeCh := make(chan struct{}, 1)
 			notify := func() {
@@ -211,17 +214,35 @@ prompt, and is ignored after that.`,
 					logger.Printf("maintenance: %v", err)
 				}
 			}
-			if now := time.Now(); now.Sub(lastSync) >= daemonSyncInterval {
-				lastSync = now
-				// Folder sync does not touch the restic repository and takes no
-				// backup slot, matching the app's in-process folder sync.
-				ran, errs := runner.RunDue(ctx, now)
-				for _, err := range errs {
-					logger.Printf("folder sync %v", err)
+			runDue, now := runner.RunDueIntervals, time.Now()
+			if now.Sub(lastSync) >= daemonSyncInterval {
+				lastSync, runDue = now, runner.RunDue
+			}
+			// Folder sync does not touch the restic repository and takes no
+			// backup slot, matching the app's in-process folder sync. Due
+			// backups go on beside it.
+			ran, errs := 0, []error(nil)
+			scheduler.RunFolderRound(func() {
+				if trig != nil {
+					trig.DrainPairs(ctx)
 				}
-				if ran > 0 {
-					logger.Printf("ran %d folder syncs", ran)
+				ran, errs = runDue(ctx, now)
+			}, wake, daemonBackupInterval, func() {
+				if ctx.Err() != nil || v.Refresh() != nil {
+					return
 				}
+				if trig != nil {
+					trig.Drain(ctx)
+				}
+				if err := queue.EvaluateTriggers(ctx, "scheduled"); err != nil && ctx.Err() == nil {
+					logger.Printf("scheduled backups: %v", err)
+				}
+			})
+			for _, err := range errs {
+				logger.Printf("folder sync %v", err)
+			}
+			if ran > 0 {
+				logger.Printf("ran %d folder syncs", ran)
 			}
 			if daemonOnce {
 				return nil

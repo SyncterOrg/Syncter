@@ -247,10 +247,13 @@ func TestServiceFileChangeQueuesAndRunsBackup(t *testing.T) {
 	if _, err := svc.Start(StartRequest{}); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, 2*time.Second, "backup watcher started", func() bool {
-		_, ok := testTriggerSpec(svc, "backup:repo-1:0")
-		return ok
-	})
+	// The first backup covers what changed while Syncter was closed.
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no backup at the start")
+	}
+	waitFor(t, 2*time.Second, "the first backup done", func() bool { return jobStatus(t, st) == "done" })
 	if err := os.WriteFile(filepath.Join(root, "doc.txt"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -259,10 +262,15 @@ func TestServiceFileChangeQueuesAndRunsBackup(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("file change did not run a backup")
 	}
+	var job store.SyncJob
 	waitFor(t, 2*time.Second, "on-file-change job done", func() bool {
-		return jobStatus(t, st) == "done"
+		jobs, err := st.SyncJobs(10)
+		if err != nil || len(jobs) != 2 {
+			return false
+		}
+		job, _, err = st.LastSyncJob("repo-1")
+		return err == nil && job.Status == "done"
 	})
-	job := onlyJob(t, st)
 	if job.TriggerType != "onFileChange" || job.SyncMode != "backup" {
 		t.Fatalf("job = %+v, want onFileChange backup", job)
 	}
@@ -297,6 +305,7 @@ func TestExcludedServiceWatchPathDoesNotQueueBackup(t *testing.T) {
 		_, ok := testTriggerSpec(svc, "backup:repo-1:0")
 		return ok
 	})
+	waitFor(t, 2*time.Second, "the backup at the start", func() bool { return jobStatus(t, st) == "done" })
 	svc.mu.Lock()
 	trig := svc.triggers
 	svc.mu.Unlock()
@@ -308,7 +317,7 @@ func TestExcludedServiceWatchPathDoesNotQueueBackup(t *testing.T) {
 	time.Sleep(300 * time.Millisecond)
 	if jobs, err := st.SyncJobs(10); err != nil {
 		t.Fatal(err)
-	} else if len(jobs) != 0 {
+	} else if len(jobs) != 1 {
 		t.Fatalf("excluded path queued jobs: %+v", jobs)
 	}
 	if _, err := svc.Stop("quit"); err != nil {

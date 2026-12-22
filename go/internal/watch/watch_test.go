@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -260,4 +261,40 @@ func TestMissingRootsDetectsReplacedDirectory(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatal("replaced root not detected as missing")
+}
+
+// One folder that may not be read must not turn off the watch of the others.
+func TestUnreadableFolderIsLeftOut(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a folder without read permission")
+	}
+	w, got := newTestWatcher(t)
+	root := t.TempDir()
+	closed, open := filepath.Join(root, "closed"), filepath.Join(root, "open")
+	for _, dir := range []string{closed, open} {
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chmod(closed, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(closed, 0o755) })
+	if err := w.Set("sync", root, testDebounce); err != nil {
+		t.Fatalf("Set: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(open, "a.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if key := waitCallback(t, got); key != "sync" {
+		t.Fatalf("callback key = %q, want sync", key)
+	}
+
+	// The folder itself is another matter: without it nothing is watched.
+	if err := w.Set("closed", closed, testDebounce); err == nil {
+		t.Error("an unreadable root is watched")
+	}
+	if keys := w.Keys(); len(keys) != 1 || keys[0] != "sync" {
+		t.Errorf("keys = %v, want [sync]", keys)
+	}
 }

@@ -1,12 +1,14 @@
 package instance
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestHelperProcess is not a real test: the main test re-runs this binary
@@ -71,4 +73,23 @@ func TestReleaseIdempotent(t *testing.T) {
 	}
 	release()
 	release()
+}
+
+// A question whether the lock is held takes it for a moment. A process that
+// starts in that moment must not take it for another running process.
+func TestAcquireWaitsOutAProbe(t *testing.T) {
+	dir := t.TempDir()
+	probe, err := TryAcquireFile(dir, LockFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(30*time.Millisecond, probe)
+	release, err := Acquire(dir)
+	if err != nil {
+		t.Fatalf("Acquire beside a probe: %v", err)
+	}
+	defer release()
+	if _, err := TryAcquireFile(dir, LockFile); !errors.Is(err, ErrHeld) {
+		t.Errorf("a held lock = %v, want ErrHeld", err)
+	}
 }

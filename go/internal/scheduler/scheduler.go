@@ -29,18 +29,16 @@ type Policy struct {
 	SyncSources    []string `json:"syncSources"`
 }
 
-// ScheduleInterval mirrors the app: trimmed "@hourly" 1h, "@daily" 24h,
-// "@weekly" 7*24h, anything else 15 minutes.
+// ScheduleInterval reads a schedule's text: "@hourly", "@daily" or "@weekly".
+// Anything else means daily.
 func ScheduleInterval(cron string) time.Duration {
 	switch strings.TrimSpace(cron) {
 	case "@hourly":
 		return time.Hour
-	case "@daily":
-		return 24 * time.Hour
 	case "@weekly":
 		return 7 * 24 * time.Hour
 	default:
-		return 15 * time.Minute
+		return 24 * time.Hour
 	}
 }
 
@@ -198,7 +196,9 @@ func (q *Queue) EvaluateTriggers(ctx context.Context, triggers ...string) error 
 			if q.appOpenDone != nil && q.appOpenDone[id] {
 				continue
 			}
-		} else if found && now.Sub(time.UnixMilli(last.CreatedAt)) < ScheduleInterval(p.CronExpression) {
+		} else if found && now.Sub(time.UnixMilli(last.CreatedAt)).Abs() < ScheduleInterval(p.CronExpression) {
+			// The distance counts in both directions: a job far in the future was
+			// made before the clock was turned back.
 			continue
 		}
 		// Only automatic runs are gated, and only once due (reading the power
@@ -568,12 +568,17 @@ func normaliseTrigger(v string) string {
 	}
 }
 
-// scheduledSources returns the policy's folders with blank entries dropped.
+// scheduledSources returns the policy's folders with blank entries dropped. The
+// others stay as they are: a folder name may start or end with a space.
 func scheduledSources(p Policy) []string {
-	out := make([]string, 0, len(p.SyncSources))
-	for _, s := range p.SyncSources {
-		if trimmed := strings.TrimSpace(s); trimmed != "" {
-			out = append(out, trimmed)
+	return withoutBlanks(p.SyncSources)
+}
+
+func withoutBlanks(paths []string) []string {
+	out := make([]string, 0, len(paths))
+	for _, path := range paths {
+		if strings.TrimSpace(path) != "" {
+			out = append(out, path)
 		}
 	}
 	return out

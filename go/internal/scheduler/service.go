@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -23,8 +25,9 @@ import (
 )
 
 // ErrShutdown is the context cause used by Stop: an interruption, never a
-// failure.
-var ErrShutdown = errors.New("syncter is stopping")
+// failure. It is the folder syncs' own cause, so a sync that Stop ends goes on at
+// the next start instead of counting as cancelled by the person.
+var ErrShutdown = foldersync.ErrShutdown
 
 var errUserCancelled = errors.New("cancelled by the user")
 
@@ -224,12 +227,16 @@ type Service struct {
 	runOnceCancel  context.CancelCauseFunc
 	runOnceDone    chan struct{}
 
-	slot         *Slot
-	active       *activeEntry
-	folderCancel context.CancelCauseFunc
-	lastErr      string
-	permBlocked  bool
-	evaluating   bool
+	slot   *Slot
+	active *activeEntry // the running backup or maintenance
+	// folders are the running folder syncs, oldest first. Several can run: one
+	// that waits for an empty folder to fill steps aside for the others.
+	folders     []*activeEntry
+	folderRuns  sync.WaitGroup
+	lastErr     string
+	errInRound  bool
+	permBlocked bool
+	evaluating  bool
 	// maintHeld is set when a Cancel stopped a maintenance run in this round.
 	// The round does not start maintenance again until the next round.
 	maintHeld bool
@@ -707,45 +714,43 @@ func (s *Service) onJobEnd(job store.SyncJob) {
 }
 
 func (s *Service) onFolderPairStart(pair store.SyncPair, cancel context.CancelCauseFunc) {
-	// Stored until OnRunStart supplies the run id (a few milliseconds later).
+	s.folderRuns.Add(1)
 	s.mu.Lock()
-	s.folderCancel = cancel
-	if s.active == nil || s.active.Kind != "folderSync" {
-		s.active = &activeEntry{
-			Active: Active{
-				Kind:         "folderSync",
-				PairID:       pair.ID,
-				RepositoryID: pair.RepositoryID,
-				Title:        pair.Name,
-				Status:       "running",
-			},
-			cancel: func() { cancel(errUserCancelled) },
-		}
-	} else {
-		s.active.cancel = func() { cancel(errUserCancelled) }
-	}
-	s.mu.Unlock()
-}
-
-func (s *Service) onFolderRunStart(pair store.SyncPair, run store.SyncRun) {
-	s.mu.Lock()
-	cancel := s.folderCancel
-	s.active = &activeEntry{
+	defer s.mu.Unlock()
+	s.folders = append(s.folders, &activeEntry{
 		Active: Active{
 			Kind:         "folderSync",
-			JobID:        run.ID,
 			PairID:       pair.ID,
 			RepositoryID: pair.RepositoryID,
 			Title:        pair.Name,
 			Status:       "running",
 		},
-		cancel: func() {
-			if cancel != nil {
-				cancel(errUserCancelled)
-			}
-		},
+		cancel: func() { cancel(errUserCancelled) },
+	})
+}
+
+func (s *Service) onFolderRunStart(pair store.SyncPair, run store.SyncRun) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if entry := s.folderLocked(pair.ID); entry != nil {
+		entry.JobID = run.ID
 	}
-	s.mu.Unlock()
+}
+
+// folderLocked returns the running folder sync that id names, by its run or by
+// its pair.
+func (s *Service) folderLocked(id string) *activeEntry {
+	for _, entry := range s.folders {
+		if entry.PairID == id || entry.JobID == id {
+			return entry
+		}
+	}
+	return nil
+}
+
+// busyLocked reports whether any background operation runs.
+func (s *Service) busyLocked() bool {
+	return s.active != nil || len(s.folders) > 0
 }
 
 func (s *Service) onFolderProgress(run store.SyncRun, data map[string]any) {
@@ -763,23 +768,21 @@ func (s *Service) onFolderProgress(run store.SyncRun, data map[string]any) {
 		progress = 1
 	}
 	s.mu.Lock()
-	if s.active != nil && s.active.Kind == "folderSync" && s.active.JobID == run.ID {
-		s.active.FilesDone = done
-		s.active.FilesTotal = total
-		s.active.BytesDone = bytesDone
-		s.active.BytesTotal = bytesTotal
-		s.active.Progress = progress
+	if entry := s.folderLocked(run.ID); entry != nil {
+		entry.FilesDone = done
+		entry.FilesTotal = total
+		entry.BytesDone = bytesDone
+		entry.BytesTotal = bytesTotal
+		entry.Progress = progress
 	}
 	s.mu.Unlock()
 }
 
 func (s *Service) onFolderPairEnd(pair store.SyncPair) {
 	s.mu.Lock()
-	s.folderCancel = nil
-	if s.active != nil && s.active.Kind == "folderSync" && s.active.PairID == pair.ID {
-		s.active = nil
-	}
+	s.folders = slices.DeleteFunc(s.folders, func(entry *activeEntry) bool { return entry.PairID == pair.ID })
 	s.mu.Unlock()
+	s.folderRuns.Done()
 	s.maybeClearPendingVault()
 }
 
@@ -945,12 +948,13 @@ func (s *Service) evaluate(ctx context.Context, allowAppOpen bool, forceFolderSy
 	s.mu.Lock()
 	s.evaluating = true
 	s.maintHeld = false
+	s.errInRound = false
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
 		s.evaluating = false
 		var retired []*vault.Vault
-		if s.active == nil {
+		if !s.busyLocked() {
 			retired = s.retiredVaults
 			s.retiredVaults = nil
 		}
@@ -1010,7 +1014,12 @@ func (s *Service) evaluate(ctx context.Context, allowAppOpen bool, forceFolderSy
 	recoverNeeded := s.needsRecovery
 	resumeNeeded := s.pausedResumePending
 	s.mu.Unlock()
-	if recoverNeeded {
+	// An active row belongs to a dead process only when no process holds the
+	// backup slot: a backup in another process would otherwise run twice.
+	if recoverNeeded && !s.backupBusy() && !instance.HeldFile(s.opts.DataDir, instance.BackupLockFile) {
+		if _, err := s.store.PruneHistory(s.now().Add(-HistoryKept)); err != nil {
+			s.logf("clean up the history: %v", err)
+		}
 		n, err := s.store.RecoverOrphanedSyncJobs()
 		if err != nil {
 			s.setLastError(err)
@@ -1078,24 +1087,92 @@ func (s *Service) evaluate(ctx context.Context, allowAppOpen bool, forceFolderSy
 	// Folder sync does not touch the restic repository, so it takes no
 	// backup slot and no backup.lock in either process.
 	if !s.opts.DisableFolderSync && runner != nil && !s.backupBusy() && s.canStartBackgroundWork() {
+		now := s.now()
 		s.mu.Lock()
-		due := forceFolderSync || s.lastFolderSync.IsZero() || s.now().Sub(s.lastFolderSync) >= s.syncInterval()
-		s.mu.Unlock()
-		if due {
-			now := s.now()
-			s.mu.Lock()
+		full := forceFolderSync || s.lastFolderSync.IsZero() || now.Sub(s.lastFolderSync).Abs() >= s.syncInterval()
+		if full {
 			s.lastFolderSync = now
-			s.mu.Unlock()
-			if _, errs := runner.RunDue(ctx, now); len(errs) > 0 {
-				for _, err := range errs {
-					if ctx.Err() == nil && !errors.Is(err, errUserCancelled) {
-						s.logf("folder sync %v", err)
-					}
+		}
+		s.mu.Unlock()
+		runDue := runner.RunDueIntervals
+		if full {
+			runDue = runner.RunDue
+		}
+		RunFolderRound(func() {
+			if trig := s.currentTriggers(); trig != nil {
+				trig.DrainPairs(ctx)
+			}
+			_, errs := runDue(ctx, now)
+			for _, err := range errs {
+				if ctx.Err() == nil && !errors.Is(err, errUserCancelled) {
+					s.logf("folder sync %v", err)
 				}
 			}
-		}
+		}, s.wakeCh, s.evalInterval(), func() {
+			if err := s.backupsBesideFolderSync(ctx); err != nil && ctx.Err() == nil && !errors.Is(err, ErrDeferred) {
+				s.setLastError(err)
+			}
+		})
 	}
+	s.mu.Lock()
+	if !s.errInRound && ctx.Err() == nil {
+		s.lastErr = "" // a whole round went well
+	}
+	s.mu.Unlock()
 	return s.startedCount() - startedBefore, nil
+}
+
+// HistoryKept is how long finished runs and backup jobs stay in the history.
+const HistoryKept = 90 * 24 * time.Hour
+
+// RunFolderRound runs the folder syncs of a round and goes on with backups
+// meanwhile, on every wake and at least every interval: a first sync can take
+// days, and a due backup must not wait for it.
+func RunFolderRound(folderSyncs func(), wake chan struct{}, every time.Duration, backups func()) {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		folderSyncs()
+	}()
+	if every <= 0 {
+		every = time.Minute
+	}
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	woken := false
+	for {
+		select {
+		case <-done:
+			if woken {
+				// It may need a whole round: a changed pair, for example.
+				select {
+				case wake <- struct{}{}:
+				default:
+				}
+			}
+			return
+		case <-wake:
+			woken = true
+		case <-ticker.C:
+		}
+		backups()
+	}
+}
+
+// backupsBesideFolderSync is the backup part of a round.
+func (s *Service) backupsBesideFolderSync(ctx context.Context) error {
+	v := s.currentVault()
+	if ctx.Err() != nil || v == nil || !s.canStartBackgroundWork() {
+		return ctx.Err()
+	}
+	if err := v.Refresh(); err != nil {
+		return err
+	}
+	q, _, _ := s.workers()
+	if trig := s.currentTriggers(); trig != nil {
+		trig.Drain(ctx)
+	}
+	return q.EvaluateTriggers(ctx, "scheduled")
 }
 
 // runMaintenance holds the shared backup slot for the whole maintenance round
@@ -1249,6 +1326,7 @@ func (s *Service) setLastError(err error) {
 	}
 	s.mu.Lock()
 	s.lastErr = err.Error()
+	s.errInRound = true
 	s.mu.Unlock()
 }
 
@@ -1275,7 +1353,7 @@ func (s *Service) maybeClearPendingVault() {
 		s.mu.Unlock()
 		return
 	}
-	if s.evaluating || s.active != nil {
+	if s.evaluating || s.busyLocked() {
 		s.mu.Unlock()
 		return
 	}
@@ -1326,6 +1404,8 @@ func (s *Service) Stop(reason string) (StopResult, error) {
 	if runDone != nil {
 		<-runDone
 	}
+	// A folder sync that stepped aside still has to record its end.
+	s.folderRuns.Wait()
 
 	s.mu.Lock()
 	release := s.leaseRelease
@@ -1466,6 +1546,9 @@ func (s *Service) RunOnce(req RunOnceRequest) (RunOnceResult, error) {
 		reason string
 	)
 	ran, _ = s.evaluate(workCtx, req.Trigger == "appOpen", false)
+	// A folder sync that stepped aside ends with this process, so it gets the
+	// rest of the time.
+	s.folderRuns.Wait()
 	if workCtx.Err() != nil {
 		status = "interrupted"
 		if errors.Is(context.Cause(workCtx), ErrShutdown) || errors.Is(workCtx.Err(), ErrShutdown) {
@@ -1494,7 +1577,7 @@ func (s *Service) finishRunOnce(done chan struct{}) {
 		s.runOnceRunning = false
 		s.runOnceCancel = nil
 		s.runOnceDone = nil
-		if !s.running && s.active == nil {
+		if !s.running && !s.busyLocked() {
 			retired = s.retiredVaults
 			s.retiredVaults = nil
 		}
@@ -1575,7 +1658,7 @@ func (s *Service) ClearVault() (cleared, pending bool) {
 		s.mu.Unlock()
 		return false, false
 	}
-	busy := s.active != nil || s.slot.Owner() != nil || s.evaluating || s.progress().Running
+	busy := s.busyLocked() || s.slot.Owner() != nil || s.evaluating || s.progress().Running
 	if busy {
 		s.keyOffPending = true
 		if !s.keyOffWatch {
@@ -1654,6 +1737,13 @@ func (s *Service) State() State {
 	if s.active != nil {
 		copy := s.active.Active
 		state.Active = &copy
+	} else {
+		for _, entry := range s.folders { // the newest; the engine's own pairs stay hidden
+			if !strings.HasPrefix(entry.PairID, store.HiddenPairPrefix) {
+				copy := entry.Active
+				state.Active = &copy
+			}
+		}
 	}
 	st := s.store
 	s.mu.Unlock()
@@ -1772,16 +1862,8 @@ func (s *Service) Pause(jobID string, all bool) (map[string]any, error) {
 func (s *Service) activeNonBackup(id string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.active == nil {
-		return false
-	}
-	switch s.active.Kind {
-	case "folderSync":
-		return s.active.JobID == id || s.active.PairID == id
-	case "maintenance":
-		return s.active.JobID == id || s.active.RepositoryID == id
-	}
-	return false
+	return s.folderLocked(id) != nil ||
+		s.active != nil && s.active.Kind == "maintenance" && (s.active.JobID == id || s.active.RepositoryID == id)
 }
 
 func (s *Service) cancelActiveBackup(jobID string) {
@@ -1857,19 +1939,11 @@ func (s *Service) Cancel(jobID string) (string, error) {
 	s.mu.Lock()
 	var cancel func()
 	kind := ""
-	if s.active != nil {
-		switch s.active.Kind {
-		case "folderSync":
-			if s.active.JobID == jobID || s.active.PairID == jobID {
-				cancel = s.active.cancel
-				kind = "folderSync"
-			}
-		case "maintenance":
-			if s.active.JobID == jobID || s.active.RepositoryID == jobID {
-				cancel = s.active.cancel
-				kind = "maintenance"
-			}
-		}
+	if entry := s.folderLocked(jobID); entry != nil {
+		cancel, kind = entry.cancel, "folderSync"
+	} else if s.active != nil && s.active.Kind == "maintenance" &&
+		(s.active.JobID == jobID || s.active.RepositoryID == jobID) {
+		cancel, kind = s.active.cancel, "maintenance"
 	}
 	s.mu.Unlock()
 	if cancel != nil {

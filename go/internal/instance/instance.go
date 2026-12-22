@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 )
 
 // LockFile is the name of the lock file inside the directory passed to Acquire.
@@ -33,8 +34,22 @@ func Acquire(dir string) (release func(), err error) {
 	return AcquireFile(dir, LockFile)
 }
 
-// AcquireFile is Acquire for the lock file <dir>/<name>.
+// AcquireFile is Acquire for the lock file <dir>/<name>. A process that asks
+// whether the lock is held takes it for a moment, so a held lock is tried again
+// for a tenth of a second.
 func AcquireFile(dir, name string) (release func(), err error) {
+	for try := 0; ; try++ {
+		release, err = TryAcquireFile(dir, name)
+		if !errors.Is(err, ErrHeld) || try == 5 {
+			return release, err
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// TryAcquireFile is AcquireFile with a single try, for callers that ask again
+// anyway.
+func TryAcquireFile(dir, name string) (release func(), err error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
@@ -70,7 +85,7 @@ func HeldFile(dir, name string) bool {
 	if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
 		return !errors.Is(err, fs.ErrNotExist)
 	}
-	release, err := AcquireFile(dir, name)
+	release, err := TryAcquireFile(dir, name)
 	if err == nil {
 		release()
 		return false

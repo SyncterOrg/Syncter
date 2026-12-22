@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -43,7 +45,7 @@ type triggerSpec struct {
 
 // Triggers turns file changes into folder sync runs and backup jobs. It is
 // wired into a scheduler loop: reconcile at the start of every round, drain
-// on every wake and at each round start. The app service and the headless
+// on every wake and at each round start, pairs with the folder syncs. The app service and the headless
 // daemon use this same implementation.
 type Triggers struct {
 	st      *store.Store
@@ -62,11 +64,8 @@ type Triggers struct {
 	// folder sync waits like the scheduled folder sync does.
 	busy func() bool
 
-	mu      sync.Mutex
-	pending map[string]map[string]watch.Change // key -> changed path -> change
-
-	// watched and blockedLog are only touched from the owning loop (and
-	// from tests on one goroutine): no lock needed.
+	mu         sync.Mutex
+	pending    map[string]map[string]watch.Change // key -> changed path -> change
 	watched    map[string]triggerSpec
 	blockedLog map[string]string // key -> last blocked reason logged
 }
@@ -166,8 +165,9 @@ func (t *Triggers) retry(key string, changes []watch.Change) {
 // Reconcile brings the watcher in line with the store: keys for enabled
 // onChange pairs and for onFileChange backup sources of existing
 // repositories. Set runs only for a new key, one whose root or debounce
-// changed, or one whose root folder disappeared. A folder that comes back
-// gets a pending change so files written while it was unwatched are covered.
+// changed, or one whose root folder disappeared. A folder that comes back and a
+// backup folder that is new here get a pending change, so files written while
+// they were unwatched are covered.
 func (t *Triggers) Reconcile() error {
 	if t.watcher == nil {
 		return nil
@@ -220,7 +220,10 @@ func (t *Triggers) Reconcile() error {
 			continue
 		}
 		t.setWatched(key, spec, true)
-		if had && old == spec && !hasKey[key] {
+		// A backup folder that nobody watched until now may have changed while
+		// Syncter was closed: one backup covers it, and it stores nothing when
+		// nothing changed. A pair gets its run from the first folder sync round.
+		if (had && old == spec && !hasKey[key]) || (!had && strings.HasPrefix(key, "backup:")) {
 			t.retry(key, []watch.Change{{Path: spec.root, IsDir: true}})
 		}
 	}
@@ -332,12 +335,11 @@ func (t *Triggers) wantedKeys() (map[string]triggerSpec, error) {
 		}
 		seconds = clampInt(seconds, 2, 3600)
 		for i, source := range p.SyncSources {
-			root := strings.TrimSpace(source)
-			if root == "" {
+			if strings.TrimSpace(source) == "" {
 				continue
 			}
 			wanted[fmt.Sprintf("backup:%s:%d", id, i)] = triggerSpec{
-				root:     root,
+				root:     source,
 				debounce: time.Duration(seconds) * time.Second,
 			}
 		}
@@ -345,74 +347,57 @@ func (t *Triggers) wantedKeys() (map[string]triggerSpec, error) {
 	return wanted, nil
 }
 
-// Drain runs the keys that changed since the last drain: on every wake and
-// at the start of every round.
-func (t *Triggers) Drain(ctx context.Context) {
+// takePending removes and returns the pending changes of the keys with prefix,
+// joined by the ID that follows it: several changed sources of one repository
+// are one backup, not one per key.
+func (t *Triggers) takePending(prefix string) (ids []string, byID map[string][]watch.Change) {
 	t.mu.Lock()
-	pendingKeys := make([]string, 0, len(t.pending))
-	for key := range t.pending {
-		pendingKeys = append(pendingKeys, key)
-	}
-	pending := t.pending
-	t.pending = map[string]map[string]watch.Change{}
-	t.mu.Unlock()
-	if len(pendingKeys) == 0 {
-		return
-	}
-	sort.Strings(pendingKeys)
-
-	pairChanges := map[string][]watch.Change{}
-	backupChanges := map[string][]watch.Change{}
-	backupKey := map[string]string{}
-	for _, key := range pendingKeys {
-		changes := sortedChanges(pending[key])
-		switch {
-		case strings.HasPrefix(key, "pair:"):
-			id := strings.TrimPrefix(key, "pair:")
-			pairChanges[id] = append(pairChanges[id], changes...)
-		case strings.HasPrefix(key, "backup:"):
-			// Several changed sources of one repository collapse into one
-			// repository: one job, not one per key.
-			rest := strings.TrimPrefix(key, "backup:")
-			if i := strings.Index(rest, ":"); i > 0 {
-				id := rest[:i]
-				backupChanges[id] = append(backupChanges[id], changes...)
-				if _, set := backupKey[id]; !set {
-					backupKey[id] = key
-				}
-			}
+	taken := map[string]map[string]watch.Change{}
+	for key, changes := range t.pending {
+		if strings.HasPrefix(key, prefix) {
+			taken[key] = changes
+			delete(t.pending, key)
 		}
 	}
-
-	pairIDs := make([]string, 0, len(pairChanges))
-	for id := range pairChanges {
-		pairIDs = append(pairIDs, id)
+	t.mu.Unlock()
+	byID = map[string][]watch.Change{}
+	for _, key := range slices.Sorted(maps.Keys(taken)) {
+		id, _, _ := strings.Cut(strings.TrimPrefix(key, prefix), ":")
+		byID[id] = append(byID[id], sortedChanges(taken[key])...)
 	}
-	sort.Strings(pairIDs)
-	for _, id := range pairIDs {
+	return slices.Sorted(maps.Keys(byID)), byID
+}
+
+// DrainPairs runs the folder syncs whose files changed since the last time. It
+// belongs in the folder sync part of a round (RunFolderRound): a run can take
+// days.
+func (t *Triggers) DrainPairs(ctx context.Context) {
+	ids, changes := t.takePending("pair:")
+	for _, id := range ids {
 		if ctx.Err() != nil {
 			return
 		}
-		t.handlePair(ctx, "pair:"+id, id, pairChanges[id])
+		t.handlePair(ctx, "pair:"+id, id, changes[id])
 	}
-	if len(backupChanges) == 0 {
+}
+
+// Drain queues and runs the backups whose files changed since the last time: on
+// every wake and at the start of every round.
+func (t *Triggers) Drain(ctx context.Context) {
+	ids, changes := t.takePending("backup:")
+	if len(ids) == 0 {
 		return
 	}
-	repoIDs := make([]string, 0, len(backupChanges))
-	for id := range backupChanges {
-		repoIDs = append(repoIDs, id)
-	}
-	sort.Strings(repoIDs)
 	policies, err := t.st.SyncPolicies()
 	if err != nil {
 		t.log("read sync policies: %v", err)
 		return
 	}
-	for _, id := range repoIDs {
+	for _, id := range ids {
 		if ctx.Err() != nil {
 			return
 		}
-		t.handleBackup(ctx, backupKey[id], id, backupChanges[id], policies)
+		t.handleBackup(ctx, "backup:"+id+":0", id, changes[id], policies)
 	}
 }
 
@@ -461,7 +446,6 @@ func (t *Triggers) handlePair(ctx context.Context, key, pairID string, changes [
 		return
 	}
 	if t.busy != nil && t.busy() {
-		// Scheduled folder sync waits while a backup owns the shared slot.
 		t.retry(key, changes)
 		return
 	}
@@ -478,7 +462,7 @@ func (t *Triggers) handlePair(ctx context.Context, key, pairID string, changes [
 		t.retry(key, changes)
 		return
 	}
-	delete(t.blockedLog, key)
+	t.logBlocked(key, "", "")
 	if t.runPair == nil {
 		return
 	}
@@ -544,7 +528,7 @@ func (t *Triggers) handleBackup(
 		t.retry(key, changes)
 		return
 	}
-	delete(t.blockedLog, "backup:"+repoID)
+	t.logBlocked("backup:"+repoID, "", "")
 	if _, err := t.st.InsertSyncJob(repoID, "backup", "onFileChange"); err != nil {
 		t.log("on-file-change backup for %s: %v", repoID, err)
 		return
@@ -608,10 +592,7 @@ func localDestinationRoots(pair store.SyncPair, sourceRoot string) []string {
 		if ep.Kind == "remote" {
 			continue
 		}
-		dest := strings.TrimSpace(ep.LocalPath)
-		if dest == "" {
-			dest = strings.TrimSpace(ep.Path)
-		}
+		dest := ep.folder()
 		if dest == "" {
 			continue
 		}
@@ -638,12 +619,7 @@ func backupChangeRelevant(repo store.Repository, sources []string, changes []wat
 	if len(changes) == 0 {
 		return true
 	}
-	targets := make([]string, 0, len(sources))
-	for _, source := range sources {
-		if trimmed := strings.TrimSpace(source); trimmed != "" {
-			targets = append(targets, trimmed)
-		}
-	}
+	targets := withoutBlanks(sources)
 	if len(targets) == 0 {
 		return true
 	}
@@ -708,13 +684,15 @@ func relativeToRoot(root, path string) (string, bool) {
 }
 
 // logBlocked logs a blocked reason only when it changes, the same way the
-// scheduler's blockedLog does.
+// scheduler's blockedLog does. An empty reason means no longer blocked.
 func (t *Triggers) logBlocked(key, reason, format string, args ...any) {
-	if t.blockedLog[key] == reason {
-		return
-	}
+	t.mu.Lock()
+	changed := t.blockedLog[key] != reason
 	t.blockedLog[key] = reason
-	t.log(format, args...)
+	t.mu.Unlock()
+	if changed && reason != "" {
+		t.log(format, args...)
+	}
 }
 
 // triggerPolicy is the part of a stored SyncPolicy (app_preferences key
@@ -730,6 +708,14 @@ type triggerEndpoint struct {
 	Kind      string `json:"kind"`
 	Path      string `json:"path"`
 	LocalPath string `json:"localPath"`
+}
+
+// folder is the folder of a local endpoint, or "" when it has none.
+func (ep triggerEndpoint) folder() string {
+	for _, path := range withoutBlanks([]string{ep.LocalPath, ep.Path}) {
+		return path
+	}
+	return ""
 }
 
 func parseTriggerEndpoints(raw json.RawMessage) []triggerEndpoint {
@@ -751,11 +737,7 @@ func firstLocalSource(raw json.RawMessage) (string, bool) {
 		if ep.Kind == "remote" {
 			continue
 		}
-		root := strings.TrimSpace(ep.LocalPath)
-		if root == "" {
-			root = strings.TrimSpace(ep.Path)
-		}
-		if root != "" {
+		if root := ep.folder(); root != "" {
 			return root, true
 		}
 	}
