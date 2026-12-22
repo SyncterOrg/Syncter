@@ -74,7 +74,7 @@ func (s *accountTestServer) seedAccountRows(t *testing.T, user *User, deviceID s
 		&WorkspaceAuditKeyCopy{ID: "wa-" + userID, WorkspaceID: otherWorkspace, UserID: userID, Generation: 1, WrappedKey: "w"},
 		&SocialSignInFlow{StateHash: "sf-state-" + userID, Provider: "google", Nonce: "n", Verifier: "v", Email: user.Email, ExpiresAt: later},
 		&WorkspaceSSOFlow{StateHash: "wf-state-" + userID, WorkspaceID: otherWorkspace, Nonce: "n", Verifier: "v", Email: user.Email, ExpiresAt: later},
-		&Share{ID: "share-" + userID, OwnerID: userID, Kind: "account", SnapshotID: "snap", FilePath: "/a", ObjectName: "share-" + userID + ".bin", CreatedAt: now},
+		&Share{ID: "share-" + userID, OwnerID: userID, Kind: "account", FilePath: "/a", ObjectName: "share-" + userID + ".bin", CreatedAt: now},
 		&Share{ID: "share-recipient-" + userID, OwnerID: "someone-else", RecipientID: userID, RecipientEmail: user.Email, Kind: "account", ObjectName: "share-recipient-" + userID + ".bin", CreatedAt: now},
 	}
 	for _, row := range rows {

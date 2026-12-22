@@ -28,7 +28,7 @@ class PendingBackup {
   Map<String, dynamic> toJson() => {
     'id': id,
     'repository_id': repositoryId,
-    // Neither the vault password nor a live browser upload session belongs
+    // Neither the backup password nor a live browser upload session belongs
     // on disk; both are obtained again when the backup resumes.
     'request': request.toMap()
       ..remove('password')

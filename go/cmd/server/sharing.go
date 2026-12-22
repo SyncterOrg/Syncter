@@ -24,7 +24,6 @@ type Share struct {
 	Kind           string     `json:"kind"` // account | public
 	RecipientEmail string     `gorm:"index" json:"recipient_email,omitempty"`
 	RecipientID    string     `gorm:"index" json:"-"`
-	SnapshotID     string     `json:"snapshot_id"`
 	FilePath       string     `json:"file_path"`
 	WrappedKey     string     `json:"-"` // base64, wrapped for recipient
 	ObjectName     string     `json:"-"`
@@ -58,7 +57,6 @@ type DeviceShareKey struct {
 type createShareRequest struct {
 	Kind           string `json:"kind"`
 	RecipientEmail string `json:"recipient_email"`
-	SnapshotID     string `json:"snapshot_id"`
 	FilePath       string `json:"file_path"`
 	WrappedKey     string `json:"wrapped_key"`
 	ExpiresAt      *int64 `json:"expires_at"`
@@ -239,7 +237,6 @@ func (s *SyncServer) handleCreateShare(w http.ResponseWriter, r *http.Request) {
 		Kind:           kind,
 		RecipientEmail: strings.ToLower(strings.TrimSpace(req.RecipientEmail)),
 		RecipientID:    recipientID,
-		SnapshotID:     strings.TrimSpace(req.SnapshotID),
 		FilePath:       strings.TrimSpace(req.FilePath),
 		WrappedKey:     req.WrappedKey,
 		ObjectName:     id + ".bin",
@@ -281,7 +278,7 @@ func (s *SyncServer) handleListShares(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		result = append(result, map[string]any{
-			"id": share.ID, "kind": share.Kind, "snapshot_id": share.SnapshotID,
+			"id": share.ID, "kind": share.Kind,
 			"file_path": share.FilePath, "size": share.Size,
 			"recipient_email": share.RecipientEmail,
 			"expires_at":      share.ExpiresAt, "revoked_at": share.RevokedAt,

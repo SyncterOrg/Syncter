@@ -82,7 +82,7 @@ func TestPublicShareCreateUploadDownload(t *testing.T) {
 	defer server.Close()
 	token := shareToken(t, syncServer, "owner")
 	payload, _ := json.Marshal(map[string]any{
-		"kind": "public", "snapshot_id": "snap", "file_path": "report.pdf",
+		"kind": "public", "file_path": "report.pdf",
 	})
 	response := shareRequest(t, "POST", server.URL+"/api/v1/shares", token, payload)
 	var created map[string]any
@@ -111,7 +111,7 @@ func TestAccountShareRequiresRecipient(t *testing.T) {
 	owner := shareToken(t, syncServer, "owner")
 	other := shareToken(t, syncServer, "other")
 	payload, _ := json.Marshal(map[string]any{
-		"kind": "account", "snapshot_id": "snap", "file_path": "report.pdf",
+		"kind": "account", "file_path": "report.pdf",
 		"recipient_email": "missing@example.test", "wrapped_key": "x",
 	})
 	response := shareRequest(t, "POST", server.URL+"/api/v1/shares", owner, payload)

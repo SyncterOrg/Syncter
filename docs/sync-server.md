@@ -659,7 +659,7 @@ make and receive shares.
   each signed-in device of that person, newest first. 404
   `not_found` or `no_key` when there is none.
 - **Create.** `POST /api/v1/shares` with `kind` (`account` or `public`),
-  `recipient_email`, `wrapped_key`, `file_path`, `snapshot_id` and `expires_at` (Unix
+  `recipient_email`, `wrapped_key`, `file_path` and `expires_at` (Unix
   seconds). `wrapped_key` is returned as it was sent. Then `PUT
   /api/v1/shares/{id}/content` uploads the file. Until that has finished the share is
   not active: `ready` is `false` in the owner's list, recipients do not see it, and a
