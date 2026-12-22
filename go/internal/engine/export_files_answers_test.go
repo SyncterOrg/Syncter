@@ -30,16 +30,16 @@ func TestFilesAnswersKeepTheirShape(t *testing.T) {
 	folderClosed = func(dir string) bool { return filepath.Base(dir) == "Downloads" }
 	t.Cleanup(func() { folderClosed = oldClosed })
 	docs := filepath.Join(home, "Documents")
-	writeTestFile(t, filepath.Join(docs, "report.txt"), "one")
-	writeTestFile(t, filepath.Join(home, "Downloads", "x.txt"), "x")
+	writeLocal(t, filepath.Join(docs, "report.txt"), "one")
+	writeLocal(t, filepath.Join(home, "Downloads", "x.txt"), "x")
 	if err := os.MkdirAll(filepath.Join(home, "Picked"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
 	const remote = "syncter-answers"
 	conn, storage, _ := webdavConnection(t, remote)
-	writeTestFile(t, filepath.Join(storage, "report.txt"), "another one")
-	writeTestFile(t, filepath.Join(storage, "trip", "a.jpg"), "a")
+	writeLocal(t, filepath.Join(storage, "report.txt"), "another one")
+	writeLocal(t, filepath.Join(storage, "trip", "a.jpg"), "a")
 
 	repo := b7Repo(t)
 	b7Backup(t, docs)

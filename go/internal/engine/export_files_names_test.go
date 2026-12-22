@@ -31,9 +31,9 @@ func TestDeletedMarkComparesTheSameFolders(t *testing.T) {
 	filesEnv(t)
 	root := b7Repo(t)
 	docs, photos := filepath.Join(t.TempDir(), "docs"), filepath.Join(t.TempDir(), "photos")
-	writeTestFile(t, filepath.Join(docs, "stays.txt"), "a")
-	writeTestFile(t, filepath.Join(docs, "goes.txt"), "a")
-	writeTestFile(t, filepath.Join(photos, "p.jpg"), "p")
+	writeLocal(t, filepath.Join(docs, "stays.txt"), "a")
+	writeLocal(t, filepath.Join(docs, "goes.txt"), "a")
+	writeLocal(t, filepath.Join(photos, "p.jpg"), "p")
 	b7Backup(t, docs)
 	first := b7Snapshots(t, root)[0].id.String()
 	b7Backup(t, photos)
@@ -89,7 +89,7 @@ func TestForgetRemovesRememberedNames(t *testing.T) {
 	root := b7Repo(t)
 	place := "snap:" + locations.RepositoryToken("local", root)
 	src := filepath.Join(t.TempDir(), "docs")
-	writeTestFile(t, filepath.Join(src, "secret-name.txt"), "1")
+	writeLocal(t, filepath.Join(src, "secret-name.txt"), "1")
 	remember := func() {
 		t.Helper()
 		b7Backup(t, src)
@@ -125,8 +125,8 @@ func TestForgetRemovesRememberedNames(t *testing.T) {
 	}
 
 	remember()
-	writeTestFile(t, filepath.Join(appdirs.CacheDir(), "files", "k", "opened.txt"), "x")
-	writeTestFile(t, filepath.Join(pinRoot(), "p1", "kept.txt"), "x")
+	writeLocal(t, filepath.Join(appdirs.CacheDir(), "files", "k", "opened.txt"), "x")
+	writeLocal(t, filepath.Join(pinRoot(), "p1", "kept.txt"), "x")
 	if env := decodeLocations(t, FilesForget(`{"all":true}`)); !env.Success {
 		t.Fatal(env.Error)
 	}
@@ -195,7 +195,7 @@ func testPairExactTimes(t *testing.T, encrypted bool) {
 
 	local := t.TempDir()
 	for _, name := range []string{"same.txt", "edited.txt", "longer.txt"} {
-		writeTestFile(t, filepath.Join(local, name), "text")
+		writeLocal(t, filepath.Join(local, name), "text")
 		if err := os.Chtimes(filepath.Join(local, name), changed, changed); err != nil {
 			t.Fatal(err)
 		}
@@ -261,7 +261,7 @@ func TestPairDestinationOpensWhereTheRunPutsTheFiles(t *testing.T) {
 	filesEnv(t)
 	home := t.TempDir()
 	src, dst := filepath.Join(home, "Photos"), filepath.Join(home, "store")
-	writeTestFile(t, filepath.Join(src, "a.txt"), "hello")
+	writeLocal(t, filepath.Join(src, "a.txt"), "hello")
 	if err := os.MkdirAll(dst, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -353,8 +353,8 @@ func listedPlaces(t *testing.T) []string {
 // asking for a refresh.
 func TestChangesDropTheStoredListing(t *testing.T) {
 	home, _ := filesEnv(t)
-	writeTestFile(t, filepath.Join(home, "work", "sub", "a.txt"), "a")
-	writeTestFile(t, filepath.Join(home, "from", "b.txt"), "b")
+	writeLocal(t, filepath.Join(home, "work", "sub", "a.txt"), "a")
+	writeLocal(t, filepath.Join(home, "from", "b.txt"), "b")
 	names := func(id string) string {
 		var out []string
 		for _, it := range b7Items(t, id, false) {
@@ -399,9 +399,9 @@ func TestUnreadableVersionsAreCounted(t *testing.T) {
 	filesEnv(t)
 	root := b7Repo(t)
 	docs := filepath.Join(t.TempDir(), "docs")
-	writeTestFile(t, filepath.Join(docs, "a.txt"), "one")
+	writeLocal(t, filepath.Join(docs, "a.txt"), "one")
 	b7Backup(t, docs)
-	writeTestFile(t, filepath.Join(docs, "a.txt"), "second")
+	writeLocal(t, filepath.Join(docs, "a.txt"), "second")
 	b7Backup(t, docs)
 	snaps := b7Snapshots(t, root)
 	damaged := filepath.Join(root, "snapshots", snaps[1].id.String())
@@ -438,7 +438,7 @@ func TestPublicLinkDoesNotWriteIntoABackup(t *testing.T) {
 	fsconfig.FileSetValue(remote, "type", "local")
 	t.Cleanup(func() { fsconfig.LoadedData().DeleteSection(remote) })
 	file := filepath.Join(home, "a.txt")
-	writeTestFile(t, file, "a")
+	writeLocal(t, file, "a")
 	env := decodeLocations(t, RclonePublicShareLink(filesJSON(t, map[string]any{
 		"remote": remote, "path": filepath.ToSlash(filepath.Join(root, "data", "a.txt")), "local_path": file})))
 	if env.Code != "REPOSITORY_WRITE_BLOCKED" {

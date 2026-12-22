@@ -125,6 +125,9 @@ func TestRestoreNeedsRoom(t *testing.T) {
 // to the app stays the same.
 func TestLockedVaultMakesAJobWait(t *testing.T) {
 	filesEnv(t)
+	open := currentKeyVault()
+	setKeyVault(nil)
+	t.Cleanup(func() { setKeyVault(open) })
 	raw := "conn:" + locations.ConnectionToken("not-registered")
 	if _, wait, err := resolveOrWait(raw); err == nil || !wait {
 		t.Fatalf("wait %v, %v", wait, err)

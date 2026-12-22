@@ -47,7 +47,7 @@ func TestBackupIndexFollowsTheNewestSnapshot(t *testing.T) {
 	root := b7Repo(t)
 	place := "snap:" + locations.RepositoryToken("local", root)
 	src := filepath.Join(t.TempDir(), "docs")
-	writeTestFile(t, filepath.Join(src, "early.txt"), "1")
+	writeLocal(t, filepath.Join(src, "early.txt"), "1")
 	b7Backup(t, src)
 	env := indexCall(t, FilesIndexOn, place)
 	if !env.Success {
@@ -64,7 +64,7 @@ func TestBackupIndexFollowsTheNewestSnapshot(t *testing.T) {
 	if err := os.Remove(filepath.Join(src, "early.txt")); err != nil {
 		t.Fatal(err)
 	}
-	writeTestFile(t, filepath.Join(src, "late.txt"), "2")
+	writeLocal(t, filepath.Join(src, "late.txt"), "2")
 	b7Backup(t, src)
 	newest := b7Snapshots(t, root)[0].id.String()
 	b7Items(t, b7SnapLocation(root, newest, b7SnapPath(src, "")), true)
@@ -114,8 +114,8 @@ func TestIndexIsOnOnlyAfterItsBuild(t *testing.T) {
 func TestIndexDropsWhatWasInARemovedFolder(t *testing.T) {
 	filesEnv(t)
 	base, root, _ := webdavConnection(t, "syncter-index-sub")
-	writeTestFile(t, filepath.Join(root, "work", "old", "deep", "lost.txt"), "x")
-	writeTestFile(t, filepath.Join(root, "work", "old2", "kept.txt"), "x")
+	writeLocal(t, filepath.Join(root, "work", "old", "deep", "lost.txt"), "x")
+	writeLocal(t, filepath.Join(root, "work", "old2", "kept.txt"), "x")
 	if env := indexCall(t, FilesIndexOn, base); !env.Success {
 		t.Fatal(env.Error)
 	}

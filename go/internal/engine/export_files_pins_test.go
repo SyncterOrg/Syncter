@@ -88,7 +88,7 @@ func webdavConnection(t *testing.T, remote string) (base, root string, off func(
 	return "conn:" + locations.ConnectionToken(remote), root, srv.Close
 }
 
-func writeTestFile(t *testing.T, name, body string) {
+func writeLocal(t *testing.T, name, body string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
 		t.Fatal(err)
@@ -197,7 +197,7 @@ func TestKeepAgainRetriesAFailedCopy(t *testing.T) {
 	filesEnv(t)
 	base, root, _ := webdavConnection(t, "syncter-pin-retry")
 	note := filepath.Join(root, "note.txt")
-	writeTestFile(t, note, "hello")
+	writeLocal(t, note, "hello")
 	pinItem(t, base+"/note.txt")
 	if err := os.Remove(note); err != nil {
 		t.Fatal(err)
@@ -205,7 +205,7 @@ func TestKeepAgainRetriesAFailedCopy(t *testing.T) {
 	startQueue(t)
 	waitPinState(t, "failed")
 
-	writeTestFile(t, note, "hello")
+	writeLocal(t, note, "hello")
 	if pin := pinItem(t, base+"/note.txt"); pin.State == "failed" {
 		t.Fatal("keeping the item again did not start its copy")
 	}
@@ -266,7 +266,7 @@ func TestKeptFolderPairIsAMirrorOnATimer(t *testing.T) {
 
 func TestStartRemovesCopiesWithoutAPin(t *testing.T) {
 	filesEnv(t)
-	writeTestFile(t, filepath.Join(pinRoot(), "pgone", "old.txt"), "left by a stopped copy")
+	writeLocal(t, filepath.Join(pinRoot(), "pgone", "old.txt"), "left by a stopped copy")
 	startQueue(t)
 	if _, err := os.Stat(filepath.Join(pinRoot(), "pgone")); !os.IsNotExist(err) {
 		t.Errorf("a copy without a pin is still there: %v", err)
@@ -279,10 +279,10 @@ func TestKeptItemsWorkOffline(t *testing.T) {
 	filesEnv(t)
 	b7FakeSyncRunner(t)
 	base, root, off := webdavConnection(t, "syncter-pin-offline")
-	writeTestFile(t, filepath.Join(root, "work", "docs", "one.txt"), "one")
-	writeTestFile(t, filepath.Join(root, "work", "docs", "sub", "two.txt"), "two")
-	writeTestFile(t, filepath.Join(root, "work", "plan.txt"), "plan")
-	writeTestFile(t, filepath.Join(root, "work", "other.txt"), "other")
+	writeLocal(t, filepath.Join(root, "work", "docs", "one.txt"), "one")
+	writeLocal(t, filepath.Join(root, "work", "docs", "sub", "two.txt"), "two")
+	writeLocal(t, filepath.Join(root, "work", "plan.txt"), "plan")
+	writeLocal(t, filepath.Join(root, "work", "other.txt"), "other")
 	startQueue(t)
 	pinItem(t, base+"/work/docs")
 	pinItem(t, base+"/work/plan.txt")
@@ -369,12 +369,12 @@ func TestKeptFileThatChangedIsRefreshed(t *testing.T) {
 	filesEnv(t)
 	base, root, _ := webdavConnection(t, "syncter-pin-fresh")
 	note := filepath.Join(root, "note.txt")
-	writeTestFile(t, note, "old")
+	writeLocal(t, note, "old")
 	startQueue(t)
 	pin := pinItem(t, base+"/note.txt")
 	waitPinState(t, "pinned")
 
-	writeTestFile(t, note, "newer text")
+	writeLocal(t, note, "newer text")
 	if got, env := openLocal(t, base+"/note.txt"); got != "newer text" {
 		t.Fatalf("opened %q (%s), want the text on the storage", got, env.Code)
 	}
@@ -388,7 +388,7 @@ func TestKeptFileThatChangedIsRefreshed(t *testing.T) {
 func TestKeptFileOpensWhenTheStorageHangs(t *testing.T) {
 	filesEnv(t)
 	base, root, _ := webdavConnection(t, "syncter-pin-hang")
-	writeTestFile(t, filepath.Join(root, "note.txt"), "hello")
+	writeLocal(t, filepath.Join(root, "note.txt"), "hello")
 	startQueue(t)
 	pinItem(t, base+"/note.txt")
 	waitPinState(t, "pinned")
