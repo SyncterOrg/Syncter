@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/desktop/desktop_ports.dart';
@@ -12,6 +14,7 @@ class _FakeWindow implements DesktopWindowPort {
   bool dock = true;
   int shows = 0;
   int hides = 0;
+  int minimizes = 0;
   void Function()? closeHandler;
   void Function(List<String>)? secondHandler;
 
@@ -35,6 +38,9 @@ class _FakeWindow implements DesktopWindowPort {
   }
 
   @override
+  void minimize() => minimizes++;
+
+  @override
   void setTaskbarVisible(bool value) => taskbar = value;
   @override
   void setDockIconVisible(bool value) => dock = value;
@@ -46,6 +52,7 @@ class _FakeTray implements DesktopTrayPort {
   _FakeTray({this.supported = true});
 
   final bool supported;
+  bool fails = false;
   VoidCallback? primaryClick;
   final List<String> shownIcons = [];
   final List<String> actionsRunFromMenu = [];
@@ -61,7 +68,11 @@ class _FakeTray implements DesktopTrayPort {
   @override
   set onPrimaryClick(VoidCallback? handler) => primaryClick = handler;
   @override
-  Future<void> show(String iconPath) async => shownIcons.add(iconPath);
+  Future<void> show(String iconPath) async {
+    if (fails) throw StateError('no tray');
+    shownIcons.add(iconPath);
+  }
+
   @override
   Future<void> setToolTip(String text) async => tooltips.add(text);
   @override
@@ -127,7 +138,11 @@ class _FakeLoginItem implements LoginItemPort {
 class _FakeHost implements DesktopShellHost {
   RunningWork? work;
   bool confirmAnswer = true;
+  Completer<bool>? confirmLater;
+  bool noticePosted = true;
+  bool saveFails = false;
   int confirms = 0;
+  final List<String> exitSteps = [];
   int stops = 0;
   int exits = 0;
   final List<DesktopPreferences> saved = [];
@@ -137,6 +152,7 @@ class _FakeHost implements DesktopShellHost {
 
   @override
   Future<void> savePreferences(DesktopPreferences preferences) async {
+    if (saveFails) throw StateError('database is locked');
     saved.add(preferences);
   }
 
@@ -146,24 +162,34 @@ class _FakeHost implements DesktopShellHost {
   @override
   Future<bool> confirmQuit(RunningWork work) async {
     confirms++;
-    return confirmAnswer;
+    return confirmLater?.future ?? confirmAnswer;
   }
 
   @override
-  Future<void> stopScheduler() async => stops++;
+  Future<void> finishWaitingActions() async => exitSteps.add('actions');
 
   @override
-  Future<void> exitApp() async => exits++;
+  Future<void> stopScheduler() async {
+    exitSteps.add('scheduler');
+    stops++;
+  }
+
+  @override
+  Future<void> exitApp() async {
+    exitSteps.add('exit');
+    exits++;
+  }
 
   @override
   void navigate(TrayActionKind destination) => navigations.add(destination);
 
   @override
-  Future<void> showCloseNotice({
+  Future<bool> showCloseNotice({
     required String title,
     required String body,
   }) async {
-    notices.add((title, body));
+    if (noticePosted) notices.add((title, body));
+    return noticePosted;
   }
 
   @override
@@ -194,20 +220,21 @@ SchedulerState _scheduler({SchedulerActive? active, bool locked = false}) {
   );
 }
 
-SchedulerActive _backup({bool paused = false}) => SchedulerActive(
-  kind: 'backup',
-  jobId: 'job-7',
-  pairId: '',
-  repositoryId: 'repo',
-  title: 'MacBook Pro',
-  status: paused ? 'paused' : 'active',
-  progress: 0.62,
-  filesDone: 0,
-  filesTotal: 0,
-  bytesDone: 0,
-  bytesTotal: 0,
-  paused: paused,
-);
+SchedulerActive _backup({bool paused = false, double progress = 0.62}) =>
+    SchedulerActive(
+      kind: 'backup',
+      jobId: 'job-7',
+      pairId: '',
+      repositoryId: 'repo',
+      title: 'MacBook Pro',
+      status: paused ? 'paused' : 'active',
+      progress: progress,
+      filesDone: 0,
+      filesTotal: 0,
+      bytesDone: 0,
+      bytesTotal: 0,
+      paused: paused,
+    );
 
 class _Harness {
   _Harness({
@@ -236,12 +263,14 @@ class _Harness {
   Future<void> start({
     DesktopPreferences loaded = const DesktopPreferences(),
     bool startedAtLogin = false,
+    bool registerLoginItem = true,
   }) {
     return shell.start(
       loaded: loaded,
       startedAtLogin: startedAtLogin,
       executablePath: '/apps/Syncter',
       iconPath: 'assets/brand/tray-icon.png',
+      registerLoginItem: registerLoginItem,
     );
   }
 }
@@ -276,6 +305,54 @@ void main() {
       expect(h.shell.trayShown, isFalse);
     });
 
+    test('a login start without an icon to click shows the window', () async {
+      final h = _Harness()
+        ..tray.fails = true
+        ..window.visible = false;
+      await h.start(startedAtLogin: true);
+
+      expect(h.window.visible, isTrue);
+      expect(h.window.dock, isTrue);
+    });
+
+    test('a login start on Linux without a tray stays hidden', () async {
+      final h = _Harness(platform: DesktopPlatform.linux, trayAvailable: false);
+      await h.start(startedAtLogin: true);
+
+      expect(h.window.visible, isFalse);
+    });
+
+    test('a development build leaves the login item alone', () async {
+      final h = _Harness();
+      await h.start(registerLoginItem: false);
+
+      expect(h.loginItem.enables, 0);
+      expect(h.loginItem.disables, 0);
+      expect(h.shell.loginItemStatus(), LoginItemStatus.off);
+    });
+
+    test('a login item switched off in the system stays off', () async {
+      final h = _Harness(
+        platform: DesktopPlatform.windows,
+        loginItem: _FakeLoginItem(enabled: false),
+      );
+      await h.start(
+        loaded: const DesktopPreferences(loginItemRegistered: true),
+      );
+
+      expect(h.loginItem.enables, 0);
+      expect(h.shell.loginItemStatus(), LoginItemStatus.turnedOffByOs);
+    });
+
+    test('a login item that is on gets the path of this app', () async {
+      final h = _Harness(loginItem: _FakeLoginItem(enabled: true));
+      await h.start(
+        loaded: const DesktopPreferences(loginItemRegistered: true),
+      );
+
+      expect(h.loginItem.enables, 1);
+    });
+
     test('with login start off the login item is removed', () async {
       final h = _Harness(loginItem: _FakeLoginItem(enabled: true));
       await h.start(loaded: const DesktopPreferences(startAtLogin: false));
@@ -306,6 +383,43 @@ void main() {
         expect(h.host.saved.last.closeNoticeShown, isTrue);
       },
     );
+
+    test('a notice that could not be shown is tried again', () async {
+      final h = _Harness()..host.noticePosted = false;
+      await h.start();
+
+      h.window.closeHandler!.call();
+      await pumpEventQueue();
+      expect(h.shell.preferences.value.closeNoticeShown, isFalse);
+
+      h.host.noticePosted = true;
+      h.window.closeHandler!.call();
+      await pumpEventQueue();
+      expect(h.host.notices, hasLength(1));
+      expect(h.shell.preferences.value.closeNoticeShown, isTrue);
+    });
+
+    test('without an icon the window is minimised, not hidden', () async {
+      final h = _Harness()..tray.fails = true;
+      await h.start();
+
+      h.window.closeHandler!.call();
+      await pumpEventQueue();
+      expect(h.window.hides, 0);
+      expect(h.window.minimizes, 1);
+      expect(h.window.dock, isTrue);
+      expect(h.host.exits, 0);
+      expect(h.host.notices, isEmpty);
+    });
+
+    test('a switch that cannot be saved still applies', () async {
+      final h = _Harness();
+      await h.start();
+      h.host.saveFails = true;
+
+      await h.shell.setKeepRunning(false);
+      expect(h.shell.preferences.value.keepRunning, isFalse);
+    });
 
     test(
       'with Keep running off closing quits when idle, without a question',
@@ -360,6 +474,53 @@ void main() {
         expect(h.host.exits, 1);
       },
     );
+
+    test('Quit from the tray shows the window with the question', () async {
+      final h = _Harness();
+      await h.start(startedAtLogin: true);
+      h.host
+        ..work = const RunningWork(headline: 'A backup is running', body: 'x')
+        ..confirmLater = Completer<bool>();
+
+      h.tray.onAction!(TrayActionKind.quit, null);
+      await pumpEventQueue();
+      expect(h.host.confirms, 1);
+      expect(h.window.visible, isTrue);
+      expect(h.window.dock, isTrue);
+
+      h.host.confirmLater!.complete(false);
+      await pumpEventQueue();
+      expect(h.host.exits, 0);
+    });
+
+    test('two exit requests share one question', () async {
+      final h = _Harness();
+      await h.start();
+      h.host
+        ..work = const RunningWork(headline: 'A backup is running', body: 'x')
+        ..confirmLater = Completer<bool>();
+
+      final first = h.shell.allowExit();
+      final second = h.shell.allowExit();
+      final quit = h.shell.quit();
+      await pumpEventQueue();
+      expect(h.host.confirms, 1);
+
+      h.host.confirmLater!.complete(true);
+      expect(await first, isTrue);
+      expect(await second, isTrue);
+      await quit;
+      expect(h.host.exits, 1);
+      expect(h.host.stops, 1);
+    });
+
+    test('actions that wait behind Undo run before the app exits', () async {
+      final h = _Harness();
+      await h.start();
+
+      await h.shell.quit();
+      expect(h.host.exitSteps, ['actions', 'scheduler', 'exit']);
+    });
 
     test(
       'the app exit request uses the same answer and is not asked twice',
@@ -461,6 +622,20 @@ void main() {
       expect(h.shell.loginItemStatus(), LoginItemStatus.turnedOffByOs);
     });
 
+    test('Linux reads a removed entry as off', () async {
+      final h = _Harness(
+        platform: DesktopPlatform.linux,
+        loginItem: _FakeLoginItem(enabled: false),
+      );
+      await h.start(
+        loaded: const DesktopPreferences(loginItemRegistered: true),
+      );
+      expect(h.shell.loginItemStatus(), LoginItemStatus.off);
+
+      await h.shell.setStartAtLogin(true);
+      expect(h.shell.loginItemStatus(), LoginItemStatus.on);
+    });
+
     test('an unsupported system reads unsupported', () async {
       final h = _Harness(loginItem: _FakeLoginItem(supported: false));
       await h.start();
@@ -501,6 +676,9 @@ void main() {
         await h.start(startedAtLogin: true);
 
         h.window.secondHandler!.call(['Syncter', '--started-at-login']);
+        expect(h.window.visible, isFalse);
+        // `syncter daemon` while Syncter runs.
+        h.window.secondHandler!.call(['Syncter', '--hidden']);
         expect(h.window.visible, isFalse);
       },
     );
@@ -548,11 +726,11 @@ void main() {
         reason: 'kind changed to backing up',
       );
 
-      h.shell.onSchedulerState(_scheduler(active: _backup()));
+      h.shell.onSchedulerState(_scheduler(active: _backup(progress: 0.63)));
       await pumpEventQueue();
       expect(h.tray.menuBuilds, builds + 1);
-      expect(h.tray.statusLabels.last.$1, 'Backing up MacBook Pro · 62%');
-      expect(h.tray.titles.last, '62%');
+      expect(h.tray.statusLabels.last.$1, 'Backing up MacBook Pro · 63%');
+      expect(h.tray.titles.last, '63%');
     });
 
     test('a locked vault rebuilds the menu to its unlock state', () async {

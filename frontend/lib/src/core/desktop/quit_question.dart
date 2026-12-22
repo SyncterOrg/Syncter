@@ -5,7 +5,7 @@ import '../widgets/tone/tone_sheet.dart';
 import '../widgets/tone/tone_tokens.dart';
 import 'desktop_shell.dart';
 
-/// "A backup is running" (BG-2). Quit anyway returns true; Keep running, or
+/// "A backup is running". Quit anyway returns true; Keep running, or
 /// dismissing the sheet, returns false.
 Future<bool> showQuitQuestion(BuildContext context, RunningWork work) async {
   final result = await showToneSheet<bool>(

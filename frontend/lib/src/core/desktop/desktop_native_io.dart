@@ -80,6 +80,9 @@ final class NativeDesktopWindowPort implements DesktopWindowPort {
   void hide() => _window.hide();
 
   @override
+  void minimize() => _window.minimize();
+
+  @override
   void setTaskbarVisible(bool visible) => _window.isVisibleInTaskbar = visible;
 
   @override

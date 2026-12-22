@@ -17,6 +17,7 @@ abstract interface class DesktopWindowPort {
   /// Shows and focuses the window.
   void show();
   void hide();
+  void minimize();
   void setTaskbarVisible(bool visible);
 
   /// macOS only: the Dock icon follows the window, so a hidden app has none.
@@ -69,6 +70,8 @@ final class NoopDesktopWindowPort implements DesktopWindowPort {
   void show() {}
   @override
   void hide() {}
+  @override
+  void minimize() {}
   @override
   void setTaskbarVisible(bool visible) {}
   @override

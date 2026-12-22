@@ -1,9 +1,14 @@
+import 'dart:ui' show AppExitType;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../features/activity/application/activity_jobs.dart';
+import '../../features/app_lock/application/app_lock_controller.dart';
+import '../../features/backup/application/backup_queue_controller.dart';
 import '../../features/dashboard/application/repository_browser_controller.dart';
+import '../../features/files/application/transfer_activity.dart';
 import '../database/app_database.dart';
 import '../ffi/scheduler.dart';
 import '../ffi/scheduler_lifecycle.dart';
@@ -14,6 +19,8 @@ import '../notifications/root_navigator_key.dart';
 import '../platform_detection.dart';
 import '../widgets/app_destination.dart';
 import '../widgets/three_tab_shell.dart';
+import '../widgets/tone/tone_toast.dart' show commitWaitingToasts;
+import 'desktop_app_jobs.dart';
 import 'desktop_native_stub.dart' if (dart.library.io) 'desktop_native_io.dart';
 import 'desktop_ports.dart';
 import 'desktop_preferences.dart';
@@ -45,16 +52,21 @@ DesktopShell desktopShell(Ref ref) {
     loginItem: desktop
         ? createNativeLoginItemPort()
         : const NoopLoginItemPort(),
-    host: _ProviderDesktopHost(ref),
+    host: ProviderDesktopHost(ref),
     platform: _platformOf(defaultTargetPlatform),
   );
   ref.onDispose(shell.dispose);
 
-  // The tray follows the scheduler and the backup list. Both listeners live
-  // as long as the shell.
-  ref.listen(schedulerStateControllerProvider, (_, next) {
-    shell.onSchedulerState(next);
-  });
+  // The tray follows the scheduler, the app's own backups and the backup
+  // list. The listeners live as long as the shell.
+  void onWork() => shell.onSchedulerState(
+    withAppBackups(
+      ref.read(schedulerStateControllerProvider),
+      ref.read(backupQueueControllerProvider),
+    ),
+  );
+  ref.listen(schedulerStateControllerProvider, (_, _) => onWork());
+  ref.listen(backupQueueControllerProvider, (_, _) => onWork());
   ref.listen(repositoriesProvider, (_, next) {
     final repositories = next.asData?.value;
     if (repositories != null) shell.setHasBackups(repositories.isNotEmpty);
@@ -78,7 +90,13 @@ const _desktopInstanceId = 'org.syncter.app';
 bool claimDesktopInstance(List<String> args) {
   if (kIsWeb || !isDesktopPlatform()) return true;
   if (defaultTargetPlatform == TargetPlatform.macOS) return true;
-  if (nativeClaimSingleInstance(_desktopInstanceId, args)) return true;
+  try {
+    if (nativeClaimSingleInstance(_desktopInstanceId, args)) return true;
+  } on Object catch (error) {
+    // A second window is better than an app that does not open.
+    debugPrint('[DesktopShell] single instance skipped: ${error.runtimeType}');
+    return true;
+  }
   nativeExitProcess();
   return false;
 }
@@ -86,31 +104,46 @@ bool claimDesktopInstance(List<String> args) {
 /// Whether this launch is a login start or a `syncter daemon` start, which
 /// opens hidden in the tray.
 bool launchedHidden(List<String> args) {
-  return args.contains(DesktopShell.startedAtLoginArgument) ||
-      args.contains('--hidden') ||
-      nativeStartedAtLoginEnvironment();
+  return DesktopShell.startsHidden(args) || nativeStartedAtLoginEnvironment();
 }
 
 /// Starts the desktop shell from `main`. [args] are the launch arguments; a
 /// login start or `syncter daemon` passes `--started-at-login` or `--hidden`.
-Future<void> startDesktopShell(
+/// False when it failed: the app then opens without the tray.
+Future<bool> startDesktopShell(
   ProviderContainer container,
   List<String> args,
 ) async {
-  if (kIsWeb || !isDesktopPlatform()) return;
-  final shell = container.read(desktopShellProvider);
-  final loaded = await container.read(desktopPreferencesStoreProvider).read();
-  await shell.start(
-    loaded: loaded,
-    startedAtLogin: launchedHidden(args),
-    executablePath: nativeExecutablePath(),
-    iconPath: trayIconAsset,
-  );
+  if (kIsWeb || !isDesktopPlatform()) return true;
+  try {
+    final shell = container.read(desktopShellProvider);
+    await shell.start(
+      loaded: await _loadPreferences(container),
+      startedAtLogin: launchedHidden(args),
+      executablePath: nativeExecutablePath(),
+      iconPath: trayIconAsset,
+      registerLoginItem: kReleaseMode,
+    );
+    return true;
+  } on Object catch (error) {
+    debugPrint('[DesktopShell] start failed: ${error.runtimeType}');
+    return false;
+  }
+}
+
+Future<DesktopPreferences> _loadPreferences(ProviderContainer container) async {
+  try {
+    return await container.read(desktopPreferencesStoreProvider).read();
+  } on Object catch (error) {
+    debugPrint('[DesktopShell] switches unreadable: ${error.runtimeType}');
+    return const DesktopPreferences();
+  }
 }
 
 /// Routes the shell's effects to the running app.
-class _ProviderDesktopHost implements DesktopShellHost {
-  _ProviderDesktopHost(this._ref);
+@visibleForTesting
+class ProviderDesktopHost implements DesktopShellHost {
+  ProviderDesktopHost(this._ref);
 
   final Ref _ref;
 
@@ -121,29 +154,34 @@ class _ProviderDesktopHost implements DesktopShellHost {
 
   @override
   RunningWork? runningWork() {
-    final fromScheduler = runningWorkFromScheduler(
-      _ref.read(schedulerStateControllerProvider),
-    );
-    if (fromScheduler != null) return fromScheduler;
-    // Manual backups, restores, downloads and other activity jobs.
-    final running = _ref
-        .read(activityJobsProvider)
-        .where((job) => job.running)
-        .toList();
-    if (running.isEmpty) return null;
-    return RunningWork(
-      headline: 'A job is running',
-      body: '${running.first.title}. If you quit, it stops now.',
-    );
+    return runningWorkFromScheduler(
+          withAppBackups(
+            _ref.read(schedulerStateControllerProvider),
+            _ref.read(backupQueueControllerProvider),
+          ),
+        ) ??
+        runningWorkFromJobs([
+          ..._ref.read(activityJobsProvider),
+          ..._ref.read(transferActivityJobsProvider),
+        ]);
   }
 
   @override
   Future<bool> confirmQuit(RunningWork work) async {
+    // The lock covers the question. Work goes on at the next start, so the
+    // person's Quit counts as the answer.
+    if (_ref.exists(appLockControllerProvider) &&
+        _ref.read(appLockControllerProvider).locked) {
+      return true;
+    }
     final context = rootNavigatorKey.currentContext;
     // Without a screen to ask on, keep running rather than drop work.
     if (context == null || !context.mounted) return false;
     return showQuitQuestion(context, work);
   }
+
+  @override
+  Future<void> finishWaitingActions() => commitWaitingToasts();
 
   @override
   Future<void> stopScheduler() async {
@@ -156,8 +194,11 @@ class _ProviderDesktopHost implements DesktopShellHost {
     }
   }
 
+  // SystemNavigator.pop does nothing on Windows: the app would go on without
+  // its tray icon and block the next launch.
   @override
-  Future<void> exitApp() => SystemNavigator.pop();
+  Future<void> exitApp() =>
+      ServicesBinding.instance.exitApplication(AppExitType.required);
 
   @override
   void navigate(TrayActionKind destination) {
@@ -171,33 +212,51 @@ class _ProviderDesktopHost implements DesktopShellHost {
   }
 
   @override
-  Future<void> showCloseNotice({
+  Future<bool> showCloseNotice({
     required String title,
     required String body,
   }) async {
     try {
-      await _ref
-          .read(localNotificationServiceProvider)
-          .showResult(
-            notificationId: _closeNoticeNotificationId,
-            title: title,
-            body: body,
-            success: true,
-          );
+      final notifications = _ref.read(localNotificationServiceProvider);
+      if (!await notifications.canPostNotifications()) return false;
+      await notifications.showResult(
+        notificationId: _closeNoticeNotificationId,
+        title: title,
+        body: body,
+        success: true,
+      );
+      return true;
     } on Object catch (error) {
       debugPrint(
         '[DesktopShellHost] close notice skipped: ${error.runtimeType}',
       );
+      return false;
     }
   }
 
+  BackupQueueController get _queue =>
+      _ref.read(backupQueueControllerProvider.notifier);
+
+  /// Backups the person started are the app's own; the scheduler does not know
+  /// their ids.
+  bool _isAppBackup(String jobId) => _ref
+      .read(backupQueueControllerProvider)
+      .jobs
+      .any((job) => job.id == jobId);
+
   @override
-  Future<void> pauseAll() => _schedulerCall(
-    () => _ref.read(schedulerTransportProvider).pause(all: true),
-  );
+  Future<void> pauseAll() {
+    _queue.pauseAll();
+    return _schedulerCall(
+      () => _ref.read(schedulerTransportProvider).pause(all: true),
+    );
+  }
 
   @override
   Future<void> resumeAll() async {
+    for (final job in _ref.read(backupQueueControllerProvider).jobs) {
+      if (job.isPaused) _queue.resume(job.id);
+    }
     final paused = _ref.read(schedulerStateControllerProvider).paused;
     for (final job in paused) {
       await _schedulerCall(
@@ -207,13 +266,20 @@ class _ProviderDesktopHost implements DesktopShellHost {
   }
 
   @override
-  Future<void> pauseJob(String jobId) => _schedulerCall(
-    () => _ref.read(schedulerTransportProvider).pause(jobId: jobId),
-  );
+  Future<void> pauseJob(String jobId) async {
+    if (_isAppBackup(jobId)) return _queue.pause(jobId);
+    return _schedulerCall(
+      () => _ref.read(schedulerTransportProvider).pause(jobId: jobId),
+    );
+  }
 
   @override
-  Future<void> cancelJob(String jobId) =>
-      _schedulerCall(() => _ref.read(schedulerTransportProvider).cancel(jobId));
+  Future<void> cancelJob(String jobId) async {
+    if (_isAppBackup(jobId)) return _queue.cancel(jobId);
+    return _schedulerCall(
+      () => _ref.read(schedulerTransportProvider).cancel(jobId),
+    );
+  }
 
   Future<void> _schedulerCall(void Function() call) async {
     try {

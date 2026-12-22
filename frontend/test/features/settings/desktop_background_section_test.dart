@@ -18,16 +18,18 @@ class _Host implements DesktopShellHost {
   @override
   Future<bool> confirmQuit(RunningWork work) async => false;
   @override
+  Future<void> finishWaitingActions() async {}
+  @override
   Future<void> stopScheduler() async {}
   @override
   Future<void> exitApp() async {}
   @override
   void navigate(TrayActionKind destination) {}
   @override
-  Future<void> showCloseNotice({
+  Future<bool> showCloseNotice({
     required String title,
     required String body,
-  }) async {}
+  }) async => true;
   @override
   Future<void> pauseAll() async {}
   @override
@@ -39,12 +41,13 @@ class _Host implements DesktopShellHost {
 }
 
 class _Login implements LoginItemPort {
+  bool enabled = true;
   @override
   bool get isSupported => true;
   @override
   void configure(String executablePath, List<String> arguments) {}
   @override
-  bool? get isEnabled => true;
+  bool? get isEnabled => enabled;
   @override
   bool enable() => true;
   @override
@@ -54,11 +57,12 @@ class _Login implements LoginItemPort {
 Future<DesktopShell> _shell(
   WidgetTester tester, {
   required DesktopPreferences prefs,
+  _Login? login,
 }) async {
   final shell = DesktopShell(
     window: const NoopDesktopWindowPort(),
     tray: const NoopDesktopTrayPort(),
-    loginItem: _Login(),
+    loginItem: login ?? _Login(),
     host: _Host(),
     platform: DesktopPlatform.macos,
   );
@@ -86,6 +90,46 @@ Future<void> _pump(WidgetTester tester, DesktopShell shell) async {
 }
 
 void main() {
+  const registered = DesktopPreferences(loginItemRegistered: true);
+
+  testWidgets('a change in the system settings shows on return', (
+    tester,
+  ) async {
+    final login = _Login();
+    final shell = await _shell(tester, prefs: registered, login: login);
+    await _pump(tester, shell);
+    expect(find.textContaining('Needs approval'), findsNothing);
+
+    login.enabled = false;
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await tester.pump();
+    expect(
+      find.text('Needs approval in System Settings > Login Items.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('both states fit a narrow window with large text', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 700);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final shell = await _shell(tester, prefs: registered);
+    await _pump(tester, shell);
+    expect(tester.takeException(), isNull);
+    shell.preferences.value = registered.copyWith(keepRunning: false);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
+
   test('the stub port set is inert', () {
     expect(stub.nativeStartedAtLoginEnvironment(), isFalse);
   });
@@ -93,7 +137,7 @@ void main() {
   testWidgets('Keep running on shows both rows and the login subtitle', (
     tester,
   ) async {
-    final shell = await _shell(tester, prefs: const DesktopPreferences());
+    final shell = await _shell(tester, prefs: registered);
     await _pump(tester, shell);
 
     expect(find.text('Keep running in the menu bar'), findsOneWidget);
@@ -116,6 +160,16 @@ void main() {
     await _pump(tester, shell);
 
     expect(find.text('Closing the window quits Syncter.'), findsOneWidget);
+    expect(find.text('Backups stop when you close the window'), findsOneWidget);
+    expect(
+      find.ancestor(
+        of: find.text('Start at login'),
+        matching: find.byWidgetPredicate(
+          (widget) => widget is Opacity && widget.opacity == 0.5,
+        ),
+      ),
+      findsOneWidget,
+    );
     expect(
       find.text('Start at login needs “Keep running in the menu bar” on.'),
       findsOneWidget,
