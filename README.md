@@ -41,7 +41,6 @@ The project is local-first. Backup data access happens through the Go adapter, w
 - [`go/`](go) Go FFI layer, Wasm entrypoint, and sync server
 - [`restic-fork/`](restic-fork) restic fork, a Git submodule
 - [`docs/`](docs) current implementation docs
-- [`archive/docs-legacy-2026-05-01/`](archive/docs-legacy-2026-05-01) archived pre-rename documentation set
 
 ## Build entrypoints
 
