@@ -188,7 +188,7 @@ stop until it signs in again, so the command asks first; --yes skips the questio
 
 var accountDevicesCmd = &cobra.Command{
 	Use:   "devices",
-	Short: "List or sign out this account's devices",
+	Short: "List, rename or sign out this account's devices",
 	Args:  cobra.NoArgs,
 }
 
@@ -391,11 +391,12 @@ func runAccountSignIn(c accountClient, opt signInOptions, p signInPrompts, out i
 }
 
 // printSignInRecoveryKey shows the recovery key when this sign-in made the account's
-// first keys.
+// first keys. When the keys did not open, it says how to open them.
 func printSignInRecoveryKey(res account.SignInResult) {
 	if res.RecoveryKey != "" {
-		printNewRecoveryKey(res.RecoveryKey,
-			"Save this recovery key now. It is shown once and opens your keys on another device.")
+		printAccountRecoveryKey(res.RecoveryKey)
+	} else if res.BundleOpen != nil && !*res.BundleOpen {
+		fmt.Fprintln(os.Stderr, "Your keys are not open on this computer yet. Open them with: syncter account unlock --with device")
 	}
 }
 
@@ -890,7 +891,9 @@ func runAccountDeviceSignOut(c accountClient, ref string, yes bool, out io.Write
 
 // waitForPass runs one account pass to its end. The sign-out of a device starts
 // one in the background; a pass that is already running is waited for.
-func waitForPass(c accountClient) error {
+func waitForPass(c interface {
+	Pass() (account.PassResult, error)
+}) error {
 	for {
 		res, err := c.Pass()
 		if err != nil || !res.Skipped {
