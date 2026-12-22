@@ -71,16 +71,20 @@ func (s *SyncServer) socialKeepAppleToken(identityID string, flow *SocialSignInF
 	}
 }
 
-// appleKeepRevocations moves the Apple tokens of an account being deleted into
-// pending revocations. It runs inside the deletion's transaction, so the token
-// survives even if the revocation itself fails.
-func appleKeepRevocations(tx *gorm.DB, userID string, now time.Time) ([]string, error) {
+// appleKeepRevocations moves the Apple tokens of an account's identities into
+// pending revocations, before the identities are deleted. It runs inside the
+// deletion's transaction, so the token survives even if the revocation itself fails.
+// onlyUnverified leaves out the identities whose address Apple verified.
+func appleKeepRevocations(tx *gorm.DB, userID string, onlyUnverified bool, now time.Time) ([]string, error) {
 	if !appleConfigured() {
 		return nil, nil
 	}
 	var identities []SocialIdentity
-	if err := tx.Where("user_id = ? AND provider = ? AND apple_revoke_token <> ''", userID, socialProviderApple).
-		Find(&identities).Error; err != nil {
+	query := tx.Where("user_id = ? AND provider = ? AND apple_revoke_token <> ''", userID, socialProviderApple)
+	if onlyUnverified {
+		query = query.Where("email_verified = ?", false)
+	}
+	if err := query.Find(&identities).Error; err != nil {
 		return nil, err
 	}
 	ids := make([]string, 0, len(identities))

@@ -120,3 +120,33 @@ func TestAuditLogOffRefusesEntriesAndReads(t *testing.T) {
 	}
 	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodGet, auditPathForTest(id, ""), nil, owner.token), http.StatusConflict)
 }
+
+// One member must not be able to fill the server's disk with audit entries, nor stop
+// the others from writing theirs.
+func TestAuditEntriesAreLimitedPerMember(t *testing.T) {
+	s := newAccountTestServer(t)
+	owner := s.workspaceTestUser(t, "audit-limit-owner@example.com")
+	member := s.workspaceTestUser(t, "audit-limit-member@example.com")
+	id := s.createWorkspaceForTest(t, owner, "Audit limit")
+	s.joinWorkspaceForTest(t, owner, member, id, workspaceRoleMember)
+	post := func(user workspaceTestUser) int {
+		return accountTestDo(t, s.mux, http.MethodPost, auditPathForTest(id, ""),
+			map[string]any{"kind": "restore", "ciphertext": []byte("sealed")}, user.token).Code
+	}
+	last := 0
+	for range auditAppendLimit + 1 {
+		if last = post(member); last != http.StatusCreated {
+			break
+		}
+	}
+	if last != http.StatusTooManyRequests {
+		t.Fatalf("last entry answers %d, want 429", last)
+	}
+	if got := post(owner); got != http.StatusCreated {
+		t.Fatalf("another member's entry answers %d", got)
+	}
+	var stored int64
+	if err := s.db.Model(&WorkspaceAuditEntry{}).Where("writer_id = ?", member.userID).Count(&stored).Error; err != nil || stored != auditAppendLimit {
+		t.Fatalf("stored %d entries (%v), want %d", stored, err, auditAppendLimit)
+	}
+}

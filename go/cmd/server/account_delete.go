@@ -49,7 +49,7 @@ func (s *SyncServer) registerAccountDeleteRoutes(mux *http.ServeMux) {
 // it. The bearer token alone is not enough: the device must sign a fresh session
 // challenge, so a leaked access token cannot delete the account.
 func (s *SyncServer) handleDeleteAccount(w http.ResponseWriter, r *http.Request) {
-	if !s.accountCheckRateLimit("account-delete:ip:"+accountClientIP(r), 5, time.Minute) {
+	if !s.accountCheckRateLimit("account-delete:ip:"+accountRateKey(r), 5, time.Minute) {
 		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
 		return
 	}
@@ -63,13 +63,23 @@ func (s *SyncServer) handleDeleteAccount(w http.ResponseWriter, r *http.Request)
 		accountWriteError(w, http.StatusBadRequest, "invalid_request", "challenge and signature are required")
 		return
 	}
-	if !s.consumeSessionChallenge(req.Challenge, deviceID) {
+	fresh, err := s.consumeSessionChallenge(req.Challenge, deviceID)
+	if err != nil {
+		accountWriteError(w, http.StatusInternalServerError, "session_check_failed", sessionCheckFailedMessage)
+		return
+	}
+	if !fresh {
 		accountWriteError(w, http.StatusUnauthorized, "challenge_invalid", "Session challenge is invalid or expired")
 		return
 	}
 	userID, _ := r.Context().Value("userID").(string)
 	var device Device
-	if err := s.db.First(&device, "id = ?", deviceID).Error; err != nil || device.UserID != userID || device.WipePending {
+	err = s.db.First(&device, "id = ?", deviceID).Error
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		accountWriteError(w, http.StatusInternalServerError, "session_check_failed", sessionCheckFailedMessage)
+		return
+	}
+	if err != nil || device.UserID != userID || device.WipePending {
 		accountWriteError(w, http.StatusUnauthorized, "device_wipe_required", deviceWipeRequiredMessage)
 		return
 	}
@@ -82,6 +92,10 @@ func (s *SyncServer) handleDeleteAccount(w http.ResponseWriter, r *http.Request)
 	}
 
 	user, err := s.accountLoadUserByID(userID)
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		accountWriteError(w, http.StatusInternalServerError, "session_check_failed", sessionCheckFailedMessage)
+		return
+	}
 	if err != nil {
 		accountWriteError(w, http.StatusUnauthorized, "device_wipe_required", deviceWipeRequiredMessage)
 		return
@@ -158,23 +172,6 @@ func accountBlockingWorkspaces(tx *gorm.DB, userID string) ([]accountBlockingWor
 func (s *SyncServer) deleteAccountRows(user *User) ([]Share, []accountBlockingWorkspace, []string, error) {
 	userID := user.ID
 	email := strings.ToLower(user.Email)
-	var memberships []WorkspaceMember
-	if err := s.db.Where("user_id = ?", userID).Find(&memberships).Error; err != nil {
-		return nil, nil, nil, err
-	}
-	// Audit readers are decided before the transaction: the check reads the database.
-	readers := make(map[string]bool, len(memberships))
-	for _, member := range memberships {
-		if member.Role == workspaceRoleOwner {
-			continue
-		}
-		reader, err := s.workspaceReader(member.WorkspaceID, member)
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		readers[member.WorkspaceID] = reader
-	}
-
 	var shares []Share
 	var blocking []accountBlockingWorkspace
 	var revocations []string
@@ -193,6 +190,10 @@ func (s *SyncServer) deleteAccountRows(user *User) ([]Share, []accountBlockingWo
 		// Memberships in other workspaces end as if the person had left: the same key
 		// change flags and copy removal. An Owner's workspace has no other active member
 		// here (checked above), so it goes with its rows.
+		var memberships []WorkspaceMember
+		if err := tx.Where("user_id = ?", userID).Find(&memberships).Error; err != nil {
+			return err
+		}
 		for _, member := range memberships {
 			if member.Role == workspaceRoleOwner {
 				if err := deleteWorkspaceRowsTx(tx, member.WorkspaceID); err != nil {
@@ -200,7 +201,7 @@ func (s *SyncServer) deleteAccountRows(user *User) ([]Share, []accountBlockingWo
 				}
 				continue
 			}
-			if _, err := endWorkspaceMembership(tx, member.WorkspaceID, member, readers[member.WorkspaceID]); err != nil && !errors.Is(err, errWorkspaceMemberGone) {
+			if err := s.endWorkspaceMembership(tx, member.WorkspaceID, member); err != nil {
 				return err
 			}
 		}
@@ -300,13 +301,16 @@ func (s *SyncServer) deleteAccountRows(user *User) ([]Share, []accountBlockingWo
 		if err := tx.Delete(&AccountOTP{}, "user_id = ?", userID).Error; err != nil {
 			return err
 		}
-		if revocations, err = appleKeepRevocations(tx, userID, time.Now()); err != nil {
+		if revocations, err = appleKeepRevocations(tx, userID, false, time.Now()); err != nil {
 			return err
 		}
 		if err := tx.Delete(&SocialIdentity{}, "user_id = ?", userID).Error; err != nil {
 			return err
 		}
 		if err := tx.Delete(&UserShareKey{}, "user_id = ?", userID).Error; err != nil {
+			return err
+		}
+		if err := tx.Delete(&DeviceShareKey{}, "user_id = ?", userID).Error; err != nil {
 			return err
 		}
 		if err := tx.Delete(&OAuthProviderCredential{}, "user_id = ?", userID).Error; err != nil {
@@ -356,7 +360,9 @@ func (s *SyncServer) sendAccountDeletedMail(to, deviceName, deviceCity string) {
 		"Time: " + time.Now().UTC().Format("2006-01-02 15:04 UTC") + "\n\n" +
 		"If this wasn't you, somebody used that device. Secure the device and your email account."
 	body = strings.ReplaceAll(body, "\n", "\r\n")
-	if err := s.accountSendAlert(to, accountDeleteAlertKind, "Your Syncter account was deleted", body); err != nil {
-		log.Printf("[account-delete] mail failed: %v", err)
-	}
+	s.inBackground(func() {
+		if err := s.accountSendAlert(to, accountDeleteAlertKind, "Your Syncter account was deleted", body); err != nil {
+			log.Printf("[account-delete] mail failed: %v", err)
+		}
+	})
 }

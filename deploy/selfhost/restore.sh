@@ -4,7 +4,8 @@
 #
 # Restores a directory produced by backup.sh into the running compose stack.
 # The app is stopped first, files are copied into the /data volume, ownership is
-# repaired to uid/gid 10001, and the app is started again.
+# repaired to uid/gid 10001, and the app is started again. .env must hold the
+# DATA_ENCRYPTION_KEY of the server the backup came from.
 #
 # Usage:
 #   ./restore.sh <backup-dir> [--yes] [--no-start]
@@ -15,6 +16,7 @@
 #
 # This script never deletes a backup or the data volume. It overwrites
 # /data/sync.db; that is the point of a restore, hence the explicit confirmation.
+# Shared files from the backup are put back; other shared files stay.
 # =============================================================================
 set -euo pipefail
 umask 077
@@ -68,6 +70,17 @@ command -v docker >/dev/null 2>&1 || die "docker is required"
 [ -f "$COMPOSE_FILE" ] || die "compose file not found: $COMPOSE_FILE"
 [ -f "$ENV_FILE" ]     || die "env file not found: $ENV_FILE"
 
+if grep -Eq "^[[:space:]]*DATABASE_URL=[\"']?postgres" "$ENV_FILE"; then
+  die "this server uses PostgreSQL (DATABASE_URL in $ENV_FILE) and would not read the restored file"
+fi
+
+# The server resolves a relative SHARE_STORAGE_DIR from /data.
+SHARE_DIR_IN_CONTAINER="${SHARE_DIR_IN_CONTAINER:-$(sed -n 's/^SHARE_STORAGE_DIR=//p' "$ENV_FILE" | tail -n 1 | tr -d "\"'")}"
+case "${SHARE_DIR_IN_CONTAINER:=share-data}" in
+  /*) ;;
+  *)  SHARE_DIR_IN_CONTAINER="/data/$SHARE_DIR_IN_CONTAINER" ;;
+esac
+
 compose() {
   docker compose --project-directory "$SCRIPT_DIR" --env-file "$ENV_FILE" -f "$COMPOSE_FILE" "$@"
 }
@@ -117,37 +130,47 @@ if compose ps --status running --services 2>/dev/null | grep -qx "$SERVICE"; the
   compose stop "$SERVICE" >/dev/null
 fi
 
-log "Restoring database ($db_size bytes)"
-docker cp "$DB_SRC" "$CID:/data/sync.db" >/dev/null
-
-for suffix in -wal -shm; do
-  if [ -f "$BACKUP_DIR/sync.db${suffix}" ]; then
-    docker cp "$BACKUP_DIR/sync.db${suffix}" "$CID:/data/sync.db${suffix}" >/dev/null
-    log "Restored SQLite sidecar ${suffix}"
-  fi
-done
-
 # The app runs as 10001. docker cp may write files as root; a one-off root
-# helper on the same volume fixes ownership and removes stale WAL sidecars when
-# the backup did not include them. The app container itself stays non-root.
-log "Repairing /data ownership and SQLite sidecars"
-compose run --rm --no-deps --user 0 \
-  --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER \
-  --entrypoint /bin/sh "$SERVICE" -c '
+# helper on the same volume moves the files and fixes ownership. The app
+# container itself stays non-root.
+in_volume() {
+  compose run --rm --no-deps --user 0 \
+    --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER \
+    --entrypoint /bin/sh "$SERVICE" -c "$1" sh "$SHARE_DIR_IN_CONTAINER" >/dev/null
+}
+
+# The copy goes next to the live files first: if it fails, nothing has changed.
+log "Copying the backup into the data volume ($db_size bytes database)"
+in_volume 'rm -rf /data/.restore'
+docker cp "$BACKUP_DIR/." "$CID:/data/.restore" >/dev/null \
+  || die "could not copy the backup; the server's data is unchanged and $SERVICE is stopped"
+
+# SQLite would apply a -wal or -journal file of the replaced database to the
+# restored one and damage it, so those go before the database moves in.
+log "Putting the database and the shared files in place"
+in_volume '
   set -eu
-  if [ ! -f /data/sync.db-wal ]; then
-    rm -f /data/sync.db-wal /data/sync.db-shm
-  fi
-  chown 10001:10001 /data /data/sync.db
-  chmod 700 /data
-  chmod 600 /data/sync.db
-  for f in /data/sync.db-wal /data/sync.db-shm; do
+  shares="$1"
+  cd /data/.restore
+  rm -f /data/sync.db-wal /data/sync.db-shm /data/sync.db-journal
+  for f in sync.db-wal sync.db-journal sync.db; do
     if [ -f "$f" ]; then
       chown 10001:10001 "$f"
       chmod 600 "$f"
+      mv -f "$f" "/data/$f"
     fi
   done
-' >/dev/null
+  if [ -d share-data ]; then
+    mkdir -p "$shares"
+    find share-data -type f -exec mv -f {} "$shares/" \;
+    chown -R 10001:10001 "$shares"
+    chmod 700 "$shares"
+  fi
+  cd /data
+  rm -rf /data/.restore
+  chown 10001:10001 /data
+  chmod 700 /data
+'
 
 if [ "$NO_START" -eq 1 ]; then
   log "Files restored; container left stopped (--no-start)"

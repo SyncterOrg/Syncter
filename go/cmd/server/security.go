@@ -81,11 +81,3 @@ func (s *SyncServer) decryptString(value string) (string, error) {
 
 	return string(plaintext), nil
 }
-
-func (s *SyncServer) decryptStoredString(value string) string {
-	decrypted, err := s.decryptString(value)
-	if err != nil {
-		return value
-	}
-	return decrypted
-}

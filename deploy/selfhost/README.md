@@ -17,8 +17,8 @@ account, service, key, or telemetry endpoint is involved.
 | `Dockerfile` | Multi-stage Go build (`golang:1.26-alpine` → `alpine:3.22`), non-root uid 10001 |
 | `Dockerfile.dockerignore` | Keeps `.env`, backups, and data out of the Docker build context |
 | `.env.example` | All configuration, with secret warnings |
-| `backup.sh` | Stop, copy SQLite, verify sizes/checksums, restart |
-| `restore.sh` | Verify, stop, restore DB, fix ownership, start |
+| `backup.sh` | Stop, copy SQLite and shared files, write checksums, restart |
+| `restore.sh` | Verify, stop, restore DB and shared files, fix ownership, start |
 | `smoke.sh` | Health → signup → login |
 | `helm/syncter/` | Minimal Deployment/Service/PVC/Secret/ConfigMap/probes chart |
 
@@ -77,9 +77,11 @@ The default bind is `127.0.0.1:8080`. Put a TLS reverse proxy on the same host,
 or set `SYNCTER_HTTP_BIND=0.0.0.0` only behind a firewall.
 
 `DB_PATH` is set to `/data/sync.db`, and the container's working directory is
-`/data`. The current server opens `sync.db` relative to `/data`, so the same
-file is used and survives restarts. Once the server reads `DB_PATH`, no data
-migration is needed.
+`/data`. Files that people share are stored encrypted in `/data/share-data`.
+`SHARE_STORAGE_DIR` moves them, and `SHARE_MAX_BYTES` is the most that one
+account can store in all its shares (10 GiB by default). There is no limit for
+all accounts together, so give `/data` room or move the folder to a volume of its
+own: when the disk is full, the database cannot be written either.
 
 ## Reverse proxy and TLS
 
@@ -104,15 +106,25 @@ server {
     ssl_certificate     /etc/letsencrypt/live/sync.example.com/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/sync.example.com/privkey.pem;
 
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+
     client_max_body_size 128m;
 
     location / {
         proxy_pass http://127.0.0.1:8080;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # Shared files go through here as they are, up to SHARE_MAX_BYTES.
+    location /api/v1/shares/ {
+        client_max_body_size 0;
+        proxy_request_buffering off;
+        proxy_buffering off;
+        proxy_read_timeout 300s;
+        proxy_pass http://127.0.0.1:8080;
     }
 }
 ```
@@ -131,11 +143,16 @@ Notes:
 - Sign in with Apple keeps Apple's token encrypted only to revoke it when an account is
   deleted. Renew `APPLE_CLIENT_SECRET` before it expires (at most six months), or the
   revocation stays pending.
-- Set `TRUST_PROXY=true` only when a trusted proxy overwrites the forwarded
-  headers. Never trust client-supplied forwarding headers directly.
+- `TRUST_PROXY=true` makes the server read the caller's address from the last
+  entry of `X-Forwarded-For`. It does so only when the request comes from a
+  loopback or private address. The sign-in and mail limits count per address, so
+  behind a proxy without `TRUST_PROXY=true` all people share one limit. The
+  Caddy and Nginx examples above send the right header.
+- Set `TRUST_PROXY=false` when nothing is in front of the server. Otherwise a
+  caller can name any address and get around those limits.
+- Behind a CDN, the proxy must pass on the address of the person as the last
+  entry, not the address of the CDN.
 - Do not expose port 8080 directly to the internet without TLS and a firewall.
-- The current server reserves `TRUST_PROXY`; forwarded-header handling lands
-  with the proxy-aware server change. Configure the proxy correctly now.
 
 ## SMTP and email codes
 
@@ -166,9 +183,9 @@ in production.
 ## Backup and restore
 
 `backup.sh` stops the service for a consistent SQLite copy, copies the DB
-(+ `-wal`/`-shm` if present), verifies the SQLite header and sizes, writes
+(+ `-wal`/`-journal` if an unclean stop left one) and the shared files, writes
 `SHA256SUMS` + `manifest.txt`, restarts the service, and leaves old backups
-alone.
+alone. If any of the copies fails, it keeps no backup.
 
 ```bash
 ./backup.sh
@@ -180,6 +197,7 @@ Result:
 ```
 backups/20261026T120000Z/
 ├── sync.db
+├── share-data/
 ├── SHA256SUMS
 └── manifest.txt
 ```
@@ -194,14 +212,28 @@ Restore:
 ```
 
 The restore script verifies checksums, stops the service, copies into the
-`/data` volume, fixes ownership to `10001:10001`, and starts it again.
+`/data` volume, removes the `-wal`/`-shm`/`-journal` files of the replaced
+database, fixes ownership to `10001:10001`, and starts it again. The volume
+needs room for a second copy of the backup while it runs. Shared files that are
+not in the backup stay.
 
 If `DB_PATH` is not the default, pass `DB_PATH_IN_CONTAINER` to `backup.sh`.
-`restore.sh` writes the database to `/data/sync.db`.
+`restore.sh` writes the database to `/data/sync.db`. Both scripts read
+`SHARE_STORAGE_DIR` from `.env`.
+
+Both scripts stop when `.env` sets `DATABASE_URL` to PostgreSQL. Use `pg_dump`
+and `pg_restore` there, and copy the shared files yourself.
+
+With Helm, stop the pod first (`kubectl scale deployment/... --replicas=0`), then
+copy the whole volume.
 
 Rules:
 
 - Encrypt backups at rest and keep at least one copy off-host.
+- The backup does not contain `.env`. Keep `DATA_ENCRYPTION_KEY` and
+  `JWT_SECRET` in a safe place of their own. Without the same
+  `DATA_ENCRYPTION_KEY`, a restored server cannot check two-step sign-in codes
+  or read stored provider secrets.
 - Run a restore drill quarterly on a separate host.
 - `docker compose down -v` deletes the `syncter-data` volume. Never use `-v`
   unless you intend to destroy the database.
@@ -228,8 +260,8 @@ docker inspect --format '{{.State.Health.Status}}' \
   need retention beyond the container's `json-file` rotation.
 - No metrics endpoint is included yet. Use host/container metrics and the health
   check until a metrics change lands.
-- Startup fails fast if `JWT_SECRET` or `DATA_ENCRYPTION_KEY` is missing from
-  `.env` because Compose requires them.
+- The server does not start without `JWT_SECRET` and `DATA_ENCRYPTION_KEY`.
+  Compose refuses a blank `DATA_ENCRYPTION_KEY` before that.
 
 ## Upgrade and rollback
 
@@ -248,6 +280,9 @@ docker compose ps
 - Rollback: set `SYNCTER_IMAGE_TAG` to the previous tag and `docker compose up -d`.
   If a schema migration is incompatible with the old binary, restore the backup
   instead of downgrading in place.
+- Accounts from a server without device sign-in keys cannot sign in with their
+  old password. The people reset it by email (**Forgot password**), so SMTP must
+  work before that upgrade. Their account and two-step sign-in stay.
 - `docker compose down` preserves the named volume; only `-v` removes it.
 
 ## Helm
@@ -262,6 +297,8 @@ kubectl -n syncter create secret generic syncter-secrets \
   --from-literal=JWT_SECRET="$(openssl rand -base64 32)" \
   --from-literal=DATA_ENCRYPTION_KEY="$(openssl rand -base64 32)" \
   --from-literal=SMTP_PASS='...'
+  # and, for each provider you use, for example:
+  # --from-literal=GOOGLE_CLIENT_SECRET='...'
 
 helm upgrade --install syncter ./helm/syncter \
   --namespace syncter \
@@ -273,6 +310,9 @@ helm upgrade --install syncter ./helm/syncter \
 
 - Use a Secret manager / sealed secret in production; shell history is not a
   secret store.
+- `*_CLIENT_SECRET` values belong in that Secret, or in
+  `secrets.providerSecrets` when the chart makes it. The chart refuses them
+  under `config`, because a ConfigMap is not secret.
 - The PVC is annotated `helm.sh/resource-policy: keep`, so `helm uninstall`
   leaves the data volume. Delete it explicitly only after a verified backup.
 - Ingress/TLS and HSM device plugins are not included; use your cluster's
@@ -302,10 +342,10 @@ When you run this instance:
 
 ## Current server gaps
 
-- `TRUST_PROXY`, `TELEMETRY`, and `INSTANCE_NAME` are reserved
-  instance-policy variables; the server does not emit telemetry.
+- `TELEMETRY` and `INSTANCE_NAME` are reserved instance-policy variables; the
+  server does not emit telemetry.
 - The embedded web UI is `placeholder.html` unless you separately build the
   Flutter `web_embedded` assets into `go/cmd/server/embedded_web`. The Dockerfile
   does not build Flutter and makes no CDN assumptions.
-- Rate limits are per-process. Multi-replica deployments need edge limits and
-  trusted proxy configuration (not yet implemented).
+- Rate limits and storage sign-ins in progress are kept in the memory of one
+  process, one more reason to run exactly one replica.

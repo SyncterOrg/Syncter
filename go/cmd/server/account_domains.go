@@ -169,7 +169,7 @@ func (s *SyncServer) handleAddWorkspaceDomain(w http.ResponseWriter, r *http.Req
 		accountWriteError(w, http.StatusInternalServerError, "domain_save_failed", "Failed to add domain.")
 		return
 	}
-	s.logAction(access.user.ID, accountClientIP(r), "workspace_domain_added", "Added an email domain")
+	s.logAction(access.user.ID, "workspace_domain_added", "Added an email domain")
 	accountWriteJSON(w, http.StatusCreated, map[string]any{"domain": workspaceDomainViewOf(row)})
 }
 
@@ -225,7 +225,7 @@ func (s *SyncServer) handleVerifyWorkspaceDomain(w http.ResponseWriter, r *http.
 		return
 	}
 	row.Verified, row.VerifiedAt, row.CheckedAt = true, &now, &now
-	s.logAction(access.user.ID, accountClientIP(r), "workspace_domain_verified", "Verified an email domain")
+	s.logAction(access.user.ID, "workspace_domain_verified", "Verified an email domain")
 	accountWriteJSON(w, http.StatusOK, map[string]any{"domain": workspaceDomainViewOf(row)})
 }
 
@@ -248,7 +248,7 @@ func (s *SyncServer) handleRemoveWorkspaceDomain(w http.ResponseWriter, r *http.
 		accountWriteError(w, http.StatusNotFound, "domain_not_found", "Domain not found.")
 		return
 	}
-	s.logAction(access.user.ID, accountClientIP(r), "workspace_domain_removed", "Removed an email domain")
+	s.logAction(access.user.ID, "workspace_domain_removed", "Removed an email domain")
 	accountWriteJSON(w, http.StatusOK, map[string]any{"success": true})
 }
 

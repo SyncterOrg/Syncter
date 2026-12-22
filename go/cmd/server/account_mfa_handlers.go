@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -17,6 +18,10 @@ import (
 const (
 	mfaChallengeTTL         = 5 * time.Minute
 	mfaChallengeMaxAttempts = 5
+
+	// Codes sent for a change to the second steps, per account.
+	mfaSettingsCodeLimit  = 10
+	mfaSettingsCodeWindow = 15 * time.Minute
 )
 
 type mfaLoginChallenge struct {
@@ -92,8 +97,9 @@ func (s *SyncServer) accountSaveMFAFactor(factor *MFAFactor) error {
 	return s.db.Save(factor).Error
 }
 
-func (s *SyncServer) accountMFAMethods(userID string, factor *MFAFactor) []string {
-	methods := make([]string, 0, 3)
+// accountMFAMethods lists the second steps that are on, for the settings screens.
+func (s *SyncServer) accountMFAMethods(userID string, factor *MFAFactor) ([]string, error) {
+	methods := make([]string, 0, 5)
 	if factor.TOTPEnabled {
 		methods = append(methods, "totp")
 	}
@@ -103,64 +109,194 @@ func (s *SyncServer) accountMFAMethods(userID string, factor *MFAFactor) []strin
 	if factor.DeviceEnabled {
 		methods = append(methods, "device")
 	}
-	if s.accountHasPasskeys(userID) {
+	passkeys, err := s.accountHasPasskeys(userID)
+	if err != nil {
+		return nil, err
+	}
+	if passkeys {
 		methods = append(methods, "passkey")
 	}
-	if s.accountTwoStepOn(userID, factor) && s.accountCountRecoveryCodes(userID) > 0 {
+	if len(methods) > 0 && s.accountCountRecoveryCodes(userID) > 0 {
 		methods = append(methods, "recovery_code")
 	}
-	return methods
+	return methods, nil
 }
 
 // accountSignInMFAMethods lists the second steps a sign-in offers. The device step
-// is listed only when another device of the account could answer it. When it would
-// be the only step and no device can answer, the emailed code is offered instead
-// (decision 253).
-func (s *SyncServer) accountSignInMFAMethods(userID string, factor *MFAFactor) []string {
-	methods := s.accountMFAMethods(userID, factor)
-	if !factor.DeviceEnabled || s.accountDeviceCanAnswer(userID, "") {
-		return methods
+// is listed only when another device of the account could answer it. The emailed code
+// is always offered, as the last choice, also when it is not turned on: it is the way
+// back in for a person who lost the authenticator, the passkey or the other device.
+func (s *SyncServer) accountSignInMFAMethods(userID string, factor *MFAFactor) ([]string, error) {
+	on, err := s.accountMFAMethods(userID, factor)
+	if err != nil {
+		return nil, err
 	}
-	kept := make([]string, 0, len(methods))
-	for _, method := range methods {
-		if method != "device" {
-			kept = append(kept, method)
+	methods := make([]string, 0, len(on)+1)
+	for _, method := range on {
+		if method == "email" || (method == "device" && !s.accountDeviceCanAnswer(userID, "")) {
+			continue
 		}
+		methods = append(methods, method)
 	}
-	if len(kept) == 0 {
-		return []string{"email"}
-	}
-	return kept
+	return append(methods, "email"), nil
 }
 
 // accountDeviceCanAnswer reports whether a device of the account, other than
 // exceptDeviceID, is signed in and not a browser session, and is not waiting to be
-// wiped or revoked.
+// wiped or revoked. A device whose session ran out cannot answer.
 func (s *SyncServer) accountDeviceCanAnswer(userID, exceptDeviceID string) bool {
 	var count int64
 	err := s.db.Model(&Device{}).
-		Where("user_id = ? AND id <> ? AND platform <> ? AND revoked = ? AND wipe_pending = ? AND refresh_token_hash <> ''",
-			userID, exceptDeviceID, "web", false, false).
+		Where("user_id = ? AND id <> ? AND platform <> ? AND revoked = ? AND wipe_pending = ? AND refresh_token_hash <> '' AND refresh_expires_at > ?",
+			userID, exceptDeviceID, "web", false, false, time.Now()).
 		Count(&count).Error
 	return err == nil && count > 0
 }
 
-// accountEmailFactorUsable reports whether the emailed code may be used as a second
-// step. It is the backup for a lost device or authenticator (decision 253), so the
-// device step also makes it usable.
-func accountEmailFactorUsable(factor *MFAFactor) bool {
-	return factor.EmailEnabled || factor.DeviceEnabled
-}
-
-func (s *SyncServer) accountMFAStatus(userID string, factor *MFAFactor) mfaStatusResponse {
-	return mfaStatusResponse{
-		Enabled:                s.accountTwoStepOn(userID, factor),
-		Methods:                s.accountMFAMethods(userID, factor),
+// writeMFAStatus answers with the account's second steps.
+func (s *SyncServer) writeMFAStatus(w http.ResponseWriter, userID string, factor *MFAFactor) {
+	methods, err := s.accountMFAMethods(userID, factor)
+	if err != nil {
+		accountWriteError(w, http.StatusInternalServerError, "mfa_read_failed", "Failed to read MFA status")
+		return
+	}
+	accountWriteJSON(w, http.StatusOK, mfaStatusResponse{
+		Enabled:                len(methods) > 0,
+		Methods:                methods,
 		TOTPEnabled:            factor.TOTPEnabled,
 		EmailEnabled:           factor.EmailEnabled,
 		DeviceEnabled:          factor.DeviceEnabled,
 		RecoveryCodesRemaining: s.accountCountRecoveryCodes(userID),
+	})
+}
+
+// accountTOTPStep returns the 30-second step an authenticator code belongs to, or 0
+// when the code is wrong or not valid now.
+func (s *SyncServer) accountTOTPStep(factor *MFAFactor, code string) (int64, error) {
+	secret, err := s.decryptString(factor.TOTPSecretEncrypted)
+	if err != nil {
+		return 0, err
 	}
+	const period = 30
+	now := time.Now().Unix() / period
+	for step := now - 1; step <= now+1; step++ {
+		want, err := totp.GenerateCode(secret, time.Unix(step*period, 0))
+		if err != nil {
+			return 0, err
+		}
+		if accountSecretsEqual(want, strings.TrimSpace(code)) {
+			return step, nil
+		}
+	}
+	return 0, nil
+}
+
+// accountCheckTOTP checks an authenticator code and uses it up. A code stays valid
+// for more than a minute, so without this somebody who saw it once could use it again.
+func (s *SyncServer) accountCheckTOTP(factor *MFAFactor, code string) (bool, error) {
+	step, err := s.accountTOTPStep(factor, code)
+	if err != nil || step == 0 {
+		return false, err
+	}
+	result := s.db.Model(&MFAFactor{}).
+		Where("id = ? AND totp_last_step < ?", factor.ID, step).
+		Update("totp_last_step", step)
+	if result.RowsAffected == 1 {
+		factor.TOTPLastStep = step
+	}
+	return result.RowsAffected == 1, result.Error
+}
+
+// accountCheckSecondStep checks the code that a change to the second steps needs:
+// turning one off, removing a passkey, or making new recovery codes. It takes a code
+// from the authenticator app, a recovery code or an emailed code, whichever step is
+// being changed, so a person who lost one step can use another. It writes the answer
+// itself when the change must not go on.
+func (s *SyncServer) accountCheckSecondStep(w http.ResponseWriter, userID string, factor *MFAFactor, code string) bool {
+	if strings.TrimSpace(code) == "" {
+		methods := make([]string, 0, 3)
+		if factor.TOTPEnabled {
+			methods = append(methods, "totp")
+		}
+		if s.accountCountRecoveryCodes(userID) > 0 {
+			methods = append(methods, "recovery_code")
+		}
+		accountWriteJSON(w, http.StatusForbidden, map[string]any{
+			"error":   "Enter a code from a second step to make this change",
+			"code":    "second_step_required",
+			"methods": append(methods, "email"),
+		})
+		return false
+	}
+	if !s.accountCheckRateLimit("second-step:"+userID, mfaSettingsCodeLimit, mfaSettingsCodeWindow) {
+		accountWriteError(w, http.StatusTooManyRequests, "too_many_attempts", "Too many codes. Try again later.")
+		return false
+	}
+	valid := false
+	var err error
+	if factor.TOTPEnabled {
+		valid, err = s.accountCheckTOTP(factor, code)
+	}
+	if err == nil && !valid {
+		valid, err = s.accountConsumeRecoveryCode(userID, code)
+	}
+	if err == nil && !valid {
+		var result accountOTPResult
+		result, err = s.accountVerifyOTP(userID, accountOTPPurposeMFAEmail, code)
+		valid = result == accountOTPValid
+	}
+	if err != nil {
+		accountWriteError(w, http.StatusInternalServerError, "code_check_failed", "Failed to verify code")
+		return false
+	}
+	if !valid {
+		accountWriteError(w, http.StatusUnauthorized, "invalid_code", "Invalid code")
+	}
+	return valid
+}
+
+// accountDropSpareRecoveryCodes deletes the recovery codes when no second step is left
+// that they could stand in for. It reports whether two-step is off now.
+func (s *SyncServer) accountDropSpareRecoveryCodes(userID string, factor *MFAFactor) bool {
+	on, err := s.accountTwoStepOn(userID, factor)
+	if err == nil && !on {
+		err = s.db.Where("user_id = ?", userID).Delete(&MFARecoveryCode{}).Error
+	}
+	if err != nil {
+		log.Printf("[mfa] delete spare recovery codes failed: %v", err)
+	}
+	return err == nil && !on
+}
+
+// mfaTurnOff turns one second step off, after a code from a second step.
+func (s *SyncServer) mfaTurnOff(w http.ResponseWriter, r *http.Request, isOn func(*MFAFactor) bool, turnOff func(*MFAFactor), offCode, offMessage, action, detail string) {
+	userID, _ := r.Context().Value("userID").(string)
+	var req accountCodeRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		accountWriteError(w, http.StatusBadRequest, "invalid_request", "Invalid request")
+		return
+	}
+	factor, err := s.accountLoadMFAFactor(userID)
+	if err != nil {
+		accountWriteError(w, http.StatusInternalServerError, "mfa_read_failed", "Failed to read MFA status")
+		return
+	}
+	if !isOn(factor) {
+		accountWriteError(w, http.StatusBadRequest, offCode, offMessage)
+		return
+	}
+	if !s.accountCheckSecondStep(w, userID, factor, req.Code) {
+		return
+	}
+	turnOff(factor)
+	if err := s.accountSaveMFAFactor(factor); err != nil {
+		accountWriteError(w, http.StatusInternalServerError, "mfa_disable_failed", "Failed to turn off this second step")
+		return
+	}
+	s.accountDropSpareRecoveryCodes(userID, factor)
+	s.logAction(userID, action, detail)
+	s.accountRecordAlert(userID, alertTwoFactorChanged, accountAlertSourceWithState(s.accountSourceForDevice(accountRequestDeviceID(r)), "off"))
+	s.writeMFAStatus(w, userID, factor)
 }
 
 func (s *SyncServer) handleMFAStatus(w http.ResponseWriter, r *http.Request) {
@@ -170,16 +306,15 @@ func (s *SyncServer) handleMFAStatus(w http.ResponseWriter, r *http.Request) {
 		accountWriteError(w, http.StatusInternalServerError, "mfa_read_failed", "Failed to read MFA status")
 		return
 	}
-	accountWriteJSON(w, http.StatusOK, s.accountMFAStatus(userID, factor))
+	s.writeMFAStatus(w, userID, factor)
 }
 
 func (s *SyncServer) handleMFATOTPSetup(w http.ResponseWriter, r *http.Request) {
-	userID, _ := r.Context().Value("userID").(string)
-	var user User
-	if err := s.db.First(&user, "id = ?", userID).Error; err != nil {
-		accountWriteError(w, http.StatusUnauthorized, "unauthorized", "Missing or invalid token")
+	user, ok := s.callingAccount(w, r)
+	if !ok {
 		return
 	}
+	userID := user.ID
 
 	factor, err := s.accountLoadMFAFactor(userID)
 	if err != nil {
@@ -265,65 +400,16 @@ func (s *SyncServer) handleMFATOTPEnable(w http.ResponseWriter, r *http.Request)
 		accountWriteError(w, http.StatusInternalServerError, "totp_enable_failed", "Failed to enable TOTP")
 		return
 	}
-	s.logAction(userID, accountClientIP(r), "mfa_totp_enabled", "TOTP MFA enabled")
+	s.logAction(userID, "mfa_totp_enabled", "TOTP MFA enabled")
 	s.accountRecordAlert(userID, alertTwoFactorChanged, accountAlertSourceWithState(s.accountSourceForDevice(accountRequestDeviceID(r)), "on"))
-	accountWriteJSON(w, http.StatusOK, s.accountMFAStatus(userID, factor))
+	s.writeMFAStatus(w, userID, factor)
 }
 
 func (s *SyncServer) handleMFATOTPDisable(w http.ResponseWriter, r *http.Request) {
-	userID, _ := r.Context().Value("userID").(string)
-	var req accountCodeRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		accountWriteError(w, http.StatusBadRequest, "invalid_request", "Invalid request")
-		return
-	}
-	if strings.TrimSpace(req.Code) == "" {
-		accountWriteError(w, http.StatusBadRequest, "code_required", "code is required")
-		return
-	}
-
-	factor, err := s.accountLoadMFAFactor(userID)
-	if err != nil {
-		accountWriteError(w, http.StatusInternalServerError, "mfa_read_failed", "Failed to read MFA status")
-		return
-	}
-	if !factor.TOTPEnabled {
-		accountWriteError(w, http.StatusBadRequest, "totp_not_enabled", "TOTP is not enabled")
-		return
-	}
-
-	valid := false
-	if factor.TOTPSecretEncrypted != "" {
-		if secret, decryptErr := s.decryptString(factor.TOTPSecretEncrypted); decryptErr == nil {
-			valid = totp.Validate(strings.TrimSpace(req.Code), secret)
-		}
-	}
-	if !valid {
-		// A recovery code may also authorize disabling a lost authenticator.
-		valid, err = s.accountConsumeRecoveryCode(userID, req.Code)
-		if err != nil {
-			accountWriteError(w, http.StatusInternalServerError, "mfa_disable_failed", "Failed to verify code")
-			return
-		}
-	}
-	if !valid {
-		accountWriteError(w, http.StatusUnauthorized, "invalid_code", "Invalid TOTP or recovery code")
-		return
-	}
-
-	factor.TOTPEnabled = false
-	factor.TOTPSecretEncrypted = ""
-	if err := s.accountSaveMFAFactor(factor); err != nil {
-		accountWriteError(w, http.StatusInternalServerError, "mfa_disable_failed", "Failed to disable TOTP")
-		return
-	}
-	if !s.accountTwoStepOn(userID, factor) {
-		// No MFA method remains, so recovery codes would be a backdoor.
-		s.db.Where("user_id = ?", userID).Delete(&MFARecoveryCode{})
-	}
-	s.logAction(userID, accountClientIP(r), "mfa_totp_disabled", "TOTP MFA disabled")
-	s.accountRecordAlert(userID, alertTwoFactorChanged, accountAlertSourceWithState(s.accountSourceForDevice(accountRequestDeviceID(r)), "off"))
-	accountWriteJSON(w, http.StatusOK, s.accountMFAStatus(userID, factor))
+	s.mfaTurnOff(w, r,
+		func(f *MFAFactor) bool { return f.TOTPEnabled },
+		func(f *MFAFactor) { f.TOTPEnabled, f.TOTPSecretEncrypted = false, "" },
+		"totp_not_enabled", "TOTP is not enabled", "mfa_totp_disabled", "TOTP MFA disabled")
 }
 
 func (s *SyncServer) handleMFAEmailSend(w http.ResponseWriter, r *http.Request) {
@@ -334,7 +420,6 @@ func (s *SyncServer) handleMFAEmailSend(w http.ResponseWriter, r *http.Request) 
 	}
 
 	var user *User
-	challengeOnly := false
 	if authed := s.accountUserFromRequest(r); authed != nil {
 		user = authed
 	} else if strings.TrimSpace(req.ChallengeToken) != "" {
@@ -349,21 +434,12 @@ func (s *SyncServer) handleMFAEmailSend(w http.ResponseWriter, r *http.Request) 
 			accountWriteError(w, http.StatusUnauthorized, "invalid_challenge", "Invalid or expired challenge")
 			return
 		}
-		challengeOnly = true
 	} else {
 		accountWriteError(w, http.StatusUnauthorized, "unauthorized", "Missing or invalid token")
 		return
 	}
 
-	if challengeOnly {
-		factor, err := s.accountLoadMFAFactor(user.ID)
-		if err != nil || !accountEmailFactorUsable(factor) {
-			accountWriteError(w, http.StatusBadRequest, "email_mfa_not_enabled", "Email MFA is not enabled")
-			return
-		}
-	}
-
-	if !s.accountCheckRateLimit("mfa-email-send:ip:"+accountClientIP(r), 10, time.Minute) {
+	if !s.accountCheckRateLimit("mfa-email-send:ip:"+accountRateKey(r), 10, time.Minute) {
 		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
 		return
 	}
@@ -426,71 +502,20 @@ func (s *SyncServer) handleMFAEmailEnable(w http.ResponseWriter, r *http.Request
 		accountWriteError(w, http.StatusInternalServerError, "mfa_enable_failed", "Failed to enable email MFA")
 		return
 	}
-	s.logAction(userID, accountClientIP(r), "mfa_email_enabled", "Email OTP MFA enabled")
+	s.logAction(userID, "mfa_email_enabled", "Email OTP MFA enabled")
 	s.accountRecordAlert(userID, alertTwoFactorChanged, accountAlertSourceWithState(s.accountSourceForDevice(accountRequestDeviceID(r)), "on"))
-	accountWriteJSON(w, http.StatusOK, s.accountMFAStatus(userID, factor))
+	s.writeMFAStatus(w, userID, factor)
 }
 
 func (s *SyncServer) handleMFAEmailDisable(w http.ResponseWriter, r *http.Request) {
-	userID, _ := r.Context().Value("userID").(string)
-	var req accountCodeRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		accountWriteError(w, http.StatusBadRequest, "invalid_request", "Invalid request")
-		return
-	}
-	if strings.TrimSpace(req.Code) == "" {
-		accountWriteError(w, http.StatusBadRequest, "code_required", "code is required")
-		return
-	}
-	factor, err := s.accountLoadMFAFactor(userID)
-	if err != nil {
-		accountWriteError(w, http.StatusInternalServerError, "mfa_read_failed", "Failed to read MFA status")
-		return
-	}
-	if !factor.EmailEnabled {
-		accountWriteError(w, http.StatusBadRequest, "email_not_enabled", "Email MFA is not enabled")
-		return
-	}
-
-	valid := false
-	if factor.TOTPEnabled && factor.TOTPSecretEncrypted != "" {
-		if secret, decryptErr := s.decryptString(factor.TOTPSecretEncrypted); decryptErr == nil {
-			valid = totp.Validate(strings.TrimSpace(req.Code), secret)
-		}
-	}
-	if !valid {
-		valid, err = s.accountConsumeRecoveryCode(userID, req.Code)
-		if err != nil {
-			accountWriteError(w, http.StatusInternalServerError, "mfa_disable_failed", "Failed to verify code")
-			return
-		}
-	}
-	if !valid {
-		result, verifyErr := s.accountVerifyOTP(userID, accountOTPPurposeMFAEmail, req.Code)
-		if verifyErr != nil {
-			accountWriteError(w, http.StatusInternalServerError, "otp_verify_failed", "Failed to verify code")
-			return
-		}
-		valid = result == accountOTPValid
-	}
-	if !valid {
-		accountWriteError(w, http.StatusUnauthorized, "invalid_code", "Invalid code")
-		return
-	}
-
-	factor.EmailEnabled = false
-	if err := s.accountSaveMFAFactor(factor); err != nil {
-		accountWriteError(w, http.StatusInternalServerError, "mfa_disable_failed", "Failed to disable email MFA")
-		return
-	}
-	if !s.accountTwoStepOn(userID, factor) {
-		s.db.Where("user_id = ?", userID).Delete(&MFARecoveryCode{})
-	}
-	s.logAction(userID, accountClientIP(r), "mfa_email_disabled", "Email OTP MFA disabled")
-	s.accountRecordAlert(userID, alertTwoFactorChanged, accountAlertSourceWithState(s.accountSourceForDevice(accountRequestDeviceID(r)), "off"))
-	accountWriteJSON(w, http.StatusOK, s.accountMFAStatus(userID, factor))
+	s.mfaTurnOff(w, r,
+		func(f *MFAFactor) bool { return f.EmailEnabled },
+		func(f *MFAFactor) { f.EmailEnabled = false },
+		"email_not_enabled", "Email MFA is not enabled", "mfa_email_disabled", "Email OTP MFA disabled")
 }
 
+// handleMFARecoveryCodesRegenerate replaces the recovery codes. They can stand in for
+// every second step, so making new ones needs a code like turning a step off.
 func (s *SyncServer) handleMFARecoveryCodesRegenerate(w http.ResponseWriter, r *http.Request) {
 	userID, _ := r.Context().Value("userID").(string)
 	factor, err := s.accountLoadMFAFactor(userID)
@@ -498,29 +523,22 @@ func (s *SyncServer) handleMFARecoveryCodesRegenerate(w http.ResponseWriter, r *
 		accountWriteError(w, http.StatusInternalServerError, "mfa_read_failed", "Failed to read MFA status")
 		return
 	}
-	if !s.accountTwoStepOn(userID, factor) {
+	on, err := s.accountTwoStepOn(userID, factor)
+	if err != nil {
+		accountWriteError(w, http.StatusInternalServerError, "mfa_read_failed", "Failed to read MFA status")
+		return
+	}
+	if !on {
 		accountWriteError(w, http.StatusBadRequest, "mfa_not_enabled", "Enable an MFA method before generating recovery codes")
 		return
 	}
-	// The app sends no code. The settings screens send a current second-step code,
-	// and it is checked here before any new code is made.
 	var req accountCodeRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
 		accountWriteError(w, http.StatusBadRequest, "invalid_request", "Invalid request")
 		return
 	}
-	if strings.TrimSpace(req.Code) != "" {
-		status, code, message := s.accountVerifyMFAMethod(userID, "totp", req.Code)
-		if status != http.StatusOK && factor.EmailEnabled {
-			status, code, message = s.accountVerifyMFAMethod(userID, "email", req.Code)
-		}
-		if status != http.StatusOK {
-			if status == http.StatusUnauthorized {
-				code, message = "invalid_code", "Invalid code"
-			}
-			accountWriteError(w, status, code, message)
-			return
-		}
+	if !s.accountCheckSecondStep(w, userID, factor, req.Code) {
+		return
 	}
 
 	codes, err := s.accountCreateRecoveryCodes(userID)
@@ -528,14 +546,18 @@ func (s *SyncServer) handleMFARecoveryCodesRegenerate(w http.ResponseWriter, r *
 		accountWriteError(w, http.StatusInternalServerError, "recovery_codes_failed", "Failed to generate recovery codes")
 		return
 	}
-	s.logAction(userID, accountClientIP(r), "mfa_recovery_codes_regenerated", "MFA recovery codes regenerated")
+	s.logAction(userID, "mfa_recovery_codes_regenerated", "MFA recovery codes regenerated")
 	accountWriteJSON(w, http.StatusOK, mfaRecoveryCodesResponse{
 		RecoveryCodes: codes,
 		Count:         len(codes),
 	})
 }
 
-func (s *SyncServer) accountVerifyMFAMethod(userID, method, code string) (int, string, string) {
+// accountVerifyMFAMethod checks one second step. withEmailCode says that the request
+// also spent an emailed code, as a reset does. An authenticator code is then not used
+// up: nobody can send the request again, and the person signs in right after it, while
+// the authenticator still shows the same code.
+func (s *SyncServer) accountVerifyMFAMethod(userID, method, code string, withEmailCode bool) (int, string, string) {
 	factor, err := s.accountLoadMFAFactor(userID)
 	if err != nil {
 		return http.StatusInternalServerError, "mfa_read_failed", "Failed to read MFA status"
@@ -546,18 +568,22 @@ func (s *SyncServer) accountVerifyMFAMethod(userID, method, code string) (int, s
 		if !factor.TOTPEnabled || factor.TOTPSecretEncrypted == "" {
 			return http.StatusBadRequest, "totp_not_enabled", "TOTP is not enabled"
 		}
-		secret, err := s.decryptString(factor.TOTPSecretEncrypted)
-		if err != nil {
-			return http.StatusInternalServerError, "totp_decrypt_failed", "Failed to read TOTP setup"
+		var valid bool
+		if withEmailCode {
+			var step int64
+			step, err = s.accountTOTPStep(factor, code)
+			valid = step != 0
+		} else {
+			valid, err = s.accountCheckTOTP(factor, code)
 		}
-		if !totp.Validate(strings.TrimSpace(code), secret) {
+		if err != nil {
+			return http.StatusInternalServerError, "totp_check_failed", "Failed to check the code"
+		}
+		if !valid {
 			return http.StatusUnauthorized, "invalid_code", "Invalid TOTP code"
 		}
 		return http.StatusOK, "", ""
 	case "email":
-		if !accountEmailFactorUsable(factor) {
-			return http.StatusBadRequest, "email_mfa_not_enabled", "Email MFA is not enabled"
-		}
 		result, err := s.accountVerifyOTP(userID, accountOTPPurposeMFAEmail, code)
 		if err != nil {
 			return http.StatusInternalServerError, "otp_verify_failed", "Failed to verify code"
@@ -707,69 +733,15 @@ func (s *SyncServer) handleMFADeviceEnable(w http.ResponseWriter, r *http.Reques
 		accountWriteError(w, http.StatusInternalServerError, "mfa_enable_failed", "Failed to enable device approval")
 		return
 	}
-	s.logAction(userID, accountClientIP(r), "mfa_device_enabled", "Tap on another device enabled")
+	s.logAction(userID, "mfa_device_enabled", "Tap on another device enabled")
 	s.accountRecordAlert(userID, alertTwoFactorChanged, accountAlertSourceWithState(s.accountSourceForDevice(deviceID), "on"))
-	accountWriteJSON(w, http.StatusOK, s.accountMFAStatus(userID, factor))
+	s.writeMFAStatus(w, userID, factor)
 }
 
-// handleMFADeviceDisable turns off "Tap on another device". The change needs a code
-// from another second step, as turning off the other methods does.
+// handleMFADeviceDisable turns off "Tap on another device".
 func (s *SyncServer) handleMFADeviceDisable(w http.ResponseWriter, r *http.Request) {
-	userID, _ := r.Context().Value("userID").(string)
-	var req accountCodeRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		accountWriteError(w, http.StatusBadRequest, "invalid_request", "Invalid request")
-		return
-	}
-	if strings.TrimSpace(req.Code) == "" {
-		accountWriteError(w, http.StatusBadRequest, "code_required", "code is required")
-		return
-	}
-	factor, err := s.accountLoadMFAFactor(userID)
-	if err != nil {
-		accountWriteError(w, http.StatusInternalServerError, "mfa_read_failed", "Failed to read MFA status")
-		return
-	}
-	if !factor.DeviceEnabled {
-		accountWriteError(w, http.StatusBadRequest, "device_not_enabled", "Tap on another device is not enabled")
-		return
-	}
-
-	valid := false
-	if factor.TOTPEnabled && factor.TOTPSecretEncrypted != "" {
-		if secret, decryptErr := s.decryptString(factor.TOTPSecretEncrypted); decryptErr == nil {
-			valid = totp.Validate(strings.TrimSpace(req.Code), secret)
-		}
-	}
-	if !valid {
-		valid, err = s.accountConsumeRecoveryCode(userID, req.Code)
-		if err != nil {
-			accountWriteError(w, http.StatusInternalServerError, "mfa_disable_failed", "Failed to verify code")
-			return
-		}
-	}
-	if !valid && accountEmailFactorUsable(factor) {
-		result, verifyErr := s.accountVerifyOTP(userID, accountOTPPurposeMFAEmail, req.Code)
-		if verifyErr != nil {
-			accountWriteError(w, http.StatusInternalServerError, "otp_verify_failed", "Failed to verify code")
-			return
-		}
-		valid = result == accountOTPValid
-	}
-	if !valid {
-		accountWriteError(w, http.StatusUnauthorized, "invalid_code", "Invalid code")
-		return
-	}
-
-	factor.DeviceEnabled = false
-	if err := s.accountSaveMFAFactor(factor); err != nil {
-		accountWriteError(w, http.StatusInternalServerError, "mfa_disable_failed", "Failed to disable device approval")
-		return
-	}
-	if !s.accountTwoStepOn(userID, factor) {
-		s.db.Where("user_id = ?", userID).Delete(&MFARecoveryCode{})
-	}
-	s.logAction(userID, accountClientIP(r), "mfa_device_disabled", "Tap on another device disabled")
-	s.accountRecordAlert(userID, alertTwoFactorChanged, accountAlertSourceWithState(s.accountSourceForDevice(accountRequestDeviceID(r)), "off"))
-	accountWriteJSON(w, http.StatusOK, s.accountMFAStatus(userID, factor))
+	s.mfaTurnOff(w, r,
+		func(f *MFAFactor) bool { return f.DeviceEnabled },
+		func(f *MFAFactor) { f.DeviceEnabled = false },
+		"device_not_enabled", "Tap on another device is not enabled", "mfa_device_disabled", "Tap on another device disabled")
 }

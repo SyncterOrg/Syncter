@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ func (s *accountTestServer) putPolicyForTest(t *testing.T, actor workspaceTestUs
 	t.Helper()
 	policy := defaultWorkspacePolicy()
 	policy.RestoreApproval = approval
+	policy.Version = 0 // like a client that does not send the version it read
 	raw, err := json.Marshal(policy)
 	if err != nil {
 		t.Fatalf("marshal policy: %v", err)
@@ -458,4 +460,84 @@ func (h handoverTestAccount) userIDForTest(t *testing.T) string {
 		t.Fatalf("account for %s: %v", h.email, err)
 	}
 	return user.ID
+}
+
+// A reader without account keys does not hold up an audit key change, and a copy of an
+// older audit key is refused.
+func TestAuditKeyChangeSkipsAReaderWithoutKeys(t *testing.T) {
+	s := newAccountTestServer(t)
+	owner := s.workspaceTestUser(t, "audit-skip-owner@example.com")
+	bare := s.workspaceTestUserWithoutBundle(t, "audit-skip-admin@example.com")
+	id := s.createWorkspaceForTest(t, owner, "Audit")
+	s.joinWorkspaceForTest(t, owner, bare, id, workspaceRoleAdmin)
+	key := "/api/v1/workspaces/" + id + "/audit-key"
+	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPost, key,
+		map[string]any{"publicKey": keysTestBytes(t, 32), "wrappedKey": keysTestBytes(t, 48)}, owner.token), http.StatusOK)
+	s.changeAuditKeyForTest(t, owner, id, owner)
+
+	accountTestExpectStatus(t, s.putBundleForTest(t, bare.token, 0), http.StatusOK)
+	put := func(generation int) *httptest.ResponseRecorder {
+		return accountTestDo(t, s.mux, http.MethodPut, key+"/copies",
+			map[string]any{"userId": bare.userID, "wrappedKey": keysTestBytes(t, 48), "keyGeneration": generation}, owner.token)
+	}
+	refused := put(1)
+	accountTestExpectStatus(t, refused, http.StatusConflict)
+	if accountTestMap(t, refused)["code"] != "generation_conflict" {
+		t.Fatalf("copy of the older audit key: %s", refused.Body.String())
+	}
+	accountTestExpectStatus(t, put(2), http.StatusOK)
+}
+
+// After start over the account's audit key copy no longer opens. It leaves the
+// server's list, so another reader's device sends a new one, and stays with the
+// previous keys.
+func TestStartOverPutsAnAuditReaderBackOnTheWaitingList(t *testing.T) {
+	a := newStartOverTestAccount(t, "start-over-reader@example.com")
+	reader := workspaceTestUser{email: a.email, token: a.token, userID: a.userIDForTest(t)}
+	a.s.forgetSignUpLimit()
+	owner := a.s.workspaceTestUser(t, "start-over-owner@example.com")
+	id := a.s.createWorkspaceForTest(t, owner, "Audit")
+	a.s.joinWorkspaceForTest(t, owner, reader, id, workspaceRoleAdmin)
+	key := "/api/v1/workspaces/" + id + "/audit-key"
+	accountTestExpectStatus(t, accountTestDo(t, a.s.mux, http.MethodPost, key,
+		map[string]any{"publicKey": keysTestBytes(t, 32), "wrappedKey": keysTestBytes(t, 48)}, owner.token), http.StatusOK)
+	wrapped := keysTestBytes(t, 48)
+	accountTestExpectStatus(t, accountTestDo(t, a.s.mux, http.MethodPut, key+"/copies",
+		map[string]any{"userId": reader.userID, "wrappedKey": wrapped}, owner.token), http.StatusOK)
+
+	accountTestExpectStatus(t, a.startOver(t, a.startOverBody(t, a.requestCode(t))), http.StatusOK)
+
+	waiting := mapList(t, accountTestMap(t, accountTestDo(t, a.s.mux, http.MethodGet, key+"/waiting", nil, owner.token)), "readers")
+	if len(waiting) != 1 || waiting[0]["userId"] != reader.userID {
+		t.Fatalf("waiting readers = %v", waiting)
+	}
+	var kept KeyBundleArchive
+	if err := a.s.db.First(&kept, "user_id = ?", reader.userID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(kept.Copies, wrapped) {
+		t.Fatal("the audit key copy is not among the previous keys")
+	}
+}
+
+// "This wasn't me" stays open for a week after a finished handover.
+func TestWasntMeEndsAWeekAfterTheHandover(t *testing.T) {
+	h := newHandoverTestAccount(t, "late-not-me@example.com")
+	h.signInTablet(t)
+	handoverID := h.listHandovers(t, h.phoneToken)[0]["id"].(string)
+	accountTestExpectStatus(t, h.seal(t, h.laptopToken, handoverID, keysTestBytes(t, 48)), http.StatusOK)
+	finished := func(ago time.Duration) {
+		t.Helper()
+		if err := h.s.db.Model(&KeyHandover{}).Where("id = ?", handoverID).UpdateColumn("updated_at", time.Now().Add(-ago)).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	finished(keyHandoverNotMeWindow + time.Hour)
+	late := h.notMe(t, h.phoneToken, handoverID)
+	accountTestExpectStatus(t, late, http.StatusConflict)
+	if accountTestMap(t, late)["code"] != "handover_resolved" {
+		t.Fatalf("late answer: %s", late.Body.String())
+	}
+	finished(keyHandoverNotMeWindow - time.Hour)
+	accountTestExpectStatus(t, h.notMe(t, h.phoneToken, handoverID), http.StatusOK)
 }

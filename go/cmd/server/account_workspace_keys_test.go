@@ -2,6 +2,8 @@ package main
 
 import (
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -168,4 +170,138 @@ func TestTeamKeyChangeReplacesEveryCopyAtomically(t *testing.T) {
 	if read["copy"].(map[string]any)["keyGeneration"] != float64(2) || read["bundle"].(map[string]any)["keyGeneration"] != float64(2) {
 		t.Fatalf("member read after rotation = %v", read)
 	}
+}
+
+// A member of the lowest role hands out copies, and can neither start a new team key
+// nor touch a copy that somebody can already use.
+func TestLowRoleCannotReplaceTheTeamKeys(t *testing.T) {
+	s := newAccountTestServer(t)
+	owner := s.workspaceTestUser(t, "low-owner@example.com")
+	low := s.workspaceTestUser(t, "low-member@example.com")
+	id := s.workspaceWithTeamKeyForTest(t, owner, "Acme")
+	s.joinWorkspaceForTest(t, owner, low, id, workspaceRoleRestore)
+	keys := "/api/v1/workspaces/" + id + "/keys"
+	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPut, keys+"/copies", map[string]any{"userId": low.userID, "wrappedKey": keysTestBytes(t, 48)}, owner.token), http.StatusOK)
+	copyOf := func(user workspaceTestUser) any {
+		return accountTestMap(t, accountTestDo(t, s.mux, http.MethodGet, keys, nil, user.token))["copy"].(map[string]any)["wrappedKey"]
+	}
+	rotation := func() map[string]any {
+		return map[string]any{
+			"bundle": map[string]any{"ciphertext": []byte("junk"), "generation": 1},
+			"copies": []any{map[string]any{"userId": owner.userID, "wrappedKey": keysTestBytes(t, 48)}, map[string]any{"userId": low.userID, "wrappedKey": keysTestBytes(t, 48)}},
+		}
+	}
+
+	refused := accountTestDo(t, s.mux, http.MethodPost, keys+"/rotate", rotation(), low.token)
+	accountTestExpectStatus(t, refused, http.StatusForbidden)
+	if accountTestMap(t, refused)["code"] != "permission_denied" {
+		t.Fatalf("change of the team key: %s", refused.Body.String())
+	}
+	before := copyOf(owner)
+	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPut, keys+"/copies", map[string]any{"userId": owner.userID, "wrappedKey": keysTestBytes(t, 48)}, low.token), http.StatusOK)
+	if copyOf(owner) != before {
+		t.Fatal("a restore-only member replaced the Owner's copy")
+	}
+	// Their own copy, and one somebody waits for, are theirs to write.
+	mine := keysTestBytes(t, 48)
+	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPut, keys+"/copies", map[string]any{"userId": low.userID, "wrappedKey": mine}, low.token), http.StatusOK)
+	if copyOf(low) != mine {
+		t.Fatal("a member cannot renew their own copy")
+	}
+
+	// After somebody left, any member's device may change the key.
+	gone := s.workspaceTestUser(t, "low-gone@example.com")
+	s.joinWorkspaceForTest(t, owner, gone, id, workspaceRoleMember)
+	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodDelete, "/api/v1/workspaces/"+id+"/members/"+gone.userID, nil, owner.token), http.StatusOK)
+	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPost, keys+"/rotate", rotation(), low.token), http.StatusOK)
+}
+
+// Every replaced team bundle is kept, with the copies that open it.
+func TestReplacedTeamBundlesAreKept(t *testing.T) {
+	s := newAccountTestServer(t)
+	owner := s.workspaceTestUser(t, "kept-owner@example.com")
+	id := s.workspaceWithTeamKeyForTest(t, owner, "Acme")
+	keys := "/api/v1/workspaces/" + id + "/keys"
+	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPost, keys+"/rotate", map[string]any{
+		"bundle": map[string]any{"ciphertext": []byte("team-2"), "generation": 1},
+		"copies": []any{map[string]any{"userId": owner.userID, "wrappedKey": keysTestBytes(t, 48)}},
+	}, owner.token), http.StatusOK)
+
+	var kept WorkspaceBundleArchive
+	if err := s.db.First(&kept, "workspace_id = ? AND generation = 1", id).Error; err != nil {
+		t.Fatalf("the replaced bundle is gone: %v", err)
+	}
+	if string(kept.Ciphertext) != "team-1" || kept.ReplacedBy != owner.userID || !strings.Contains(kept.Copies, owner.userID) {
+		t.Fatalf("kept %q, replaced by %q, copies %q", kept.Ciphertext, kept.ReplacedBy, kept.Copies)
+	}
+
+	// A burst of writes does not push out the bundle from before it.
+	s.keyWriteMax = 1000
+	for generation := 2; generation < 40; generation++ {
+		accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPut, keys, map[string]any{"ciphertext": []byte("junk"), "generation": generation}, owner.token), http.StatusOK)
+	}
+	var rows []WorkspaceBundleArchive
+	if err := s.db.Order("generation").Find(&rows, "workspace_id = ?", id).Error; err != nil {
+		t.Fatal(err)
+	}
+	if string(rows[0].Ciphertext) != "team-1" || len(rows) != workspaceArchiveNewest+1 {
+		t.Fatalf("%d bundles kept, the oldest is %q", len(rows), rows[0].Ciphertext)
+	}
+}
+
+func TestCopyOfAnOlderTeamKeyIsRefused(t *testing.T) {
+	s := newAccountTestServer(t)
+	owner := s.workspaceTestUser(t, "older-owner@example.com")
+	joiner := s.workspaceTestUser(t, "older-joiner@example.com")
+	id := s.workspaceWithTeamKeyForTest(t, owner, "Acme")
+	keys := "/api/v1/workspaces/" + id + "/keys"
+	old := s.workspaceKeyGenerationForTest(t, owner, id)
+	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPost, keys+"/rotate", map[string]any{
+		"bundle": map[string]any{"ciphertext": []byte("team-2"), "generation": 1},
+		"copies": []any{map[string]any{"userId": owner.userID, "wrappedKey": keysTestBytes(t, 48)}},
+	}, owner.token), http.StatusOK)
+	s.joinWorkspaceForTest(t, owner, joiner, id, workspaceRoleMember)
+
+	put := func(extra map[string]any) *httptest.ResponseRecorder {
+		body := map[string]any{"userId": joiner.userID, "wrappedKey": keysTestBytes(t, 48)}
+		for name, value := range extra {
+			body[name] = value
+		}
+		return accountTestDo(t, s.mux, http.MethodPut, keys+"/copies", body, owner.token)
+	}
+	refused := put(map[string]any{"keyGeneration": old})
+	accountTestExpectStatus(t, refused, http.StatusConflict)
+	if accountTestMap(t, refused)["code"] != "key_generation_conflict" || s.teamCopyCountForTest(t, id, joiner.userID) != 0 {
+		t.Fatalf("copy of the older key: %s", refused.Body.String())
+	}
+	accountTestExpectStatus(t, put(map[string]any{"keyGeneration": old + 1}), http.StatusOK)
+	accountTestExpectStatus(t, put(nil), http.StatusOK) // an older app sends no generation
+}
+
+func (s *accountTestServer) workspaceKeyGenerationForTest(t *testing.T, user workspaceTestUser, workspaceID string) float64 {
+	t.Helper()
+	body := accountTestMap(t, accountTestDo(t, s.mux, http.MethodGet, "/api/v1/workspaces/"+workspaceID+"/keys", nil, user.token))
+	return body["bundle"].(map[string]any)["keyGeneration"].(float64)
+}
+
+// Somebody without account keys, active or invited, does not hold up a key change.
+func TestTeamKeyChangeDoesNotWaitForAPersonWithoutKeys(t *testing.T) {
+	s := newAccountTestServer(t)
+	owner := s.workspaceTestUser(t, "nokeys-owner@example.com")
+	bare := s.workspaceTestUserWithoutBundle(t, "nokeys-member@example.com")
+	id := s.workspaceWithTeamKeyForTest(t, owner, "Acme")
+	s.joinWorkspaceForTest(t, owner, bare, id, workspaceRoleMember)
+	keys := "/api/v1/workspaces/" + id + "/keys"
+	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPost, keys+"/rotate", map[string]any{
+		"bundle": map[string]any{"ciphertext": []byte("team-2"), "generation": 1},
+		"copies": []any{map[string]any{"userId": owner.userID, "wrappedKey": keysTestBytes(t, 48)}},
+	}, owner.token), http.StatusOK)
+
+	// They wait for a copy, and get one once they have keys.
+	waiting := accountTestMap(t, accountTestDo(t, s.mux, http.MethodGet, keys+"/waiting", nil, owner.token))["members"].([]any)
+	if len(waiting) != 1 || waiting[0].(map[string]any)["userId"] != bare.userID {
+		t.Fatalf("waiting = %v", waiting)
+	}
+	accountTestExpectStatus(t, s.putBundleForTest(t, bare.token, 0), http.StatusOK)
+	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPut, keys+"/copies", map[string]any{"userId": bare.userID, "wrappedKey": keysTestBytes(t, 48)}, owner.token), http.StatusOK)
 }

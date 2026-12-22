@@ -22,6 +22,9 @@ services:
       DB_PATH: /data/sync.db
       HOME: /data
       TMPDIR: /tmp
+      # Every request comes from Traefik, which adds the caller's address to
+      # X-Forwarded-For. Without this all people share one rate limit.
+      TRUST_PROXY: "true"
     # Owner of /var/lib/syncter on the host (the former systemd user).
     user: "${SYNCTER_UID:-999}:${SYNCTER_GID:-987}"
     volumes:

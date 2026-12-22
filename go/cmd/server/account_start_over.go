@@ -45,7 +45,7 @@ func (s *SyncServer) registerAccountStartOverRoutes(mux *http.ServeMux) {
 
 // handleStartOverCode emails the code that Start over needs.
 func (s *SyncServer) handleStartOverCode(w http.ResponseWriter, r *http.Request) {
-	if !s.accountCheckRateLimit("start-over-code:ip:"+accountClientIP(r), 10, time.Minute) {
+	if !s.accountCheckRateLimit("start-over-code:ip:"+accountRateKey(r), 10, time.Minute) {
 		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
 		return
 	}
@@ -83,11 +83,12 @@ func (s *SyncServer) handleStartOverCode(w http.ResponseWriter, r *http.Request)
 
 // handleStartOver replaces the account's keys. The current bundle and its copies
 // are kept as previous keys, untouched. The new bundle gets new copies: the
-// recovery copy and this device's copy, plus any other copies sent. Team key copies
-// of the account are removed, since they are locked to the old account key; team
-// devices hand out new ones.
+// recovery copy and this device's copy, plus any other copies sent. Team key copies and
+// audit key copies of the account are locked to the old account key, so they are
+// removed, and devices of the workspace hand out new ones. The old bundle holds the
+// team keys; the audit key copies are kept beside it.
 func (s *SyncServer) handleStartOver(w http.ResponseWriter, r *http.Request) {
-	if !s.accountCheckRateLimit("key-write:ip:"+accountClientIP(r), s.keyWriteLimit(), time.Minute) {
+	if !s.accountCheckRateLimit("key-write:ip:"+accountRateKey(r), s.keyWriteLimit(), time.Minute) {
 		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
 		return
 	}
@@ -176,7 +177,7 @@ func (s *SyncServer) handleStartOver(w http.ResponseWriter, r *http.Request) {
 			accountWriteError(w, http.StatusUnauthorized, "mfa_required", "Enter a two-factor code from your authenticator app or a recovery code")
 			return
 		}
-		if status, code, message := s.accountVerifyMFAMethod(user.ID, req.MFAMethod, req.MFACode); status != http.StatusOK {
+		if status, code, message := s.accountVerifyMFAMethod(user.ID, req.MFAMethod, req.MFACode, true); status != http.StatusOK {
 			s.accountReleaseOTP(user.ID, accountOTPPurposeStartOver, req.Code)
 			accountWriteError(w, status, code, message)
 			return
@@ -215,6 +216,9 @@ func (s *SyncServer) handleStartOver(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		if err := tx.Delete(&WorkspaceKeyCopy{}, "user_id = ?", user.ID).Error; err != nil {
+			return err
+		}
+		if err := tx.Delete(&WorkspaceAuditKeyCopy{}, "user_id = ?", user.ID).Error; err != nil {
 			return err
 		}
 
@@ -257,13 +261,18 @@ func (s *SyncServer) handleStartOver(w http.ResponseWriter, r *http.Request) {
 	}
 	// The other devices hear about it; the device that started over does not.
 	s.accountRecordAlert(user.ID, alertKeysStartedOver, s.accountSourceForDevice(accountRequestDeviceID(r)))
-	s.logAction(user.ID, accountClientIP(r), "key_start_over", "Started over with new keys")
+	s.logAction(user.ID, "key_start_over", "Started over with new keys")
 	accountWriteJSON(w, http.StatusOK, map[string]any{"success": true, "generation": generation})
 }
 
 var errOtherDeviceSignedIn = errors.New("another device still holds a device copy")
 
-// archiveKeyBundle keeps the bundle and the account's key copies as previous keys.
+// archivedAuditCopy is the kind of an audit key copy in archivedKeyCopy. Its subject is
+// the workspace.
+const archivedAuditCopy = "workspace_audit"
+
+// archiveKeyBundle keeps the bundle, the account's key copies and its audit key copies
+// as previous keys.
 func archiveKeyBundle(tx *gorm.DB, userID string, bundle KeyBundle) error {
 	var rows []KeyCopy
 	if err := tx.Where("user_id = ?", userID).Find(&rows).Error; err != nil {
@@ -274,6 +283,13 @@ func archiveKeyBundle(tx *gorm.DB, userID string, bundle KeyBundle) error {
 		archived = append(archived, archivedKeyCopy{
 			Kind: row.Kind, Subject: row.Subject, WrappedKey: row.WrappedKey, Salt: row.Salt, KDFParams: row.KDFParams,
 		})
+	}
+	var audit []WorkspaceAuditKeyCopy
+	if err := tx.Where("user_id = ?", userID).Find(&audit).Error; err != nil {
+		return err
+	}
+	for _, row := range audit {
+		archived = append(archived, archivedKeyCopy{Kind: archivedAuditCopy, Subject: row.WorkspaceID, WrappedKey: row.WrappedKey})
 	}
 	raw, err := json.Marshal(archived)
 	if err != nil {

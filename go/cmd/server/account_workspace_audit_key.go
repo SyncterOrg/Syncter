@@ -17,7 +17,7 @@ import (
 
 var (
 	errAuditKeyConflict = errors.New("audit key generation changed")
-	errAuditKeyReaders  = errors.New("audit key reader without a copy")
+	errAuditKeyReaders  = errors.New("audit key copies do not match the readers")
 )
 
 type auditKeyView struct {
@@ -46,14 +46,14 @@ func (s *SyncServer) registerWorkspaceAuditKeyRoutes(mux *http.ServeMux) {
 }
 
 // workspaceReaderMembers returns the active members whose role holds view_audit_log.
-func (s *SyncServer) workspaceReaderMembers(workspaceID string) ([]WorkspaceMember, error) {
+func (s *SyncServer) workspaceReaderMembers(db *gorm.DB, workspaceID string) ([]WorkspaceMember, error) {
 	var members []WorkspaceMember
-	if err := s.db.Where("workspace_id = ? AND status = ?", workspaceID, workspaceStatusActive).Find(&members).Error; err != nil {
+	if err := db.Where("workspace_id = ? AND status = ?", workspaceID, workspaceStatusActive).Find(&members).Error; err != nil {
 		return nil, err
 	}
 	readers := make([]WorkspaceMember, 0, len(members))
 	for _, member := range members {
-		reader, err := s.workspaceReader(workspaceID, member)
+		reader, err := s.workspaceReader(db, workspaceID, member)
 		if err != nil {
 			return nil, err
 		}
@@ -105,7 +105,7 @@ func (s *SyncServer) handleGetAuditKey(w http.ResponseWriter, r *http.Request) {
 // handleCreateAuditKey makes the first audit key pair. It needs view_audit_log, and
 // it runs only while the workspace has no audit key yet.
 func (s *SyncServer) handleCreateAuditKey(w http.ResponseWriter, r *http.Request) {
-	if !s.accountCheckRateLimit("key-write:ip:"+accountClientIP(r), s.keyWriteLimit(), time.Minute) {
+	if !s.accountCheckRateLimit("key-write:ip:"+accountRateKey(r), s.keyWriteLimit(), time.Minute) {
 		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
 		return
 	}
@@ -152,15 +152,16 @@ func (s *SyncServer) handleCreateAuditKey(w http.ResponseWriter, r *http.Request
 		accountWriteError(w, http.StatusInternalServerError, "audit_key_write_failed", "Failed to create the audit key")
 		return
 	}
-	s.logAction(access.user.ID, accountClientIP(r), "workspace_audit_key_created", "Created the audit key")
+	s.logAction(access.user.ID, "workspace_audit_key_created", "Created the audit key")
 	accountWriteJSON(w, http.StatusOK, map[string]any{"success": true, "generation": 1})
 }
 
 // handleChangeAuditKey replaces the audit key pair. It removes every old copy and
-// writes one new copy per current reader, in one transaction. The generation must
-// match the stored one (compare-and-set). It clears the audit key change flag.
+// writes one new copy per current reader, in one transaction. A reader without an
+// account key gets a copy later, through the waiting list. The generation must match
+// the stored one (compare-and-set). It clears the audit key change flag.
 func (s *SyncServer) handleChangeAuditKey(w http.ResponseWriter, r *http.Request) {
-	if !s.accountCheckRateLimit("key-write:ip:"+accountClientIP(r), s.keyWriteLimit(), time.Minute) {
+	if !s.accountCheckRateLimit("key-write:ip:"+accountRateKey(r), s.keyWriteLimit(), time.Minute) {
 		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
 		return
 	}
@@ -196,35 +197,44 @@ func (s *SyncServer) handleChangeAuditKey(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	readers, err := s.workspaceReaderMembers(access.workspace.ID)
-	if err != nil {
-		accountWriteError(w, http.StatusInternalServerError, "workspace_read_failed", "Failed to read members")
-		return
-	}
-	expected := make(map[string]bool, len(readers))
-	for _, reader := range readers {
-		if s.accountPublicKeyFor(reader.UserID) == "" {
-			accountWriteError(w, http.StatusConflict, "member_key_missing", "A reader has no account key yet")
-			return
-		}
-		expected[reader.UserID] = true
-	}
 	wrapped := make(map[string]string, len(req.Copies))
 	for _, copyInput := range req.Copies {
 		value, valid := decodeWrappedKey(copyInput.WrappedKey)
-		if !valid || !expected[copyInput.UserID] || wrapped[copyInput.UserID] != "" {
+		if !valid || wrapped[copyInput.UserID] != "" {
 			accountWriteError(w, http.StatusBadRequest, "copies_mismatch", "Send one valid copy for each reader and no others")
 			return
 		}
 		wrapped[copyInput.UserID] = value
 	}
-	if len(wrapped) != len(expected) {
-		accountWriteError(w, http.StatusBadRequest, "copies_mismatch", "Send one valid copy for each reader and no others")
-		return
-	}
 
 	next := stored + 1
-	err = s.db.Transaction(func(tx *gorm.DB) error {
+	// Readers are read inside the transaction: somebody removed meanwhile must not get
+	// a copy of the new key.
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		if _, err := lockWorkspace(tx, access.workspace.ID); err != nil {
+			return err
+		}
+		readers, err := s.workspaceReaderMembers(tx, access.workspace.ID)
+		if err != nil {
+			return err
+		}
+		expected := 0
+		for _, reader := range readers {
+			publicKey, err := accountPublicKeyFor(tx, reader.UserID)
+			if err != nil {
+				return err
+			}
+			if publicKey == "" {
+				continue
+			}
+			expected++
+			if wrapped[reader.UserID] == "" {
+				return errAuditKeyReaders
+			}
+		}
+		if len(wrapped) != expected {
+			return errAuditKeyReaders
+		}
 		result := tx.Model(&Workspace{}).
 			Where("id = ? AND audit_key_generation = ?", access.workspace.ID, stored).
 			Updates(map[string]any{
@@ -252,11 +262,15 @@ func (s *SyncServer) handleChangeAuditKey(w http.ResponseWriter, r *http.Request
 		s.writeAuditKeyConflict(w, access.workspace.ID)
 		return
 	}
+	if errors.Is(err, errAuditKeyReaders) {
+		accountWriteError(w, http.StatusBadRequest, "copies_mismatch", "Send one valid copy for each reader and no others")
+		return
+	}
 	if err != nil {
 		accountWriteError(w, http.StatusInternalServerError, "audit_key_write_failed", "Failed to change the audit key")
 		return
 	}
-	s.logAction(access.user.ID, accountClientIP(r), "workspace_audit_key_changed", "Changed the audit key")
+	s.logAction(access.user.ID, "workspace_audit_key_changed", "Changed the audit key")
 	accountWriteJSON(w, http.StatusOK, map[string]any{"success": true, "generation": next})
 }
 
@@ -287,7 +301,7 @@ func (s *SyncServer) handleWaitingAuditKeyReaders(w http.ResponseWriter, r *http
 	if !ok {
 		return
 	}
-	readers, err := s.workspaceReaderMembers(access.workspace.ID)
+	readers, err := s.workspaceReaderMembers(s.db, access.workspace.ID)
 	if err != nil {
 		accountWriteError(w, http.StatusInternalServerError, "workspace_read_failed", "Failed to read members")
 		return
@@ -308,10 +322,15 @@ func (s *SyncServer) handleWaitingAuditKeyReaders(w http.ResponseWriter, r *http
 		if err := s.db.First(&account, "id = ?", reader.UserID).Error; err != nil {
 			continue
 		}
+		publicKey, err := accountPublicKeyFor(s.db, reader.UserID)
+		if err != nil {
+			accountWriteError(w, http.StatusInternalServerError, "copy_read_failed", "Failed to read audit key copies")
+			return
+		}
 		waiting = append(waiting, auditKeyReaderView{
 			UserID:           reader.UserID,
 			Email:            account.Email,
-			AccountPublicKey: s.accountPublicKeyFor(reader.UserID),
+			AccountPublicKey: publicKey,
 		})
 	}
 	accountWriteJSON(w, http.StatusOK, map[string]any{"readers": waiting})
@@ -320,7 +339,7 @@ func (s *SyncServer) handleWaitingAuditKeyReaders(w http.ResponseWriter, r *http
 // handlePutAuditKeyCopy stores the audit key copy for one reader, at the current
 // generation. The target must be an active reader with an account key.
 func (s *SyncServer) handlePutAuditKeyCopy(w http.ResponseWriter, r *http.Request) {
-	if !s.accountCheckRateLimit("key-write:ip:"+accountClientIP(r), s.keyWriteLimit(), time.Minute) {
+	if !s.accountCheckRateLimit("key-write:ip:"+accountRateKey(r), s.keyWriteLimit(), time.Minute) {
 		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
 		return
 	}
@@ -351,7 +370,7 @@ func (s *SyncServer) handlePutAuditKeyCopy(w http.ResponseWriter, r *http.Reques
 		accountWriteError(w, http.StatusNotFound, "member_not_found", "Member not found")
 		return
 	}
-	reader, err := s.workspaceReader(access.workspace.ID, target)
+	reader, err := s.workspaceReader(s.db, access.workspace.ID, target)
 	if err != nil {
 		accountWriteError(w, http.StatusInternalServerError, "workspace_read_failed", "Failed to read members")
 		return
@@ -360,18 +379,37 @@ func (s *SyncServer) handlePutAuditKeyCopy(w http.ResponseWriter, r *http.Reques
 		accountWriteError(w, http.StatusConflict, "not_reader", "This member cannot read the audit log")
 		return
 	}
-	if s.accountPublicKeyFor(target.UserID) == "" {
+	publicKey, err := accountPublicKeyFor(s.db, target.UserID)
+	if err != nil {
+		accountWriteError(w, http.StatusInternalServerError, "workspace_read_failed", "Failed to read members")
+		return
+	}
+	if publicKey == "" {
 		accountWriteError(w, http.StatusConflict, "member_key_missing", "This member has no account key yet")
 		return
 	}
 	err = s.db.Transaction(func(tx *gorm.DB) error {
-		return upsertAuditKeyCopy(tx, access.workspace.ID, target.UserID, access.user.ID, access.workspace.AuditKeyGeneration, wrapped)
+		workspace, err := lockWorkspace(tx, access.workspace.ID)
+		if err != nil {
+			return err
+		}
+		// The copy says which audit key it carries, when the app sends it. An old key
+		// saved as the current one would lock the reader out.
+		if workspace.AuditKeyGeneration != access.workspace.AuditKeyGeneration ||
+			(req.KeyGeneration != 0 && req.KeyGeneration != workspace.AuditKeyGeneration) {
+			return errAuditKeyConflict
+		}
+		return upsertAuditKeyCopy(tx, workspace.ID, target.UserID, access.user.ID, workspace.AuditKeyGeneration, wrapped)
 	})
+	if errors.Is(err, errAuditKeyConflict) {
+		s.writeAuditKeyConflict(w, access.workspace.ID)
+		return
+	}
 	if err != nil {
 		accountWriteError(w, http.StatusInternalServerError, "copy_write_failed", "Failed to save audit key copy")
 		return
 	}
-	s.logAction(access.user.ID, accountClientIP(r), "workspace_audit_copy_write", "Gave a reader the audit key")
+	s.logAction(access.user.ID, "workspace_audit_copy_write", "Gave a reader the audit key")
 	accountWriteJSON(w, http.StatusOK, map[string]any{
 		"success":    true,
 		"userId":     target.UserID,

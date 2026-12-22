@@ -14,6 +14,7 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"strings"
 	"time"
@@ -39,7 +40,10 @@ const (
 	accountOTPPurposeWorkspaceInvite = "workspace_invite"
 
 	accountRecoveryCodeCount = 10
-	accountMinPasswordLength = 8
+
+	// accountLimitEntriesMax is how many rate limit entries are kept before the ones
+	// that no longer count are removed early, instead of by the hourly clean-up.
+	accountLimitEntriesMax = 10000
 )
 
 // accountWriteJSON writes a JSON response without leaking Content-Type state
@@ -354,6 +358,8 @@ func (s *SyncServer) accountCheckRateLimit(key string, max int, window time.Dura
 	}
 
 	now := time.Now()
+	limiter.expiresAt = now.Add(window)
+	s.pruneLimitsWhenFullLocked(now)
 	valid := limiter.requests[:0]
 	for _, at := range limiter.requests {
 		if now.Sub(at) < window {
@@ -382,7 +388,51 @@ func (s *SyncServer) accountCheckCooldown(key string, cooldown time.Duration) bo
 		return false
 	}
 	s.otpCooldowns[key] = now
+	s.pruneLimitsWhenFullLocked(now)
 	return true
+}
+
+// pruneLimits removes the rate limits and cooldowns that no longer count.
+func (s *SyncServer) pruneLimits(now time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pruneLimitsLocked(now)
+}
+
+func (s *SyncServer) pruneLimitsLocked(now time.Time) {
+	s.limitsPrunedAt = now
+	for key, limiter := range s.rateLimiter {
+		if now.After(limiter.expiresAt) {
+			delete(s.rateLimiter, key)
+		}
+	}
+	for key, last := range s.otpCooldowns {
+		if now.Sub(last) > accountOTPSendCooldown {
+			delete(s.otpCooldowns, key)
+		}
+	}
+}
+
+// pruneLimitsWhenFullLocked keeps the memory bounded when many new addresses call
+// at once. It scans at most once a minute.
+func (s *SyncServer) pruneLimitsWhenFullLocked(now time.Time) {
+	if len(s.rateLimiter)+len(s.otpCooldowns) > accountLimitEntriesMax && now.Sub(s.limitsPrunedAt) > time.Minute {
+		s.pruneLimitsLocked(now)
+	}
+}
+
+// inBackground runs work that the answer need not wait for, such as an alert mail.
+// A shutdown waits for it. With a mailer set (tests) it runs at once.
+func (s *SyncServer) inBackground(work func()) {
+	if s.mailer != nil {
+		work()
+		return
+	}
+	s.background.Add(1)
+	go func() {
+		defer s.background.Done()
+		work()
+	}()
 }
 
 // accountUserFromRequest validates an existing bearer token and loads the user.
@@ -407,7 +457,7 @@ func (s *SyncServer) accountUserFromRequest(r *http.Request) *User {
 		return nil
 	}
 
-	if !s.deviceClaimsAllowed(claims) {
+	if allowed, err := s.deviceClaimsAllowed(claims); err != nil || !allowed {
 		return nil
 	}
 	var user User
@@ -430,23 +480,58 @@ func (s *SyncServer) accountFindUserByEmail(email string) (*User, error) {
 	return &user, nil
 }
 
+// accountClientIP is the address a request came from. Rate limits and the city use
+// it; it is never stored. Behind a proxy every connection comes from the proxy, so
+// with TRUST_PROXY=true the address is the last one in X-Forwarded-For, which the
+// proxy itself added. The header counts only from a private or loopback address: a
+// client that reaches the server directly cannot name its own.
 func accountClientIP(r *http.Request) string {
 	remote := strings.TrimSpace(r.RemoteAddr)
-	host, _, err := net.SplitHostPort(remote)
-	if err == nil && host != "" {
-		return host
+	if host, _, err := net.SplitHostPort(remote); err == nil && host != "" {
+		remote = host
 	}
-	return remote
+	if !accountTrustProxy() {
+		return remote
+	}
+	peer, err := netip.ParseAddr(remote)
+	if err != nil || !(peer.Unmap().IsLoopback() || peer.Unmap().IsPrivate()) {
+		return remote
+	}
+	values := r.Header.Values("X-Forwarded-For")
+	if len(values) == 0 {
+		return remote
+	}
+	hops := strings.Split(values[len(values)-1], ",")
+	client, err := netip.ParseAddr(strings.TrimSpace(hops[len(hops)-1]))
+	if err != nil {
+		return remote
+	}
+	return client.Unmap().WithZone("").String()
 }
 
-func accountValidatePassword(password string) error {
-	if len(password) < accountMinPasswordLength {
-		return fmt.Errorf("password must be at least %d characters", accountMinPasswordLength)
+// accountTrustProxy reports whether the server runs behind a reverse proxy that
+// sets X-Forwarded-For.
+func accountTrustProxy() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("TRUST_PROXY"))) {
+	case "1", "true", "yes":
+		return true
 	}
-	if len(password) > 1024 {
-		return errors.New("password is too long")
+	return false
+}
+
+// accountRateKey is the address part of a rate limit key. A person can use any
+// address of their own IPv6 network, so a /64 counts as one.
+func accountRateKey(r *http.Request) string {
+	address := accountClientIP(r)
+	ip, err := netip.ParseAddr(address)
+	if err != nil || !ip.Unmap().Is6() {
+		return address
 	}
-	return nil
+	network, err := ip.WithZone("").Prefix(64)
+	if err != nil {
+		return address
+	}
+	return network.String()
 }
 
 // accountOTPMailer is the seam tests use to capture OTPs without SMTP.

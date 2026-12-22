@@ -202,6 +202,9 @@ func TestRestoreRequestValidation(t *testing.T) {
 func TestDeletingWorkspaceRemovesItsRestoreRequests(t *testing.T) {
 	r := newRestoreTestSetup(t, "24h")
 	r.fileRequest(t, r.requester, "backup-1")
+	for _, member := range []workspaceTestUser{r.approver, r.requester, r.bystander} {
+		accountTestExpectStatus(t, accountTestDo(t, r.s.mux, http.MethodDelete, "/api/v1/workspaces/"+r.id+"/members/"+member.userID, nil, r.owner.token), http.StatusOK)
+	}
 	accountTestExpectStatus(t, accountTestDo(t, r.s.mux, http.MethodDelete, "/api/v1/workspaces/"+r.id, nil, r.owner.token), http.StatusOK)
 	var count int64
 	r.s.db.Model(&WorkspaceRestoreRequest{}).Where("workspace_id = ?", r.id).Count(&count)

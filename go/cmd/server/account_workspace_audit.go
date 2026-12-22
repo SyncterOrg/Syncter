@@ -16,6 +16,9 @@ const (
 	maxAuditEntryBytes = 16 << 10
 	auditDefaultLimit  = 50
 	auditMaxLimit      = 200
+	// auditAppendLimit is per member and hour. A device keeps an entry it could not
+	// post and sends it again later.
+	auditAppendLimit = 1200
 )
 
 var auditKinds = map[string]bool{
@@ -43,6 +46,10 @@ func (s *SyncServer) registerWorkspaceAuditRoutes(mux *http.ServeMux) {
 func (s *SyncServer) handleAppendAuditEntry(w http.ResponseWriter, r *http.Request) {
 	access, ok := s.workspaceAccessFor(w, r, "")
 	if !ok {
+		return
+	}
+	if !s.accountCheckRateLimit("audit-append:"+access.workspace.ID+":"+access.user.ID, auditAppendLimit, time.Hour) {
+		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many audit entries. Try again later.")
 		return
 	}
 	var req struct {

@@ -3,10 +3,13 @@ package main
 import (
 	"context"
 	"log"
+	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/golang-jwt/jwt/v4"
@@ -36,7 +39,6 @@ type AccessLog struct {
 	ID        string    `gorm:"primaryKey" json:"id"`
 	UserID    string    `gorm:"index" json:"-"`
 	Action    string    `json:"action"` // login, sync, backup, etc.
-	IP        string    `json:"ip"`
 	Details   string    `json:"details"`
 	CreatedAt time.Time `json:"created_at"`
 	User      User      `gorm:"foreignKey:UserID"`
@@ -77,10 +79,18 @@ type SyncServer struct {
 	// txtResolver checks email domain verification records; nil uses DNS.
 	txtResolver workspaceDNSResolver
 	mu          sync.RWMutex
+	// limitsPrunedAt is when rateLimiter and otpCooldowns were last pruned. mu guards it.
+	limitsPrunedAt time.Time
+	// background counts the work inBackground started.
+	background sync.WaitGroup
+	// uploads is the share storage being filled now, in bytes by owner. mu guards it.
+	uploads map[string]int64
 }
 
 type RateLimiter struct {
 	requests []time.Time
+	// expiresAt is when the entry no longer counts.
+	expiresAt time.Time
 }
 
 // ============================================================================
@@ -126,7 +136,16 @@ func main() {
 		log.Printf("WARNING: JWT_SECRET is unset; using an insecure development default (SYNCTER_INSECURE_DEV_DEFAULTS=1)")
 		server.jwtSecret = "your-secret-key-change-in-production"
 	}
-	server.initDataEncryptionKey(os.Getenv("DATA_ENCRYPTION_KEY"))
+	dataKey := strings.TrimSpace(os.Getenv("DATA_ENCRYPTION_KEY"))
+	if dataKey == "" {
+		// The key falls back to JWT_SECRET. Changing JWT_SECRET later would then make
+		// every stored secret unreadable, so only development may leave it out.
+		if os.Getenv("SYNCTER_INSECURE_DEV_DEFAULTS") != "1" && !accountIsDevOrTest() {
+			log.Fatalf("DATA_ENCRYPTION_KEY is required (generate one with `openssl rand -base64 32`). A server that ran without it used JWT_SECRET instead: set DATA_ENCRYPTION_KEY to that same value to keep its stored secrets readable")
+		}
+		log.Printf("WARNING: DATA_ENCRYPTION_KEY is unset; stored secrets are locked with JWT_SECRET")
+	}
+	server.initDataEncryptionKey(dataKey)
 	if err := validateAccountPublicBaseURL(os.Getenv("SYNC_SERVER_PUBLIC_URL")); err != nil {
 		log.Fatalf("%v", err)
 	}
@@ -138,12 +157,15 @@ func main() {
 	if _, err := accountPublicBaseURL(); err != nil {
 		log.Printf("WARNING: %v; invite links and company sign-in stay off until it is set", err)
 	}
-	server.startWorkspaceDomainRechecks(context.Background())
+	// Docker and systemd stop the server with SIGTERM.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	server.startWorkspaceDomainRechecks(ctx)
 
 	// Setup routes
 	mux := http.NewServeMux()
 	server.registerRoutes(mux)
-	server.startShareCleanup()
+	server.startCleanup(ctx)
 
 	// Start server
 	port := os.Getenv("PORT")
@@ -162,9 +184,50 @@ func main() {
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 	}
-	if err := httpServer.ListenAndServe(); err != nil {
+	listener, err := net.Listen("tcp", httpServer.Addr)
+	if err != nil {
 		log.Fatalf("Server error: %v", err)
 	}
+	if err := server.serve(ctx, httpServer, listener, shutdownGrace); err != nil {
+		log.Fatalf("Server error: %v", err)
+	}
+	if sqlDB, err := db.DB(); err == nil {
+		_ = sqlDB.Close()
+	}
+}
+
+// shutdownGrace is how long running requests and mails may take after the stop
+// signal. Compose kills the container after 30 seconds.
+const shutdownGrace = 25 * time.Second
+
+// serve answers requests until ctx ends. Then it takes no new ones and lets the
+// running requests and the background work finish within grace.
+func (s *SyncServer) serve(ctx context.Context, httpServer *http.Server, listener net.Listener, grace time.Duration) error {
+	failed := make(chan error, 1)
+	go func() { failed <- httpServer.Serve(listener) }()
+	select {
+	case err := <-failed:
+		return err
+	case <-ctx.Done():
+	}
+
+	log.Printf("Stopping: waiting for running requests")
+	graceCtx, cancel := context.WithTimeout(context.Background(), grace)
+	defer cancel()
+	if err := httpServer.Shutdown(graceCtx); err != nil {
+		log.Printf("Stopping with requests still running: %v", err)
+		_ = httpServer.Close()
+	}
+	done := make(chan struct{})
+	go func() {
+		s.background.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-graceCtx.Done():
+	}
+	return nil
 }
 
 // registerRoutes wires every API route and the embedded web app. Tests build the
@@ -182,7 +245,6 @@ func (s *SyncServer) registerRoutes(mux *http.ServeMux) {
 	s.registerAccountRoutes(mux)
 
 	s.registerShareRoutes(mux)
-	s.registerEmbeddedLocalRepositoryRoutes(mux)
 
 	// Health check
 	mux.HandleFunc("GET /api/v1/health", s.corsMiddleware(s.handleHealth))
@@ -208,9 +270,10 @@ func (s *SyncServer) apiCORSMiddleware(next http.Handler) http.Handler {
 		}
 
 		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Restic-Device-ID")
 		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
 
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
@@ -238,6 +301,8 @@ func isShareContentUpload(r *http.Request) bool {
 		strings.HasSuffix(r.URL.Path, "/content")
 }
 
+// optionalAuth adds the caller's account when the request carries a valid session.
+// Without one the request goes on as nobody's.
 func (s *SyncServer) optionalAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		token := r.Header.Get("Authorization")
@@ -245,10 +310,18 @@ func (s *SyncServer) optionalAuth(next http.HandlerFunc) http.HandlerFunc {
 			claims := &Claims{}
 			if _, err := jwt.ParseWithClaims(token[7:], claims, func(token *jwt.Token) (interface{}, error) {
 				return []byte(s.jwtSecret), nil
-			}); err == nil && s.deviceClaimsAllowed(claims) {
-				ctx := context.WithValue(r.Context(), "userID", claims.UserID)
-				ctx = context.WithValue(ctx, "email", claims.Email)
-				r = r.WithContext(ctx)
+			}); err == nil {
+				allowed, err := s.deviceClaimsAllowed(claims)
+				if err != nil {
+					accountWriteError(w, http.StatusInternalServerError, "session_check_failed", sessionCheckFailedMessage)
+					return
+				}
+				if allowed {
+					ctx := context.WithValue(r.Context(), "userID", claims.UserID)
+					ctx = context.WithValue(ctx, "email", claims.Email)
+					ctx = context.WithValue(ctx, "deviceID", claims.DeviceID)
+					r = r.WithContext(ctx)
+				}
 			}
 		}
 		next(w, r)

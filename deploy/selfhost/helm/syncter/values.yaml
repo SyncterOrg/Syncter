@@ -50,6 +50,7 @@ config:
   DB_PATH: /data/sync.db
   # Public https address of this server; invite links and company sign-in need it.
   SYNC_SERVER_PUBLIC_URL: https://sync.example.com
+  # The ingress sets X-Forwarded-For. Set "false" when nothing is in front.
   TRUST_PROXY: "true"
   INSTANCE_NAME: Syncter Self-Host
 
@@ -59,26 +60,22 @@ config:
   SMTP_TLS: starttls
   SMTP_FROM: "Syncter <noreply@example.com>"
 
-  # Social login (authentication only). Leave blank to disable a provider.
+  # Social login (authentication only). Leave blank to disable a provider. The client
+  # secrets belong in secrets.providerSecrets below.
   GOOGLE_CLIENT_ID: ""
-  GOOGLE_CLIENT_SECRET: ""
   APPLE_CLIENT_ID: ""
-  APPLE_CLIENT_SECRET: ""
   MICROSOFT_CLIENT_ID: ""
-  MICROSOFT_CLIENT_SECRET: ""
   MICROSOFT_TENANT: common
   GITHUB_CLIENT_ID: ""
-  GITHUB_CLIENT_SECRET: ""
 
   # Server-managed destination OAuth (backup connections, not sign-in).
   ONEDRIVE_CLIENT_ID: ""
-  ONEDRIVE_CLIENT_SECRET: ""
   DROPBOX_CLIENT_ID: ""
-  DROPBOX_CLIENT_SECRET: ""
 
 secrets:
   # Preferred: name of a pre-created Secret with keys:
   #   JWT_SECRET, DATA_ENCRYPTION_KEY, SMTP_PASS
+  # and the *_CLIENT_SECRET of each provider in use (the names are below).
   # When set, the chart does not create a Secret.
   existingSecret: ""
 
@@ -87,3 +84,10 @@ secrets:
   jwtSecret: ""
   dataEncryptionKey: ""
   smtpPassword: ""
+  providerSecrets:
+    GOOGLE_CLIENT_SECRET: ""
+    APPLE_CLIENT_SECRET: ""
+    MICROSOFT_CLIENT_SECRET: ""
+    GITHUB_CLIENT_SECRET: ""
+    ONEDRIVE_CLIENT_SECRET: ""
+    DROPBOX_CLIENT_SECRET: ""

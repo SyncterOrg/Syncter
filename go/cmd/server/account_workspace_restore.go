@@ -146,7 +146,7 @@ func (s *SyncServer) handleCreateRestoreRequest(w http.ResponseWriter, r *http.R
 		accountWriteError(w, http.StatusInternalServerError, "restore_request_failed", "Failed to create restore request")
 		return
 	}
-	s.logAction(access.user.ID, accountClientIP(r), "restore_requested", "Asked for restore approval")
+	s.logAction(access.user.ID, "restore_requested", "Asked for restore approval")
 	accountWriteJSON(w, http.StatusCreated, map[string]any{"request": s.restoreRequestViewOf(row)})
 }
 
@@ -254,7 +254,7 @@ func (s *SyncServer) answerRestoreRequest(w http.ResponseWriter, r *http.Request
 		accountWriteError(w, http.StatusInternalServerError, "restore_request_read_failed", "Failed to read restore request")
 		return
 	}
-	s.logAction(access.user.ID, accountClientIP(r), "restore_answered", "Answered a restore request")
+	s.logAction(access.user.ID, "restore_answered", "Answered a restore request")
 	accountWriteJSON(w, http.StatusOK, map[string]any{"request": s.restoreRequestViewOf(row)})
 }
 
@@ -311,7 +311,7 @@ func (s *SyncServer) handleUseRestoreGrant(w http.ResponseWriter, r *http.Reques
 			return
 		}
 	}
-	s.logAction(access.user.ID, accountClientIP(r), "restore_grant_used", "Used a restore approval")
+	s.logAction(access.user.ID, "restore_grant_used", "Used a restore approval")
 	accountWriteJSON(w, http.StatusOK, map[string]any{"success": true, "lifetime": row.Lifetime})
 }
 
@@ -346,10 +346,15 @@ func (s *SyncServer) handleRestoreApprovers(w http.ResponseWriter, r *http.Reque
 			if err := s.db.First(&approver, "id = ?", id).Error; err != nil {
 				continue
 			}
+			publicKey, err := accountPublicKeyFor(s.db, id)
+			if err != nil {
+				accountWriteError(w, http.StatusInternalServerError, "workspace_read_failed", "Failed to read approvers")
+				return
+			}
 			approvers = append(approvers, restoreApproverView{
 				UserID:           id,
 				Email:            approver.Email,
-				AccountPublicKey: s.accountPublicKeyFor(id),
+				AccountPublicKey: publicKey,
 			})
 		}
 	}

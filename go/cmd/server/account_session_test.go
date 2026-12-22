@@ -571,3 +571,64 @@ func TestLongDeviceNameIsRejected(t *testing.T) {
 	}, "")
 	accountTestExpectStatus(t, recorder, http.StatusBadRequest)
 }
+
+// A wipe cannot be undone. A database that does not answer is a server error, and only
+// a device that is really gone is told to wipe.
+func TestDatabaseErrorNeverAsksForAWipe(t *testing.T) {
+	for _, table := range []any{&Device{}, &SessionChallenge{}, &User{}} {
+		s := newAccountTestServer(t)
+		device := newSessionTestDevice(t, "Phone")
+		session := s.signUpForTest(t, "unread@example.com", device, sessionTestSignInKey(t))
+		s.markVerifiedForTest(t, "unread@example.com")
+		token, deviceID := sessionString(t, session, "accessToken"), sessionDeviceID(t, session)
+		challenge := s.challengeForTest(t, deviceID)
+		message := sessionRefreshDomain + "\n" + deviceID + "\n" + challenge
+		body := map[string]any{
+			"deviceId": deviceID, "refreshToken": sessionString(t, session, "refreshToken"), "challenge": challenge,
+			"signature": base64.StdEncoding.EncodeToString(ed25519.Sign(device.signing, []byte(message))),
+		}
+		if err := s.db.Migrator().DropTable(table); err != nil {
+			t.Fatal(err)
+		}
+		renewal := accountTestDo(t, s.mux, http.MethodPost, "/api/v1/accounts/session/refresh", body, "")
+		if renewal.Code != http.StatusInternalServerError || strings.Contains(renewal.Body.String(), "wipe") {
+			t.Errorf("%T unread: renewal = %d %s", table, renewal.Code, renewal.Body.String())
+		}
+		call := accountTestDo(t, s.mux, http.MethodGet, "/api/v1/accounts/keys", nil, token)
+		if strings.Contains(call.Body.String(), "wipe") {
+			t.Errorf("%T unread: call = %d %s", table, call.Code, call.Body.String())
+		}
+	}
+}
+
+func TestSignInDuringADatabaseErrorDoesNotBlameThePassword(t *testing.T) {
+	a := newPasswordTestAccount(t, "blame@example.com")
+	if err := a.s.db.Migrator().DropTable(&User{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.signInStatus(t, a.key); got != http.StatusInternalServerError {
+		t.Fatalf("sign-in = %d, want 500", got)
+	}
+}
+
+// Somebody who signed up with another person's address must not get enough codes to
+// guess one.
+func TestSignUpCodesAreLimitedPerDay(t *testing.T) {
+	s := newAccountTestServer(t)
+	token := sessionString(t, s.signUpForTest(t, "guess@example.com", newSessionTestDevice(t, "Phone"), sessionTestSignInKey(t)), "accessToken")
+	last := 0
+	for range accountSignUpCodesPerDay + 1 {
+		s.clearCooldowns()
+		s.mu.Lock()
+		for key := range s.rateLimiter {
+			if strings.HasPrefix(key, "account-signup-code:ip:") {
+				delete(s.rateLimiter, key)
+			}
+		}
+		s.mu.Unlock()
+		last = accountTestDo(t, s.mux, http.MethodPost, "/api/v1/accounts/email/code", map[string]any{}, token).Code
+	}
+	if last != http.StatusTooManyRequests {
+		t.Fatalf("code %d of the day = %d, want 429", accountSignUpCodesPerDay+1, last)
+	}
+}

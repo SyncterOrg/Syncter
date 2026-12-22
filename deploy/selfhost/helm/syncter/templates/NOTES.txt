@@ -3,6 +3,7 @@ Syncter self-host is installed as {{ include "syncter.fullname" . }}.
 {{- if .Values.secrets.existingSecret }}
 Using existing Secret: {{ .Values.secrets.existingSecret }}. It must contain:
   JWT_SECRET, DATA_ENCRYPTION_KEY, SMTP_PASS
+and the *_CLIENT_SECRET of each sign-in or storage provider you use.
 {{- else }}
 The chart created a Secret from values. Rotate/remove those values from your
 shell history and Helm release history as soon as practical.

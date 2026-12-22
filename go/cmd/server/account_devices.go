@@ -5,9 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
-	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -78,8 +76,8 @@ func accountDecodeFixedBase64(value string, size int) ([]byte, bool) {
 // validateDeviceRegistration returns the trimmed device name, or a message that
 // names the bad field.
 func validateDeviceRegistration(reg deviceRegistration) (string, string) {
-	name := strings.TrimSpace(reg.Name)
-	if name == "" || utf8.RuneCountInString(name) > maxDeviceNameRunes {
+	name, ok := accountNameValid(reg.Name, maxDeviceNameRunes)
+	if !ok {
 		return "", "device name must be 1 to 64 characters"
 	}
 	if !supportedDevicePlatforms[reg.Platform] {
@@ -226,8 +224,8 @@ func (s *SyncServer) handleRenameDevice(w http.ResponseWriter, r *http.Request) 
 		accountWriteError(w, http.StatusBadRequest, "invalid_request", "Invalid request")
 		return
 	}
-	name := strings.TrimSpace(req.Name)
-	if name == "" || utf8.RuneCountInString(name) > maxDeviceNameRunes {
+	name, ok := accountNameValid(req.Name, maxDeviceNameRunes)
+	if !ok {
 		accountWriteError(w, http.StatusBadRequest, "device_name_invalid", "device name must be 1 to 64 characters")
 		return
 	}
@@ -280,7 +278,7 @@ func (s *SyncServer) handleSignOutDevice(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	s.logAction(userID, accountClientIP(r), "device_signed_out", "Signed out a device")
+	s.logAction(userID, "device_signed_out", "Signed out a device")
 	accountWriteJSON(w, http.StatusOK, map[string]any{"success": true, "deviceId": id})
 }
 

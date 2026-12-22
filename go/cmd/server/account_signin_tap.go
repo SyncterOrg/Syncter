@@ -9,7 +9,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// "Tap on another device" is a second step for a sign-in (decisions 255, 275, 459).
+// "Tap on another device" is a second step for a sign-in.
 // The new device asks for a tap: it shows a 2-digit number, and the account's other
 // devices list the request with three numbers. The right number approves it once.
 // Nothing is handed over: a tap never carries keys.
@@ -17,6 +17,9 @@ const (
 	signInTapTTL               = 5 * time.Minute
 	signInTapMaxPerChallenge   = 3
 	signInTapMaxPerAccountHour = 10
+	// Per address and minute. A waiting device polls its status every few seconds.
+	signInTapRequestLimit = 20
+	signInTapStatusLimit  = 240
 
 	signInTapStatusWaiting  = "waiting"
 	signInTapStatusApproved = "approved"
@@ -46,6 +49,10 @@ func (s *SyncServer) registerSignInTapRoutes(mux *http.ServeMux) {
 // handleRequestSignInTap starts a tap for a sign-in challenge. The answer holds the
 // number the new device shows; the request id stays with the device.
 func (s *SyncServer) handleRequestSignInTap(w http.ResponseWriter, r *http.Request) {
+	if !s.accountCheckRateLimit("sign-in-tap:ip:"+accountRateKey(r), signInTapRequestLimit, time.Minute) {
+		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
+		return
+	}
 	var req signInTapRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		accountWriteError(w, http.StatusBadRequest, "invalid_request", "Invalid request")
@@ -115,7 +122,7 @@ func (s *SyncServer) handleRequestSignInTap(w http.ResponseWriter, r *http.Reque
 		accountWriteError(w, http.StatusInternalServerError, "tap_failed", "Failed to start the sign-in tap")
 		return
 	}
-	s.logAction(challenge.UserID, accountClientIP(r), "sign_in_tap", "Sign-in tap requested")
+	s.logAction(challenge.UserID, "sign_in_tap", "Sign-in tap requested")
 	accountWriteJSON(w, http.StatusCreated, map[string]any{
 		"requestId": row.ID,
 		"number":    number,
@@ -126,6 +133,10 @@ func (s *SyncServer) handleRequestSignInTap(w http.ResponseWriter, r *http.Reque
 // handleSignInTapStatus is the new device's poll. It returns only the status of its
 // own tap, found with its challenge.
 func (s *SyncServer) handleSignInTapStatus(w http.ResponseWriter, r *http.Request) {
+	if !s.accountCheckRateLimit("sign-in-tap-status:ip:"+accountRateKey(r), signInTapStatusLimit, time.Minute) {
+		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
+		return
+	}
 	var req signInTapStatusRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		accountWriteError(w, http.StatusBadRequest, "invalid_request", "Invalid request")
@@ -193,7 +204,7 @@ func (s *SyncServer) respondSignInTap(w http.ResponseWriter, r *http.Request, us
 	// A wrong number or "not me" is recorded like a refused device approval. The
 	// number itself is never logged.
 	if status == deviceApprovalDenied {
-		s.logAction(user.ID, accountClientIP(r), "device_approval", "Answered a new device's approval request")
+		s.logAction(user.ID, "device_approval", "Answered a new device's approval request")
 	}
 	accountWriteJSON(w, http.StatusOK, map[string]any{"status": status})
 	return true

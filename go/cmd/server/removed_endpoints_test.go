@@ -2,6 +2,8 @@ package main
 
 import (
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -52,11 +54,40 @@ func TestRemovedEndpointsAnswer404(t *testing.T) {
 		{http.MethodDelete, "/api/v1/repositories/credentials/abc"},
 		{http.MethodPost, "/api/v1/sync"},
 		{http.MethodGet, "/api/v1/sync"},
+		{http.MethodPost, "/api/v1/embedded/local-repository/initRepository"},
+		{http.MethodPost, "/api/v1/embedded/local-repository/backup"},
+		{http.MethodPost, "/api/v1/embedded/local-repository/extractSelection"},
 	}
 	for _, r := range removed {
 		rec := accountTestDo(t, mux, r.method, r.path, nil, token)
 		if rec.Code != http.StatusNotFound {
 			t.Errorf("%s %s = %d, want 404", r.method, r.path, rec.Code)
+		}
+	}
+}
+
+// TestServerMachineNeedsASessionToo checks that a request from the server's own
+// machine, such as one from a web page open there, gets no more than any other caller.
+func TestServerMachineNeedsASessionToo(t *testing.T) {
+	ts := newAccountTestServer(t)
+	mux := http.NewServeMux()
+	ts.registerRoutes(mux)
+	for _, path := range []string{
+		"/api/v1/embedded/local-repository/initRepository",
+		"/api/v1/accounts/devices",
+		"/api/v1/workspaces",
+		"/api/v1/shares",
+		"/api/v1/oauth/providers/google/custom-app",
+	} {
+		for _, method := range []string{http.MethodGet, http.MethodPost} {
+			request := httptest.NewRequest(method, path, strings.NewReader("{}"))
+			request.RemoteAddr = "127.0.0.1:5555"
+			request.Header.Set("Origin", "https://page.example")
+			recorder := httptest.NewRecorder()
+			mux.ServeHTTP(recorder, request)
+			if recorder.Code < 400 {
+				t.Errorf("%s %s without a session = %d", method, path, recorder.Code)
+			}
 		}
 	}
 }

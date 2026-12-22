@@ -116,13 +116,26 @@ func (s *SyncServer) registerAccountKeyRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/v1/accounts/keys/copies/{kind}", s.corsMiddleware(s.requireAuth(s.handleDeleteKeyCopy)))
 }
 
+// callingAccount loads the account of the session. It writes the error itself.
+func (s *SyncServer) callingAccount(w http.ResponseWriter, r *http.Request) (*User, bool) {
+	userID, _ := r.Context().Value("userID").(string)
+	user, err := s.accountLoadUserByID(userID)
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		accountWriteError(w, http.StatusInternalServerError, "session_check_failed", sessionCheckFailedMessage)
+		return nil, false
+	}
+	if err != nil {
+		accountWriteError(w, http.StatusUnauthorized, "unauthorized", "Missing or invalid token")
+		return nil, false
+	}
+	return user, true
+}
+
 // keysAccount loads the calling account for key and approval endpoints. Every
 // bearer token is a device session, and only an account with a confirmed email may use them.
 func (s *SyncServer) keysAccount(w http.ResponseWriter, r *http.Request) (*User, bool) {
-	userID, _ := r.Context().Value("userID").(string)
-	user, err := s.accountLoadUserByID(userID)
-	if err != nil {
-		accountWriteError(w, http.StatusUnauthorized, "unauthorized", "Missing or invalid token")
+	user, ok := s.callingAccount(w, r)
+	if !ok {
 		return nil, false
 	}
 	if !user.EmailVerified {
@@ -285,7 +298,7 @@ func decodeWrappedKey(value string) (string, bool) {
 // account public key and a recovery copy, so the account always has a way to
 // open its keys.
 func (s *SyncServer) handlePutKeyBundle(w http.ResponseWriter, r *http.Request) {
-	if !s.accountCheckRateLimit("key-write:ip:"+accountClientIP(r), s.keyWriteLimit(), time.Minute) {
+	if !s.accountCheckRateLimit("key-write:ip:"+accountRateKey(r), s.keyWriteLimit(), time.Minute) {
 		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
 		return
 	}
@@ -368,7 +381,7 @@ func (s *SyncServer) handlePutKeyBundle(w http.ResponseWriter, r *http.Request) 
 		})
 		return
 	}
-	s.logAction(user.ID, accountClientIP(r), "key_bundle_write", "Updated key bundle")
+	s.logAction(user.ID, "key_bundle_write", "Updated key bundle")
 	accountWriteJSON(w, http.StatusOK, map[string]any{"success": true, "generation": generation})
 }
 
@@ -442,7 +455,7 @@ func (s *SyncServer) keyCopyFromRequest(w http.ResponseWriter, userID string, re
 }
 
 func (s *SyncServer) handlePutKeyCopy(w http.ResponseWriter, r *http.Request) {
-	if !s.accountCheckRateLimit("key-write:ip:"+accountClientIP(r), s.keyWriteLimit(), time.Minute) {
+	if !s.accountCheckRateLimit("key-write:ip:"+accountRateKey(r), s.keyWriteLimit(), time.Minute) {
 		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
 		return
 	}
@@ -475,7 +488,7 @@ func (s *SyncServer) handlePutKeyCopy(w http.ResponseWriter, r *http.Request) {
 		accountWriteError(w, http.StatusInternalServerError, "copy_write_failed", "Failed to save key copy")
 		return
 	}
-	s.logAction(user.ID, accountClientIP(r), "key_copy_write", "Saved a key copy")
+	s.logAction(user.ID, "key_copy_write", "Saved a key copy")
 	accountWriteJSON(w, http.StatusOK, map[string]any{"success": true, "kind": kind, "subject": subject})
 }
 
@@ -527,7 +540,7 @@ func (s *SyncServer) handleGetKeyCopy(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *SyncServer) handleDeleteKeyCopy(w http.ResponseWriter, r *http.Request) {
-	if !s.accountCheckRateLimit("key-write:ip:"+accountClientIP(r), s.keyWriteLimit(), time.Minute) {
+	if !s.accountCheckRateLimit("key-write:ip:"+accountRateKey(r), s.keyWriteLimit(), time.Minute) {
 		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
 		return
 	}
@@ -580,7 +593,7 @@ func (s *SyncServer) handleDeleteKeyCopy(w http.ResponseWriter, r *http.Request)
 		accountWriteError(w, http.StatusInternalServerError, "copy_delete_failed", "Failed to delete key copy")
 		return
 	}
-	s.logAction(user.ID, accountClientIP(r), "key_copy_deleted", "Deleted a key copy")
+	s.logAction(user.ID, "key_copy_deleted", "Deleted a key copy")
 	accountWriteJSON(w, http.StatusOK, map[string]any{"success": true})
 }
 

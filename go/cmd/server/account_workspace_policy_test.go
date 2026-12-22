@@ -45,10 +45,13 @@ func TestPolicyDefaultsAndValidation(t *testing.T) {
 	if accountTestMap(t, bad)["code"] != "policy_invalid" {
 		t.Fatalf("bad sharing: %s", bad.Body.String())
 	}
+	// Somebody outside the workspace cannot approve, so that name is not kept.
 	outside := accountTestDo(t, s.mux, http.MethodPut, "/api/v1/workspaces/"+id+"/policies",
 		withRestoreApprovers(read, outsider.userID), owner.token)
-	accountTestExpectStatus(t, outside, http.StatusBadRequest)
-	if accountTestMap(t, outside)["code"] != "approver_invalid" {
+	accountTestExpectStatus(t, outside, http.StatusOK)
+	read = accountTestMap(t, outside)
+	approval := read["policies"].(map[string]any)["restoreApproval"].(map[string]any)
+	if len(approval["approverIds"].([]any)) != 0 || approval["required"] != true {
 		t.Fatalf("approver outside workspace: %s", outside.Body.String())
 	}
 

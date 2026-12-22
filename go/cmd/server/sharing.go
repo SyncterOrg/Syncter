@@ -2,14 +2,14 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -32,13 +32,37 @@ type Share struct {
 	ExpiresAt      *time.Time `json:"expires_at,omitempty"`
 	RevokedAt      *time.Time `json:"revoked_at,omitempty"`
 	CreatedAt      time.Time  `json:"created_at"`
+	// UploadedAt is set once the content is stored. Shares from before this column
+	// have only a size.
+	UploadedAt *time.Time `json:"-"`
 }
 
+func (share *Share) ready() bool {
+	return share.UploadedAt != nil || share.Size > 0
+}
+
+// Share limits, per account and hour.
+const (
+	shareCreateLimit    = 120
+	shareKeyLookupLimit = 120
+)
+
+// UserShareKey is the sharing key an account published last. Older apps read only this
+// one; DeviceShareKey has one for each device.
 type UserShareKey struct {
 	UserID    string    `gorm:"primaryKey" json:"-"`
 	PublicKey string    `json:"public_key"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// DeviceShareKey is the public sharing key of one device. The private half never leaves
+// the device, so a share is locked to the key of every device of the recipient.
+type DeviceShareKey struct {
+	DeviceID  string    `gorm:"primaryKey" json:"-"`
+	UserID    string    `gorm:"index;not null" json:"-"`
+	PublicKey string    `gorm:"not null" json:"-"`
+	UpdatedAt time.Time `json:"-"`
 }
 
 type createShareRequest struct {
@@ -86,43 +110,122 @@ func (s *SyncServer) registerShareRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/shares/{id}/download", s.corsMiddleware(s.optionalAuth(s.handleDownloadShare)))
 }
 
+// handlePutShareKey publishes the sharing key of the calling device.
 func (s *SyncServer) handlePutShareKey(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.keysAccount(w, r)
+	if !ok {
+		return
+	}
 	var req struct {
 		PublicKey string `json:"public_key"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.PublicKey) == "" {
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.PublicKey) == "" || len(req.PublicKey) > 256 {
 		accountWriteError(w, http.StatusBadRequest, "invalid_key", "public_key is required")
 		return
 	}
-	userID := contextUserID(r.Context())
-	key := UserShareKey{UserID: userID, PublicKey: strings.TrimSpace(req.PublicKey), UpdatedAt: time.Now()}
-	if err := s.db.Save(&key).Error; err != nil {
+	publicKey := strings.TrimSpace(req.PublicKey)
+	now := time.Now()
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Save(&DeviceShareKey{DeviceID: accountRequestDeviceID(r), UserID: user.ID, PublicKey: publicKey, UpdatedAt: now}).Error; err != nil {
+			return err
+		}
+		return tx.Save(&UserShareKey{UserID: user.ID, PublicKey: publicKey, UpdatedAt: now}).Error
+	})
+	if err != nil {
 		accountWriteError(w, http.StatusInternalServerError, "db_error", "Could not save key")
 		return
 	}
-	accountWriteJSON(w, http.StatusOK, map[string]any{"public_key": key.PublicKey})
+	accountWriteJSON(w, http.StatusOK, map[string]any{"public_key": publicKey})
+}
+
+// shareRecipient finds the confirmed account with this address. Anybody can sign up
+// with somebody else's address, so an unconfirmed account counts as no account.
+func (s *SyncServer) shareRecipient(email string) (*User, error) {
+	user, err := s.accountFindUserByEmail(email)
+	if err != nil {
+		return nil, err
+	}
+	if !user.EmailVerified {
+		return nil, gorm.ErrRecordNotFound
+	}
+	return user, nil
+}
+
+// sharePublicKeys lists the sharing keys of an account's signed-in devices, the newest
+// first. A key from before keys were kept for each device is added last, because its
+// device may not have published it again yet.
+func (s *SyncServer) sharePublicKeys(userID string) ([]string, error) {
+	var devices []DeviceShareKey
+	if err := s.db.Where("user_id = ?", userID).Order("updated_at DESC").Find(&devices).Error; err != nil {
+		return nil, err
+	}
+	var active []string
+	if err := s.db.Model(&Device{}).Where("user_id = ? AND revoked = ? AND wipe_pending = ?", userID, false, false).
+		Pluck("id", &active).Error; err != nil {
+		return nil, err
+	}
+	keys := []string{}
+	known := false
+	var last UserShareKey
+	if err := s.db.First(&last, "user_id = ?", userID).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, err
+	}
+	for _, device := range devices {
+		known = known || device.PublicKey == last.PublicKey
+		if slices.Contains(active, device.DeviceID) && !slices.Contains(keys, device.PublicKey) {
+			keys = append(keys, device.PublicKey)
+		}
+	}
+	if last.PublicKey != "" && !known {
+		keys = append(keys, last.PublicKey)
+	}
+	return keys, nil
 }
 
 func (s *SyncServer) handleGetShareKey(w http.ResponseWriter, r *http.Request) {
-	email := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("email")))
+	caller, ok := s.keysAccount(w, r)
+	if !ok {
+		return
+	}
+	email := strings.TrimSpace(r.URL.Query().Get("email"))
 	if email == "" {
 		accountWriteError(w, http.StatusBadRequest, "missing_email", "email is required")
 		return
 	}
-	var user User
-	if err := s.db.Where("lower(email) = ?", email).First(&user).Error; err != nil {
+	// The answer tells whether an address has an account.
+	if !s.accountCheckRateLimit("share-key:"+caller.ID, shareKeyLookupLimit, time.Hour) {
+		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
+		return
+	}
+	user, err := s.shareRecipient(email)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		accountWriteError(w, http.StatusNotFound, "not_found", "No such account")
 		return
 	}
-	var key UserShareKey
-	if err := s.db.Where("user_id = ?", user.ID).First(&key).Error; err != nil {
+	var keys []string
+	if err == nil {
+		keys, err = s.sharePublicKeys(user.ID)
+	}
+	if err != nil {
+		accountWriteError(w, http.StatusInternalServerError, "db_error", "Could not read key")
+		return
+	}
+	if len(keys) == 0 {
 		accountWriteError(w, http.StatusNotFound, "no_key", "Recipient has not published a sharing key")
 		return
 	}
-	accountWriteJSON(w, http.StatusOK, map[string]any{"email": user.Email, "public_key": key.PublicKey})
+	accountWriteJSON(w, http.StatusOK, map[string]any{"email": user.Email, "public_key": keys[0], "public_keys": keys})
 }
 
 func (s *SyncServer) handleCreateShare(w http.ResponseWriter, r *http.Request) {
+	owner, ok := s.keysAccount(w, r)
+	if !ok {
+		return
+	}
+	if !s.accountCheckRateLimit("share-create:"+owner.ID, shareCreateLimit, time.Hour) {
+		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
+		return
+	}
 	var req createShareRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		accountWriteError(w, http.StatusBadRequest, "invalid_body", "Invalid share request")
@@ -137,25 +240,31 @@ func (s *SyncServer) handleCreateShare(w http.ResponseWriter, r *http.Request) {
 		accountWriteError(w, http.StatusBadRequest, "missing_key", "wrapped_key is required")
 		return
 	}
-	var recipient User
+	recipientID := ""
 	if kind == "account" {
 		email := strings.ToLower(strings.TrimSpace(req.RecipientEmail))
 		if email == "" {
 			accountWriteError(w, http.StatusBadRequest, "missing_recipient", "recipient_email is required")
 			return
 		}
-		if err := s.db.Where("lower(email) = ?", email).First(&recipient).Error; err != nil {
+		recipient, err := s.shareRecipient(email)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
 			accountWriteError(w, http.StatusNotFound, "recipient_not_found", "Recipient account not found")
 			return
 		}
+		if err != nil {
+			accountWriteError(w, http.StatusInternalServerError, "db_error", "Could not create share")
+			return
+		}
+		recipientID = recipient.ID
 	}
 	id := uuid.NewString()
 	share := Share{
 		ID:             id,
-		OwnerID:        contextUserID(r.Context()),
+		OwnerID:        owner.ID,
 		Kind:           kind,
 		RecipientEmail: strings.ToLower(strings.TrimSpace(req.RecipientEmail)),
-		RecipientID:    recipient.ID,
+		RecipientID:    recipientID,
 		SnapshotID:     strings.TrimSpace(req.SnapshotID),
 		FilePath:       strings.TrimSpace(req.FilePath),
 		WrappedKey:     req.WrappedKey,
@@ -177,70 +286,138 @@ func (s *SyncServer) handleCreateShare(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handleListShares lists the shares the account made and received. The app tells an
+// expired or revoked share by expires_at and revoked_at; ready is false until the
+// content is uploaded. Only the owner sees a share that is not ready.
 func (s *SyncServer) handleListShares(w http.ResponseWriter, r *http.Request) {
-	userID := contextUserID(r.Context())
+	user, ok := s.keysAccount(w, r)
+	if !ok {
+		return
+	}
 	var shares []Share
-	if err := s.db.Where("owner_id = ? OR recipient_id = ?", userID, userID).
+	if err := s.db.Where("owner_id = ? OR recipient_id = ?", user.ID, user.ID).
 		Order("created_at DESC").Find(&shares).Error; err != nil {
 		accountWriteError(w, http.StatusInternalServerError, "db_error", "Could not list shares")
 		return
 	}
 	result := make([]map[string]any, 0, len(shares))
 	for _, share := range shares {
+		owner := share.OwnerID == user.ID
+		if !owner && !share.ready() {
+			continue
+		}
 		result = append(result, map[string]any{
 			"id": share.ID, "kind": share.Kind, "snapshot_id": share.SnapshotID,
 			"file_path": share.FilePath, "size": share.Size,
 			"recipient_email": share.RecipientEmail,
 			"expires_at":      share.ExpiresAt, "revoked_at": share.RevokedAt,
-			"created_at": share.CreatedAt, "owner": share.OwnerID == userID,
-			"wrapped_key": func() string {
-				if share.OwnerID == userID || share.RecipientID == userID {
-					return share.WrappedKey
-				}
-				return ""
-			}(),
+			"created_at": share.CreatedAt, "owner": owner, "ready": share.ready(),
+			"wrapped_key": share.WrappedKey,
 		})
 	}
 	accountWriteJSON(w, http.StatusOK, map[string]any{"shares": result})
 }
 
-func (s *SyncServer) handleRevokeShare(w http.ResponseWriter, r *http.Request) {
-	var share Share
-	if err := s.db.First(&share, "id = ?", r.PathValue("id")).Error; err != nil {
-		accountWriteError(w, http.StatusNotFound, "not_found", "Share not found")
-		return
+// ownShare loads the share in the path for its owner. It writes the error itself.
+func (s *SyncServer) ownShare(w http.ResponseWriter, r *http.Request) (*Share, bool) {
+	user, ok := s.keysAccount(w, r)
+	if !ok {
+		return nil, false
 	}
-	if share.OwnerID != contextUserID(r.Context()) {
+	var share Share
+	err := s.db.First(&share, "id = ?", r.PathValue("id")).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		accountWriteError(w, http.StatusNotFound, "not_found", "Share not found")
+		return nil, false
+	}
+	if err != nil {
+		accountWriteError(w, http.StatusInternalServerError, "db_error", "Could not read share")
+		return nil, false
+	}
+	if share.OwnerID != user.ID {
 		accountWriteError(w, http.StatusForbidden, "forbidden", "Not the share owner")
+		return nil, false
+	}
+	return &share, true
+}
+
+func (s *SyncServer) handleRevokeShare(w http.ResponseWriter, r *http.Request) {
+	share, ok := s.ownShare(w, r)
+	if !ok {
 		return
 	}
 	now := time.Now().UTC()
-	s.db.Model(&share).Update("revoked_at", now)
-	_ = os.Remove(filepath.Join(shareStorageDir(), share.ObjectName))
+	if err := s.db.Model(share).Update("revoked_at", now).Error; err != nil {
+		accountWriteError(w, http.StatusInternalServerError, "db_error", "Could not revoke share")
+		return
+	}
+	// The share is off already; the hourly clean-up tries the file again.
+	if err := os.Remove(filepath.Join(shareStorageDir(), share.ObjectName)); err != nil && !os.IsNotExist(err) {
+		log.Printf("[shares] remove content failed: %v", err)
+	}
 	accountWriteJSON(w, http.StatusOK, map[string]any{"revoked_at": now})
 }
 
-func (s *SyncServer) handleUploadShare(w http.ResponseWriter, r *http.Request) {
-	var share Share
-	if err := s.db.First(&share, "id = ?", r.PathValue("id")).Error; err != nil {
-		accountWriteError(w, http.StatusNotFound, "not_found", "Share not found")
-		return
+// reserveShareSpace sets storage aside for one upload, so uploads that run at the same
+// time cannot go past the owner's quota together. length is the announced size, or
+// below 0 when the client named none; the upload then gets everything that is left. It
+// returns how many bytes the upload may store, 0 when there is no room.
+func (s *SyncServer) reserveShareSpace(share *Share, length int64) (int64, func(), error) {
+	quota := shareMaxBytes()
+	want := length
+	if want < 0 || want > quota {
+		want = quota
 	}
-	if share.OwnerID != contextUserID(r.Context()) {
-		accountWriteError(w, http.StatusForbidden, "forbidden", "Not the share owner")
+	s.mu.Lock()
+	others := s.uploads[share.OwnerID]
+	if s.uploads == nil {
+		s.uploads = map[string]int64{}
+	}
+	s.uploads[share.OwnerID] += want
+	s.mu.Unlock()
+	release := func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.uploads[share.OwnerID] -= want; s.uploads[share.OwnerID] <= 0 {
+			delete(s.uploads, share.OwnerID)
+		}
+	}
+	// The size of an upload is saved before its space is released, so reading in this
+	// order never misses one.
+	var used int64
+	if err := s.db.Model(&Share{}).Where("owner_id = ? AND id <> ? AND revoked_at IS NULL", share.OwnerID, share.ID).
+		Select("COALESCE(SUM(size), 0)").Scan(&used).Error; err != nil {
+		release()
+		return 0, nil, err
+	}
+	free := quota - used - others
+	if free <= 0 || length > free {
+		release()
+		return 0, func() {}, nil
+	}
+	return min(want, free), release, nil
+}
+
+func (s *SyncServer) handleUploadShare(w http.ResponseWriter, r *http.Request) {
+	share, ok := s.ownShare(w, r)
+	if !ok {
 		return
 	}
 	if share.RevokedAt != nil {
 		accountWriteError(w, http.StatusGone, "revoked", "Share was revoked")
 		return
 	}
-	var used int64
-	if err := s.db.Model(&Share{}).Where("owner_id = ?", share.OwnerID).
-		Select("COALESCE(SUM(size), 0)").Scan(&used).Error; err != nil {
+	if r.ContentLength == 0 {
+		accountWriteError(w, http.StatusBadRequest, "empty_content", "The share has no content")
+		return
+	}
+	limit, release, err := s.reserveShareSpace(share, r.ContentLength)
+	if err != nil {
 		accountWriteError(w, http.StatusInternalServerError, "db_error", "Could not check quota")
 		return
 	}
-	if used >= shareMaxBytes() {
+	defer release()
+	if limit == 0 {
 		accountWriteError(w, http.StatusRequestEntityTooLarge, "quota_exceeded", "Share storage quota exceeded")
 		return
 	}
@@ -251,25 +428,45 @@ func (s *SyncServer) handleUploadShare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer os.Remove(tmp.Name())
-	const maxShareSize = int64(32 << 30)
-	written, err := io.Copy(tmp, io.LimitReader(r.Body, maxShareSize+1))
+	written, copyErr := io.Copy(tmp, io.LimitReader(r.Body, limit+1))
 	closeErr := tmp.Close()
-	if err != nil || closeErr != nil || written > maxShareSize || used+written > shareMaxBytes() {
+	if written > limit {
 		accountWriteError(w, http.StatusRequestEntityTooLarge, "too_large", "Share exceeds the size limit")
 		return
 	}
-	if err := os.Rename(tmp.Name(), filepath.Join(dir, share.ObjectName)); err != nil {
+	if copyErr != nil || closeErr != nil {
+		accountWriteError(w, http.StatusInternalServerError, "storage_error", "Could not store share")
+		return
+	}
+	target := filepath.Join(dir, share.ObjectName)
+	if err := os.Rename(tmp.Name(), target); err != nil {
 		accountWriteError(w, http.StatusInternalServerError, "storage_error", "Could not finalize share")
 		return
 	}
-	s.db.Model(&share).Update("size", written)
+	saved := s.db.Model(&Share{}).Where("id = ? AND revoked_at IS NULL", share.ID).
+		Updates(map[string]any{"size": written, "uploaded_at": time.Now()})
+	if saved.Error != nil {
+		accountWriteError(w, http.StatusInternalServerError, "db_error", "Could not finalize share")
+		return
+	}
+	if saved.RowsAffected != 1 {
+		// Revoked while the content was on its way.
+		_ = os.Remove(target)
+		accountWriteError(w, http.StatusGone, "revoked", "Share was revoked")
+		return
+	}
 	accountWriteJSON(w, http.StatusOK, map[string]any{"size": written})
 }
 
 func (s *SyncServer) handleDownloadShare(w http.ResponseWriter, r *http.Request) {
 	var share Share
-	if err := s.db.First(&share, "id = ?", r.PathValue("id")).Error; err != nil {
+	err := s.db.First(&share, "id = ?", r.PathValue("id")).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		accountWriteError(w, http.StatusNotFound, "not_found", "Share not found")
+		return
+	}
+	if err != nil {
+		accountWriteError(w, http.StatusInternalServerError, "db_error", "Could not read share")
 		return
 	}
 	if share.RevokedAt != nil || (share.ExpiresAt != nil && time.Now().After(*share.ExpiresAt)) {
@@ -278,10 +475,18 @@ func (s *SyncServer) handleDownloadShare(w http.ResponseWriter, r *http.Request)
 	}
 	if share.Kind == "account" {
 		userID := contextUserID(r.Context())
-		if userID != share.OwnerID && userID != share.RecipientID {
+		if userID == "" || (userID != share.OwnerID && userID != share.RecipientID) {
 			accountWriteError(w, http.StatusForbidden, "forbidden", "Not authorized")
 			return
 		}
+		// A share from before only confirmed accounts could receive one.
+		if _, ok := s.keysAccount(w, r); !ok {
+			return
+		}
+	}
+	if !share.ready() {
+		accountWriteError(w, http.StatusNotFound, "not_uploaded", "Share content is not ready")
+		return
 	}
 	file, err := os.Open(filepath.Join(shareStorageDir(), share.ObjectName))
 	if err != nil {
@@ -297,38 +502,4 @@ func (s *SyncServer) handleDownloadShare(w http.ResponseWriter, r *http.Request)
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Accept-Ranges", "bytes")
 	http.ServeContent(w, r, share.ObjectName, info.ModTime(), file)
-}
-
-func newShareSecret() string {
-	buf := make([]byte, 32)
-	if _, err := rand.Read(buf); err != nil {
-		return uuid.NewString()
-	}
-	return hex.EncodeToString(buf)
-}
-
-var _ = fmt.Sprintf
-var _ = gorm.ErrRecordNotFound
-
-func (s *SyncServer) startShareCleanup() {
-	go func() {
-		ticker := time.NewTicker(time.Hour)
-		defer ticker.Stop()
-		for range ticker.C {
-			s.sweepAppleRevocations()
-			cutoff := time.Now().Add(-24 * time.Hour)
-			var shares []Share
-			if err := s.db.Where("revoked_at IS NOT NULL OR (expires_at IS NOT NULL AND expires_at < ?)", time.Now()).
-				Find(&shares).Error; err != nil {
-				continue
-			}
-			for _, share := range shares {
-				if share.RevokedAt != nil && share.RevokedAt.After(cutoff) {
-					continue
-				}
-				_ = os.Remove(filepath.Join(shareStorageDir(), share.ObjectName))
-				s.db.Delete(&share)
-			}
-		}
-	}()
 }

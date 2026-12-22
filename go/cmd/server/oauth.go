@@ -3,7 +3,9 @@ package main
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -15,6 +17,7 @@ import (
 	"crypto/sha256"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 type OAuthProviderCredential struct {
@@ -49,10 +52,9 @@ type oauthProviderSpec struct {
 }
 
 type oauthStartRequest struct {
-	Provider                     string `json:"provider"`
-	RedirectURI                  string `json:"redirectUri"`
-	UseCustomProviderCredentials bool   `json:"useCustomProviderCredentials"`
-	ClientIDHint                 string `json:"clientIdHint"`
+	Provider     string `json:"provider"`
+	RedirectURI  string `json:"redirectUri"`
+	ClientIDHint string `json:"clientIdHint"`
 }
 
 type oauthStartResponse struct {
@@ -91,32 +93,6 @@ type customOAuthAppSummary struct {
 	ClientIDMask    string `json:"clientIdMask,omitempty"`
 	HasClientSecret bool   `json:"hasClientSecret"`
 	UpdatedAt       int64  `json:"updatedAt,omitempty"`
-}
-
-type mirroredRepositoryMetadata struct {
-	RepositoryName     string `json:"repositoryName"`
-	RepositoryPath     string `json:"repositoryPath"`
-	RepositoryType     string `json:"repositoryType"`
-	RepositoryPassword string `json:"repositoryPassword"`
-}
-
-func encodeMirroredRepositoryMetadata(meta mirroredRepositoryMetadata) (string, error) {
-	bytes, err := json.Marshal(meta)
-	if err != nil {
-		return "", err
-	}
-	return string(bytes), nil
-}
-
-func decodeMirroredRepositoryMetadata(raw string) mirroredRepositoryMetadata {
-	if strings.TrimSpace(raw) == "" {
-		return mirroredRepositoryMetadata{}
-	}
-	var meta mirroredRepositoryMetadata
-	if err := json.Unmarshal([]byte(raw), &meta); err != nil {
-		return mirroredRepositoryMetadata{}
-	}
-	return meta
 }
 
 func providerOAuthSpecFor(provider string) (oauthProviderSpec, error) {
@@ -206,14 +182,30 @@ func (s *SyncServer) managedOAuthAppCredentials(provider string) (oauthAppCreden
 	}
 }
 
+// errOwnOAuthAppUnreadable means the person's own app is saved but its secret does
+// not open, for example after DATA_ENCRYPTION_KEY changed.
+var errOwnOAuthAppUnreadable = errors.New("your own app could not be read; save it again in Settings")
+
+// loadCustomOAuthAppCredentials reads the app the account saved for a provider. An
+// error never turns into "no own app": the sign-in would then quietly use another app.
 func (s *SyncServer) loadCustomOAuthAppCredentials(userID, provider string) (oauthAppCredentials, bool, error) {
-	var row OAuthProviderCredential
-	if err := s.db.Where("user_id = ? AND provider = ?", userID, provider).First(&row).Error; err != nil {
+	if userID == "" {
 		return oauthAppCredentials{}, false, nil
 	}
+	var row OAuthProviderCredential
+	err := s.db.Where("user_id = ? AND provider = ?", userID, provider).First(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return oauthAppCredentials{}, false, nil
+	}
+	if err != nil {
+		return oauthAppCredentials{}, false, errors.New("failed to read your own app")
+	}
 
-	clientID := s.decryptStoredString(row.ClientID)
-	clientSecret := s.decryptStoredString(row.ClientSecret)
+	clientID, idErr := s.decryptString(row.ClientID)
+	clientSecret, secretErr := s.decryptString(row.ClientSecret)
+	if idErr != nil || secretErr != nil {
+		return oauthAppCredentials{}, false, errOwnOAuthAppUnreadable
+	}
 	if strings.TrimSpace(clientID) == "" {
 		return oauthAppCredentials{}, false, nil
 	}
@@ -224,33 +216,29 @@ func (s *SyncServer) loadCustomOAuthAppCredentials(userID, provider string) (oau
 	}, true, nil
 }
 
+// resolveOAuthAppCredentials picks the app for a storage sign-in: the account's own
+// app when preferCustom is set or the client id names it, else the server's. A new
+// sign-in prefers the own app. A renewal belongs to the app that made the token, so
+// it goes by the client id.
 func (s *SyncServer) resolveOAuthAppCredentials(
 	userID, provider string,
 	preferCustom bool,
 	clientIDHint string,
 ) (oauthAppCredentials, error) {
+	hint := strings.TrimSpace(clientIDHint)
+	managed, managedErr := s.managedOAuthAppCredentials(provider)
+	if !preferCustom && managedErr == nil && (hint == "" || hint == managed.ClientID) {
+		return managed, nil
+	}
+
 	custom, hasCustom, err := s.loadCustomOAuthAppCredentials(userID, provider)
 	if err != nil {
 		return oauthAppCredentials{}, err
 	}
-
-	if hasCustom {
-		trimmedHint := strings.TrimSpace(clientIDHint)
-		if preferCustom || (trimmedHint != "" && trimmedHint == custom.ClientID) {
-			return custom, nil
-		}
-	}
-
-	managed, managedErr := s.managedOAuthAppCredentials(provider)
-	if managedErr == nil {
-		return managed, nil
-	}
-
-	if hasCustom {
+	if hasCustom && (preferCustom || managedErr != nil || hint == custom.ClientID) {
 		return custom, nil
 	}
-
-	return oauthAppCredentials{}, managedErr
+	return managed, managedErr
 }
 
 func randomURLSafeToken(byteCount int) (string, error) {
@@ -351,19 +339,12 @@ func (s *SyncServer) exchangeOAuthToken(
 	form.Set("redirect_uri", redirectURI)
 	form.Set("code_verifier", codeVerifier)
 
-	response, err := http.PostForm(spec.TokenEndpoint, form)
+	status, body, err := postOAuthForm(spec.TokenEndpoint, form)
 	if err != nil {
 		return oauthTokenResponse{}, err
 	}
-	defer response.Body.Close()
-
-	var body map[string]any
-	if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
-		return oauthTokenResponse{}, err
-	}
-
-	if response.StatusCode != http.StatusOK {
-		return oauthTokenResponse{}, fmt.Errorf("token exchange failed (%d): %v", response.StatusCode, body)
+	if status != http.StatusOK {
+		return oauthTokenResponse{}, fmt.Errorf("token exchange failed (%d): %v", status, body)
 	}
 
 	accessToken, _ := body["access_token"].(string)
@@ -394,19 +375,12 @@ func (s *SyncServer) refreshOAuthToken(
 	form.Set("grant_type", "refresh_token")
 	form.Set("refresh_token", refreshToken)
 
-	response, err := http.PostForm(spec.TokenEndpoint, form)
+	status, body, err := postOAuthForm(spec.TokenEndpoint, form)
 	if err != nil {
 		return oauthTokenResponse{}, err
 	}
-	defer response.Body.Close()
-
-	var body map[string]any
-	if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
-		return oauthTokenResponse{}, err
-	}
-
-	if response.StatusCode != http.StatusOK {
-		return oauthTokenResponse{}, fmt.Errorf("token refresh failed (%d): %v", response.StatusCode, body)
+	if status != http.StatusOK {
+		return oauthTokenResponse{}, fmt.Errorf("token refresh failed (%d): %v", status, body)
 	}
 
 	accessToken, _ := body["access_token"].(string)
@@ -423,13 +397,58 @@ func (s *SyncServer) refreshOAuthToken(
 	}, nil
 }
 
-func (s *SyncServer) cleanupExpiredOAuthSessionsLocked() {
-	now := time.Now()
+const (
+	oauthSessionTTL = 15 * time.Minute
+	// oauthSessionsMax bounds the sign-ins in progress, which live in memory.
+	oauthSessionsMax = 10000
+
+	oauthStartLimit    = 30
+	oauthExchangeLimit = 30
+	// oauthRefreshLimit is higher: every cloud login of every device behind one
+	// address renews about once an hour.
+	oauthRefreshLimit = 120
+)
+
+// oauthHTTPClient calls the storage providers. A provider that does not answer must
+// not hold the request open.
+var oauthHTTPClient = &http.Client{Timeout: 30 * time.Second}
+
+// postOAuthForm sends a token request and reads the JSON answer.
+func postOAuthForm(endpoint string, form url.Values) (int, map[string]any, error) {
+	response, err := oauthHTTPClient.PostForm(endpoint, form)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer response.Body.Close()
+	var body map[string]any
+	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&body); err != nil {
+		return 0, nil, err
+	}
+	return response.StatusCode, body, nil
+}
+
+// pruneOAuthSessions removes the sign-ins nobody finished.
+func (s *SyncServer) pruneOAuthSessions(now time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pruneOAuthSessionsLocked(now)
+}
+
+func (s *SyncServer) pruneOAuthSessionsLocked(now time.Time) {
 	for key, session := range s.oauthSessions {
-		if now.Sub(session.CreatedAt) > 15*time.Minute {
+		if now.Sub(session.CreatedAt) > oauthSessionTTL {
 			delete(s.oauthSessions, key)
 		}
 	}
+}
+
+// oauthLimited answers 429 when this address called an OAuth route too often.
+func (s *SyncServer) oauthLimited(w http.ResponseWriter, r *http.Request, route string, limit int) bool {
+	if s.accountCheckRateLimit("oauth-"+route+":ip:"+accountRateKey(r), limit, time.Minute) {
+		return false
+	}
+	accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
+	return true
 }
 
 func maskClientID(clientID string) string {
@@ -448,13 +467,23 @@ func (s *SyncServer) handleGetCustomOAuthApp(w http.ResponseWriter, r *http.Requ
 	userID, _ := r.Context().Value("userID").(string)
 
 	var row OAuthProviderCredential
-	if err := s.db.Where("user_id = ? AND provider = ?", userID, provider).First(&row).Error; err != nil {
+	err := s.db.Where("user_id = ? AND provider = ?", userID, provider).First(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		json.NewEncoder(w).Encode(customOAuthAppSummary{Provider: provider, Configured: false})
 		return
 	}
+	if err != nil {
+		http.Error(w, `{"error":"Failed to read custom OAuth app"}`, http.StatusInternalServerError)
+		return
+	}
 
-	clientID := s.decryptStoredString(row.ClientID)
-	clientSecret := s.decryptStoredString(row.ClientSecret)
+	// An app that does not open counts as not configured, so it can be saved again.
+	clientID, idErr := s.decryptString(row.ClientID)
+	clientSecret, secretErr := s.decryptString(row.ClientSecret)
+	if idErr != nil || secretErr != nil {
+		json.NewEncoder(w).Encode(customOAuthAppSummary{Provider: provider, Configured: false})
+		return
+	}
 	json.NewEncoder(w).Encode(customOAuthAppSummary{
 		Provider:        provider,
 		Configured:      strings.TrimSpace(clientID) != "",
@@ -497,6 +526,10 @@ func (s *SyncServer) handlePutCustomOAuthApp(w http.ResponseWriter, r *http.Requ
 
 	var row OAuthProviderCredential
 	result := s.db.Where("user_id = ? AND provider = ?", userID, provider).First(&row)
+	if result.Error != nil && !errors.Is(result.Error, gorm.ErrRecordNotFound) {
+		http.Error(w, `{"error":"Failed to save custom OAuth app"}`, http.StatusInternalServerError)
+		return
+	}
 	if result.Error != nil {
 		row = OAuthProviderCredential{
 			ID:           uuid.New().String(),
@@ -520,7 +553,7 @@ func (s *SyncServer) handlePutCustomOAuthApp(w http.ResponseWriter, r *http.Requ
 		}
 	}
 
-	s.logAction(userID, r.RemoteAddr, "save_custom_oauth_app", provider)
+	s.logAction(userID, "save_custom_oauth_app", provider)
 	json.NewEncoder(w).Encode(customOAuthAppSummary{
 		Provider:        provider,
 		Configured:      true,
@@ -542,7 +575,7 @@ func (s *SyncServer) handleDeleteCustomOAuthApp(w http.ResponseWriter, r *http.R
 		http.Error(w, `{"error":"Failed to delete custom OAuth app"}`, http.StatusInternalServerError)
 		return
 	}
-	s.logAction(userID, r.RemoteAddr, "delete_custom_oauth_app", provider)
+	s.logAction(userID, "delete_custom_oauth_app", provider)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -552,7 +585,16 @@ func (s *SyncServer) handleStartOAuth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if s.oauthLimited(w, r, "start", oauthStartLimit) {
+		return
+	}
 	userID, _ := r.Context().Value("userID").(string)
+	if userID == "" && r.Header.Get("Authorization") != "" {
+		// The caller expects their own app. A dead session must not quietly become a
+		// sign-in with the server's app.
+		accountWriteError(w, http.StatusUnauthorized, "invalid_token", "Sign in to Syncter again, then connect the storage")
+		return
+	}
 	var req oauthStartRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, `{"error":"Invalid request"}`, http.StatusBadRequest)
@@ -566,12 +608,7 @@ func (s *SyncServer) handleStartOAuth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	credentials, err := s.resolveOAuthAppCredentials(
-		userID,
-		provider,
-		req.UseCustomProviderCredentials,
-		req.ClientIDHint,
-	)
+	credentials, err := s.resolveOAuthAppCredentials(userID, provider, true, req.ClientIDHint)
 	if err != nil {
 		http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusBadRequest)
 		return
@@ -594,7 +631,14 @@ func (s *SyncServer) handleStartOAuth(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.mu.Lock()
-	s.cleanupExpiredOAuthSessionsLocked()
+	if len(s.oauthSessions) >= oauthSessionsMax {
+		s.pruneOAuthSessionsLocked(time.Now())
+	}
+	if len(s.oauthSessions) >= oauthSessionsMax {
+		s.mu.Unlock()
+		accountWriteError(w, http.StatusServiceUnavailable, "busy", "Too many sign-ins are in progress. Try again in a few minutes.")
+		return
+	}
 	s.oauthSessions[state] = oauthPendingSession{
 		UserID:       userID,
 		Provider:     provider,
@@ -618,6 +662,9 @@ func (s *SyncServer) handleExchangeOAuth(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	if s.oauthLimited(w, r, "exchange", oauthExchangeLimit) {
+		return
+	}
 	userID, _ := r.Context().Value("userID").(string)
 	var req oauthExchangeRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -634,14 +681,12 @@ func (s *SyncServer) handleExchangeOAuth(w http.ResponseWriter, r *http.Request)
 	}
 
 	s.mu.Lock()
-	s.cleanupExpiredOAuthSessionsLocked()
 	session, ok := s.oauthSessions[state]
-	if ok {
-		delete(s.oauthSessions, state)
-	}
+	delete(s.oauthSessions, state)
 	s.mu.Unlock()
 
-	if !ok || session.Provider != provider || (userID != "" && session.UserID != userID) {
+	if !ok || time.Since(session.CreatedAt) > oauthSessionTTL || session.Provider != provider ||
+		(userID != "" && session.UserID != "" && session.UserID != userID) {
 		http.Error(w, `{"error":"OAuth session not found or expired"}`, http.StatusBadRequest)
 		return
 	}
@@ -667,6 +712,9 @@ func (s *SyncServer) handleRefreshOAuth(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	if s.oauthLimited(w, r, "refresh", oauthRefreshLimit) {
+		return
+	}
 	userID, _ := r.Context().Value("userID").(string)
 	var req oauthRefreshRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -682,6 +730,13 @@ func (s *SyncServer) handleRefreshOAuth(w http.ResponseWriter, r *http.Request) 
 	}
 
 	credentials, err := s.resolveOAuthAppCredentials(userID, provider, false, req.ClientIDHint)
+	hint := strings.TrimSpace(req.ClientIDHint)
+	if userID == "" && r.Header.Get("Authorization") != "" && hint != "" && hint != credentials.ClientID {
+		// The token belongs to the person's own app, and the session that would find it
+		// has ended. The provider would refuse the server's app for good.
+		accountWriteError(w, http.StatusUnauthorized, "invalid_token", "Sign in to Syncter again to renew this storage sign-in")
+		return
+	}
 	if err != nil {
 		http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusBadRequest)
 		return

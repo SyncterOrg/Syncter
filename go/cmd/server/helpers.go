@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"log"
 	"net/http"
 	"time"
 
@@ -12,15 +13,18 @@ import (
 // HELPERS
 // ============================================================================
 
-func (s *SyncServer) logAction(userID, ip, action, details string) {
-	log := AccessLog{
+// logAction keeps what an account did and when, for accessLogMaxAge. The internet
+// address is not stored.
+func (s *SyncServer) logAction(userID, action, details string) {
+	entry := AccessLog{
 		ID:      uuid.New().String(),
 		UserID:  userID,
 		Action:  action,
-		IP:      ip,
 		Details: details,
 	}
-	s.db.Create(&log)
+	if err := s.db.Create(&entry).Error; err != nil {
+		log.Printf("[access-log] save %s failed: %v", action, err)
+	}
 }
 
 // ============================================================================

@@ -274,8 +274,19 @@ func TestPasswordResetNeedsTheSecondFactorWhenOn(t *testing.T) {
 	}
 	body["mfaCode"] = totpCode
 	accountTestExpectStatus(t, a.reset(t, body), http.StatusOK)
-	if got := a.signInStatus(t, newKey); got != http.StatusOK {
-		t.Fatalf("new key after 2FA reset = %d, want 200", got)
+	// The person signs in right after it, while the authenticator still shows the same
+	// code. A sign-in uses the code up.
+	for i, want := range []int{http.StatusOK, http.StatusUnauthorized} {
+		a.fresh()
+		device := newSessionTestDevice(t, "New phone").reg
+		login := accountTestDo(t, a.s.mux, http.MethodPost, "/api/v1/accounts/login",
+			map[string]any{"email": a.email, "signInKey": newKey, "device": device}, "")
+		accountTestExpectStatus(t, login, http.StatusOK)
+		signIn := accountTestDo(t, a.s.mux, http.MethodPost, "/api/v1/accounts/login/mfa", map[string]any{
+			"challengeToken": accountTestMap(t, login)["challengeToken"], "method": "totp", "code": totpCode, "device": device}, "")
+		if signIn.Code != want {
+			t.Fatalf("sign-in %d with the reset's code = %d, want %d", i+1, signIn.Code, want)
+		}
 	}
 
 	// A finished reset uses the email code up.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -142,10 +143,29 @@ func validSSOIssuer(raw string) bool {
 	return false
 }
 
+// ssoHTTPClient talks to the sign-in provider that a workspace names. Any account can
+// name one, so the size of its answers is limited too.
+var ssoHTTPClient = &http.Client{Timeout: ssoHTTPTimeout, Transport: limitedTransport{maxBytes: 1 << 20}}
+
+// limitedTransport cuts each response body off after maxBytes.
+type limitedTransport struct{ maxBytes int64 }
+
+func (t limitedTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := http.DefaultTransport.RoundTrip(r)
+	if err != nil {
+		return nil, err
+	}
+	resp.Body = struct {
+		io.Reader
+		io.Closer
+	}{io.LimitReader(resp.Body, t.maxBytes), resp.Body}
+	return resp, nil
+}
+
 // ssoDiscover reads the provider's discovery document. The client carries the
 // timeout; the context must outlive the provider, because its key set keeps it.
 func ssoDiscover(issuer string) (*oidc.Provider, error) {
-	ctx := oidc.ClientContext(context.Background(), &http.Client{Timeout: ssoHTTPTimeout})
+	ctx := oidc.ClientContext(context.Background(), ssoHTTPClient)
 	return oidc.NewProvider(ctx, issuer)
 }
 
@@ -168,8 +188,31 @@ func (s *SyncServer) handleGetWorkspaceSSO(w http.ResponseWriter, r *http.Reques
 	accountWriteJSON(w, http.StatusOK, map[string]any{"sso": view})
 }
 
+// ssoOwnerAccess lets only the Owner change company sign-in. The provider decides who
+// signs in with every address on the verified domains, the Owner's included, so this
+// is more than an ordinary policy.
+func (s *SyncServer) ssoOwnerAccess(w http.ResponseWriter, r *http.Request) (*workspaceAccess, bool) {
+	access, ok := s.workspaceAccessFor(w, r, "")
+	if !ok {
+		return nil, false
+	}
+	if !access.isOwner() {
+		accountWriteError(w, http.StatusForbidden, "owner_required", "Only the Owner can change company sign-in")
+		return nil, false
+	}
+	return access, true
+}
+
+// tellOwnerSSOChanged emails the Owner about a change to company sign-in.
+func (s *SyncServer) tellOwnerSSOChanged(r *http.Request, access *workspaceAccess, state string) {
+	source := s.accountSourceForDevice(accountRequestDeviceID(r))
+	source.Workspace = access.workspace.Name
+	source.State = state
+	s.accountRecordAlert(access.user.ID, alertCompanySignInChanged, source)
+}
+
 func (s *SyncServer) handlePutWorkspaceSSO(w http.ResponseWriter, r *http.Request) {
-	access, ok := s.workspaceAccessFor(w, r, permManagePolicies)
+	access, ok := s.ssoOwnerAccess(w, r)
 	if !ok {
 		return
 	}
@@ -258,21 +301,30 @@ func (s *SyncServer) handlePutWorkspaceSSO(w http.ResponseWriter, r *http.Reques
 		accountWriteError(w, http.StatusInternalServerError, "sso_save_failed", "Failed to save company sign-in.")
 		return
 	}
-	s.logAction(access.user.ID, accountClientIP(r), "workspace_sso_saved", "Changed company sign-in settings")
+	s.logAction(access.user.ID, "workspace_sso_saved", "Changed company sign-in settings")
+	state := "changed"
+	if !found {
+		state = "set up"
+	}
+	s.tellOwnerSSOChanged(r, access, state)
 	redirect, _ := ssoCallbackURL()
 	accountWriteJSON(w, http.StatusOK, map[string]any{"sso": ssoViewOf(config, redirect)})
 }
 
 func (s *SyncServer) handleDeleteWorkspaceSSO(w http.ResponseWriter, r *http.Request) {
-	access, ok := s.workspaceAccessFor(w, r, permManagePolicies)
+	access, ok := s.ssoOwnerAccess(w, r)
 	if !ok {
 		return
 	}
-	if err := s.db.Delete(&WorkspaceSSOConfig{}, "workspace_id = ?", access.workspace.ID).Error; err != nil {
+	result := s.db.Delete(&WorkspaceSSOConfig{}, "workspace_id = ?", access.workspace.ID)
+	if result.Error != nil {
 		accountWriteError(w, http.StatusInternalServerError, "sso_save_failed", "Failed to turn off company sign-in.")
 		return
 	}
-	s.logAction(access.user.ID, accountClientIP(r), "workspace_sso_removed", "Turned off company sign-in")
+	if result.RowsAffected > 0 {
+		s.logAction(access.user.ID, "workspace_sso_removed", "Turned off company sign-in")
+		s.tellOwnerSSOChanged(r, access, "turned off")
+	}
 	accountWriteJSON(w, http.StatusOK, map[string]any{"success": true})
 }
 
@@ -327,7 +379,7 @@ func (s *SyncServer) ssoOAuthConfig(provider *oidc.Provider, config WorkspaceSSO
 }
 
 func (s *SyncServer) handleSSOStart(w http.ResponseWriter, r *http.Request) {
-	if !s.accountCheckRateLimit("sso-start:ip:"+accountClientIP(r), ssoStartLimit, time.Minute) {
+	if !s.accountCheckRateLimit("sso-start:ip:"+accountRateKey(r), ssoStartLimit, time.Minute) {
 		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
 		return
 	}
@@ -428,7 +480,7 @@ func (s *SyncServer) handleSSOStart(w http.ResponseWriter, r *http.Request) {
 // nonce and the verified email. It stores the verified identity on the flow;
 // the app's completion call turns that into a session.
 func (s *SyncServer) handleSSOCallback(w http.ResponseWriter, r *http.Request) {
-	if !s.accountCheckRateLimit("sso-callback:ip:"+accountClientIP(r), ssoCallbackLimit, time.Minute) {
+	if !s.accountCheckRateLimit("sso-callback:ip:"+accountRateKey(r), ssoCallbackLimit, time.Minute) {
 		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
 		return
 	}
@@ -494,7 +546,7 @@ func (s *SyncServer) handleSSOCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	exchangeCtx := oidc.ClientContext(r.Context(), &http.Client{Timeout: ssoHTTPTimeout})
+	exchangeCtx := oidc.ClientContext(r.Context(), ssoHTTPClient)
 	token, err := oauthConfig.Exchange(exchangeCtx, code, oauth2.VerifierOption(verifier))
 	if err != nil {
 		fail("sso_code_invalid")
@@ -665,7 +717,7 @@ func (s *SyncServer) workspaceOwnsDomain(workspaceID, domain string) (bool, erro
 // flow is single use. An account is created for a first-time person, and team
 // auto-join runs in the same transaction.
 func (s *SyncServer) handleSSOComplete(w http.ResponseWriter, r *http.Request) {
-	if !s.accountCheckRateLimit("sso-complete:ip:"+accountClientIP(r), ssoCompleteLimit, time.Minute) {
+	if !s.accountCheckRateLimit("sso-complete:ip:"+accountRateKey(r), ssoCompleteLimit, time.Minute) {
 		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
 		return
 	}
@@ -726,6 +778,7 @@ func (s *SyncServer) handleSSOComplete(w http.ResponseWriter, r *http.Request) {
 
 	var user *User
 	var autoJoin *ssoAutoJoinResult
+	firstProof, twoStepRemoved := false, false
 	err = s.db.Transaction(func(tx *gorm.DB) error {
 		res := tx.Where("state_hash = ? AND verified = ?", flow.StateHash, true).Delete(&WorkspaceSSOFlow{})
 		if res.Error != nil {
@@ -738,11 +791,17 @@ func (s *SyncServer) handleSSOComplete(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
+		if !account.EmailVerified {
+			firstProof = true
+			if twoStepRemoved, err = ssoClaimAccount(tx, account, time.Now()); err != nil {
+				return err
+			}
+		}
 		policy, err := s.loadWorkspacePolicyFrom(tx, flow.WorkspaceID)
 		if err != nil {
 			return err
 		}
-		joined, err := ssoAutoJoin(tx, flow.WorkspaceID, account.ID, policy)
+		joined, err := s.ssoAutoJoin(tx, flow.WorkspaceID, account, policy)
 		if err != nil {
 			return err
 		}
@@ -758,13 +817,16 @@ func (s *SyncServer) handleSSOComplete(w http.ResponseWriter, r *http.Request) {
 		accountWriteError(w, http.StatusInternalServerError, "account_write_failed", "Failed to create account")
 		return
 	}
+	if firstProof {
+		s.accountAddressProven(user.ID, s.cityFor(r), twoStepRemoved)
+	}
 
 	session, err := s.registerDeviceSession(r, user, req.Device, deviceName, returning)
 	if err != nil {
 		accountWriteError(w, http.StatusInternalServerError, "token_failed", "Failed to generate token")
 		return
 	}
-	s.logAction(user.ID, accountClientIP(r), "sso_sign_in", "Signed in with company sign-in on a device")
+	s.logAction(user.ID, "sso_sign_in", "Signed in with company sign-in on a device")
 	response := map[string]any{"session": session, "autoJoin": nil}
 	if autoJoin != nil {
 		response["autoJoin"] = autoJoin
@@ -774,22 +836,29 @@ func (s *SyncServer) handleSSOComplete(w http.ResponseWriter, r *http.Request) {
 
 var errSSOFlowUsed = errors.New("sso flow already used")
 
+// ssoClaimAccount gives an account whose address nobody had confirmed to the person
+// company sign-in vouched for. The provider verified the address. The password of
+// whoever signed up stops working, so the account is like one company sign-in made.
+func ssoClaimAccount(tx *gorm.DB, user *User, now time.Time) (twoStepRemoved bool, err error) {
+	if twoStepRemoved, err = proveAddressTx(tx, user.ID, false, now); err != nil {
+		return false, err
+	}
+	if err := tx.Model(&User{}).Where("id = ?", user.ID).Updates(map[string]any{
+		"sign_in_key_hash": "",
+		"kdf_salt":         "",
+		"kdf_params":       "",
+	}).Error; err != nil {
+		return false, err
+	}
+	return twoStepRemoved, tx.First(user, "id = ?", user.ID).Error
+}
+
 // ssoAccountFor returns the account for a verified company email, creating it
-// without a password when none exists. The provider verified the address, so an
-// existing account is marked verified too.
+// without a password when none exists.
 func ssoAccountFor(tx *gorm.DB, email string, now time.Time) (*User, error) {
 	var user User
 	err := tx.Where("lower(email) = ?", email).First(&user).Error
 	if err == nil {
-		if !user.EmailVerified {
-			if err := tx.Model(&user).Updates(map[string]any{
-				"email_verified":    true,
-				"email_verified_at": now,
-			}).Error; err != nil {
-				return nil, err
-			}
-			user.EmailVerified = true
-		}
 		return &user, nil
 	}
 	if !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -831,23 +900,25 @@ func ssoAutoJoinStatus(policy workspacePolicy) string {
 }
 
 // ssoAutoJoin adds an account that company sign-in vouched for. An existing
-// membership of any status is left alone; an invite still goes through accept.
-func ssoAutoJoin(tx *gorm.DB, workspaceID, userID string, policy workspacePolicy) (*ssoAutoJoinResult, error) {
+// membership of any status is left alone; an invite still goes through accept. Somebody
+// who was removed is not added again.
+func (s *SyncServer) ssoAutoJoin(tx *gorm.DB, workspaceID string, user *User, policy workspacePolicy) (*ssoAutoJoinResult, error) {
 	status := ssoAutoJoinStatus(policy)
 	if status == "" {
 		return nil, nil
 	}
-	var count int64
-	if err := tx.Model(&WorkspaceMember{}).Where("workspace_id = ? AND user_id = ?", workspaceID, userID).Count(&count).Error; err != nil {
+	_, found, err := loadWorkspaceMembershipFrom(tx, workspaceID, user.ID)
+	if err != nil || found {
 		return nil, err
 	}
-	if count > 0 {
-		return nil, nil
+	removed, err := s.workspaceRemoved(tx, workspaceID, user.Email)
+	if err != nil || removed {
+		return nil, err
 	}
 	if err := tx.Create(&WorkspaceMember{
 		ID:          uuid.NewString(),
 		WorkspaceID: workspaceID,
-		UserID:      userID,
+		UserID:      user.ID,
 		Role:        workspaceRoleMember,
 		Status:      status,
 	}).Error; err != nil {

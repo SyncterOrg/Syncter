@@ -4,13 +4,19 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"mime"
 	"net"
+	"net/mail"
 	"net/smtp"
 	"os"
 	"strconv"
 	"strings"
 	"time"
 )
+
+// accountSMTPTimeout bounds one whole exchange with the mail server, so a server that
+// stops answering cannot hold a request open.
+const accountSMTPTimeout = 30 * time.Second
 
 // accountSendSMTPOTP sends the OTP using the SMTP_* environment variables.
 // SMTP_TLS accepts "starttls"/"tls"/"true" (default, STARTTLS is required),
@@ -22,7 +28,9 @@ func accountSendSMTPOTP(to, purpose, code string) error {
 	})
 }
 
-// accountSendSMTPMail sends one message built for the configured sender address.
+// accountSendSMTPMail sends one message built for the configured sender. SMTP_FROM
+// may be a plain address or a name with an address, such as
+// "Syncter <no-reply@example.com>".
 func accountSendSMTPMail(to string, build func(from string) []byte) error {
 	host := strings.TrimSpace(os.Getenv("SMTP_HOST"))
 	if host == "" {
@@ -35,7 +43,11 @@ func accountSendSMTPMail(to string, build func(from string) []byte) error {
 	if from == "" {
 		return errors.New("SMTP_FROM is not configured")
 	}
-	if strings.ContainsAny(to, "\r\n") || strings.ContainsAny(from, "\r\n") {
+	sender, err := mail.ParseAddress(from)
+	if err != nil {
+		return errors.New("SMTP_FROM is not an email address")
+	}
+	if strings.ContainsAny(to, "\r\n") {
 		return errors.New("invalid mail address")
 	}
 
@@ -61,7 +73,7 @@ func accountSendSMTPMail(to string, build func(from string) []byte) error {
 	user := strings.TrimSpace(os.Getenv("SMTP_USER"))
 	password := os.Getenv("SMTP_PASS")
 	addr := net.JoinHostPort(host, port)
-	message := build(from)
+	message := build(sender.String())
 
 	switch mode {
 	case "implicit":
@@ -73,19 +85,19 @@ func accountSendSMTPMail(to string, build func(from string) []byte) error {
 		if err != nil {
 			return fmt.Errorf("connect smtp: %w", err)
 		}
-		return accountSMTPClientSend(conn, host, user, password, from, to, message, false)
+		return accountSMTPClientSend(conn, host, user, password, sender.Address, to, message, false)
 	case "none", "false", "plain":
 		conn, err := net.DialTimeout("tcp", addr, 10*time.Second)
 		if err != nil {
 			return fmt.Errorf("connect smtp: %w", err)
 		}
-		return accountSMTPClientSend(conn, host, user, password, from, to, message, false)
+		return accountSMTPClientSend(conn, host, user, password, sender.Address, to, message, false)
 	case "starttls":
 		conn, err := net.DialTimeout("tcp", addr, 10*time.Second)
 		if err != nil {
 			return fmt.Errorf("connect smtp: %w", err)
 		}
-		return accountSMTPClientSend(conn, host, user, password, from, to, message, true)
+		return accountSMTPClientSend(conn, host, user, password, sender.Address, to, message, true)
 	default:
 		return fmt.Errorf("invalid SMTP_TLS mode %q", mode)
 	}
@@ -93,6 +105,9 @@ func accountSendSMTPMail(to string, build func(from string) []byte) error {
 
 func accountSMTPClientSend(conn net.Conn, host, user, password, from, to string, message []byte, requireStartTLS bool) error {
 	defer conn.Close()
+	if err := conn.SetDeadline(time.Now().Add(accountSMTPTimeout)); err != nil {
+		return fmt.Errorf("smtp deadline: %w", err)
+	}
 
 	client, err := smtp.NewClient(conn, host)
 	if err != nil {
@@ -136,6 +151,12 @@ func accountSMTPClientSend(conn net.Conn, host, user, password, from, to string,
 		return fmt.Errorf("smtp quit: %w", err)
 	}
 	return nil
+}
+
+// accountMailSubject encodes a subject for the mail header. Text with accents or
+// control characters, which can come from a workspace name, is escaped.
+func accountMailSubject(subject string) string {
+	return mime.QEncoding.Encode("utf-8", subject)
 }
 
 func accountOTPSubject(purpose string) string {
@@ -183,7 +204,7 @@ func accountBuildInviteEmail(from, to, inviter, workspace, link string) []byte {
 	return []byte(
 		"From: " + from + "\r\n" +
 			"To: " + to + "\r\n" +
-			"Subject: " + accountInviteSubject(inviter, workspace) + "\r\n" +
+			"Subject: " + accountMailSubject(accountInviteSubject(inviter, workspace)) + "\r\n" +
 			"MIME-Version: 1.0\r\n" +
 			"Content-Type: text/plain; charset=UTF-8\r\n" +
 			"Content-Transfer-Encoding: 8bit\r\n" +
@@ -228,7 +249,7 @@ func accountBuildOTPEmail(from, to, purpose, code string) []byte {
 	return []byte(
 		"From: " + from + "\r\n" +
 			"To: " + to + "\r\n" +
-			"Subject: " + subject + "\r\n" +
+			"Subject: " + accountMailSubject(subject) + "\r\n" +
 			"MIME-Version: 1.0\r\n" +
 			"Content-Type: text/plain; charset=UTF-8\r\n" +
 			"Content-Transfer-Encoding: 8bit\r\n" +

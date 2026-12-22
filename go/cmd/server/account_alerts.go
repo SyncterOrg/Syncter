@@ -25,6 +25,9 @@ const (
 	alertNewShare          = "new_share"
 	alertKeysHandedOver    = "keys_handed_over"
 	alertKeysStartedOver   = "keys_started_over"
+	// alertEarlierDevicesSignedOut follows the first proof of an account's address.
+	alertEarlierDevicesSignedOut = "earlier_devices_signed_out"
+	alertCompanySignInChanged    = "company_sign_in_changed"
 
 	accountAlertListLimit     = 50
 	accountAlertReadBatchMax  = 200
@@ -34,7 +37,8 @@ const (
 )
 
 // accountAlertText is the email for one alert kind. Placeholders: {device}, {city},
-// {time} and, for two_factor_changed, {state}.
+// {time}, for two_factor_changed {state}, and for company_sign_in_changed
+// {workspace} and {state}.
 type accountAlertText struct {
 	Subject string
 	Body    string
@@ -119,7 +123,7 @@ var accountAlertTexts = map[string]accountAlertText{
 			"Device: {device}\n" +
 			"Approximate city: {city}\n" +
 			"Time: {time}\n\n" +
-			"If you did not sign in on this device, tap \"This wasn't me\" in Syncter on any other device. " +
+			"If you did not sign in on this device, tap \"This wasn't me\" in Syncter on any other device within 7 days. " +
 			"That signs the new device out.",
 	},
 	alertKeysStartedOver: {
@@ -131,6 +135,24 @@ var accountAlertTexts = map[string]accountAlertText{
 			"Time: {time}\n\n" +
 			"If this wasn't you, change your password and turn on two-factor sign-in.",
 	},
+	alertEarlierDevicesSignedOut: {
+		Subject: "Earlier devices were signed out of your Syncter account",
+		Body: "Your email address was confirmed on your Syncter account for the first time. " +
+			"Devices that signed in before that were signed out.\n\n" +
+			"Approximate city: {city}\n" +
+			"Time: {time}\n\n" +
+			"Backups set up on those devices stay on them. Sign in there again to use your account. " +
+			"If this wasn't you, reset your password from the Syncter sign-in screen now.",
+	},
+	alertCompanySignInChanged: {
+		Subject: "Company sign-in changed for your Syncter workspace",
+		Body: "Company sign-in for the {workspace} workspace was {state}.\n\n" +
+			"Device: {device}\n" +
+			"Approximate city: {city}\n" +
+			"Time: {time}\n\n" +
+			"If this wasn't you, sign out that device on the Devices page in Syncter, " +
+			"change your password, and check the company sign-in settings.",
+	},
 }
 
 // accountAlertSource says what caused an alert. Every field is optional.
@@ -141,8 +163,11 @@ type accountAlertSource struct {
 	City       string
 	// RefID links the alert to a key handover for the "This wasn't me" action.
 	RefID string
-	// State is "on" or "off" for two_factor_changed.
+	// State is "on" or "off" for two_factor_changed, and "set up", "changed" or
+	// "turned off" for company_sign_in_changed.
 	State string
+	// Workspace is the workspace's name, for company_sign_in_changed.
+	Workspace string
 }
 
 // accountSourceForDevice fills the device fields of an alert from a stored device.
@@ -193,11 +218,14 @@ func (s *SyncServer) accountRecordAlert(userID, kind string, source accountAlert
 	if city == "" {
 		city = "unknown"
 	}
-	replacer := strings.NewReplacer("{device}", device, "{city}", city, "{time}", now, "{state}", source.State)
+	replacer := strings.NewReplacer("{device}", device, "{city}", city, "{time}", now, "{state}", source.State,
+		"{workspace}", source.Workspace)
 	body := strings.ReplaceAll(replacer.Replace(text.Body), "\n", "\r\n")
-	if err := s.accountSendAlert(user.Email, kind, text.Subject, body); err != nil {
-		log.Printf("[alerts] mail %s failed: %v", kind, err)
-	}
+	s.inBackground(func() {
+		if err := s.accountSendAlert(user.Email, kind, text.Subject, body); err != nil {
+			log.Printf("[alerts] mail %s failed: %v", kind, err)
+		}
+	})
 }
 
 // accountNoteFailedSignIn records a wrong sign-in key for an existing account. The
@@ -233,7 +261,7 @@ func accountBuildAlertEmail(from, to, subject, body string) []byte {
 	return []byte(
 		"From: " + from + "\r\n" +
 			"To: " + to + "\r\n" +
-			"Subject: " + subject + "\r\n" +
+			"Subject: " + accountMailSubject(subject) + "\r\n" +
 			"MIME-Version: 1.0\r\n" +
 			"Content-Type: text/plain; charset=UTF-8\r\n" +
 			"Content-Transfer-Encoding: 8bit\r\n" +

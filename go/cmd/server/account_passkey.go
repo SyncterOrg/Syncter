@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -19,7 +20,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// Passkeys and security keys (decisions 243, 255, 257, 474). Each one is a second
+// Passkeys and security keys. Each one is a second
 // sign-in step. One that can open the keys (WebAuthn PRF) also has a key copy under
 // its credential id; the server stores that copy and never the PRF result.
 
@@ -127,15 +128,19 @@ func (s *SyncServer) passkeyUserFor(userID string) (passkeyUser, []PasskeyCreden
 }
 
 // accountHasPasskeys reports whether the account has a passkey or security key.
-func (s *SyncServer) accountHasPasskeys(userID string) bool {
+func (s *SyncServer) accountHasPasskeys(userID string) (bool, error) {
 	var count int64
 	err := s.db.Model(&PasskeyCredential{}).Where("user_id = ?", userID).Count(&count).Error
-	return err == nil && count > 0
+	return count > 0, err
 }
 
-// accountTwoStepOn reports whether any second step is on, a passkey included.
-func (s *SyncServer) accountTwoStepOn(userID string, factor *MFAFactor) bool {
-	return factor.enabled() || s.accountHasPasskeys(userID)
+// accountTwoStepOn reports whether any second step is on, a passkey included. A
+// caller must stop on an error: "off" would let a sign-in skip the second step.
+func (s *SyncServer) accountTwoStepOn(userID string, factor *MFAFactor) (bool, error) {
+	if factor.enabled() {
+		return true, nil
+	}
+	return s.accountHasPasskeys(userID)
 }
 
 // passkeyCredentialIDOf is the id the apps and the key copies use for a credential.
@@ -291,8 +296,8 @@ type passkeyLoginFinishRequest struct {
 // passkeyNameFrom trims and checks a passkey name. It writes the error and returns
 // false when the name is not 1 to 64 characters.
 func passkeyNameFrom(w http.ResponseWriter, raw string) (string, bool) {
-	name := strings.TrimSpace(raw)
-	if name == "" || len([]rune(name)) > passkeyNameMaxLength {
+	name, ok := accountNameValid(raw, passkeyNameMaxLength)
+	if !ok {
 		accountWriteError(w, http.StatusBadRequest, "passkey_name_invalid", "name must be 1 to 64 characters")
 		return "", false
 	}
@@ -441,7 +446,11 @@ func (s *SyncServer) handlePasskeyRegisterFinish(w http.ResponseWriter, r *http.
 		accountWriteError(w, http.StatusInternalServerError, "mfa_read_failed", "Failed to read MFA status")
 		return
 	}
-	wasOn := s.accountTwoStepOn(userID, factor)
+	wasOn, err := s.accountTwoStepOn(userID, factor)
+	if err != nil {
+		accountWriteError(w, http.StatusInternalServerError, "mfa_read_failed", "Failed to read MFA status")
+		return
+	}
 	now := time.Now()
 	row := PasskeyCredential{
 		ID:         id,
@@ -457,7 +466,7 @@ func (s *SyncServer) handlePasskeyRegisterFinish(w http.ResponseWriter, r *http.
 		accountWriteError(w, http.StatusInternalServerError, "passkey_failed", "Failed to add the passkey")
 		return
 	}
-	s.logAction(userID, accountClientIP(r), "passkey_added", "Added a passkey or security key")
+	s.logAction(userID, "passkey_added", "Added a passkey or security key")
 	if !wasOn {
 		s.accountRecordAlert(userID, alertTwoFactorChanged, accountAlertSourceWithState(s.accountSourceForDevice(accountRequestDeviceID(r)), "on"))
 	}
@@ -483,8 +492,13 @@ func (s *SyncServer) handleListPasskeys(w http.ResponseWriter, r *http.Request) 
 // passkeyOwned loads one of the account's passkeys by its id.
 func (s *SyncServer) passkeyOwned(w http.ResponseWriter, userID, id string) (*PasskeyCredential, bool) {
 	var row PasskeyCredential
-	if err := s.db.First(&row, "id = ? AND user_id = ?", id, userID).Error; err != nil {
+	err := s.db.First(&row, "id = ? AND user_id = ?", id, userID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		accountWriteError(w, http.StatusNotFound, "passkey_not_found", "Passkey not found")
+		return nil, false
+	}
+	if err != nil {
+		accountWriteError(w, http.StatusInternalServerError, "passkey_failed", "Failed to read passkeys")
 		return nil, false
 	}
 	return &row, true
@@ -519,10 +533,16 @@ func (s *SyncServer) handleRenamePasskey(w http.ResponseWriter, r *http.Request)
 	accountWriteJSON(w, http.StatusOK, map[string]any{"passkey": views[0]})
 }
 
-// handleRemovePasskey removes a passkey and its key copy. The account's other
-// second steps stay as they are; when none is left, the recovery codes go too.
+// handleRemovePasskey removes a passkey and its key copy, after a code from a second
+// step (see accountCheckSecondStep). The account's other second steps stay as they
+// are; when none is left, the recovery codes go too.
 func (s *SyncServer) handleRemovePasskey(w http.ResponseWriter, r *http.Request) {
 	userID, _ := r.Context().Value("userID").(string)
+	var req accountCodeRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+		accountWriteError(w, http.StatusBadRequest, "invalid_request", "Invalid request")
+		return
+	}
 	row, ok := s.passkeyOwned(w, userID, r.PathValue("id"))
 	if !ok {
 		return
@@ -532,7 +552,9 @@ func (s *SyncServer) handleRemovePasskey(w http.ResponseWriter, r *http.Request)
 		accountWriteError(w, http.StatusInternalServerError, "mfa_read_failed", "Failed to read MFA status")
 		return
 	}
-	wasOn := s.accountTwoStepOn(userID, factor)
+	if !s.accountCheckSecondStep(w, userID, factor, req.Code) {
+		return
+	}
 	err = s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Delete(&PasskeyCredential{}, "id = ? AND user_id = ?", row.ID, userID).Error; err != nil {
 			return err
@@ -544,13 +566,10 @@ func (s *SyncServer) handleRemovePasskey(w http.ResponseWriter, r *http.Request)
 		accountWriteError(w, http.StatusInternalServerError, "passkey_delete_failed", "Failed to remove the passkey")
 		return
 	}
-	if !s.accountTwoStepOn(userID, factor) {
-		s.db.Where("user_id = ?", userID).Delete(&MFARecoveryCode{})
-		if wasOn {
-			s.accountRecordAlert(userID, alertTwoFactorChanged, accountAlertSourceWithState(s.accountSourceForDevice(accountRequestDeviceID(r)), "off"))
-		}
+	if s.accountDropSpareRecoveryCodes(userID, factor) {
+		s.accountRecordAlert(userID, alertTwoFactorChanged, accountAlertSourceWithState(s.accountSourceForDevice(accountRequestDeviceID(r)), "off"))
 	}
-	s.logAction(userID, accountClientIP(r), "passkey_removed", "Removed a passkey or security key")
+	s.logAction(userID, "passkey_removed", "Removed a passkey or security key")
 	accountWriteJSON(w, http.StatusOK, map[string]any{"success": true, "id": row.ID})
 }
 
@@ -731,7 +750,7 @@ func (s *SyncServer) finishPasskeyAssertion(w http.ResponseWriter, r *http.Reque
 		return PasskeyCredential{}, false
 	}
 	if cred.Authenticator.CloneWarning {
-		s.logAction(userID, accountClientIP(r), "passkey_clone_warning", "A passkey reported a sign count that went back")
+		s.logAction(userID, "passkey_clone_warning", "A passkey reported a sign count that went back")
 	}
 	return rows[index], true
 }
@@ -739,7 +758,7 @@ func (s *SyncServer) finishPasskeyAssertion(w http.ResponseWriter, r *http.Reque
 // handlePasskeyLoginBegin starts the passkey second step of a sign-in. The
 // challenge token of the sign-in names the account.
 func (s *SyncServer) handlePasskeyLoginBegin(w http.ResponseWriter, r *http.Request) {
-	if !s.accountCheckRateLimit("passkey-login:ip:"+accountClientIP(r), 20, time.Minute) {
+	if !s.accountCheckRateLimit("passkey-login:ip:"+accountRateKey(r), 20, time.Minute) {
 		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
 		return
 	}
@@ -803,7 +822,7 @@ func (s *SyncServer) handlePasskeyLoginBegin(w http.ResponseWriter, r *http.Requ
 // handlePasskeyLoginFinish completes a sign-in with a passkey. A wrong passkey, or
 // a reused challenge, counts as a failed attempt on the sign-in.
 func (s *SyncServer) handlePasskeyLoginFinish(w http.ResponseWriter, r *http.Request) {
-	if !s.accountCheckRateLimit("passkey-login-finish:ip:"+accountClientIP(r), 20, time.Minute) {
+	if !s.accountCheckRateLimit("passkey-login-finish:ip:"+accountRateKey(r), 20, time.Minute) {
 		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
 		return
 	}

@@ -992,3 +992,36 @@ func TestSSOCancelledAtProviderReturnsToTheApp(t *testing.T) {
 		t.Fatalf("callback error = %q, want sso_denied", got)
 	}
 }
+
+// Whoever sets the provider can sign in as everybody on the verified domains, the Owner
+// included, so a role that may change policies is not enough.
+func TestOnlyTheOwnerChangesCompanySignIn(t *testing.T) {
+	s, resolver := ssoTestServer(t)
+	idp, other := newSSOFakeIdP(t), newSSOFakeIdP(t)
+	owner := s.workspaceTestUser(t, "boss@acme.test")
+	id := s.ssoSetupForTest(t, resolver, owner, idp, "Acme", "acme.test")
+	mail := s.mailer.LastAlert(alertCompanySignInChanged)
+	if mail == nil || mail.To != owner.email || !strings.Contains(mail.Body, "Acme") {
+		t.Fatalf("mail to the Owner after the set-up = %+v", mail)
+	}
+	admin := s.workspaceTestUser(t, "admin@else.test")
+	s.joinWorkspaceForTest(t, owner, admin, id, workspaceRoleAdmin)
+
+	change := map[string]any{"issuer": other.server.URL, "clientId": other.clientID, "clientSecret": other.secret}
+	refused := s.putSSOForTest(t, admin, id, change, http.StatusForbidden)
+	if accountTestMap(t, refused)["code"] != "owner_required" {
+		t.Fatalf("change by an Admin: %s", refused.Body.String())
+	}
+	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodDelete, "/api/v1/workspaces/"+id+"/sso", nil, admin.token), http.StatusForbidden)
+	var config WorkspaceSSOConfig
+	if err := s.db.First(&config, "workspace_id = ?", id).Error; err != nil || config.Issuer != idp.server.URL {
+		t.Fatalf("issuer = %q, err = %v", config.Issuer, err)
+	}
+
+	sent := s.mailer.Count("alert:" + alertCompanySignInChanged)
+	s.putSSOForTest(t, owner, id, change, http.StatusOK)
+	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodDelete, "/api/v1/workspaces/"+id+"/sso", nil, owner.token), http.StatusOK)
+	if got := s.mailer.Count("alert:"+alertCompanySignInChanged) - sent; got != 2 {
+		t.Fatalf("mails about a change and a removal = %d, want 2", got)
+	}
+}

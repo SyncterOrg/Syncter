@@ -342,13 +342,44 @@ func containsAny(values any, target string) bool {
 	return false
 }
 
-func TestRecoveryCodesRegenerateNeedsCodeWhenGiven(t *testing.T) {
+// A person whose devices ran out of their sessions months ago is offered the emailed
+// code, not a tap that nobody can answer.
+func TestDeviceStepIsNotOfferedForDevicesWhoseSessionRanOut(t *testing.T) {
+	a := newTapTestSetup(t, "tap-ran-out@example.com")
+	if err := a.s.db.Model(&Device{}).Where("1 = 1").Update("refresh_expires_at", time.Now().Add(-60*24*time.Hour)).Error; err != nil {
+		t.Fatal(err)
+	}
+	login := accountTestMap(t, accountTestDo(t, a.s.mux, http.MethodPost, "/api/v1/accounts/login", map[string]any{
+		"email": a.email, "signInKey": a.key, "device": newSessionTestDevice(t, "New").reg}, ""))
+	if got := stringsJoinAny(login["methods"]); got != "email" {
+		t.Fatalf("methods = %s, want email", got)
+	}
+}
+
+func TestSignInTapIsRateLimitedPerAddress(t *testing.T) {
+	a := newTapTestSetup(t, "tap-limit@example.com")
+	last := 0
+	for range 40 {
+		last = accountTestDo(t, a.s.mux, http.MethodPost, "/api/v1/accounts/login/tap",
+			map[string]any{"challengeToken": "guess", "device": newSessionTestDevice(t, "x").reg}, "").Code
+	}
+	if last != http.StatusTooManyRequests {
+		t.Fatalf("40 guesses in a minute: last answer = %d, want 429", last)
+	}
+}
+
+func TestRecoveryCodesRegenerateNeedsCode(t *testing.T) {
 	const email = "tap-codes@example.com"
 	s := newAccountTestServer(t)
 	key, _, session := s.keysTestAccount(t, email)
 	token := sessionString(t, session, "accessToken")
 	secret := enableTestTOTP(t, s, token)
 	_ = key
+	refused := accountTestDo(t, s.mux, http.MethodPost, "/api/v1/auth/mfa/recovery-codes/regenerate", map[string]any{}, token)
+	accountTestExpectStatus(t, refused, http.StatusForbidden)
+	if body := accountTestMap(t, refused); body["code"] != "second_step_required" || stringsJoinAny(body["methods"]) != "totp,email" {
+		t.Fatalf("new codes with the session alone = %v", body)
+	}
 	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPost, "/api/v1/auth/mfa/recovery-codes/regenerate",
 		map[string]any{"code": "000000"}, token), http.StatusUnauthorized)
 	code, err := totp.GenerateCode(secret, time.Now())

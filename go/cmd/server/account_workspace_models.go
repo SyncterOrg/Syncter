@@ -83,6 +83,31 @@ type WorkspaceBundle struct {
 	UpdatedAt     time.Time `json:"-"`
 }
 
+// WorkspaceBundleArchive keeps a workspace bundle that a write or a team key change
+// replaced, so one bad write cannot destroy the keys of every team backup. Copies is
+// a JSON array of the team key copies a key change replaced with it, or empty when
+// the team key stayed the same. ReplacedBy is the account that made the write.
+type WorkspaceBundleArchive struct {
+	ID            string    `gorm:"primaryKey" json:"-"`
+	WorkspaceID   string    `gorm:"index;not null" json:"-"`
+	Ciphertext    []byte    `gorm:"not null" json:"-"`
+	Generation    int64     `gorm:"not null" json:"-"`
+	KeyGeneration int64     `gorm:"not null" json:"-"`
+	Copies        string    `json:"-"`
+	ReplacedBy    string    `json:"-"`
+	ArchivedAt    time.Time `gorm:"index;not null" json:"-"`
+}
+
+// WorkspaceRemoval remembers that somebody removed a person from a workspace, so an
+// invite link or company sign-in does not bring them back. Only a hash of the address
+// is stored. The row goes when the person accepts a new email invite.
+type WorkspaceRemoval struct {
+	ID          string    `gorm:"primaryKey" json:"-"`
+	WorkspaceID string    `gorm:"uniqueIndex:idx_workspace_removal;not null" json:"-"`
+	EmailHash   string    `gorm:"uniqueIndex:idx_workspace_removal;not null" json:"-"`
+	CreatedAt   time.Time `json:"-"`
+}
+
 // WorkspaceInvite is an invite by email or by link. Only the hash of the token is
 // stored. Status is pending, accepted or revoked.
 type WorkspaceInvite struct {

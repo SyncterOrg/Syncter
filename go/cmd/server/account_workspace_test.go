@@ -147,6 +147,14 @@ func TestOnlyOwnerDeletesAndHandsOver(t *testing.T) {
 		t.Fatalf("hand-over did not make the new owner")
 	}
 	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodDelete, "/api/v1/workspaces/"+id, nil, owner.token), http.StatusForbidden)
+
+	// A workspace with other members in it is not deleted under them.
+	full := accountTestDo(t, s.mux, http.MethodDelete, "/api/v1/workspaces/"+id, nil, admin.token)
+	accountTestExpectStatus(t, full, http.StatusConflict)
+	if accountTestMap(t, full)["code"] != "workspace_has_members" {
+		t.Fatalf("delete with members: %s", full.Body.String())
+	}
+	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPost, "/api/v1/workspaces/"+id+"/leave", nil, owner.token), http.StatusOK)
 	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodDelete, "/api/v1/workspaces/"+id, nil, admin.token), http.StatusOK)
 }
 
@@ -281,4 +289,16 @@ func TestNonMembersSeeNothing(t *testing.T) {
 	if got := accountTestMap(t, accountTestDo(t, s.mux, http.MethodGet, "/api/v1/workspaces", nil, outsider.token)); len(got["workspaces"].([]any)) != 0 {
 		t.Fatalf("outsider lists workspaces: %v", got)
 	}
+}
+
+// A device forgets every workspace that is missing from the list, so a failed read
+// must be an error and never a shorter list.
+func TestWorkspaceListIsNeverCutShortByADatabaseError(t *testing.T) {
+	s := newAccountTestServer(t)
+	owner := s.workspaceTestUser(t, "list-owner@example.com")
+	s.createWorkspaceForTest(t, owner, "Listed")
+	if err := s.db.Migrator().DropTable(&Workspace{}); err != nil {
+		t.Fatal(err)
+	}
+	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodGet, "/api/v1/workspaces", nil, owner.token), http.StatusInternalServerError)
 }

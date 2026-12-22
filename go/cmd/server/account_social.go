@@ -47,7 +47,7 @@ func (s *SyncServer) handleSocialProviders(w http.ResponseWriter, r *http.Reques
 }
 
 func (s *SyncServer) handleSocialStart(w http.ResponseWriter, r *http.Request) {
-	if !s.accountCheckRateLimit("social-start:ip:"+accountClientIP(r), ssoStartLimit, time.Minute) {
+	if !s.accountCheckRateLimit("social-start:ip:"+accountRateKey(r), ssoStartLimit, time.Minute) {
 		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
 		return
 	}
@@ -161,7 +161,7 @@ func (s *SyncServer) handleSocialStart(w http.ResponseWriter, r *http.Request) {
 // handleSocialCallback exchanges the code, verifies the identity and stores it on
 // the flow. The app's completion call turns that into a session.
 func (s *SyncServer) handleSocialCallback(w http.ResponseWriter, r *http.Request) {
-	if !s.accountCheckRateLimit("social-callback:ip:"+accountClientIP(r), ssoCallbackLimit, time.Minute) {
+	if !s.accountCheckRateLimit("social-callback:ip:"+accountRateKey(r), ssoCallbackLimit, time.Minute) {
 		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
 		return
 	}
@@ -301,7 +301,7 @@ func (s *SyncServer) handleSocialCallback(w http.ResponseWriter, r *http.Request
 // handleSocialComplete turns a verified social sign-in into a device session, or
 // into a two-step challenge when the account has two-step sign-in on.
 func (s *SyncServer) handleSocialComplete(w http.ResponseWriter, r *http.Request) {
-	if !s.accountCheckRateLimit("social-complete:ip:"+accountClientIP(r), ssoCompleteLimit, time.Minute) {
+	if !s.accountCheckRateLimit("social-complete:ip:"+accountRateKey(r), ssoCompleteLimit, time.Minute) {
 		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
 		return
 	}
@@ -405,8 +405,17 @@ func (s *SyncServer) socialSignInKnown(w http.ResponseWriter, r *http.Request, f
 		accountWriteError(w, http.StatusInternalServerError, "mfa_read_failed", "Failed to read MFA status")
 		return
 	}
-	if s.accountTwoStepOn(user.ID, factor) {
-		methods := s.accountSignInMFAMethods(user.ID, factor)
+	on, err := s.accountTwoStepOn(user.ID, factor)
+	if err != nil {
+		accountWriteError(w, http.StatusInternalServerError, "mfa_read_failed", "Failed to read MFA status")
+		return
+	}
+	if on {
+		methods, err := s.accountSignInMFAMethods(user.ID, factor)
+		if err != nil {
+			accountWriteError(w, http.StatusInternalServerError, "mfa_read_failed", "Failed to read MFA status")
+			return
+		}
 		if err := socialConsumeFlow(s.db, flow.StateHash); err != nil {
 			accountWriteError(w, http.StatusConflict, "social_state_invalid", "This sign-in was already used.")
 			return
@@ -417,7 +426,7 @@ func (s *SyncServer) socialSignInKnown(w http.ResponseWriter, r *http.Request, f
 			accountWriteError(w, http.StatusInternalServerError, "mfa_challenge_failed", "Failed to create MFA challenge")
 			return
 		}
-		s.logAction(user.ID, accountClientIP(r), "mfa_challenge", "Social sign-in verified; MFA challenge issued")
+		s.logAction(user.ID, "mfa_challenge", "Social sign-in verified; MFA challenge issued")
 		accountWriteJSON(w, http.StatusOK, mfaChallengeResponse{
 			MFARequired:    true,
 			ChallengeToken: challengeToken,
@@ -441,7 +450,7 @@ func (s *SyncServer) socialSignInKnown(w http.ResponseWriter, r *http.Request, f
 		accountWriteError(w, http.StatusInternalServerError, "token_failed", "Failed to generate token")
 		return
 	}
-	s.logAction(user.ID, accountClientIP(r), "social_sign_in", "Signed in with a social account on a device")
+	s.logAction(user.ID, "social_sign_in", "Signed in with a social account on a device")
 	accountWriteJSON(w, http.StatusOK, map[string]any{"session": session})
 }
 
@@ -536,6 +545,6 @@ func (s *SyncServer) socialSignUpNew(w http.ResponseWriter, r *http.Request, flo
 	if !verified {
 		s.accountSendSignUpCode(&user)
 	}
-	s.logAction(user.ID, accountClientIP(r), "social_sign_in", "Account created with a social sign-in on a device")
+	s.logAction(user.ID, "social_sign_in", "Account created with a social sign-in on a device")
 	accountWriteJSON(w, http.StatusOK, map[string]any{"session": session})
 }

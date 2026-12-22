@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -120,7 +121,19 @@ func TestPasskeyRegisterListRenameRemove(t *testing.T) {
 	accountTestExpectStatus(t, s.putCopyForTest(t, token, map[string]any{
 		"kind": "passkey", "subject": id, "salt": keysTestBytes(t, 32),
 	}), http.StatusOK)
-	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodDelete, "/api/v1/accounts/passkeys/"+id, nil, token), http.StatusOK)
+	remove := func(id string) *httptest.ResponseRecorder {
+		return accountTestDo(t, s.mux, http.MethodDelete, "/api/v1/accounts/passkeys/"+id,
+			map[string]any{"code": s.secondStepCodeForTest(t, token)}, token)
+	}
+	// Removing a passkey takes a code from a second step, like turning one off.
+	refused := accountTestDo(t, s.mux, http.MethodDelete, "/api/v1/accounts/passkeys/"+id, nil, token)
+	accountTestExpectStatus(t, refused, http.StatusForbidden)
+	if body := accountTestMap(t, refused); body["code"] != "second_step_required" || stringsJoinAny(body["methods"]) != "email" {
+		t.Fatalf("removal without a code = %v", body)
+	}
+	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodDelete, "/api/v1/accounts/passkeys/"+id,
+		map[string]any{"code": "000000"}, token), http.StatusUnauthorized)
+	accountTestExpectStatus(t, remove(id), http.StatusOK)
 	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodGet, "/api/v1/accounts/keys/copies/passkey?subject="+id, nil, token), http.StatusNotFound)
 	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodDelete, "/api/v1/accounts/passkeys/"+id, nil, token), http.StatusNotFound)
 
@@ -128,7 +141,7 @@ func TestPasskeyRegisterListRenameRemove(t *testing.T) {
 	remaining := accountTestMap(t, accountTestDo(t, s.mux, http.MethodGet, "/api/v1/accounts/passkeys", nil, token))["passkeys"].([]any)
 	for _, raw := range remaining {
 		other := raw.(map[string]any)["id"].(string)
-		accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodDelete, "/api/v1/accounts/passkeys/"+other, nil, token), http.StatusOK)
+		accountTestExpectStatus(t, remove(other), http.StatusOK)
 	}
 	status = accountTestMap(t, accountTestDo(t, s.mux, http.MethodGet, "/api/v1/auth/mfa", nil, token))
 	if status["enabled"] != false {

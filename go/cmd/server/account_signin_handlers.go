@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"strings"
@@ -26,8 +27,9 @@ const (
 	kdfDefaultIterations  = 3
 	kdfDefaultParallelism = 4
 
-	accountSignInKeyBytes   = 32
-	accountSignUpCodeDigits = 6
+	accountSignInKeyBytes    = 32
+	accountSignUpCodeDigits  = 6
+	accountSignUpCodesPerDay = 10
 )
 
 // kdfObject tells the device how to derive the sign-in key from the password.
@@ -163,7 +165,7 @@ func canonicalSignInKey(value string) (string, bool) {
 }
 
 func (s *SyncServer) handleAccountKDF(w http.ResponseWriter, r *http.Request) {
-	if !s.accountCheckRateLimit("account-kdf:ip:"+accountClientIP(r), 20, time.Minute) {
+	if !s.accountCheckRateLimit("account-kdf:ip:"+accountRateKey(r), 20, time.Minute) {
 		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
 		return
 	}
@@ -199,7 +201,7 @@ func accountWriteDeviceError(w http.ResponseWriter, message string) {
 }
 
 func (s *SyncServer) handleAccountSignUp(w http.ResponseWriter, r *http.Request) {
-	if !s.accountCheckRateLimit("account-signup:ip:"+accountClientIP(r), 10, time.Minute) {
+	if !s.accountCheckRateLimit("account-signup:ip:"+accountRateKey(r), 10, time.Minute) {
 		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
 		return
 	}
@@ -282,7 +284,7 @@ func (s *SyncServer) handleAccountSignUp(w http.ResponseWriter, r *http.Request)
 	}
 
 	emailCodeSent := s.accountSendSignUpCode(&user)
-	s.logAction(user.ID, accountClientIP(r), "signup", "Account created on a device")
+	s.logAction(user.ID, "signup", "Account created on a device")
 	accountWriteJSON(w, http.StatusCreated, map[string]any{
 		"session":       session,
 		"emailCodeSent": emailCodeSent,
@@ -306,7 +308,7 @@ func (s *SyncServer) accountSendSignUpCode(user *User) bool {
 }
 
 func (s *SyncServer) handleAccountLogin(w http.ResponseWriter, r *http.Request) {
-	if !s.accountCheckRateLimit("account-login:ip:"+accountClientIP(r), 10, time.Minute) {
+	if !s.accountCheckRateLimit("account-login:ip:"+accountRateKey(r), 10, time.Minute) {
 		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
 		return
 	}
@@ -327,6 +329,10 @@ func (s *SyncServer) handleAccountLogin(w http.ResponseWriter, r *http.Request) 
 	}
 
 	user, err := s.accountFindUserByEmail(normalizeAccountEmail(req.Email))
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		accountWriteError(w, http.StatusInternalServerError, "sign_in_failed", "Failed to sign in. Try again.")
+		return
+	}
 	if err != nil || user.SignInKeyHash == "" {
 		_ = bcrypt.CompareHashAndPassword(accountDummySignInHash(), []byte(signInKey))
 		if err == nil {
@@ -355,14 +361,23 @@ func (s *SyncServer) handleAccountLogin(w http.ResponseWriter, r *http.Request) 
 		accountWriteError(w, http.StatusInternalServerError, "mfa_read_failed", "Failed to read MFA status")
 		return
 	}
-	if s.accountTwoStepOn(user.ID, factor) {
-		methods := s.accountSignInMFAMethods(user.ID, factor)
+	on, err := s.accountTwoStepOn(user.ID, factor)
+	if err != nil {
+		accountWriteError(w, http.StatusInternalServerError, "mfa_read_failed", "Failed to read MFA status")
+		return
+	}
+	if on {
+		methods, err := s.accountSignInMFAMethods(user.ID, factor)
+		if err != nil {
+			accountWriteError(w, http.StatusInternalServerError, "mfa_read_failed", "Failed to read MFA status")
+			return
+		}
 		challengeToken, err := s.accountCreateMFAChallenge(user, methods)
 		if err != nil {
 			accountWriteError(w, http.StatusInternalServerError, "mfa_challenge_failed", "Failed to create MFA challenge")
 			return
 		}
-		s.logAction(user.ID, accountClientIP(r), "mfa_challenge", "Sign-in key verified; MFA challenge issued")
+		s.logAction(user.ID, "mfa_challenge", "Sign-in key verified; MFA challenge issued")
 		accountWriteJSON(w, http.StatusOK, mfaChallengeResponse{
 			MFARequired:    true,
 			ChallengeToken: challengeToken,
@@ -381,7 +396,7 @@ func (s *SyncServer) handleAccountLogin(w http.ResponseWriter, r *http.Request) 
 		accountWriteError(w, http.StatusInternalServerError, "token_failed", "Failed to generate token")
 		return
 	}
-	s.logAction(user.ID, accountClientIP(r), "login", "Signed in on a device")
+	s.logAction(user.ID, "login", "Signed in on a device")
 	accountWriteJSON(w, http.StatusOK, map[string]any{"session": session})
 }
 
@@ -412,7 +427,7 @@ func (s *SyncServer) registerDeviceSession(r *http.Request, user *User, reg devi
 }
 
 func (s *SyncServer) handleAccountLoginMFA(w http.ResponseWriter, r *http.Request) {
-	if !s.accountCheckRateLimit("account-login-mfa:ip:"+accountClientIP(r), 20, time.Minute) {
+	if !s.accountCheckRateLimit("account-login-mfa:ip:"+accountRateKey(r), 20, time.Minute) {
 		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
 		return
 	}
@@ -451,7 +466,7 @@ func (s *SyncServer) handleAccountLoginMFA(w http.ResponseWriter, r *http.Reques
 		}
 		status, code, message = s.accountVerifySignInTap(sessionHashToken(token), req.Device)
 	} else {
-		status, code, message = s.accountVerifyMFAMethod(challenge.UserID, method, req.Code)
+		status, code, message = s.accountVerifyMFAMethod(challenge.UserID, method, req.Code, false)
 	}
 	if status != http.StatusOK {
 		s.accountFailMFAChallenge(token, challenge)
@@ -487,17 +502,16 @@ func (s *SyncServer) completeMFASignIn(w http.ResponseWriter, r *http.Request, t
 		accountWriteError(w, http.StatusInternalServerError, "token_failed", "Failed to generate token")
 		return
 	}
-	s.logAction(user.ID, accountClientIP(r), action, detail)
+	s.logAction(user.ID, action, detail)
 	accountWriteJSON(w, http.StatusOK, map[string]any{"session": session})
 }
 
 func (s *SyncServer) handleAccountEmailConfirm(w http.ResponseWriter, r *http.Request) {
-	userID, _ := r.Context().Value("userID").(string)
-	user, err := s.accountLoadUserByID(userID)
-	if err != nil {
-		accountWriteError(w, http.StatusUnauthorized, "unauthorized", "Missing or invalid token")
+	user, ok := s.callingAccount(w, r)
+	if !ok {
 		return
 	}
+	userID := user.ID
 	if user.EmailVerified {
 		accountWriteJSON(w, http.StatusOK, map[string]any{
 			"success": true, "verified": true, "emailVerified": true, "alreadyVerified": true,
@@ -540,29 +554,34 @@ func (s *SyncServer) handleAccountEmailConfirm(w http.ResponseWriter, r *http.Re
 		accountWriteError(w, http.StatusInternalServerError, "email_verify_failed", "Failed to verify email")
 		return
 	}
-	s.logAction(userID, accountClientIP(r), "email_verified", "Email address verified at sign-up")
+	s.logAction(userID, "email_verified", "Email address verified at sign-up")
 	accountWriteJSON(w, http.StatusOK, map[string]any{
 		"success": true, "verified": true, "emailVerified": true,
 	})
 }
 
 func (s *SyncServer) handleAccountEmailCode(w http.ResponseWriter, r *http.Request) {
-	userID, _ := r.Context().Value("userID").(string)
-	user, err := s.accountLoadUserByID(userID)
-	if err != nil {
-		accountWriteError(w, http.StatusUnauthorized, "unauthorized", "Missing or invalid token")
+	user, ok := s.callingAccount(w, r)
+	if !ok {
 		return
 	}
+	userID := user.ID
 	if user.EmailVerified {
 		accountWriteJSON(w, http.StatusOK, map[string]any{"success": true, "alreadyVerified": true})
 		return
 	}
-	if !s.accountCheckRateLimit("account-signup-code:ip:"+accountClientIP(r), 10, time.Minute) {
+	if !s.accountCheckRateLimit("account-signup-code:ip:"+accountRateKey(r), 10, time.Minute) {
 		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
 		return
 	}
 	if !s.accountCheckCooldown("signup-code:"+userID, accountOTPSendCooldown) {
 		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Please wait before requesting another code")
+		return
+	}
+	// Somebody who signed up with another person's address must not get enough codes
+	// to guess one.
+	if !s.accountCheckRateLimit("signup-code-day:"+userID, accountSignUpCodesPerDay, 24*time.Hour) {
+		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many codes. Try again tomorrow.")
 		return
 	}
 

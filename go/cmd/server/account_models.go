@@ -9,14 +9,16 @@ import (
 // MFAFactor is the per-account MFA configuration. TOTPSecretEncrypted is
 // AES-GCM ciphertext produced with the server data encryption key.
 type MFAFactor struct {
-	ID                  string    `gorm:"primaryKey" json:"-"`
-	UserID              string    `gorm:"uniqueIndex;not null" json:"-"`
-	TOTPSecretEncrypted string    `json:"-"`
-	TOTPEnabled         bool      `gorm:"default:false" json:"totpEnabled"`
-	EmailEnabled        bool      `gorm:"default:false" json:"emailEnabled"`
-	DeviceEnabled       bool      `gorm:"default:false" json:"deviceEnabled"`
-	CreatedAt           time.Time `json:"-"`
-	UpdatedAt           time.Time `json:"-"`
+	ID                  string `gorm:"primaryKey" json:"-"`
+	UserID              string `gorm:"uniqueIndex;not null" json:"-"`
+	TOTPSecretEncrypted string `json:"-"`
+	TOTPEnabled         bool   `gorm:"default:false" json:"totpEnabled"`
+	EmailEnabled        bool   `gorm:"default:false" json:"emailEnabled"`
+	DeviceEnabled       bool   `gorm:"default:false" json:"deviceEnabled"`
+	// TOTPLastStep is the 30-second step of the last authenticator code used.
+	TOTPLastStep int64     `gorm:"not null;default:0" json:"-"`
+	CreatedAt    time.Time `json:"-"`
+	UpdatedAt    time.Time `json:"-"`
 }
 
 func (f *MFAFactor) enabled() bool {
@@ -245,7 +247,9 @@ func migrateAccountModels(db *gorm.DB) error {
 		&WorkspaceKeyCopy{},
 		&WorkspaceAuditKeyCopy{},
 		&WorkspaceBundle{},
+		&WorkspaceBundleArchive{},
 		&WorkspaceInvite{},
+		&WorkspaceRemoval{},
 		&WorkspaceRestoreRequest{},
 		&WorkspaceAuditEntry{},
 		&WorkspaceSSOConfig{},

@@ -24,6 +24,9 @@ const (
 
 	accountHandoverAwaitWindow   = time.Hour
 	accountHandoverPendingWindow = 7 * 24 * time.Hour
+	// keyHandoverNotMeWindow is how long after a finished handover another device may
+	// still answer "This wasn't me".
+	keyHandoverNotMeWindow = 7 * 24 * time.Hour
 )
 
 var (
@@ -170,7 +173,7 @@ func (s *SyncServer) handleListKeyHandovers(w http.ResponseWriter, r *http.Reque
 // receiving device. The copy is only for that device, and only while the handover
 // is pending and inside its window.
 func (s *SyncServer) handleKeyHandoverCopy(w http.ResponseWriter, r *http.Request) {
-	if !s.accountCheckRateLimit("key-write:ip:"+accountClientIP(r), s.keyWriteLimit(), time.Minute) {
+	if !s.accountCheckRateLimit("key-write:ip:"+accountRateKey(r), s.keyWriteLimit(), time.Minute) {
 		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
 		return
 	}
@@ -254,12 +257,13 @@ func (s *SyncServer) handleKeyHandoverCopy(w http.ResponseWriter, r *http.Reques
 		accountWriteError(w, http.StatusInternalServerError, "copy_write_failed", "Failed to save key copy")
 		return
 	}
-	s.logAction(user.ID, accountClientIP(r), "key_handover_copy", "Sent keys to a new device")
+	s.logAction(user.ID, "key_handover_copy", "Sent keys to a new device")
 	accountWriteJSON(w, http.StatusOK, map[string]any{"success": true, "deviceId": receiver})
 }
 
 // handleKeyHandoverNotMe answers "This wasn't me": it signs out the receiving device
-// and cancels the handover. Any other device of the account may answer.
+// and cancels the handover. Any other device of the account may answer, for
+// keyHandoverNotMeWindow after the handover finished.
 func (s *SyncServer) handleKeyHandoverNotMe(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.keysAccount(w, r)
 	if !ok {
@@ -284,6 +288,11 @@ func (s *SyncServer) handleKeyHandoverNotMe(w http.ResponseWriter, r *http.Reque
 			return errHandoverOwnDevice
 		}
 		if row.Status != keyHandoverPending && row.Status != keyHandoverDone {
+			return errHandoverResolved
+		}
+		// The answer signs a device out and allows a password change without the old
+		// password, so a finished handover does not stay open to it.
+		if row.Status == keyHandoverDone && time.Since(row.UpdatedAt) > keyHandoverNotMeWindow {
 			return errHandoverResolved
 		}
 		result := tx.Model(&KeyHandover{}).
@@ -321,6 +330,6 @@ func (s *SyncServer) handleKeyHandoverNotMe(w http.ResponseWriter, r *http.Reque
 	}
 
 	s.accountRecordAlert(user.ID, alertRecoveryCancelled, s.accountSourceForDevice(deviceID))
-	s.logAction(user.ID, accountClientIP(r), "key_handover_cancelled", "Cancelled a key handover")
+	s.logAction(user.ID, "key_handover_cancelled", "Cancelled a key handover")
 	accountWriteJSON(w, http.StatusOK, map[string]any{"success": true, "deviceId": receiver})
 }

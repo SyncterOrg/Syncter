@@ -4,9 +4,9 @@ The sync server lives in [`go/cmd/server/`](../go/cmd/server).
 
 It uses:
 
-- SQLite via Gorm
+- SQLite via Gorm, or PostgreSQL through `DATABASE_URL`
 - JWT-based auth
-- encrypted sync documents and account key bundles, which the server cannot open
+- account and workspace key bundles, locked on the devices; the server cannot open them
 
 ## What the server owns
 
@@ -14,6 +14,7 @@ It uses:
 - social sign-in with Google, Apple, Microsoft and GitHub
 - one-click OAuth brokering
 - storage for optional custom OAuth app credentials
+- file shares, locked on the sharing device
 - embedded web asset serving
 
 ## What the server does not own
@@ -32,12 +33,11 @@ From [`main.go`](../go/cmd/server/main.go):
 - `/api/v1/auth/mfa*` (second factor)
 - `/api/v1/workspaces*`
 - `/api/v1/oauth/*`
+- `/api/v1/shares*`
 - `/api/v1/health`
 
-Additional handlers are registered for:
-
-- embedded local repository access
-- embedded web asset hosting
+Every other path serves the embedded web app. The server has no route that opens
+files or backups on the machine it runs on.
 
 ## Accounts, devices and sessions
 
@@ -58,6 +58,19 @@ removed and answer 404. Existing databases keep their `user_settings` and
   the same call. The account starts unverified. A 6-digit code is emailed; it
   is confirmed at `POST /api/v1/accounts/email/confirm`.
 - **Second devices.** An unverified account cannot sign in on another device.
+- **First proof of an address.** Anybody can sign up with somebody else's address.
+  When a password reset or a company sign-in proves the address of an account that
+  never confirmed it, everything set up before that stops opening the account: all
+  earlier devices are signed out (`session_ended`, nothing is wiped), social
+  sign-ins whose provider did not verify the address are unlinked, and the
+  authenticator and the tap step are turned off, unless the reset also passed the
+  authenticator or a backup code. The devices keep their local backups and keys. Key
+  bundles are never touched. The account gets the alert
+  `earlier_devices_signed_out`.
+- **A failed check is not a sign-out.** `device_wipe_required` is answered only when
+  the device's row says so or the device or account is gone. A database error
+  answers 500 (`session_check_failed`, or `sign_in_failed` at sign-in), and the
+  device tries again later.
 - **Sessions.** Access tokens last 15 minutes and carry the device id. Refresh
   tokens work only with the device's Ed25519 signing key: the device asks for a
   challenge (`POST /api/v1/accounts/session/challenge`), signs it and sends
@@ -105,8 +118,17 @@ removed and answer 404. Existing databases keep their `user_settings` and
   (`.mmdb`) to fill in the city of each device. Download the free city file from
   <https://db-ip.com/db/lite.php> and update it monthly. Without the setting, or
   when the file cannot be opened, cities stay empty. Only the city name is
-  stored, and the internet address is never logged. City data:
+  stored. The internet address is neither stored nor logged; earlier versions
+  stored it in `access_logs`, and the server clears those values at start. City data:
   IP geolocation by DB-IP (https://db-ip.com).
+- **Limits by address.** The limits named "per IP" below count the address of the
+  caller. IPv6 callers count per /64 network. Behind a reverse proxy set
+  `TRUST_PROXY=true`: the server then reads the last entry of `X-Forwarded-For`,
+  and only when the request comes from a loopback or private address. Without a
+  proxy in front, leave it `false`.
+- **Clean-up.** At start and every hour the server removes `access_logs` entries
+  older than 90 days, shares that ended, unfinished uploads, and storage sign-ins
+  that were never finished.
 
 ## Key bundle and locked copies
 
@@ -195,11 +217,18 @@ losing their keys.
   inside its window (410 `handover_expired` after it). The receiving device sees
   its copy in `GET /api/v1/accounts/keys` as `deviceCopy`. The device that
   receives the keys cannot send them to itself (403 `handover_own_device`).
+- **Which accounts can reset.** Accounts with a password, accounts made by company
+  sign-in (unless a workspace requires it for the address), accounts from before the
+  device sign-in key, and every account whose address was never confirmed. An account
+  made with a social provider has no password; its code is never sent, and the answer
+  is the same as for an unknown address.
 - **This wasn't me.** `POST /api/v1/accounts/key-handovers/{id}/not-me` from any
   other device signs out the receiving device: it is revoked, marked for wipe and
   loses its device copy. The handover is cancelled and a recovery-cancelled alert
   is recorded. The device wipes itself on its next request. The device that
-  answered gets the one-time password change grant described above.
+  answered gets the one-time password change grant described above. It works while
+  the handover is open and for 7 days after the keys were sent; after that it
+  answers 409 `handover_resolved`.
 
 ## Security alerts
 
@@ -213,11 +242,15 @@ a backup key export with `POST /api/v1/accounts/alerts/backup-key-export`.
 Events: new device sign-in, password change, recovery started, recovery
 cancelled, recovery finished, two-factor change (TOTP or email turned on or off),
 backup key export, five failed sign-ins in an hour (an alert at the fifth), new
-share, keys handed to a new device, and keys started over (`keys_started_over`,
-  sent to the other devices). A reset alert and a handover alert carry
-the handover id in `refId`. The alert email subjects and bodies are kept in one table in the
-server code. The server stores no secrets in an alert: no key, password
-or code. A failed save or mail send is logged and never fails the action.
+share, keys handed to a new device, keys started over (`keys_started_over`, sent to
+the other devices), earlier devices signed out because the address was proven for
+the first time (`earlier_devices_signed_out`), and, for the Owner of a workspace, a
+change of its company sign-in (`company_sign_in_changed`). A reset alert and a
+handover alert carry the handover id in `refId`. The alert email subjects and bodies
+are kept in one table in the server code. The server stores no secrets in an alert:
+no key, password or code. A failed save or mail send is logged and never fails the
+action. The mail is sent after the answer, so a slow mail server never holds up a
+request.
 
 ## Device approval
 
@@ -250,17 +283,30 @@ to approve it.
 
 ## Second steps and tap sign-in
 
-Each account can turn on up to four second steps for sign-in: an authenticator
-app (`totp`), an email code (`email`), a tap on another device (`device`) and
-backup codes (`recovery_code`, which are always offered once made).
+Each account can turn on these second steps for sign-in: an authenticator
+app (`totp`), an email code (`email`), a tap on another device (`device`), a passkey
+or security key (`passkey`) and backup codes (`recovery_code`, offered while another
+step is on).
 
+- **Emailed code as the way back.** When any second step is on, the `methods` of a
+  sign-in always end with `email`, also when the email step is not turned on. A
+  person who lost the authenticator, the passkey or the other device gets in with a
+  code from the mailbox.
+- **Changing the steps.** Turning a step off (`POST
+  /api/v1/auth/mfa/{totp,email,device}/disable`), making new backup codes (`POST
+  /api/v1/auth/mfa/recovery-codes/regenerate`) and removing a passkey (`DELETE
+  /api/v1/accounts/passkeys/{id}`) need `{"code"}` in the body: an authenticator
+  code, a backup code or an emailed code, whichever step is being changed. For an
+  emailed code call `POST /api/v1/auth/mfa/email/send` first. Without a code the
+  answer is 403 `second_step_required` with the `methods` that work for this
+  account; a wrong code is 401 `invalid_code`; more than 10 tries in 15 minutes
+  answer 429 `too_many_attempts`.
+- **One use.** An authenticator code works once. A reset and a start over do not use
+  it up, because they also spend an emailed code.
 - **Tap on another device (`device`).** Turned on at `POST
-  /api/v1/auth/mfa/device/enable`, off at `POST /api/v1/auth/mfa/device/disable`
-  with `{"code"}` (an app code, a backup code or an email code). Turning it on
-  needs another device that can answer, else 409 `second_device_required` ("Sign
-  in on another device first."). The step is offered at sign-in only while
-  another signed-in device can answer; when it is the only step and no device
-  can answer, the sign-in offers the email code instead.
+  /api/v1/auth/mfa/device/enable`. Turning it on needs another device that can
+  answer, else 409 `second_device_required` ("Sign in on another device first.").
+  The step is offered at sign-in only while another signed-in device can answer.
 - **Tap flow.** The new device calls `POST /api/v1/accounts/login/tap` with
   `{"challengeToken", "device"}` (the device's signing public key). It gets 201
   `{"requestId", "number", "expiresIn": 300}`: a 2-digit number to show. Other
@@ -277,15 +323,13 @@ backup codes (`recovery_code`, which are always offered once made).
   code. The approval is bound to its challenge and to the device's signing key
   hash, works once, and gives no keys to the approver's side.
 - **Limits.** A tap lasts 5 minutes (410 `approval_expired` when answered late).
-  At most 3 taps per challenge (429 `too_many_taps`) and 10 per account per hour.
+  At most 3 taps per challenge (429 `too_many_taps`) and 10 per account per hour;
+  20 new taps and 240 status calls a minute per IP (429 `rate_limited`).
   A challenge that does not offer `device` refuses a tap with 400
   `device_method_unavailable`. A wrong or spent approval finishes with 401
   `tap_not_approved` ("This sign-in was not approved on another device.").
 - **Social and company sign-in.** A social sign-in offers the same second steps.
   Company (OIDC) sign-in has no second step of its own.
-- **Backup codes.** `POST /api/v1/auth/mfa/recovery-codes/regenerate` takes an
-  optional `{"code"}`; with a code, the code is checked (401 `invalid_code`)
-  before new codes are made. Without one, the route works as before.
 - **Storage.** A tap stores the request id, challenge hash, key hash, device
   name, platform and city, the three numbers and its status. It is removed with
   the account. The numbers and request id are never logged.
@@ -303,7 +347,8 @@ open the locked key bundle, when the device registers a PRF secret for it.
   kind `passkey` or `security_key`) then `.../register/finish` (`{"ceremonyId", "credential"}`,
   201 `{"passkey"}`). `GET /api/v1/accounts/passkeys` lists them. `PATCH
   /api/v1/accounts/passkeys/{id}` renames (`{"name"}`). `DELETE
-  /api/v1/accounts/passkeys/{id}` removes it and its key copy. Unlock:
+  /api/v1/accounts/passkeys/{id}` removes it and its key copy; it needs a code (see
+  "Changing the steps" above). Unlock:
   `.../passkeys/unlock/begin` and `.../passkeys/unlock/finish`. Sign-in:
   `POST /api/v1/accounts/login/passkey` (`{"challengeToken"}`) then
   `POST /api/v1/accounts/login/passkey/finish` (`{"challengeToken", "credential", "device", "deviceId"?}`).
@@ -331,7 +376,9 @@ gets the same 404 `workspace_not_found` as an unknown id.
 - **Workspaces.** `POST /api/v1/workspaces` creates one; the creator is the
   Owner. `GET /api/v1/workspaces` lists the caller's memberships with their
   status. `GET`, `PATCH` (rename) and `DELETE /api/v1/workspaces/{id}` read,
-  rename and delete it. Only the Owner deletes. `POST .../leave` ends a
+  rename and delete it. Only the Owner deletes, and only when no other active
+  member is left (409 `workspace_has_members`): the team's keys go with the
+  workspace. `POST .../leave` ends a
   membership; the Owner must hand over first (409 `owner_must_hand_over`).
   `POST .../owner` with `{"userId": ...}` hands ownership to an active member;
   the Owner becomes Admin.
@@ -340,12 +387,15 @@ gets the same 404 `workspace_not_found` as an unknown id.
   `delete_own_versions`, `delete_versions`, `rename_workspace`,
   `view_audit_log`, `manage_members`, `manage_roles` and `manage_policies`.
   `GET .../roles` lists them. `POST`, `PUT /{roleId}` and `DELETE /{roleId}`
-  manage custom roles; a role in use cannot be deleted (409 `role_in_use`). A
-  caller cannot give a role with permissions it does not hold (403
-  `permission_denied`). The Owner role is only given by hand-over.
+  manage custom roles; a role that a member or an open invite uses cannot be
+  deleted (409 `role_in_use`). A caller cannot give a role with permissions it does
+  not hold, nor change the role of a member who holds one it does not (403
+  `permission_denied`). The Owner role is only given by hand-over. Names of
+  workspaces and roles hold no control characters.
 - **Members.** `GET .../members` lists members with their role, status,
   account public key and whether they hold the team key. `PATCH
-  .../members/{userId}` with `{"role": ...}` changes a role. `POST
+  .../members/{userId}` with `{"role": ...}` changes a role. When somebody else
+  changed the member meanwhile, the answer is 409 `member_changed`. `POST
   .../members/{userId}/approve` accepts a member who waits for approval.
 - **Removing and leaving.** `DELETE .../members/{userId}` removes a member (manage
   members; the caller must hold every permission of the member's role; the Owner
@@ -354,7 +404,15 @@ gets the same 404 `workspace_not_found` as an unknown id.
   A member who held the team key (active, or with a copy) also sets the
   workspace's `keyChangeNeeded` flag. `POST .../leave` does the same for the
   caller. The flag shows in workspace responses until a team key change runs.
-  Devices of the removed person are not wiped by the server.
+  Devices of the removed person are not wiped by the server. A person who leaves or
+  is removed is no longer a restore approver.
+- **Staying out after a removal.** When somebody else removes a member who had
+  joined, every open invite link of the workspace is turned off, because the person
+  may know it. The answer says how many (`inviteLinksTurnedOff`). The person cannot
+  come back by link (403 `removed_from_workspace`) or by company sign-in, also not
+  with a new account for the same address. A new invite by email lets them in again.
+  Leaving on your own blocks nothing. The server keeps only a keyed hash of the
+  address for this.
 - **Invites.** `POST .../invites` with `{"email": ..., "role": ...}` sends an
   invite by email through the mailer. The mail's subject is "<inviter> invited
   you to <workspace> on Syncter"; the inviter's account email stands in for the
@@ -376,7 +434,10 @@ gets the same 404 `workspace_not_found` as an unknown id.
   allowed. The server enforces 2FA for members (403 `two_factor_required`), the
   device limit and sign-in length, and the web-app block. It stores the other
   controls for devices to enforce. Turning on 2FA requires that the caller has
-  2FA too (409 `two_factor_not_enabled`).
+  2FA too (409 `two_factor_not_enabled`). The answer carries a `version`. Send it
+  back with a save: when somebody else saved in between, the answer is 409
+  `policy_changed` with the current `policies`. A save without `version` replaces
+  what is stored. Restore approvers who are not active members are left out.
 - **Team key.** `GET .../keys` returns the workspace bundle and the caller's
   copy. `PUT .../keys` writes the bundle by compare-and-set on its generation,
   for members who can create backups or manage members. `PUT .../keys/copies`
@@ -385,13 +446,21 @@ gets the same 404 `workspace_not_found` as an unknown id.
   `company_sign_in` (the default team key mode) any active member's device may
   use these two calls and the team key change; under `admin_signed_invites` and
   `admin_approval` only members with manage members may (403
-  `permission_denied`).
+  `permission_denied`). A copy may name the team key it carries (`keyGeneration`);
+  a copy of an older key is refused (409 `key_generation_conflict`). Only members
+  with manage members replace a current copy of somebody else; for others the call
+  succeeds and leaves that copy as it is.
 - **Team key change.** `POST .../keys/rotate` replaces the workspace bundle and
   every remaining member's copy in one transaction and starts a new team key
-  generation. Remaining members are the active ones and the invited ones that
-  already have an account key; the request must carry exactly one copy for each
-  of them (400 `copies_mismatch`). An invited person with no account key gets the
-  new key when they join, so no copy is needed.
+  generation. Remaining members are the active and the invited ones that have an
+  account key; the request must carry exactly one copy for each of them (400
+  `copies_mismatch`). A person with no account key yet is on the waiting list once
+  they have one. Without manage members the change runs only while
+  `keyChangeNeeded` is set (403 `permission_denied` otherwise).
+- **Earlier bundles.** Each replaced workspace bundle is kept in
+  `workspace_bundle_archives`, with the team key copies when the key changed: the
+  newest 10, and the first of each of the last 30 days. No route returns them. They
+  are for the operator, when a member's device damaged the bundle.
 - **Restore approval.** When the policy requires it, `POST
   .../restore-requests` files a request with `backupId`, `kind` (`restore`,
   `bulk_download` or `copy_out`) and `details` (opaque base64, 16 KiB at most).
@@ -412,7 +481,9 @@ gets the same 404 `workspace_not_found` as an unknown id.
   `permission_denied`.
 - **Audit log.** Members' devices append entries with `POST .../audit` (`kind`:
   `restore`, `delete`, `member` or `other`; `ciphertext`, 16 KiB at most;
-  `auditKeyGeneration`, the audit key generation the entry is sealed to). The
+  `auditKeyGeneration`, the audit key generation the entry is sealed to), up to
+  1200 an hour for each member (429 `rate_limited`; the device keeps the entry and
+  sends it later). The
   server stores the ciphertext, the generation, its own time and the writer's
   user id. Members with `view_audit_log` page with `GET .../audit?before=<id>&limit=<1-200>&kind=`,
   newest first; the response has `nextBefore` (0 on the last page). When the
@@ -425,10 +496,12 @@ gets the same 404 `workspace_not_found` as an unknown id.
   (`publicKey`, `wrappedKey` for its own copy; 409 `generation_conflict` once it
   exists). `GET .../audit-key/copy` returns the caller's copy, `GET
   .../audit-key/waiting` lists readers without a copy of the current generation,
-  and `PUT .../audit-key/copies` (`userId`, `wrappedKey`) adds one (409 `not_reader`
-  for a member who cannot read the log). `PUT .../audit-key` changes the key:
-  `publicKey`, the current `generation` (compare-and-set), and exactly one copy for
-  each current reader (400 `copies_mismatch`). It removes every old copy. The
+  and `PUT .../audit-key/copies` (`userId`, `wrappedKey`, and `keyGeneration` if
+  known: 409 `generation_conflict` when the key changed since) adds one (409
+  `not_reader` for a member who cannot read the log). `PUT .../audit-key` changes the
+  key: `publicKey`, the current `generation` (compare-and-set), and exactly one copy
+  for each current reader who has an account key (400 `copies_mismatch`). It removes
+  every old copy. The
   workspace flag `auditKeyChangeNeeded` is set when a reader leaves or is removed,
   when a member's role loses `view_audit_log`, and when a role edit removes it from
   a role that has members. A change clears it. The flag sits beside
@@ -442,7 +515,10 @@ Admins connect a workspace to an OpenID Connect provider (Okta, Microsoft
 Entra ID, Google Workspace, Auth0, Keycloak or any standard OIDC issuer). SAML
 and SCIM are not supported.
 
-- **Settings.** `GET`, `PUT` and `DELETE .../sso` (manage policies). `PUT` takes
+- **Settings.** `GET .../sso` needs manage policies. Only the Owner changes or
+  removes the provider with `PUT` and `DELETE` (403 `owner_required`), because
+  whoever controls the provider can sign in as any person of the verified domains.
+  The Owner gets an alert and an email at every change. `PUT` takes
   `{"issuer", "clientId", "clientSecret", "requireSignIn"}`. The issuer must be
   https (http only for localhost). The server reads the provider's discovery
   document when the settings are saved, so a wrong issuer is refused (400
@@ -491,7 +567,9 @@ and SCIM are not supported.
   `pending_approval`) or `automatic` (joins at once). Under `admin_approval`
   team keys, every auto-joined person waits for approval. Under the other team
   key modes, an `automatic` join is `active`, and team keys follow the rules in
-  Team key above. A sign-in whose membership already exists changes nothing.
+  Team key above. A sign-in whose membership already exists changes nothing. A
+  person whom an admin removed is not added again; see "Staying out after a
+  removal".
 - **Public address.** `SYNC_SERVER_PUBLIC_URL` must be set: invite links and
   company sign-in are built from it. Startup logs a warning when it is missing;
   sign-in start answers 503 `public_address_missing`.
@@ -559,6 +637,7 @@ an email that already has an account is refused (409 `account_exists`).
   `sso_required`. A social sign-in asks the second factor like any other.
 - Social users have no password. Start-over and device sign-in work the same way
   as for other accounts.
+- Sign-up codes are limited to 10 a day for each account (429 `rate_limited`).
 - Sign in with Apple keeps Apple's refresh token (or the access token, when Apple
   gives no refresh token) encrypted with the server's data key. It is kept only to
   revoke it at Apple when the account is deleted. It is never returned, logged or
@@ -566,6 +645,44 @@ an email that already has an account is refused (409 `account_exists`).
   is `APPLE_REVOKE_ENDPOINT` (default `https://appleid.apple.com/auth/revoke`).
 - `APPLE_CLIENT_SECRET` must be valid when an account is deleted. Apple expires the
   secret after at most six months; a stale secret leaves the revocation pending.
+
+## File shares
+
+A share is one file, locked on the sharing device. The server stores the ciphertext
+in `SHARE_STORAGE_DIR` and cannot open it. Only accounts with a confirmed address
+make and receive shares.
+
+- **Sharing keys.** `PUT /api/v1/shares/key` with `{"public_key"}` publishes the key
+  of the calling device. `GET /api/v1/shares/key?email=` returns `public_keys`, one for
+  each signed-in device of that person, newest first, and `public_key`, the first of
+  them, for older apps. 404 `not_found` or `no_key` when there is none.
+- **Create.** `POST /api/v1/shares` with `kind` (`account` or `public`),
+  `recipient_email`, `wrapped_key`, `file_path`, `snapshot_id` and `expires_at` (Unix
+  seconds). `wrapped_key` is returned as it was sent. Then `PUT
+  /api/v1/shares/{id}/content` uploads the file. Until that has finished the share is
+  not active: `ready` is `false` in the owner's list, recipients do not see it, and a
+  download answers 404 `not_uploaded`.
+- **List.** `GET /api/v1/shares` returns the shares made and received, with
+  `expires_at`, `revoked_at` and `ready`.
+- **End.** `DELETE /api/v1/shares/{id}` turns a share off and deletes its file. A share
+  that was turned off or has expired answers 410 to a download, stays in the list for a
+  day, and is then removed. An upload that never finished is removed after a day.
+- **Limits.** `SHARE_MAX_BYTES` (10 GiB by default) is the most one account can store
+  in all its shares, counting uploads in progress (413 `quota_exceeded`, or
+  `too_large` when an upload turns out larger). 120 new shares and 120 key look-ups an
+  hour for each account (429 `rate_limited`). There is no limit for the whole server:
+  give the folder its own volume when many people use it.
+
+## Storage sign-in (OAuth)
+
+`/api/v1/oauth/start`, `/exchange` and `/refresh` broker the sign-in at Google,
+OneDrive and Dropbox. They work without a session, because an app without an account
+can connect a storage too. When the request carries a session, the server uses the
+person's own app credentials if they saved some. A start, or a renewal of a login made
+with the person's own app, answers 401 `invalid_token` when the session has ended,
+instead of silently using the server's app. Limits per IP and minute:
+30 starts, 30 exchanges and 120 refreshes. Sign-ins in progress live in memory; when
+too many are open, a start answers 503 `busy`.
 
 ## Account deletion
 
@@ -601,20 +718,20 @@ from the share storage folder, sends one security mail to the address, and answe
 | `Device` | Deleted, with every device of the account. |
 | `SessionChallenge`, `AccountAlertRead` | Deleted for the account's devices. |
 | `AccountAlert`, `AccountSignInFailure` | Deleted for the account. |
-| `KeyHandover`, `DeviceApproval`, `PasswordChangeGrant` | Deleted for the account or its devices. |
+| `KeyHandover`, `DeviceApproval`, `SignInTap`, `PasswordChangeGrant` | Deleted for the account or its devices. |
 | `KeyBundle`, `KeyBundleArchive`, `KeyCopy` | Deleted for the account. |
 | `MFAFactor`, `MFARecoveryCode`, `MFAChallenge` | Deleted for the account, and challenges sent to its confirmed email. |
 | `AccountOTP`, `SocialIdentity`, `SocialSignInFlow`, `WorkspaceSSOFlow` | Deleted for the account's user ID or confirmed email. |
 | `SocialIdentity` Apple token | Moved to `AppleRevocation` in the deletion's transaction when Apple sign-in is configured, then revoked at Apple. |
 | `AppleRevocation` (new, names no account) | Created by the deletion. The server tries the revoke at once. A failure is retried by the hourly cleanup with backoff (1 hour, then 2, 4, 8, 16 and 24 hours), and the row is dropped after 7 days. |
-| `UserShareKey`, `OAuthProviderCredential`, `AccessLog` | Deleted for the account. |
+| `UserShareKey`, `DeviceShareKey`, `OAuthProviderCredential`, `AccessLog` | Deleted for the account. |
 | `Share` | Deleted where the account owns it, is the recipient, or confirmed the recipient's email. Its share file is removed. |
 | `WorkspaceMember` (other workspaces) | Membership ends, with the usual key-change flags. |
-| `Workspace` and its rows (owned alone) | Deleted with all workspace tables: invites, key copies, audit copies and entries, bundles, policies, roles, members, SSO config, domains, SSO flows, restore requests. |
+| `Workspace` and its rows (owned alone) | Deleted with all workspace tables: invites, removals, key copies, audit copies and entries, bundles and their archive, policies, roles, members, SSO config, domains, SSO flows, restore requests. |
 | `WorkspaceInvite` (email kind) | Deleted when addressed to the account's confirmed email. Link invites stay. |
 | `WorkspaceKeyCopy`, `WorkspaceAuditKeyCopy` | Deleted for the account. |
 | `WorkspaceRestoreRequest` | Deleted where the account is the requester. |
-| `WorkspaceAuditEntry`, policy approver and creator fields | Kept. They name the person, as after leaving a workspace. |
+| `WorkspaceAuditEntry`, `WorkspaceBundleArchive`, `WorkspaceRemoval`, creator fields | Kept in workspaces that go on. They name the person by id, or by a keyed hash of the address. The person is taken out of the restore approvers. |
 | Legacy user tables (`user_vaults`, `user_settings`, `repository_data`, `sync_documents`, `cloud_recovery_enrollments`, `cloud_recovery_requests`, `cloud_recovery_audits`) | Rows of the account deleted where the table and its `user_id` column exist. |
 
 A failed Apple revocation never blocks the deletion. The server logs each failed attempt
@@ -639,6 +756,15 @@ The server no longer holds these, and the routes answer 404:
 - The server vault copy (`/api/v1/vault`).
 - Readable repository data (`/api/v1/repositories`, `/api/v1/sync`).
 - Stored storage logins (`/api/v1/repositories/credentials`).
+- The embedded web client's access to backups on the server's own machine.
+
+The rows of these features stay in the database; nothing reads them and nothing is
+dropped.
+
+An account from before the device sign-in key cannot sign in with its old password.
+The person resets it by email (**Forgot password**) and keeps the account and its
+two-step sign-in. When two old accounts differ only in the letter case of their
+address, only the older one can be reached.
 
 Storage logins and backup settings live in the account key bundle, locked for
 the server. The OAuth start, exchange and refresh proxy stays: it holds only the
@@ -650,7 +776,13 @@ When the embedded web build is bundled into the server, the app is served from:
 
 - [`go/cmd/server/embedded_web/`](../go/cmd/server/embedded_web)
 
-This allows the browser client to operate against machine-local repositories on the server host where that mode is supported.
+Each file is sent with an `ETag` and `Cache-Control: no-cache`, so a browser asks
+again and downloads only what changed. Text, scripts and Wasm are sent compressed when
+the browser accepts it. The pages carry a content security policy, `X-Frame-Options:
+DENY` and `X-Content-Type-Options: nosniff`; the policy is `embeddedWebPolicy` in
+`web_embedded.go`. Scripts come only from the server itself, so CanvasKit must be part
+of the build (see below). Connections may go to any address, because people connect
+their own storage.
 
 ## Production deployment (api.syncter.com)
 
@@ -669,8 +801,13 @@ for `deploy.sh` and `API_IP` for `dns.sh`.
 - **Secrets:** `/opt/syncter-api/.env` (owner `ubuntu`, `0600`, never in git);
   keys: `JWT_SECRET`, `DATA_ENCRYPTION_KEY`, plus the `GOOGLE_*` / `ONEDRIVE_*` /
   `DROPBOX_*` managed OAuth credentials. The server refuses to start without
-  `JWT_SECRET`; for local development only, `SYNCTER_INSECURE_DEV_DEFAULTS=1`
-  enables a built-in default.
+  `JWT_SECRET` and `DATA_ENCRYPTION_KEY`. For local development only,
+  `SYNCTER_INSECURE_DEV_DEFAULTS=1` allows both to be missing, and `APP_ENV=dev` or
+  `test` allows a missing `DATA_ENCRYPTION_KEY`. A server that ran without
+  `DATA_ENCRYPTION_KEY` used `JWT_SECRET` in its place: set `DATA_ENCRYPTION_KEY` to
+  that same value, or its stored secrets cannot be read.
+- **Proxy:** `TRUST_PROXY` is `true` in the compose file, because every request comes
+  through Traefik.
 - **Data:** `/var/lib/syncter` (holds `sync.db`) is bind-mounted at `/data`; the
   container runs as the host's `syncter` user (`999:987`).
 - **Health:** `syncter-server healthcheck` probes `/api/v1/health` (distroless
@@ -689,9 +826,10 @@ Every green push to `main` runs the last steps of `.github/workflows/self-hosted
 on the self-hosted runner, which reads the host from the `DEPLOY_HOST`
 repository secret: build the embedded web client, `docker buildx build
 --platform linux/arm64`, then `deploy/api/deploy.sh <sha>`, which streams the
-image over SSH (`docker save | docker load`), copies the compose file, and runs
-`docker compose up -d --wait`. The host keeps the running image and one previous
-tag.
+image over SSH (`docker save | docker load`), copies the compose file, checks that
+`.env` holds `DATA_ENCRYPTION_KEY`, stops the server, copies the database to
+`/opt/syncter-api/backups/<time>` and runs `docker compose up -d --wait`. The host
+keeps the running image, one previous tag and the 10 newest database copies.
 
 Roll back by hand on the host:
 
@@ -700,6 +838,12 @@ cd /opt/syncter-api
 docker images syncter-api            # pick the previous tag
 SYNCTER_API_TAG=<tag> docker compose up -d --wait
 ```
+
+The server only adds tables and columns, so the previous version still runs on the
+migrated database. Put a database copy back only when the data itself is damaged:
+stop the server, delete `sync.db-wal`, `sync.db-shm` and `sync.db-journal` next to
+`sync.db`, and then copy the files of the backup there. Changes made since the copy
+are lost.
 
 The former systemd unit `syncter-server` (port 1916) is disabled but left
 installed; `sync.db.pre-docker-*` in `/var/lib/syncter` is the database copy
@@ -743,6 +887,5 @@ in production:
    app stuck on the DB-open spinner. Do **not** regenerate it with
    `dart compile js` — the hand-compiled output is incompatible.
 
-Also set `Cache-Control: no-cache` on embedded web responses (done in
-`web_embedded.go`) so browsers revalidate and pick up new deploys instead of
-heuristic-caching Flutter's unhashed entrypoint names.
+The `Cache-Control: no-cache` and `ETag` headers of `web_embedded.go` make browsers
+check Flutter's unhashed file names again and pick up new deploys.

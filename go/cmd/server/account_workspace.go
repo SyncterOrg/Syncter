@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -110,6 +111,8 @@ type workspaceMemberView struct {
 // workspacePolicy is the admin control set. Values the server cannot enforce (the
 // rest are checked on devices) are stored as given. Zero means "no limit".
 type workspacePolicy struct {
+	// Version goes up with every save. A save that names an older one is refused.
+	Version             int64                 `json:"version"`
 	Require2FA          bool                  `json:"require2FA"`
 	WhoCanDelete        string                `json:"whoCanDelete"` // owner, admin or members
 	RetentionLockDays   int                   `json:"retentionLockDays"`
@@ -138,6 +141,7 @@ type devicePolicy struct {
 // defaultWorkspacePolicy is the open default for a new workspace.
 func defaultWorkspacePolicy() workspacePolicy {
 	return workspacePolicy{
+		Version:             1,
 		WhoCanDelete:        "members",
 		AuditLog:            true,
 		Sharing:             "public",
@@ -292,11 +296,11 @@ func (s *SyncServer) saveWorkspacePolicy(tx *gorm.DB, workspaceID string, policy
 
 // workspacePermissions returns the permission set of a preset or custom role.
 // A role id that no longer exists gives no permissions.
-func (s *SyncServer) workspacePermissions(workspaceID, role string) (map[string]bool, error) {
+func (s *SyncServer) workspacePermissions(db *gorm.DB, workspaceID, role string) (map[string]bool, error) {
 	names, preset := workspacePresetPermissions[role]
 	if !preset {
 		var row WorkspaceRole
-		err := s.db.First(&row, "id = ? AND workspace_id = ?", role, workspaceID).Error
+		err := db.First(&row, "id = ? AND workspace_id = ?", role, workspaceID).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return map[string]bool{}, nil
 		}
@@ -329,8 +333,14 @@ func (s *SyncServer) workspaceRoleName(workspaceID, role string) string {
 // loadWorkspaceMembership returns the caller's membership of a workspace, or false
 // when the caller is not a member. Non-members get the same answer as unknown ids.
 func (s *SyncServer) loadWorkspaceMembership(workspaceID, userID string) (WorkspaceMember, bool, error) {
+	return loadWorkspaceMembershipFrom(s.db, workspaceID, userID)
+}
+
+// loadWorkspaceMembershipFrom reads the membership inside db, so it can run in a
+// transaction.
+func loadWorkspaceMembershipFrom(db *gorm.DB, workspaceID, userID string) (WorkspaceMember, bool, error) {
 	var member WorkspaceMember
-	err := s.db.First(&member, "workspace_id = ? AND user_id = ?", workspaceID, userID).Error
+	err := db.First(&member, "workspace_id = ? AND user_id = ?", workspaceID, userID).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return member, false, nil
 	}
@@ -351,9 +361,15 @@ func (s *SyncServer) workspaceFor(w http.ResponseWriter, r *http.Request, user *
 		accountWriteError(w, http.StatusNotFound, "workspace_not_found", "Workspace not found")
 		return nil, false
 	}
+	// A device forgets a workspace that is not found, so only a missing row says so.
 	var workspace Workspace
-	if err := s.db.First(&workspace, "id = ?", workspaceID).Error; err != nil {
+	err = s.db.First(&workspace, "id = ?", workspaceID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		accountWriteError(w, http.StatusNotFound, "workspace_not_found", "Workspace not found")
+		return nil, false
+	}
+	if err != nil {
+		accountWriteError(w, http.StatusInternalServerError, "workspace_read_failed", "Failed to read workspace")
 		return nil, false
 	}
 	policy, err := s.loadWorkspacePolicy(workspaceID)
@@ -367,12 +383,17 @@ func (s *SyncServer) workspaceFor(w http.ResponseWriter, r *http.Request, user *
 			accountWriteError(w, http.StatusInternalServerError, "mfa_read_failed", "Failed to read MFA status")
 			return nil, false
 		}
-		if !s.accountTwoStepOn(user.ID, factor) {
+		on, err := s.accountTwoStepOn(user.ID, factor)
+		if err != nil {
+			accountWriteError(w, http.StatusInternalServerError, "mfa_read_failed", "Failed to read MFA status")
+			return nil, false
+		}
+		if !on {
 			accountWriteError(w, http.StatusForbidden, "two_factor_required", "This workspace requires two-factor sign-in. Turn it on first.")
 			return nil, false
 		}
 	}
-	permissions, err := s.workspacePermissions(workspaceID, member.Role)
+	permissions, err := s.workspacePermissions(s.db, workspaceID, member.Role)
 	if err != nil {
 		accountWriteError(w, http.StatusInternalServerError, "workspace_read_failed", "Failed to read workspace")
 		return nil, false
@@ -435,10 +456,12 @@ func (s *SyncServer) workspaceViewOf(access *workspaceAccess) workspaceView {
 	}
 }
 
-// workspaceNameValid trims the name and checks its length in characters.
-func workspaceNameValid(value string, max int) (string, bool) {
+// accountNameValid trims a name that a person chose for a workspace, role, device or
+// passkey, and checks its length in characters. Names appear in mail, so control
+// characters such as line breaks are refused.
+func accountNameValid(value string, max int) (string, bool) {
 	name := strings.TrimSpace(value)
-	return name, name != "" && utf8.RuneCountInString(name) <= max
+	return name, name != "" && utf8.RuneCountInString(name) <= max && !strings.ContainsFunc(name, unicode.IsControl)
 }
 
 func (s *SyncServer) handleCreateWorkspace(w http.ResponseWriter, r *http.Request) {
@@ -453,7 +476,7 @@ func (s *SyncServer) handleCreateWorkspace(w http.ResponseWriter, r *http.Reques
 		accountWriteError(w, http.StatusBadRequest, "invalid_request", "Invalid request")
 		return
 	}
-	name, valid := workspaceNameValid(req.Name, maxWorkspaceNameRunes)
+	name, valid := accountNameValid(req.Name, maxWorkspaceNameRunes)
 	if !valid {
 		accountWriteError(w, http.StatusBadRequest, "workspace_name_invalid", "workspace name must be 1 to 64 characters")
 		return
@@ -484,7 +507,7 @@ func (s *SyncServer) handleCreateWorkspace(w http.ResponseWriter, r *http.Reques
 		accountWriteError(w, http.StatusInternalServerError, "workspace_create_failed", "Failed to create workspace")
 		return
 	}
-	s.logAction(user.ID, accountClientIP(r), "workspace_created", "Created a workspace")
+	s.logAction(user.ID, "workspace_created", "Created a workspace")
 
 	access := &workspaceAccess{
 		user:        user,
@@ -516,9 +539,16 @@ func (s *SyncServer) handleListWorkspaces(w http.ResponseWriter, r *http.Request
 	}
 	views := make([]workspaceView, 0, len(members))
 	for _, member := range members {
+		// A device drops every workspace that is missing from this list, so a failed
+		// read answers an error, never a shorter list.
 		var workspace Workspace
-		if err := s.db.First(&workspace, "id = ?", member.WorkspaceID).Error; err != nil {
+		err := s.db.First(&workspace, "id = ?", member.WorkspaceID).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
 			continue
+		}
+		if err != nil {
+			accountWriteError(w, http.StatusInternalServerError, "workspace_read_failed", "Failed to read workspaces")
+			return
 		}
 		views = append(views, workspaceView{
 			ID:                   workspace.ID,
@@ -555,7 +585,7 @@ func (s *SyncServer) handleRenameWorkspace(w http.ResponseWriter, r *http.Reques
 		accountWriteError(w, http.StatusBadRequest, "invalid_request", "Invalid request")
 		return
 	}
-	name, valid := workspaceNameValid(req.Name, maxWorkspaceNameRunes)
+	name, valid := accountNameValid(req.Name, maxWorkspaceNameRunes)
 	if !valid {
 		accountWriteError(w, http.StatusBadRequest, "workspace_name_invalid", "workspace name must be 1 to 64 characters")
 		return
@@ -590,14 +620,8 @@ func (s *SyncServer) handleLeaveWorkspace(w http.ResponseWriter, r *http.Request
 		accountWriteError(w, http.StatusConflict, "owner_must_hand_over", "Hand over ownership before leaving this workspace")
 		return
 	}
-	reader, err := s.workspaceReader(workspaceID, member)
-	if err != nil {
-		accountWriteError(w, http.StatusInternalServerError, "workspace_read_failed", "Failed to read workspace")
-		return
-	}
 	err = s.db.Transaction(func(tx *gorm.DB) error {
-		_, err := endWorkspaceMembership(tx, workspaceID, member, reader)
-		return err
+		return s.endWorkspaceMembership(tx, workspaceID, member)
 	})
 	if errors.Is(err, errWorkspaceMemberGone) {
 		accountWriteError(w, http.StatusNotFound, "workspace_not_found", "Workspace not found")
@@ -607,7 +631,7 @@ func (s *SyncServer) handleLeaveWorkspace(w http.ResponseWriter, r *http.Request
 		accountWriteError(w, http.StatusInternalServerError, "workspace_leave_failed", "Failed to leave workspace")
 		return
 	}
-	s.logAction(user.ID, accountClientIP(r), "workspace_left", "Left a workspace")
+	s.logAction(user.ID, "workspace_left", "Left a workspace")
 	accountWriteJSON(w, http.StatusOK, map[string]any{"success": true})
 }
 
@@ -615,7 +639,8 @@ func (s *SyncServer) handleLeaveWorkspace(w http.ResponseWriter, r *http.Request
 // Account deletion uses it for an Owner's workspace with no other active member.
 func deleteWorkspaceRowsTx(tx *gorm.DB, id string) error {
 	for _, model := range []any{
-		&WorkspaceInvite{}, &WorkspaceKeyCopy{}, &WorkspaceAuditKeyCopy{}, &WorkspaceAuditEntry{}, &WorkspaceBundle{}, &WorkspacePolicy{},
+		&WorkspaceInvite{}, &WorkspaceRemoval{}, &WorkspaceKeyCopy{}, &WorkspaceAuditKeyCopy{}, &WorkspaceAuditEntry{},
+		&WorkspaceBundle{}, &WorkspaceBundleArchive{}, &WorkspacePolicy{},
 		&WorkspaceRole{}, &WorkspaceMember{}, &WorkspaceSSOConfig{}, &WorkspaceDomain{},
 		&WorkspaceSSOFlow{}, &WorkspaceRestoreRequest{},
 	} {
@@ -626,8 +651,11 @@ func deleteWorkspaceRowsTx(tx *gorm.DB, id string) error {
 	return tx.Delete(&Workspace{}, "id = ?", id).Error
 }
 
+var errWorkspaceHasMembers = errors.New("workspace has other active members")
+
 // handleDeleteWorkspace removes the workspace and everything in it. Only the Owner
-// may do this.
+// may do this, and only when no other active member is left: the team's keys go with
+// the workspace, and nobody could open its backups again.
 func (s *SyncServer) handleDeleteWorkspace(w http.ResponseWriter, r *http.Request) {
 	access, ok := s.workspaceAccessFor(w, r, "")
 	if !ok {
@@ -639,13 +667,29 @@ func (s *SyncServer) handleDeleteWorkspace(w http.ResponseWriter, r *http.Reques
 	}
 	id := access.workspace.ID
 	err := s.db.Transaction(func(tx *gorm.DB) error {
+		if _, err := lockWorkspace(tx, id); err != nil {
+			return err
+		}
+		var others int64
+		if err := tx.Model(&WorkspaceMember{}).
+			Where("workspace_id = ? AND status = ? AND user_id <> ?", id, workspaceStatusActive, access.user.ID).
+			Count(&others).Error; err != nil {
+			return err
+		}
+		if others > 0 {
+			return errWorkspaceHasMembers
+		}
 		return deleteWorkspaceRowsTx(tx, id)
 	})
+	if errors.Is(err, errWorkspaceHasMembers) {
+		accountWriteError(w, http.StatusConflict, "workspace_has_members", "Remove the other members or hand over ownership first")
+		return
+	}
 	if err != nil {
 		accountWriteError(w, http.StatusInternalServerError, "workspace_delete_failed", "Failed to delete workspace")
 		return
 	}
-	s.logAction(access.user.ID, accountClientIP(r), "workspace_deleted", "Deleted a workspace")
+	s.logAction(access.user.ID, "workspace_deleted", "Deleted a workspace")
 	accountWriteJSON(w, http.StatusOK, map[string]any{"success": true})
 }
 
@@ -668,21 +712,45 @@ func (s *SyncServer) handleHandOverWorkspace(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	target, found, err := s.loadWorkspaceMembership(access.workspace.ID, req.UserID)
-	if err != nil || !found || target.Status != workspaceStatusActive || target.UserID == access.user.ID {
+	if err != nil {
+		accountWriteError(w, http.StatusInternalServerError, "workspace_read_failed", "Failed to read members")
+		return
+	}
+	if !found || target.Status != workspaceStatusActive || target.UserID == access.user.ID {
 		accountWriteError(w, http.StatusNotFound, "member_not_found", "Active member not found")
 		return
 	}
+	// Each update names the state it was decided on, so two hand-overs at once cannot
+	// leave two Owners.
 	err = s.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(&WorkspaceMember{}).Where("id = ?", target.ID).Update("role", workspaceRoleOwner).Error; err != nil {
+		if _, err := lockWorkspace(tx, access.workspace.ID); err != nil {
 			return err
 		}
-		return tx.Model(&WorkspaceMember{}).Where("id = ?", access.member.ID).Update("role", workspaceRoleAdmin).Error
+		for _, change := range []struct{ id, from, to string }{
+			{access.member.ID, workspaceRoleOwner, workspaceRoleAdmin},
+			{target.ID, target.Role, workspaceRoleOwner},
+		} {
+			result := tx.Model(&WorkspaceMember{}).
+				Where("id = ? AND role = ? AND status = ?", change.id, change.from, workspaceStatusActive).
+				Update("role", change.to)
+			if result.Error != nil {
+				return result.Error
+			}
+			if result.RowsAffected != 1 {
+				return errWorkspaceMemberChanged
+			}
+		}
+		return nil
 	})
+	if errors.Is(err, errWorkspaceMemberChanged) {
+		writeWorkspaceMemberChanged(w)
+		return
+	}
 	if err != nil {
 		accountWriteError(w, http.StatusInternalServerError, "owner_handover_failed", "Failed to hand over ownership")
 		return
 	}
-	s.logAction(access.user.ID, accountClientIP(r), "workspace_owner_changed", "Handed over workspace ownership")
+	s.logAction(access.user.ID, "workspace_owner_changed", "Handed over workspace ownership")
 	accountWriteJSON(w, http.StatusOK, map[string]any{"success": true, "owner": target.UserID})
 }
 
@@ -794,12 +862,27 @@ func (s *SyncServer) handleChangeWorkspaceMemberRole(w http.ResponseWriter, r *h
 		return
 	}
 	target, found, err := s.loadWorkspaceMembership(access.workspace.ID, r.PathValue("userId"))
-	if err != nil || !found {
+	if err != nil {
+		accountWriteError(w, http.StatusInternalServerError, "workspace_read_failed", "Failed to read members")
+		return
+	}
+	if !found {
 		accountWriteError(w, http.StatusNotFound, "member_not_found", "Member not found")
 		return
 	}
 	if target.Role == workspaceRoleOwner {
 		accountWriteError(w, http.StatusForbidden, "owner_role_locked", "The Owner's role changes only by hand-over")
+		return
+	}
+	// A role that no longer exists gives nothing, so anybody who manages members may
+	// replace it.
+	held, _, err := s.workspaceAssignableRole(access.workspace.ID, target.Role)
+	if err != nil {
+		accountWriteError(w, http.StatusInternalServerError, "workspace_read_failed", "Failed to read roles")
+		return
+	}
+	if !access.grantsAll(held) {
+		accountWriteError(w, http.StatusForbidden, "permission_denied", "You cannot change the role of a member with permissions you do not have")
 		return
 	}
 	names, valid, err := s.workspaceAssignableRole(access.workspace.ID, req.Role)
@@ -815,22 +898,33 @@ func (s *SyncServer) handleChangeWorkspaceMemberRole(w http.ResponseWriter, r *h
 		accountWriteError(w, http.StatusForbidden, "permission_denied", "You cannot give a role with permissions you do not have")
 		return
 	}
-	wasReader, err := s.workspaceReader(access.workspace.ID, target)
+	wasReader, err := s.workspaceReader(s.db, access.workspace.ID, target)
 	if err != nil {
 		accountWriteError(w, http.StatusInternalServerError, "workspace_read_failed", "Failed to read roles")
 		return
 	}
-	if err := s.db.Model(&WorkspaceMember{}).Where("id = ?", target.ID).Update("role", req.Role).Error; err != nil {
+	err = s.db.Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(&WorkspaceMember{}).Where("id = ? AND role = ?", target.ID, target.Role).Update("role", req.Role)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return errWorkspaceMemberChanged
+		}
+		if wasReader && !accountContainsString(names, permViewAuditLog) {
+			return tx.Model(&Workspace{}).Where("id = ?", access.workspace.ID).Update("audit_key_change_needed", true).Error
+		}
+		return nil
+	})
+	if errors.Is(err, errWorkspaceMemberChanged) {
+		writeWorkspaceMemberChanged(w)
+		return
+	}
+	if err != nil {
 		accountWriteError(w, http.StatusInternalServerError, "member_update_failed", "Failed to change role")
 		return
 	}
-	if wasReader && !accountContainsString(names, permViewAuditLog) {
-		if err := s.db.Model(&Workspace{}).Where("id = ?", access.workspace.ID).Update("audit_key_change_needed", true).Error; err != nil {
-			accountWriteError(w, http.StatusInternalServerError, "member_update_failed", "Failed to change role")
-			return
-		}
-	}
-	s.logAction(access.user.ID, accountClientIP(r), "workspace_member_role", "Changed a member's role")
+	s.logAction(access.user.ID, "workspace_member_role", "Changed a member's role")
 	target.Role = req.Role
 	accountWriteJSON(w, http.StatusOK, map[string]any{"member": map[string]any{
 		"userId":   target.UserID,
@@ -848,7 +942,11 @@ func (s *SyncServer) handleApproveWorkspaceMember(w http.ResponseWriter, r *http
 		return
 	}
 	target, found, err := s.loadWorkspaceMembership(access.workspace.ID, r.PathValue("userId"))
-	if err != nil || !found {
+	if err != nil {
+		accountWriteError(w, http.StatusInternalServerError, "workspace_read_failed", "Failed to read members")
+		return
+	}
+	if !found {
 		accountWriteError(w, http.StatusNotFound, "member_not_found", "Member not found")
 		return
 	}
@@ -860,7 +958,7 @@ func (s *SyncServer) handleApproveWorkspaceMember(w http.ResponseWriter, r *http
 		accountWriteError(w, http.StatusInternalServerError, "member_update_failed", "Failed to approve member")
 		return
 	}
-	s.logAction(access.user.ID, accountClientIP(r), "workspace_member_approved", "Approved a member")
+	s.logAction(access.user.ID, "workspace_member_approved", "Approved a member")
 	target.Status = workspaceStatusActive
 	accountWriteJSON(w, http.StatusOK, map[string]any{"member": map[string]any{
 		"userId": target.UserID,
@@ -908,7 +1006,7 @@ type workspaceRoleRequest struct {
 // validateWorkspaceRoleRequest checks a role's name and permissions and returns
 // the clean values, or an error code and message.
 func (s *SyncServer) validateWorkspaceRoleRequest(access *workspaceAccess, req workspaceRoleRequest, selfID string) (string, []string, string, string) {
-	name, valid := workspaceNameValid(req.Name, maxRoleNameRunes)
+	name, valid := accountNameValid(req.Name, maxRoleNameRunes)
 	if !valid {
 		return "", nil, "role_name_invalid", "role name must be 1 to 40 characters"
 	}
@@ -959,7 +1057,12 @@ func (s *SyncServer) handleCreateWorkspaceRole(w http.ResponseWriter, r *http.Re
 		accountWriteError(w, roleValidationStatus(code), code, message)
 		return
 	}
-	if taken, err := s.workspaceRoleNameTaken(access.workspace.ID, name, ""); err != nil || taken {
+	taken, err := s.workspaceRoleNameTaken(access.workspace.ID, name, "")
+	if err != nil {
+		accountWriteError(w, http.StatusInternalServerError, "workspace_read_failed", "Failed to read roles")
+		return
+	}
+	if taken {
 		accountWriteError(w, http.StatusConflict, "role_name_taken", "A role with this name already exists")
 		return
 	}
@@ -973,7 +1076,7 @@ func (s *SyncServer) handleCreateWorkspaceRole(w http.ResponseWriter, r *http.Re
 		accountWriteError(w, http.StatusInternalServerError, "role_write_failed", "Failed to save role")
 		return
 	}
-	s.logAction(access.user.ID, accountClientIP(r), "workspace_role_created", "Created a custom role")
+	s.logAction(access.user.ID, "workspace_role_created", "Created a custom role")
 	accountWriteJSON(w, http.StatusCreated, map[string]any{"role": map[string]any{"id": row.ID, "name": name, "permissions": permissions}})
 }
 
@@ -984,8 +1087,22 @@ func (s *SyncServer) handleUpdateWorkspaceRole(w http.ResponseWriter, r *http.Re
 	}
 	roleID := r.PathValue("roleId")
 	var row WorkspaceRole
-	if err := s.db.First(&row, "id = ? AND workspace_id = ?", roleID, access.workspace.ID).Error; err != nil {
+	err := s.db.First(&row, "id = ? AND workspace_id = ?", roleID, access.workspace.ID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		accountWriteError(w, http.StatusNotFound, "role_not_found", "Role not found")
+		return
+	}
+	if err != nil {
+		accountWriteError(w, http.StatusInternalServerError, "workspace_read_failed", "Failed to read roles")
+		return
+	}
+	var before []string
+	if err := json.Unmarshal([]byte(row.Permissions), &before); err != nil {
+		accountWriteError(w, http.StatusInternalServerError, "workspace_read_failed", "Failed to read roles")
+		return
+	}
+	if !access.grantsAll(before) {
+		accountWriteError(w, http.StatusForbidden, "permission_denied", "You cannot change a role with permissions you do not have")
 		return
 	}
 	var req workspaceRoleRequest
@@ -998,7 +1115,12 @@ func (s *SyncServer) handleUpdateWorkspaceRole(w http.ResponseWriter, r *http.Re
 		accountWriteError(w, roleValidationStatus(code), code, message)
 		return
 	}
-	if taken, err := s.workspaceRoleNameTaken(access.workspace.ID, name, roleID); err != nil || taken {
+	taken, err := s.workspaceRoleNameTaken(access.workspace.ID, name, roleID)
+	if err != nil {
+		accountWriteError(w, http.StatusInternalServerError, "workspace_read_failed", "Failed to read roles")
+		return
+	}
+	if taken {
 		accountWriteError(w, http.StatusConflict, "role_name_taken", "A role with this name already exists")
 		return
 	}
@@ -1006,10 +1128,6 @@ func (s *SyncServer) handleUpdateWorkspaceRole(w http.ResponseWriter, r *http.Re
 	if err != nil {
 		accountWriteError(w, http.StatusInternalServerError, "role_write_failed", "Failed to save role")
 		return
-	}
-	var before []string
-	if err := json.Unmarshal([]byte(row.Permissions), &before); err != nil {
-		before = nil
 	}
 	if err := s.db.Model(&row).Updates(map[string]any{"name": name, "permissions": string(raw)}).Error; err != nil {
 		accountWriteError(w, http.StatusInternalServerError, "role_write_failed", "Failed to save role")
@@ -1030,7 +1148,7 @@ func (s *SyncServer) handleUpdateWorkspaceRole(w http.ResponseWriter, r *http.Re
 			}
 		}
 	}
-	s.logAction(access.user.ID, accountClientIP(r), "workspace_role_updated", "Changed a custom role")
+	s.logAction(access.user.ID, "workspace_role_updated", "Changed a custom role")
 	accountWriteJSON(w, http.StatusOK, map[string]any{"role": map[string]any{"id": row.ID, "name": name, "permissions": permissions}})
 }
 
@@ -1040,13 +1158,20 @@ func (s *SyncServer) handleDeleteWorkspaceRole(w http.ResponseWriter, r *http.Re
 		return
 	}
 	roleID := r.PathValue("roleId")
-	var inUse int64
+	var inUse, invited int64
 	if err := s.db.Model(&WorkspaceMember{}).Where("workspace_id = ? AND role = ?", access.workspace.ID, roleID).Count(&inUse).Error; err != nil {
 		accountWriteError(w, http.StatusInternalServerError, "role_delete_failed", "Failed to delete role")
 		return
 	}
-	if inUse > 0 {
-		accountWriteError(w, http.StatusConflict, "role_in_use", "Move the members of this role to another role first")
+	// Somebody who accepted an invite to a deleted role would join with no rights.
+	if err := s.db.Model(&WorkspaceInvite{}).
+		Where("workspace_id = ? AND role = ? AND status = ? AND expires_at > ?", access.workspace.ID, roleID, workspaceInvitePending, time.Now()).
+		Count(&invited).Error; err != nil {
+		accountWriteError(w, http.StatusInternalServerError, "role_delete_failed", "Failed to delete role")
+		return
+	}
+	if inUse+invited > 0 {
+		accountWriteError(w, http.StatusConflict, "role_in_use", "Move the members of this role to another role first, and turn off its open invites")
 		return
 	}
 	result := s.db.Delete(&WorkspaceRole{}, "id = ? AND workspace_id = ?", roleID, access.workspace.ID)
@@ -1058,7 +1183,7 @@ func (s *SyncServer) handleDeleteWorkspaceRole(w http.ResponseWriter, r *http.Re
 		accountWriteError(w, http.StatusNotFound, "role_not_found", "Role not found")
 		return
 	}
-	s.logAction(access.user.ID, accountClientIP(r), "workspace_role_deleted", "Deleted a custom role")
+	s.logAction(access.user.ID, "workspace_role_deleted", "Deleted a custom role")
 	accountWriteJSON(w, http.StatusOK, map[string]any{"success": true})
 }
 
@@ -1070,8 +1195,12 @@ func (s *SyncServer) handleGetWorkspacePolicies(w http.ResponseWriter, r *http.R
 	accountWriteJSON(w, http.StatusOK, map[string]any{"policies": access.policy})
 }
 
-// handlePutWorkspacePolicies replaces the whole policy set. Approvers must be
-// active members. Turning on 2FA requires the caller to have 2FA too.
+var errWorkspacePolicyChanged = errors.New("workspace policy version changed")
+
+// handlePutWorkspacePolicies replaces the whole policy set. Restore approvers who are
+// not active members are left out. Turning on 2FA requires the caller to have 2FA
+// too. A client that sends the version it read is refused when somebody saved in
+// between; a client that sends none replaces what is stored.
 func (s *SyncServer) handlePutWorkspacePolicies(w http.ResponseWriter, r *http.Request) {
 	access, ok := s.workspaceAccessFor(w, r, permManagePolicies)
 	if !ok {
@@ -1092,35 +1221,61 @@ func (s *SyncServer) handlePutWorkspacePolicies(w http.ResponseWriter, r *http.R
 	if policy.RestoreApproval.ApproverIDs == nil {
 		policy.RestoreApproval.ApproverIDs = []string{}
 	}
-	for _, approverID := range policy.RestoreApproval.ApproverIDs {
-		member, found, err := s.loadWorkspaceMembership(access.workspace.ID, approverID)
-		if err != nil {
-			accountWriteError(w, http.StatusInternalServerError, "policy_write_failed", "Failed to save policies")
-			return
-		}
-		if !found || member.Status != workspaceStatusActive {
-			accountWriteError(w, http.StatusBadRequest, "approver_invalid", "Restore approvers must be active members")
-			return
-		}
-	}
 	if policy.Require2FA && !access.policy.Require2FA {
 		factor, err := s.accountLoadMFAFactor(access.user.ID)
 		if err != nil {
 			accountWriteError(w, http.StatusInternalServerError, "mfa_read_failed", "Failed to read MFA status")
 			return
 		}
-		if !s.accountTwoStepOn(access.user.ID, factor) {
+		on, err := s.accountTwoStepOn(access.user.ID, factor)
+		if err != nil {
+			accountWriteError(w, http.StatusInternalServerError, "mfa_read_failed", "Failed to read MFA status")
+			return
+		}
+		if !on {
 			accountWriteError(w, http.StatusConflict, "two_factor_not_enabled", "Turn on two-factor sign-in for your account before requiring it")
 			return
 		}
 	}
-	if err := s.db.Transaction(func(tx *gorm.DB) error {
+	current := access.policy
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		if _, err := lockWorkspace(tx, access.workspace.ID); err != nil {
+			return err
+		}
+		var err error
+		if current, err = s.loadWorkspacePolicyFrom(tx, access.workspace.ID); err != nil {
+			return err
+		}
+		if policy.Version != 0 && policy.Version != current.Version {
+			return errWorkspacePolicyChanged
+		}
+		approvers := make([]string, 0, len(policy.RestoreApproval.ApproverIDs))
+		for _, id := range policy.RestoreApproval.ApproverIDs {
+			member, found, err := loadWorkspaceMembershipFrom(tx, access.workspace.ID, id)
+			if err != nil {
+				return err
+			}
+			if found && member.Status == workspaceStatusActive {
+				approvers = append(approvers, id)
+			}
+		}
+		policy.RestoreApproval.ApproverIDs = approvers
+		policy.Version = current.Version + 1
 		return s.saveWorkspacePolicy(tx, access.workspace.ID, policy)
-	}); err != nil {
+	})
+	if errors.Is(err, errWorkspacePolicyChanged) {
+		accountWriteJSON(w, http.StatusConflict, map[string]any{
+			"error":    "Somebody changed the policies; reload them and try again",
+			"code":     "policy_changed",
+			"policies": current,
+		})
+		return
+	}
+	if err != nil {
 		accountWriteError(w, http.StatusInternalServerError, "policy_write_failed", "Failed to save policies")
 		return
 	}
-	s.logAction(access.user.ID, accountClientIP(r), "workspace_policies_changed", "Changed workspace policies")
+	s.logAction(access.user.ID, "workspace_policies_changed", "Changed workspace policies")
 	accountWriteJSON(w, http.StatusOK, map[string]any{"policies": policy})
 }
 

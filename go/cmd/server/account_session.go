@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -33,6 +34,7 @@ const (
 
 	deviceWipeRequiredMessage = "This device was signed out. Wipe its local data and sign in again."
 	sessionEndedMessage       = "This device's session has ended. Sign in again."
+	sessionCheckFailedMessage = "Failed to check the session. Try again."
 )
 
 // cityResolver maps a client address to a city name. Only the city is stored;
@@ -213,10 +215,14 @@ func endDeviceSession(tx *gorm.DB, deviceID string) error {
 // checkDeviceClaims returns a non-zero status when a device-bound token must not
 // be used. A device that is unknown, belongs to another account or has wipe
 // pending must wipe. A device revoked without wipe (signed out by its own hand)
-// or with no refresh token has an ended session.
+// or with no refresh token has an ended session. A wipe cannot be undone, so a
+// database that did not answer is a server error and never a wipe.
 func (s *SyncServer) checkDeviceClaims(claims *Claims) (int, string, string) {
 	var device Device
 	err := s.db.First(&device, "id = ?", claims.DeviceID).Error
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return http.StatusInternalServerError, "session_check_failed", sessionCheckFailedMessage
+	}
 	if err != nil || device.UserID != claims.UserID || device.WipePending {
 		return http.StatusUnauthorized, "device_wipe_required", deviceWipeRequiredMessage
 	}
@@ -227,13 +233,17 @@ func (s *SyncServer) checkDeviceClaims(claims *Claims) (int, string, string) {
 }
 
 // deviceClaimsAllowed reports whether a token may be used. A token without a
-// device id is refused: every session has a device.
-func (s *SyncServer) deviceClaimsAllowed(claims *Claims) bool {
+// device id is refused: every session has a device. The error is a database that
+// did not answer.
+func (s *SyncServer) deviceClaimsAllowed(claims *Claims) (bool, error) {
 	if claims.DeviceID == "" {
-		return false
+		return false, nil
 	}
-	status, _, _ := s.checkDeviceClaims(claims)
-	return status == 0
+	status, _, message := s.checkDeviceClaims(claims)
+	if status == http.StatusInternalServerError {
+		return false, errors.New(message)
+	}
+	return status == 0, nil
 }
 
 // createSessionChallenge stores a single-use challenge in the database, so any
@@ -261,22 +271,26 @@ func (s *SyncServer) createSessionChallenge(deviceID string) (string, error) {
 
 // consumeSessionChallenge deletes the challenge before checking it, so each
 // challenge works once even when the rest of the refresh fails. The delete
-// decides the race: only one caller sees RowsAffected 1.
-func (s *SyncServer) consumeSessionChallenge(token, deviceID string) bool {
+// decides the race: only one caller sees RowsAffected 1. The error is a database
+// that did not answer.
+func (s *SyncServer) consumeSessionChallenge(token, deviceID string) (bool, error) {
 	id := sessionHashToken(token)
 	var row SessionChallenge
 	if err := s.db.First(&row, "id = ?", id).Error; err != nil {
-		return false
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return false, nil
+		}
+		return false, err
 	}
 	result := s.db.Delete(&SessionChallenge{}, "id = ?", id)
 	if result.Error != nil || result.RowsAffected != 1 {
-		return false
+		return false, result.Error
 	}
-	return row.DeviceID == deviceID && !time.Now().After(row.ExpiresAt)
+	return row.DeviceID == deviceID && !time.Now().After(row.ExpiresAt), nil
 }
 
 func (s *SyncServer) handleSessionChallenge(w http.ResponseWriter, r *http.Request) {
-	if !s.accountCheckRateLimit("session-challenge:ip:"+accountClientIP(r), 30, time.Minute) {
+	if !s.accountCheckRateLimit("session-challenge:ip:"+accountRateKey(r), 30, time.Minute) {
 		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
 		return
 	}
@@ -298,7 +312,7 @@ func (s *SyncServer) handleSessionChallenge(w http.ResponseWriter, r *http.Reque
 }
 
 func (s *SyncServer) handleSessionRefresh(w http.ResponseWriter, r *http.Request) {
-	if !s.accountCheckRateLimit("session-refresh:ip:"+accountClientIP(r), 30, time.Minute) {
+	if !s.accountCheckRateLimit("session-refresh:ip:"+accountRateKey(r), 30, time.Minute) {
 		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
 		return
 	}
@@ -309,13 +323,24 @@ func (s *SyncServer) handleSessionRefresh(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	if !s.consumeSessionChallenge(req.Challenge, req.DeviceID) {
+	fresh, err := s.consumeSessionChallenge(req.Challenge, req.DeviceID)
+	if err != nil {
+		accountWriteError(w, http.StatusInternalServerError, "session_check_failed", sessionCheckFailedMessage)
+		return
+	}
+	if !fresh {
 		accountWriteError(w, http.StatusUnauthorized, "challenge_invalid", "Session challenge is invalid or expired")
 		return
 	}
 
+	// Only a device or account that is really gone answers with a wipe.
 	var device Device
-	if err := s.db.First(&device, "id = ?", req.DeviceID).Error; err != nil || device.WipePending {
+	err = s.db.First(&device, "id = ?", req.DeviceID).Error
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		accountWriteError(w, http.StatusInternalServerError, "session_check_failed", sessionCheckFailedMessage)
+		return
+	}
+	if err != nil || device.WipePending {
 		accountWriteError(w, http.StatusUnauthorized, "device_wipe_required", deviceWipeRequiredMessage)
 		return
 	}
@@ -324,7 +349,12 @@ func (s *SyncServer) handleSessionRefresh(w http.ResponseWriter, r *http.Request
 		return
 	}
 	var user User
-	if err := s.db.First(&user, "id = ?", device.UserID).Error; err != nil {
+	err = s.db.First(&user, "id = ?", device.UserID).Error
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		accountWriteError(w, http.StatusInternalServerError, "session_check_failed", sessionCheckFailedMessage)
+		return
+	}
+	if err != nil {
 		accountWriteError(w, http.StatusUnauthorized, "device_wipe_required", deviceWipeRequiredMessage)
 		return
 	}
@@ -433,6 +463,6 @@ func (s *SyncServer) handleSessionSignOut(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	s.logAction(userID, accountClientIP(r), "session_signed_out", "Signed out this device")
+	s.logAction(userID, "session_signed_out", "Signed out this device")
 	accountWriteJSON(w, http.StatusOK, map[string]any{"success": true, "deviceId": deviceID})
 }

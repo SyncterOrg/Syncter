@@ -29,7 +29,7 @@ const (
 
 // deviceApprovalRateOK applies one of the approval limits for this IP.
 func (s *SyncServer) deviceApprovalRateOK(w http.ResponseWriter, r *http.Request, action string, max int) bool {
-	if s.accountCheckRateLimit("device-approval-"+action+":ip:"+accountClientIP(r), max, time.Minute) {
+	if s.accountCheckRateLimit("device-approval-"+action+":ip:"+accountRateKey(r), max, time.Minute) {
 		return true
 	}
 	accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
@@ -279,7 +279,7 @@ func (s *SyncServer) handleRespondDeviceApproval(w http.ResponseWriter, r *http.
 		return
 	}
 
-	s.logAction(user.ID, accountClientIP(r), "device_approval", "Answered a new device's approval request")
+	s.logAction(user.ID, "device_approval", "Answered a new device's approval request")
 	accountWriteJSON(w, http.StatusOK, map[string]any{"status": status})
 }
 

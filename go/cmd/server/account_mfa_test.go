@@ -33,6 +33,14 @@ func enableTestTOTP(t *testing.T, ts *accountTestServer, token string) string {
 // beginMFAChallenge signs the account in with its sign-in key on a new device and
 // returns the two-step challenge. The account's email is marked confirmed, because a
 // sign-in on a second device needs that.
+// secondStepCodeForTest asks for the emailed code that a change to the second steps takes.
+func (s *accountTestServer) secondStepCodeForTest(t *testing.T, token string) string {
+	t.Helper()
+	s.clearCooldowns()
+	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPost, "/api/v1/auth/mfa/email/send", map[string]any{}, token), http.StatusOK)
+	return s.mailer.LastCode(accountOTPPurposeMFAEmail)
+}
+
 func beginMFAChallenge(t *testing.T, ts *accountTestServer, email string) mfaChallengeResponse {
 	t.Helper()
 	ts.markVerifiedForTest(t, email)
@@ -147,8 +155,12 @@ func TestTOTPLifecycleAndLoginChallenge(t *testing.T) {
 	}, "")
 	accountTestExpectStatus(t, replay, http.StatusUnauthorized)
 
+	// A code that signed somebody in is used up, also for turning the step off.
+	accountTestExpectStatus(t, accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/mfa/totp/disable",
+		map[string]any{"code": code}, token), http.StatusUnauthorized)
+
 	// Disabling TOTP requires a valid code and restores normal login.
-	disableCode, err := totp.GenerateCode(secret, time.Now())
+	disableCode, err := totp.GenerateCode(secret, time.Now().Add(30*time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -335,7 +347,8 @@ func TestRecoveryCodesSingleUseAndRegeneration(t *testing.T) {
 	user, token := ts.createUser(t, "recovery@example.com")
 	_ = enableTestTOTP(t, ts, token)
 
-	regenerate := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/mfa/recovery-codes/regenerate", map[string]any{}, token)
+	regenerate := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/mfa/recovery-codes/regenerate",
+		map[string]any{"code": ts.secondStepCodeForTest(t, token)}, token)
 	accountTestExpectStatus(t, regenerate, http.StatusOK)
 	var codes mfaRecoveryCodesResponse
 	if err := json.Unmarshal(regenerate.Body.Bytes(), &codes); err != nil {
@@ -400,7 +413,8 @@ func TestRecoveryCodesSingleUseAndRegeneration(t *testing.T) {
 	}
 
 	// Regenerating invalidates the old set.
-	regenerate2 := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/mfa/recovery-codes/regenerate", map[string]any{}, token)
+	regenerate2 := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/mfa/recovery-codes/regenerate",
+		map[string]any{"code": ts.secondStepCodeForTest(t, token)}, token)
 	accountTestExpectStatus(t, regenerate2, http.StatusOK)
 	var codes2 mfaRecoveryCodesResponse
 	if err := json.Unmarshal(regenerate2.Body.Bytes(), &codes2); err != nil {
@@ -475,4 +489,75 @@ func TestEmailMFAAttemptLimit(t *testing.T) {
 	if code := accountTestMap(t, exhausted)["code"]; code != "invalid_challenge" {
 		t.Fatalf("exhausted challenge code = %#v", code)
 	}
+}
+
+// The emailed code is the way back in for somebody who lost the authenticator. It is
+// offered last, also when it was never turned on.
+func TestEmailedCodeSignsInWithoutTheAuthenticator(t *testing.T) {
+	a := newPasswordTestAccount(t, "lost-authenticator@example.com")
+	a.enableTOTP(t)
+	a.fresh()
+	device := newSessionTestDevice(t, "New")
+	login := accountTestMap(t, accountTestDo(t, a.s.mux, http.MethodPost, "/api/v1/accounts/login",
+		map[string]any{"email": a.email, "signInKey": a.key, "device": device.reg}, ""))
+	if got := stringsJoinAny(login["methods"]); got != "totp,email" {
+		t.Fatalf("methods = %s, want totp first and email last", got)
+	}
+	accountTestExpectStatus(t, accountTestDo(t, a.s.mux, http.MethodPost, "/api/v1/auth/mfa/email/send",
+		map[string]any{"challengeToken": login["challengeToken"]}, ""), http.StatusOK)
+	accountTestExpectStatus(t, accountTestDo(t, a.s.mux, http.MethodPost, "/api/v1/accounts/login/mfa", map[string]any{
+		"challengeToken": login["challengeToken"], "method": "email",
+		"code": a.s.mailer.LastCode(accountOTPPurposeMFAEmail), "device": device.reg}, ""), http.StatusOK)
+
+	// The settings screen still shows only what is turned on.
+	status := accountTestMap(t, accountTestDo(t, a.s.mux, http.MethodGet, "/api/v1/auth/mfa", nil, a.phoneToken))
+	if stringsJoinAny(status["methods"]) != "totp" || status["emailEnabled"] != false {
+		t.Fatalf("status = %v", status)
+	}
+}
+
+// Any second step can turn another one off, so a lost one can be removed. A session
+// alone cannot.
+func TestAnySecondStepTurnsAnotherOff(t *testing.T) {
+	a := newPasswordTestAccount(t, "swap-step@example.com")
+	a.enableTOTP(t)
+	const disable = "/api/v1/auth/mfa/totp/disable"
+	refused := accountTestDo(t, a.s.mux, http.MethodPost, disable, map[string]any{}, a.phoneToken)
+	accountTestExpectStatus(t, refused, http.StatusForbidden)
+	if accountTestMap(t, refused)["code"] != "second_step_required" {
+		t.Fatalf("turning off with the session alone: %s", refused.Body.String())
+	}
+	accountTestExpectStatus(t, accountTestDo(t, a.s.mux, http.MethodPost, disable,
+		map[string]any{"code": a.s.secondStepCodeForTest(t, a.phoneToken)}, a.phoneToken), http.StatusOK)
+
+	a.enableTOTP(t)
+	made := accountTestDo(t, a.s.mux, http.MethodPost, "/api/v1/auth/mfa/recovery-codes/regenerate",
+		map[string]any{"code": a.s.secondStepCodeForTest(t, a.phoneToken)}, a.phoneToken)
+	accountTestExpectStatus(t, made, http.StatusOK)
+	recovery := accountTestMap(t, made)["recoveryCodes"].([]any)[0]
+	accountTestExpectStatus(t, accountTestDo(t, a.s.mux, http.MethodPost, disable, map[string]any{"code": recovery}, a.phoneToken), http.StatusOK)
+}
+
+func TestSecondStepCodesAreLimited(t *testing.T) {
+	a := newPasswordTestAccount(t, "guess-step@example.com")
+	a.enableTOTP(t)
+	last := 0
+	for range mfaSettingsCodeLimit + 1 {
+		last = accountTestDo(t, a.s.mux, http.MethodPost, "/api/v1/auth/mfa/totp/disable", map[string]any{"code": "000000"}, a.phoneToken).Code
+	}
+	if last != http.StatusTooManyRequests {
+		t.Fatalf("answer after %d wrong codes = %d, want 429", mfaSettingsCodeLimit, last)
+	}
+}
+
+// A database that does not answer must not let somebody in without the second step.
+func TestSignInStopsWhenTheSecondStepCannotBeRead(t *testing.T) {
+	a := newPasswordTestAccount(t, "unread-step@example.com")
+	a.fresh()
+	if err := a.s.db.Migrator().DropTable(&PasskeyCredential{}); err != nil {
+		t.Fatal(err)
+	}
+	login := accountTestDo(t, a.s.mux, http.MethodPost, "/api/v1/accounts/login",
+		map[string]any{"email": a.email, "signInKey": a.key, "device": newSessionTestDevice(t, "New").reg}, "")
+	accountTestExpectStatus(t, login, http.StatusInternalServerError)
 }

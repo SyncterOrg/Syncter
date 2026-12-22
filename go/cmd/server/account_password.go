@@ -49,7 +49,7 @@ func (s *SyncServer) registerAccountPasswordRoutes(mux *http.ServeMux) {
 // transaction. The current sign-in key must match, or a "This wasn't me" grant
 // given to this device stands in for it. Other devices stay signed in.
 func (s *SyncServer) handlePasswordChange(w http.ResponseWriter, r *http.Request) {
-	if !s.accountCheckRateLimit("key-write:ip:"+accountClientIP(r), s.keyWriteLimit(), time.Minute) {
+	if !s.accountCheckRateLimit("key-write:ip:"+accountRateKey(r), s.keyWriteLimit(), time.Minute) {
 		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
 		return
 	}
@@ -172,7 +172,7 @@ func (s *SyncServer) handlePasswordChange(w http.ResponseWriter, r *http.Request
 
 	s.accountRecordAlert(user.ID, alertPasswordChanged, s.accountSourceForDevice(deviceID))
 	s.accountInvalidateMFAChallengesForUser(user.ID)
-	s.logAction(user.ID, accountClientIP(r), "password_changed", "Changed the sign-in password")
+	s.logAction(user.ID, "password_changed", "Changed the sign-in password")
 	accountWriteJSON(w, http.StatusOK, map[string]any{"success": true})
 }
 
@@ -236,7 +236,7 @@ var errBundleMissing = errors.New("key bundle not found")
 // handlePasswordResetCode emails a reset code. It gives the same answer for every
 // address, so it does not reveal which accounts exist.
 func (s *SyncServer) handlePasswordResetCode(w http.ResponseWriter, r *http.Request) {
-	if !s.accountCheckRateLimit("password-reset-code:ip:"+accountClientIP(r), 10, time.Minute) {
+	if !s.accountCheckRateLimit("password-reset-code:ip:"+accountRateKey(r), 10, time.Minute) {
 		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
 		return
 	}
@@ -256,7 +256,7 @@ func (s *SyncServer) handlePasswordResetCode(w http.ResponseWriter, r *http.Requ
 
 	generic := map[string]any{"success": true, "expiresIn": int(accountOTPTTL.Seconds())}
 	user, err := s.accountFindUserByEmail(email)
-	if err != nil || user.SignInKeyHash == "" {
+	if err != nil || !s.accountCanReset(user) {
 		accountWriteJSON(w, http.StatusOK, generic)
 		return
 	}
@@ -270,16 +270,35 @@ func (s *SyncServer) handlePasswordResetCode(w http.ResponseWriter, r *http.Requ
 		accountWriteJSON(w, http.StatusOK, generic)
 		return
 	}
-	if err := s.accountSendOTP(user.Email, accountOTPPurposePasswordReset, code); err != nil {
-		log.Printf("password reset code send failed: %v", err)
-	}
+	// The answer must not wait for the mail server: the wait would tell which
+	// addresses have an account.
+	s.inBackground(func() {
+		if err := s.accountSendOTP(user.Email, accountOTPPurposePasswordReset, code); err != nil {
+			log.Printf("password reset code send failed: %v", err)
+		}
+	})
 	s.accountRecordAlert(user.ID, alertRecoveryStarted, accountAlertSource{City: s.cityFor(r)})
 	accountWriteJSON(w, http.StatusOK, generic)
 }
 
+// accountCanReset reports whether a reset may set the account's password. An
+// account made with a social provider has no password and signs in there. Every
+// other account can: one from before the device sign-in key, one made by company
+// sign-in, and one whose address was never confirmed, however it was made (the
+// person who reads the mailbox must be able to claim it).
+func (s *SyncServer) accountCanReset(user *User) bool {
+	if user.SignInKeyHash != "" || !user.EmailVerified {
+		return true
+	}
+	var identities int64
+	err := s.db.Model(&SocialIdentity{}).Where("user_id = ?", user.ID).Count(&identities).Error
+	return err == nil && identities == 0
+}
+
 // handlePasswordResetComplete checks the email code and the second factor, then sets
 // the new sign-in key and KDF. It drops the old password copy and opens a key
-// handover. It does not sign in.
+// handover. It does not sign in. When nobody had confirmed the address before, the
+// reset is the first proof of who owns it (see proveAddressTx).
 func (s *SyncServer) handlePasswordResetComplete(w http.ResponseWriter, r *http.Request) {
 	var req passwordResetRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -309,7 +328,7 @@ func (s *SyncServer) handlePasswordResetComplete(w http.ResponseWriter, r *http.
 	}
 
 	user, err := s.accountFindUserByEmail(email)
-	if err != nil || user.SignInKeyHash == "" {
+	if err != nil || !s.accountCanReset(user) {
 		accountWriteError(w, http.StatusBadRequest, "invalid_code", "Invalid or expired code")
 		return
 	}
@@ -336,12 +355,14 @@ func (s *SyncServer) handlePasswordResetComplete(w http.ResponseWriter, r *http.
 		return
 	}
 	// With email as the only second factor, the reset's email code is that factor.
+	passedTwoStep := false
 	if factor.TOTPEnabled {
 		if status, code, message := s.accountResetSecondFactor(user.ID, req.MFAMethod, req.MFACode); status != 0 {
 			s.accountReleaseOTP(user.ID, accountOTPPurposePasswordReset, req.Code)
 			accountWriteError(w, status, code, message)
 			return
 		}
+		passedTwoStep = strings.ToLower(strings.TrimSpace(req.MFAMethod)) != accountResetSecondFactorEmail
 	}
 
 	hash, err := bcrypt.GenerateFromPassword([]byte(signInKey), accountSignInKeyCost)
@@ -355,8 +376,16 @@ func (s *SyncServer) handlePasswordResetComplete(w http.ResponseWriter, r *http.
 		return
 	}
 	now := time.Now()
+	firstProof := !user.EmailVerified
+	twoStepRemoved := false
 	var handover *KeyHandover
 	err = s.db.Transaction(func(tx *gorm.DB) error {
+		if firstProof {
+			var err error
+			if twoStepRemoved, err = proveAddressTx(tx, user.ID, passedTwoStep, now); err != nil {
+				return err
+			}
+		}
 		if err := tx.Model(&User{}).Where("id = ?", user.ID).Updates(map[string]any{
 			"sign_in_key_hash": string(hash),
 			"kdf_salt":         salt,
@@ -379,8 +408,12 @@ func (s *SyncServer) handlePasswordResetComplete(w http.ResponseWriter, r *http.
 	}
 
 	s.accountInvalidateMFAChallengesForUser(user.ID)
-	s.accountRecordAlert(user.ID, alertRecoveryFinished, accountAlertSource{City: s.cityFor(r), RefID: handover.ID})
-	s.logAction(user.ID, accountClientIP(r), "password_reset", "Password reset with an email code")
+	if firstProof {
+		s.accountAddressProven(user.ID, s.cityFor(r), twoStepRemoved)
+	} else {
+		s.accountRecordAlert(user.ID, alertRecoveryFinished, accountAlertSource{City: s.cityFor(r), RefID: handover.ID})
+	}
+	s.logAction(user.ID, "password_reset", "Password reset with an email code")
 	accountWriteJSON(w, http.StatusOK, map[string]any{"success": true})
 }
 
@@ -403,7 +436,7 @@ func (s *SyncServer) accountResetSecondFactor(userID, method, code string) (int,
 			return http.StatusUnauthorized, "mfa_required", "A second factor is required to reset the password"
 		}
 		// The verifier answers 200 when the code is right; a reset needs 0 for that.
-		status, errCode, message := s.accountVerifyMFAMethod(userID, method, code)
+		status, errCode, message := s.accountVerifyMFAMethod(userID, method, code, true)
 		if status == http.StatusOK {
 			return 0, "", ""
 		}

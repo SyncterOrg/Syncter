@@ -23,6 +23,12 @@ const (
 	workspaceInviteRevoked  = "revoked"
 )
 
+var (
+	errWorkspaceInviteGone    = errors.New("workspace invite not found")
+	errWorkspaceAlreadyMember = errors.New("already a workspace member")
+	errWorkspaceRemovedMember = errors.New("removed from the workspace")
+)
+
 type workspaceInviteView struct {
 	ID        string    `json:"id"`
 	Kind      string    `json:"kind"`
@@ -105,7 +111,7 @@ func (s *SyncServer) checkInviteRole(w http.ResponseWriter, access *workspaceAcc
 // has an account, the invite also makes the member entry at once, so an admin
 // device can lock a team key copy to the account before the person accepts.
 func (s *SyncServer) handleCreateWorkspaceInvite(w http.ResponseWriter, r *http.Request) {
-	if !s.accountCheckRateLimit("workspace-invite:ip:"+accountClientIP(r), workspaceInviteLimit, time.Minute) {
+	if !s.accountCheckRateLimit("workspace-invite:ip:"+accountRateKey(r), workspaceInviteLimit, time.Minute) {
 		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
 		return
 	}
@@ -130,10 +136,22 @@ func (s *SyncServer) handleCreateWorkspaceInvite(w http.ResponseWriter, r *http.
 		return
 	}
 
-	var invitee *User
-	if found, err := s.accountFindUserByEmail(email); err == nil {
-		invitee = found
-		if _, exists, err := s.loadWorkspaceMembership(access.workspace.ID, found.ID); err != nil || exists {
+	invitee, err := s.accountFindUserByEmail(email)
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		accountWriteError(w, http.StatusInternalServerError, "invite_failed", "Failed to create invite")
+		return
+	}
+	inviteeKey := ""
+	if invitee != nil {
+		_, exists, err := s.loadWorkspaceMembership(access.workspace.ID, invitee.ID)
+		if err == nil {
+			inviteeKey, err = accountPublicKeyFor(s.db, invitee.ID)
+		}
+		if err != nil {
+			accountWriteError(w, http.StatusInternalServerError, "workspace_read_failed", "Failed to read members")
+			return
+		}
+		if exists {
 			accountWriteError(w, http.StatusConflict, "already_member", "This person is already in the workspace or invited")
 			return
 		}
@@ -141,7 +159,7 @@ func (s *SyncServer) handleCreateWorkspaceInvite(w http.ResponseWriter, r *http.
 
 	var invite WorkspaceInvite
 	var token string
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	err = s.db.Transaction(func(tx *gorm.DB) error {
 		var err error
 		invite, token, err = s.createWorkspaceInvite(tx, access.workspace.ID, workspaceInviteKindEmail, email, req.Role, access.user.ID)
 		if err != nil || invitee == nil {
@@ -173,26 +191,27 @@ func (s *SyncServer) handleCreateWorkspaceInvite(w http.ResponseWriter, r *http.
 	}
 	if invitee != nil {
 		response["memberStatus"] = workspaceStatusInvited
-		response["accountPublicKey"] = s.accountPublicKeyFor(invitee.ID)
+		response["accountPublicKey"] = inviteeKey
 	}
-	s.logAction(access.user.ID, accountClientIP(r), "workspace_invite", "Invited a person by email")
+	s.logAction(access.user.ID, "workspace_invite", "Invited a person by email")
 	accountWriteJSON(w, http.StatusCreated, response)
 }
 
 // accountPublicKeyFor returns the account public key of a user, or "" when the
 // user has none yet.
-func (s *SyncServer) accountPublicKeyFor(userID string) string {
+func accountPublicKeyFor(db *gorm.DB, userID string) (string, error) {
 	var bundle KeyBundle
-	if err := s.db.First(&bundle, "user_id = ?", userID).Error; err != nil {
-		return ""
+	err := db.Select("account_public_key").First(&bundle, "user_id = ?", userID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return "", nil
 	}
-	return bundle.AccountPublicKey
+	return bundle.AccountPublicKey, err
 }
 
 // handleCreateWorkspaceInviteLink makes a link invite. The token is returned once,
 // in this response only; the app builds the link from it.
 func (s *SyncServer) handleCreateWorkspaceInviteLink(w http.ResponseWriter, r *http.Request) {
-	if !s.accountCheckRateLimit("workspace-invite:ip:"+accountClientIP(r), workspaceInviteLimit, time.Minute) {
+	if !s.accountCheckRateLimit("workspace-invite:ip:"+accountRateKey(r), workspaceInviteLimit, time.Minute) {
 		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
 		return
 	}
@@ -221,7 +240,7 @@ func (s *SyncServer) handleCreateWorkspaceInviteLink(w http.ResponseWriter, r *h
 		accountWriteError(w, http.StatusInternalServerError, "invite_failed", "Failed to create invite")
 		return
 	}
-	s.logAction(access.user.ID, accountClientIP(r), "workspace_invite_link", "Created an invite link")
+	s.logAction(access.user.ID, "workspace_invite_link", "Created an invite link")
 	accountWriteJSON(w, http.StatusCreated, map[string]any{
 		"invite": s.workspaceInviteViewOf(access.workspace.ID, invite),
 		"token":  token,
@@ -270,18 +289,15 @@ func (s *SyncServer) handleRevokeWorkspaceInvite(w http.ResponseWriter, r *http.
 		if invite.Kind != workspaceInviteKindEmail {
 			return nil
 		}
-		invitee, err := s.accountFindUserByEmail(invite.Email)
-		if err != nil {
-			return nil
-		}
-		return tx.Delete(&WorkspaceMember{}, "workspace_id = ? AND user_id = ? AND status = ?",
-			access.workspace.ID, invitee.ID, workspaceStatusInvited).Error
+		return tx.Where("workspace_id = ? AND status = ? AND user_id IN (?)", access.workspace.ID, workspaceStatusInvited,
+			tx.Model(&User{}).Select("id").Where("lower(email) = ?", invite.Email)).
+			Delete(&WorkspaceMember{}).Error
 	})
 	if err != nil {
 		accountWriteError(w, http.StatusInternalServerError, "invite_failed", "Failed to turn off invite")
 		return
 	}
-	s.logAction(access.user.ID, accountClientIP(r), "workspace_invite_revoked", "Turned off an invite")
+	s.logAction(access.user.ID, "workspace_invite_revoked", "Turned off an invite")
 	accountWriteJSON(w, http.StatusOK, map[string]any{"success": true})
 }
 
@@ -289,7 +305,7 @@ func (s *SyncServer) handleRevokeWorkspaceInvite(w http.ResponseWriter, r *http.
 // token. The team key comes later, from a team device. When the workspace's team
 // key mode asks for approval, the member waits for an admin.
 func (s *SyncServer) handleAcceptWorkspaceInvite(w http.ResponseWriter, r *http.Request) {
-	if !s.accountCheckRateLimit("workspace-invite:ip:"+accountClientIP(r), workspaceInviteLimit, time.Minute) {
+	if !s.accountCheckRateLimit("workspace-invite:ip:"+accountRateKey(r), workspaceInviteLimit, time.Minute) {
 		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
 		return
 	}
@@ -335,7 +351,12 @@ func (s *SyncServer) handleAcceptWorkspaceInvite(w http.ResponseWriter, r *http.
 			accountWriteError(w, http.StatusInternalServerError, "mfa_read_failed", "Failed to read MFA status")
 			return
 		}
-		if !s.accountTwoStepOn(user.ID, factor) {
+		on, err := s.accountTwoStepOn(user.ID, factor)
+		if err != nil {
+			accountWriteError(w, http.StatusInternalServerError, "mfa_read_failed", "Failed to read MFA status")
+			return
+		}
+		if !on {
 			accountWriteError(w, http.StatusForbidden, "two_factor_required", "This workspace requires two-factor sign-in. Turn it on first.")
 			return
 		}
@@ -345,16 +366,34 @@ func (s *SyncServer) handleAcceptWorkspaceInvite(w http.ResponseWriter, r *http.
 	if policy.TeamKeyMode == "admin_approval" {
 		status = workspaceStatusPending
 	}
-	existing, found, err := s.loadWorkspaceMembership(workspaceID, user.ID)
-	if err != nil {
-		accountWriteError(w, http.StatusInternalServerError, "workspace_read_failed", "Failed to read workspace")
-		return
-	}
-	if found && existing.Status != workspaceStatusInvited {
-		accountWriteError(w, http.StatusConflict, "already_member", "You are already in this workspace")
-		return
-	}
+	var workspace Workspace
 	err = s.db.Transaction(func(tx *gorm.DB) error {
+		var err error
+		if workspace, err = lockWorkspace(tx, workspaceID); err != nil {
+			return err
+		}
+		// A removal may have turned the invite off since it was read.
+		if err := tx.First(&invite, "id = ? AND status = ?", invite.ID, workspaceInvitePending).Error; errors.Is(err, gorm.ErrRecordNotFound) {
+			return errWorkspaceInviteGone
+		} else if err != nil {
+			return err
+		}
+		existing, found, err := loadWorkspaceMembershipFrom(tx, workspaceID, user.ID)
+		if err != nil {
+			return err
+		}
+		if found && existing.Status != workspaceStatusInvited {
+			return errWorkspaceAlreadyMember
+		}
+		if invite.Kind == workspaceInviteKindLink {
+			removed, err := s.workspaceRemoved(tx, workspaceID, user.Email)
+			if err != nil {
+				return err
+			}
+			if removed {
+				return errWorkspaceRemovedMember
+			}
+		}
 		if found {
 			if err := tx.Model(&WorkspaceMember{}).Where("id = ?", existing.ID).Update("status", status).Error; err != nil {
 				return err
@@ -368,22 +407,31 @@ func (s *SyncServer) handleAcceptWorkspaceInvite(w http.ResponseWriter, r *http.
 		}).Error; err != nil {
 			return err
 		}
-		if invite.Kind == workspaceInviteKindEmail {
-			return tx.Model(&WorkspaceInvite{}).Where("id = ?", invite.ID).Update("status", workspaceInviteAccepted).Error
+		if invite.Kind == workspaceInviteKindLink {
+			return nil
 		}
-		return nil
+		// An email invite is how a removed person comes back.
+		if err := tx.Delete(&WorkspaceRemoval{}, "workspace_id = ? AND email_hash = ?",
+			workspaceID, s.workspaceRemovalHash(workspaceID, user.Email)).Error; err != nil {
+			return err
+		}
+		return tx.Model(&WorkspaceInvite{}).Where("id = ?", invite.ID).Update("status", workspaceInviteAccepted).Error
 	})
-	if err != nil {
+	switch {
+	case errors.Is(err, errWorkspaceInviteGone):
+		accountWriteError(w, http.StatusNotFound, "invite_not_found", "Invite not found or already used")
+		return
+	case errors.Is(err, errWorkspaceAlreadyMember):
+		accountWriteError(w, http.StatusConflict, "already_member", "You are already in this workspace")
+		return
+	case errors.Is(err, errWorkspaceRemovedMember):
+		accountWriteError(w, http.StatusForbidden, "removed_from_workspace", "An admin removed you from this workspace. Ask for a new invite by email.")
+		return
+	case err != nil:
 		accountWriteError(w, http.StatusInternalServerError, "invite_failed", "Failed to join workspace")
 		return
 	}
-
-	var workspace Workspace
-	if err := s.db.First(&workspace, "id = ?", workspaceID).Error; err != nil {
-		accountWriteError(w, http.StatusInternalServerError, "workspace_read_failed", "Failed to read workspace")
-		return
-	}
-	s.logAction(user.ID, accountClientIP(r), "workspace_joined", "Joined a workspace by invite")
+	s.logAction(user.ID, "workspace_joined", "Joined a workspace by invite")
 	accountWriteJSON(w, http.StatusOK, map[string]any{"workspace": map[string]any{
 		"id":     workspace.ID,
 		"name":   workspace.Name,

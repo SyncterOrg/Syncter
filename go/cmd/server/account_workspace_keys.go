@@ -10,9 +10,22 @@ import (
 	"gorm.io/gorm"
 )
 
+const (
+	// Replaced workspace bundles kept: the newest ones, and the first one of each of
+	// the last days. The first of a day is the state before anything that day changed
+	// it, so a burst of bad writes cannot push the last good bundle out.
+	workspaceArchiveNewest = 10
+	workspaceArchiveDays   = 30
+)
+
 var (
 	errWorkspaceBundleConflict = errors.New("workspace bundle generation conflict")
 	errTeamKeyChanged          = errors.New("team key generation changed")
+	errTeamKeyChangeNotNeeded  = errors.New("no team key change is needed")
+	errTeamCopiesMismatch      = errors.New("team key copies do not match the members")
+	errTeamMemberGone          = errors.New("workspace member not found")
+	errTeamMemberPending       = errors.New("workspace member waits for approval")
+	errTeamMemberKeyMissing    = errors.New("workspace member has no account key")
 )
 
 type workspaceBundleView struct {
@@ -30,6 +43,8 @@ type workspaceCopyView struct {
 type workspaceCopyInput struct {
 	UserID     string `json:"userId"`
 	WrappedKey string `json:"wrappedKey"`
+	// KeyGeneration is the team key inside the copy. Older apps send none.
+	KeyGeneration int64 `json:"keyGeneration"`
 }
 
 func (s *SyncServer) registerWorkspaceKeyRoutes(mux *http.ServeMux) {
@@ -40,10 +55,63 @@ func (s *SyncServer) registerWorkspaceKeyRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/workspaces/{id}/keys/rotate", s.corsMiddleware(s.requireAuth(s.handleRotateWorkspaceKeys)))
 }
 
+// archiveWorkspaceBundle keeps a bundle that is about to be replaced. When the team
+// key changes too, its copies are kept with it, so members can still open it.
+func archiveWorkspaceBundle(tx *gorm.DB, bundle WorkspaceBundle, keyChanges bool, replacedBy string, now time.Time) error {
+	copies := ""
+	if keyChanges {
+		var rows []WorkspaceKeyCopy
+		if err := tx.Where("workspace_id = ?", bundle.WorkspaceID).Find(&rows).Error; err != nil {
+			return err
+		}
+		kept := make([]workspaceCopyInput, 0, len(rows))
+		for _, row := range rows {
+			kept = append(kept, workspaceCopyInput{UserID: row.UserID, WrappedKey: row.WrappedKey, KeyGeneration: row.KeyGeneration})
+		}
+		raw, err := json.Marshal(kept)
+		if err != nil {
+			return err
+		}
+		copies = string(raw)
+	}
+	if err := tx.Create(&WorkspaceBundleArchive{
+		ID:            uuid.NewString(),
+		WorkspaceID:   bundle.WorkspaceID,
+		Ciphertext:    bundle.Ciphertext,
+		Generation:    bundle.Generation,
+		KeyGeneration: bundle.KeyGeneration,
+		Copies:        copies,
+		ReplacedBy:    replacedBy,
+		ArchivedAt:    now,
+	}).Error; err != nil {
+		return err
+	}
+
+	var rows []WorkspaceBundleArchive
+	if err := tx.Select("id", "archived_at").Where("workspace_id = ?", bundle.WorkspaceID).
+		Order("generation ASC").Find(&rows).Error; err != nil {
+		return err
+	}
+	days := map[string]bool{}
+	var drop []string
+	for i, row := range rows {
+		day := row.ArchivedAt.UTC().Format(time.DateOnly)
+		first := !days[day] && row.ArchivedAt.After(now.AddDate(0, 0, -workspaceArchiveDays))
+		days[day] = true
+		if !first && i < len(rows)-workspaceArchiveNewest {
+			drop = append(drop, row.ID)
+		}
+	}
+	if len(drop) == 0 {
+		return nil
+	}
+	return tx.Delete(&WorkspaceBundleArchive{}, "id IN ?", drop).Error
+}
+
 // storeWorkspaceBundle replaces the workspace bundle only when expected is the
-// stored generation. A first write creates it. It returns the generation after the
-// call and whether the write was refused.
-func (s *SyncServer) storeWorkspaceBundle(tx *gorm.DB, workspaceID string, expected int64, ciphertext []byte, keyGeneration int64) (int64, bool, error) {
+// stored generation. A first write creates it. The replaced bundle is archived. It
+// returns the generation after the call and whether the write was refused.
+func (s *SyncServer) storeWorkspaceBundle(tx *gorm.DB, workspaceID, userID string, expected int64, ciphertext []byte, keyGeneration int64) (int64, bool, error) {
 	var current WorkspaceBundle
 	err := tx.First(&current, "workspace_id = ?", workspaceID).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -67,6 +135,9 @@ func (s *SyncServer) storeWorkspaceBundle(tx *gorm.DB, workspaceID string, expec
 	}
 	if expected != current.Generation {
 		return current.Generation, true, nil
+	}
+	if err := archiveWorkspaceBundle(tx, current, keyGeneration != current.KeyGeneration, userID, time.Now()); err != nil {
+		return 0, false, err
 	}
 	result := tx.Model(&WorkspaceBundle{}).
 		Where("workspace_id = ? AND generation = ?", workspaceID, expected).
@@ -144,7 +215,7 @@ func (s *SyncServer) handleGetWorkspaceKeys(w http.ResponseWriter, r *http.Reque
 // handlePutWorkspaceBundle writes the workspace bundle by compare-and-set. Any
 // member who can create backups or manage members may write it.
 func (s *SyncServer) handlePutWorkspaceBundle(w http.ResponseWriter, r *http.Request) {
-	if !s.accountCheckRateLimit("key-write:ip:"+accountClientIP(r), s.keyWriteLimit(), time.Minute) {
+	if !s.accountCheckRateLimit("key-write:ip:"+accountRateKey(r), s.keyWriteLimit(), time.Minute) {
 		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
 		return
 	}
@@ -172,9 +243,13 @@ func (s *SyncServer) handlePutWorkspaceBundle(w http.ResponseWriter, r *http.Req
 
 	var generation int64
 	var conflict bool
+	var workspace Workspace
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var err error
-		generation, conflict, err = s.storeWorkspaceBundle(tx, access.workspace.ID, req.Generation, req.Ciphertext, access.workspace.KeyGeneration)
+		if workspace, err = lockWorkspace(tx, access.workspace.ID); err != nil {
+			return err
+		}
+		generation, conflict, err = s.storeWorkspaceBundle(tx, workspace.ID, access.user.ID, req.Generation, req.Ciphertext, workspace.KeyGeneration)
 		return err
 	})
 	if err != nil {
@@ -189,19 +264,27 @@ func (s *SyncServer) handlePutWorkspaceBundle(w http.ResponseWriter, r *http.Req
 		})
 		return
 	}
-	s.logAction(access.user.ID, accountClientIP(r), "workspace_bundle_write", "Updated workspace bundle")
+	s.logAction(access.user.ID, "workspace_bundle_write", "Updated workspace bundle")
 	accountWriteJSON(w, http.StatusOK, map[string]any{
 		"success":       true,
 		"generation":    generation,
-		"keyGeneration": access.workspace.KeyGeneration,
+		"keyGeneration": workspace.KeyGeneration,
 	})
 }
 
-// handlePutWorkspaceCopy hands out one member's team key copy. Only a member who
-// can manage members may do it. The target must be invited or active, and must
-// already have an account public key to lock the copy to.
+// writeKeyGenerationConflict answers a write made with an older team key.
+func writeKeyGenerationConflict(w http.ResponseWriter) {
+	accountWriteError(w, http.StatusConflict, "key_generation_conflict", "The team key changed; reload and try again")
+}
+
+// handlePutWorkspaceCopy hands out one member's team key copy (see
+// workspaceKeyHandoutAccess for who may). The target must be invited or active, and
+// must already have an account public key to lock the copy to. The copy names the
+// team key it carries; a copy of an older key is refused. Only a member who can
+// manage members may replace somebody else's current copy: for anybody else the call
+// succeeds and leaves it as it is, because another device was faster.
 func (s *SyncServer) handlePutWorkspaceCopy(w http.ResponseWriter, r *http.Request) {
-	if !s.accountCheckRateLimit("key-write:ip:"+accountClientIP(r), s.keyWriteLimit(), time.Minute) {
+	if !s.accountCheckRateLimit("key-write:ip:"+accountRateKey(r), s.keyWriteLimit(), time.Minute) {
 		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
 		return
 	}
@@ -219,36 +302,71 @@ func (s *SyncServer) handlePutWorkspaceCopy(w http.ResponseWriter, r *http.Reque
 		accountWriteError(w, http.StatusBadRequest, "wrapped_key_invalid", "wrappedKey must be base64 of 1 to 1024 bytes")
 		return
 	}
-	target, found, err := s.loadWorkspaceMembership(access.workspace.ID, req.UserID)
-	if err != nil {
-		accountWriteError(w, http.StatusInternalServerError, "workspace_read_failed", "Failed to read members")
-		return
-	}
-	if !found {
+	var workspace Workspace
+	stored := false
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		var err error
+		if workspace, err = lockWorkspace(tx, access.workspace.ID); err != nil {
+			return err
+		}
+		target, found, err := loadWorkspaceMembershipFrom(tx, workspace.ID, req.UserID)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return errTeamMemberGone
+		}
+		if target.Status == workspaceStatusPending {
+			return errTeamMemberPending
+		}
+		publicKey, err := accountPublicKeyFor(tx, target.UserID)
+		if err != nil {
+			return err
+		}
+		if publicKey == "" {
+			return errTeamMemberKeyMissing
+		}
+		if req.KeyGeneration != 0 && req.KeyGeneration != workspace.KeyGeneration {
+			return errTeamKeyChanged
+		}
+		if target.UserID != access.user.ID && !access.permissions[permManageMembers] {
+			var current int64
+			if err := tx.Model(&WorkspaceKeyCopy{}).
+				Where("workspace_id = ? AND user_id = ? AND key_generation = ?", workspace.ID, target.UserID, workspace.KeyGeneration).
+				Count(&current).Error; err != nil {
+				return err
+			}
+			if current > 0 {
+				return nil
+			}
+		}
+		stored = true
+		return s.upsertWorkspaceCopy(tx, workspace.ID, target.UserID, access.user.ID, workspace.KeyGeneration, wrapped)
+	})
+	switch {
+	case errors.Is(err, errTeamMemberGone):
 		accountWriteError(w, http.StatusNotFound, "member_not_found", "Member not found")
 		return
-	}
-	if target.Status == workspaceStatusPending {
+	case errors.Is(err, errTeamMemberPending):
 		accountWriteError(w, http.StatusConflict, "approval_pending", "Approve this member before giving them the team key")
 		return
-	}
-	if s.accountPublicKeyFor(target.UserID) == "" {
+	case errors.Is(err, errTeamMemberKeyMissing):
 		accountWriteError(w, http.StatusConflict, "member_key_missing", "This member has no account key yet")
 		return
-	}
-
-	err = s.db.Transaction(func(tx *gorm.DB) error {
-		return s.upsertWorkspaceCopy(tx, access.workspace.ID, target.UserID, access.user.ID, access.workspace.KeyGeneration, wrapped)
-	})
-	if err != nil {
+	case errors.Is(err, errTeamKeyChanged):
+		writeKeyGenerationConflict(w)
+		return
+	case err != nil:
 		accountWriteError(w, http.StatusInternalServerError, "copy_write_failed", "Failed to save team key copy")
 		return
 	}
-	s.logAction(access.user.ID, accountClientIP(r), "workspace_copy_write", "Gave a member the team key")
+	if stored {
+		s.logAction(access.user.ID, "workspace_copy_write", "Gave a member the team key")
+	}
 	accountWriteJSON(w, http.StatusOK, map[string]any{
 		"success":       true,
-		"userId":        target.UserID,
-		"keyGeneration": access.workspace.KeyGeneration,
+		"userId":        req.UserID,
+		"keyGeneration": workspace.KeyGeneration,
 	})
 }
 
@@ -274,13 +392,36 @@ func (s *SyncServer) handleWaitingWorkspaceKeys(w http.ResponseWriter, r *http.R
 	accountWriteJSON(w, http.StatusOK, map[string]any{"members": waiting})
 }
 
+// teamKeyHolders lists the members who get a copy at a team key change: the active and
+// the invited ones who have an account key. Somebody without one gets a copy through
+// the waiting list once they have it, so they never hold up the change. A member who
+// waits for approval gets a copy after it.
+func teamKeyHolders(tx *gorm.DB, workspaceID string) (map[string]bool, error) {
+	var members []WorkspaceMember
+	if err := tx.Where("workspace_id = ? AND status IN ?", workspaceID,
+		[]string{workspaceStatusInvited, workspaceStatusActive}).Find(&members).Error; err != nil {
+		return nil, err
+	}
+	holders := make(map[string]bool, len(members))
+	for _, member := range members {
+		publicKey, err := accountPublicKeyFor(tx, member.UserID)
+		if err != nil {
+			return nil, err
+		}
+		if publicKey != "" {
+			holders[member.UserID] = true
+		}
+	}
+	return holders, nil
+}
+
 // handleRotateWorkspaceKeys starts a new team key generation. It replaces the
-// workspace bundle and every remaining member's copy in one transaction. Remaining
-// members are the active ones and the invited ones that already have an account
-// key; an invited person without one gets a copy when they join. A pending member
-// gets a copy after approval.
+// workspace bundle and the copy of every member in teamKeyHolders in one
+// transaction, and keeps the replaced ones in the archive. Without manage members it
+// runs only when a member left or was removed (keyChangeNeeded), so an ordinary
+// member cannot replace the team's keys at will.
 func (s *SyncServer) handleRotateWorkspaceKeys(w http.ResponseWriter, r *http.Request) {
-	if !s.accountCheckRateLimit("key-write:ip:"+accountClientIP(r), s.keyWriteLimit(), time.Minute) {
+	if !s.accountCheckRateLimit("key-write:ip:"+accountRateKey(r), s.keyWriteLimit(), time.Minute) {
 		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
 		return
 	}
@@ -308,51 +449,51 @@ func (s *SyncServer) handleRotateWorkspaceKeys(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	var remaining []WorkspaceMember
-	if err := s.db.Where("workspace_id = ? AND status IN ?", access.workspace.ID,
-		[]string{workspaceStatusInvited, workspaceStatusActive}).Find(&remaining).Error; err != nil {
-		accountWriteError(w, http.StatusInternalServerError, "workspace_read_failed", "Failed to read members")
-		return
-	}
-	// Invited people who have no account key yet hold no copy; they get the new key
-	// through the hand-out when they join. Active members always need a copy.
-	expected := make(map[string]bool, len(remaining))
-	for _, member := range remaining {
-		if s.accountPublicKeyFor(member.UserID) == "" {
-			if member.Status == workspaceStatusActive {
-				accountWriteError(w, http.StatusConflict, "member_key_missing", "A remaining member has no account key yet")
-				return
-			}
-			continue
-		}
-		expected[member.UserID] = true
-	}
 	wrapped := make(map[string]string, len(req.Copies))
 	for _, copyInput := range req.Copies {
 		value, valid := decodeWrappedKey(copyInput.WrappedKey)
-		if !valid || !expected[copyInput.UserID] || wrapped[copyInput.UserID] != "" {
-			accountWriteError(w, http.StatusBadRequest, "copies_mismatch", "Send one valid copy for each remaining member and no others")
+		if !valid || wrapped[copyInput.UserID] != "" {
+			writeCopiesMismatch(w)
 			return
 		}
 		wrapped[copyInput.UserID] = value
 	}
-	if len(wrapped) != len(expected) {
-		accountWriteError(w, http.StatusBadRequest, "copies_mismatch", "Send one valid copy for each remaining member and no others")
-		return
-	}
 
 	newGeneration := access.workspace.KeyGeneration + 1
 	var bundleGeneration int64
+	// Members are read inside the transaction: somebody removed meanwhile must not get
+	// a copy of the new key.
 	err := s.db.Transaction(func(tx *gorm.DB) error {
-		generation, conflict, err := s.storeWorkspaceBundle(tx, access.workspace.ID, req.Bundle.Generation, req.Bundle.Ciphertext, newGeneration)
+		workspace, err := lockWorkspace(tx, access.workspace.ID)
 		if err != nil {
 			return err
 		}
-		if conflict {
-			bundleGeneration = generation
-			return errWorkspaceBundleConflict
+		if workspace.KeyGeneration != access.workspace.KeyGeneration {
+			return errTeamKeyChanged
+		}
+		if !workspace.KeyChangeNeeded && !access.permissions[permManageMembers] {
+			return errTeamKeyChangeNotNeeded
+		}
+		holders, err := teamKeyHolders(tx, workspace.ID)
+		if err != nil {
+			return err
+		}
+		for userID := range wrapped {
+			if !holders[userID] {
+				return errTeamCopiesMismatch
+			}
+		}
+		if len(wrapped) != len(holders) {
+			return errTeamCopiesMismatch
+		}
+		generation, conflict, err := s.storeWorkspaceBundle(tx, workspace.ID, access.user.ID, req.Bundle.Generation, req.Bundle.Ciphertext, newGeneration)
+		if err != nil {
+			return err
 		}
 		bundleGeneration = generation
+		if conflict {
+			return errWorkspaceBundleConflict
+		}
 		result := tx.Model(&Workspace{}).
 			Where("id = ? AND key_generation = ?", access.workspace.ID, access.workspace.KeyGeneration).
 			Updates(map[string]any{"key_generation": newGeneration, "key_change_needed": false})
@@ -373,7 +514,15 @@ func (s *SyncServer) handleRotateWorkspaceKeys(w http.ResponseWriter, r *http.Re
 		return nil
 	})
 	if errors.Is(err, errTeamKeyChanged) {
-		accountWriteError(w, http.StatusConflict, "key_generation_conflict", "The team key changed; reload and try again")
+		writeKeyGenerationConflict(w)
+		return
+	}
+	if errors.Is(err, errTeamKeyChangeNotNeeded) {
+		accountWriteError(w, http.StatusForbidden, "permission_denied", "Your role does not allow this")
+		return
+	}
+	if errors.Is(err, errTeamCopiesMismatch) {
+		writeCopiesMismatch(w)
 		return
 	}
 	if errors.Is(err, errWorkspaceBundleConflict) {
@@ -388,10 +537,14 @@ func (s *SyncServer) handleRotateWorkspaceKeys(w http.ResponseWriter, r *http.Re
 		accountWriteError(w, http.StatusInternalServerError, "key_rotate_failed", "Failed to change the team key")
 		return
 	}
-	s.logAction(access.user.ID, accountClientIP(r), "workspace_key_rotated", "Changed the team key")
+	s.logAction(access.user.ID, "workspace_key_rotated", "Changed the team key")
 	accountWriteJSON(w, http.StatusOK, map[string]any{
 		"success":       true,
 		"generation":    bundleGeneration,
 		"keyGeneration": newGeneration,
 	})
+}
+
+func writeCopiesMismatch(w http.ResponseWriter) {
+	accountWriteError(w, http.StatusBadRequest, "copies_mismatch", "Send one valid copy for each remaining member and no others")
 }
