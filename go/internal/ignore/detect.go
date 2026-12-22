@@ -22,6 +22,43 @@ type DetectionResult struct {
 	HasGitignore     bool              `json:"has_gitignore"`
 	HasStignore      bool              `json:"has_stignore"`
 	HasSyncterignore bool              `json:"has_syncterignore"`
+	// InvalidPatterns are the request's exclude patterns that cannot be read.
+	InvalidPatterns []PatternProblem `json:"invalid_patterns,omitempty"`
+}
+
+// PatternProblem is an exclude pattern that cannot be read, and why.
+type PatternProblem struct {
+	Pattern string `json:"pattern"`
+	Reason  string `json:"reason"`
+}
+
+// CheckPattern refuses an exclude pattern that a backup could not read. Check
+// a pattern before it is saved: a backup skips it and warns every time.
+func CheckPattern(pattern string) error {
+	_, _, err := parseGitPatternLine(pattern, nil)
+	return err
+}
+
+// CheckPatternsRequest checks the "patterns" of a detectIgnoreFiles request,
+// so that an editor can refuse them before saving. Without the field there is
+// nothing to check.
+func CheckPatternsRequest(raw []byte) ([]PatternProblem, error) {
+	var req struct {
+		Patterns []string `json:"patterns"`
+	}
+	if len(strings.TrimSpace(string(raw))) == 0 {
+		return nil, nil
+	}
+	if err := json.Unmarshal(raw, &req); err != nil {
+		return nil, errors.New("patterns must be an array of strings")
+	}
+	var problems []PatternProblem
+	for _, pattern := range req.Patterns {
+		if err := CheckPattern(pattern); err != nil {
+			problems = append(problems, PatternProblem{Pattern: pattern, Reason: err.Error()})
+		}
+	}
+	return problems, nil
 }
 
 // ParseDetectLocalRequest decodes the native/embedded detectIgnoreFiles

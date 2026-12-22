@@ -132,3 +132,20 @@ func TestProblemTooManyRulesAndIncludeUnreadable(t *testing.T) {
 		t.Fatalf("problems = %+v, want one include_unreadable and one too_many_rules", problems)
 	}
 }
+
+func TestCheckPattern(t *testing.T) {
+	for _, pattern := range []string{"*.log", "!keep.log", "build/", "/dist", "a[bc].txt", "# note", ""} {
+		if err := CheckPattern(pattern); err != nil {
+			t.Errorf("CheckPattern(%q) = %v", pattern, err)
+		}
+	}
+	if err := CheckPattern("[a-"); err == nil {
+		t.Error("a pattern that cannot be read was accepted")
+	}
+	if problems, err := CheckPatternsRequest([]byte(`{"patterns":["*.log","[a-"]}`)); err != nil || len(problems) != 1 || problems[0].Pattern != "[a-" || problems[0].Reason == "" {
+		t.Errorf("problems = %v, %v", problems, err)
+	}
+	if _, err := CheckPatternsRequest([]byte(`{"patterns":"*.log"}`)); err == nil {
+		t.Error("a text instead of a list was accepted")
+	}
+}
