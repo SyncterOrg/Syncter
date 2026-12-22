@@ -123,11 +123,14 @@ var policySetCmd = &cobra.Command{
 			}
 		}
 		if f.Changed("schedule") {
-			cron := strings.TrimSpace(policySchedule)
-			if cron == "" {
-				return errors.New("--schedule must not be empty")
+			// The scheduler knows only these three. It would run anything else at
+			// another time than the person asked for.
+			switch cron := strings.TrimSpace(policySchedule); cron {
+			case "@hourly", "@daily", "@weekly":
+				policy["cronExpression"] = cron
+			default:
+				return fmt.Errorf("--schedule must be @hourly, @daily or @weekly, got %q", policySchedule)
 			}
-			policy["cronExpression"] = cron
 		}
 		if f.Changed("source") {
 			sources := make([]any, 0, len(policySources))
@@ -216,6 +219,10 @@ var policySetCmd = &cobra.Command{
 		if err := st.SetPreference("sync_policy::"+repo.ID, string(data)); err != nil {
 			return err
 		}
+		shareBackupSettings(st, repo.ID)
+		if jsonFlag {
+			return printJSON(policy)
+		}
 		lipgloss.Println(okStyle.Render("Policy saved."))
 		return nil
 	},
@@ -297,13 +304,9 @@ func policyRetentionOf(policy map[string]any) map[string]any {
 }
 
 // scheduleLabel shows the cron expression next to what the scheduler makes
-// of it; only @hourly, @daily and @weekly are recognised, anything else
-// runs every 15 minutes (scheduler.ScheduleInterval).
+// of it (scheduler.ScheduleInterval).
 func scheduleLabel(cron string) string {
 	cron = strings.TrimSpace(cron)
-	if cron == "" {
-		return "every 15 minutes"
-	}
 	var meaning string
 	switch scheduler.ScheduleInterval(cron) {
 	case time.Hour:
@@ -314,6 +317,9 @@ func scheduleLabel(cron string) string {
 		meaning = "weekly"
 	default:
 		meaning = "every 15 minutes"
+	}
+	if cron == "" {
+		return meaning
 	}
 	return cron + " (" + meaning + ")"
 }
@@ -362,7 +368,7 @@ func init() {
 	policyCmd.AddCommand(policyShowCmd, policySetCmd)
 	f := policySetCmd.Flags()
 	f.StringVar(&policyTrigger, "trigger", "", "when backups run: manual|scheduled|onFileChange|onAppOpen")
-	f.StringVar(&policySchedule, "schedule", "", "cron expression: @hourly, @daily or @weekly")
+	f.StringVar(&policySchedule, "schedule", "", "how often a scheduled backup runs: @hourly, @daily or @weekly")
 	f.StringArrayVar(&policySources, "source", nil, "folder to back up; repeat to add more")
 	f.IntVar(&policyDebounce, "debounce", 0, "seconds to wait after changes (1-86400)")
 	f.IntVar(&policyKeepHourly, "keep-hourly", 0, "hourly snapshots to keep")

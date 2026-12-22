@@ -132,6 +132,7 @@ func newSandboxDB(t *testing.T) (dir, path string) {
 	t.Helper()
 	dir = t.TempDir()
 	t.Setenv("SYNCTER_DATA_DIR", dir)
+	t.Cleanup(resetNewFlags)
 	path = filepath.Join(dir, "syncter.sqlite")
 
 	db, err := sql.Open("sqlite3", path)

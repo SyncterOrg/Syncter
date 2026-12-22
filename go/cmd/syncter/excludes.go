@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -40,10 +41,28 @@ func applyExcludeFlags(rules *ignore.Rules, paths, patterns []string) error {
 		if strings.TrimSpace(value) == "" {
 			continue
 		}
+		if err := checkPattern(value); err != nil {
+			return err
+		}
 		rules.Entries = append(rules.Entries, ignore.Entry{
 			Kind:  ignore.KindPattern,
 			Value: value,
 		})
+	}
+	return nil
+}
+
+// checkPattern refuses a pattern the matcher cannot read. A saved one would
+// match nothing and leave a warning on every backup.
+func checkPattern(pattern string) error {
+	var problem string
+	ignore.NewMatcher(
+		ignore.Rules{Entries: []ignore.Entry{{Kind: ignore.KindPattern, Value: pattern}}},
+		ignore.Tree{Warnf: func(format string, args ...any) { problem = fmt.Sprintf(format, args...) }},
+		nil,
+	)
+	if problem != "" {
+		return errors.New(problem)
 	}
 	return nil
 }
