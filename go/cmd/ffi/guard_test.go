@@ -67,7 +67,7 @@ func TestEveryExportIsGuarded(t *testing.T) {
 			}
 		}
 	}
-	if found < 250 {
+	if found < 200 {
 		t.Fatalf("only %d exports found", found)
 	}
 }

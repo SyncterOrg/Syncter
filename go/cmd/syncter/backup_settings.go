@@ -12,7 +12,6 @@ import (
 	"github.com/SyncterOrg/Syncter/go/internal/ignore"
 	"github.com/SyncterOrg/Syncter/go/internal/locations"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
-	"github.com/SyncterOrg/Syncter/go/internal/vault"
 )
 
 // loginTokenField names the key-store login in a connection's or a backup's
@@ -112,11 +111,10 @@ func unshareBackupSettings(repoID string) {
 	}
 }
 
-// hasKeyStore reports whether this computer has a vault that opens without a
-// question. A vault that still has a password holds no account.
+// hasKeyStore reports whether this computer has a vault.
 func hasKeyStore() bool {
-	rec, err := vault.Load(appdirs.VaultPath())
-	return err == nil && rec.Passwordless
+	_, err := os.Stat(appdirs.VaultPath())
+	return err == nil
 }
 
 func putBackupSettings(st *store.Store, repoID string) error {

@@ -47,44 +47,6 @@ func liveIDs(k keystore.Keys) []string {
 	return ids
 }
 
-func TestVersion1BundleReadsAndRewritesAsVersion2(t *testing.T) {
-	key := make([]byte, 32)
-	plain := []byte(`{"version":1,"account":{"publicKey":"pk","privateKey":"sk"},` +
-		`"backupKeys":{"repo-1":"old-pw"},"storageLogins":{"conn-1":{"access_key":"AK"}},` +
-		`"backupSettings":{"repo-1":{"name":"Docs"}},"teamKeys":{"ws-1":"AAAA"}}`)
-	sealed, err := sealAEAD(key, aadBundle, plain)
-	mustOK(t, err)
-
-	b, err := decodeBundle(key, sealed)
-	mustOK(t, err)
-	if b.Version != bundleVersion || backupKeyOf(b, "repo-1") != "old-pw" {
-		t.Fatalf("version 1 bundle read as %+v", b)
-	}
-	if e := b.BackupKeys["repo-1"]; e.At != 0 || e.Deleted {
-		t.Fatalf("version 1 value entry = %+v, want change time 0", e)
-	}
-	if _, ok := b.StorageLogins["conn-1"]; !ok || b.TeamKeys["ws-1"] != "AAAA" {
-		t.Fatalf("logins or team keys lost on read: %+v", b)
-	}
-
-	out, err := encodeBundle(key, b)
-	mustOK(t, err)
-	rewritten, err := openAEAD(key, aadBundle, out)
-	mustOK(t, err)
-	var probe struct {
-		Version int `json:"version"`
-	}
-	mustOK(t, json.Unmarshal(rewritten, &probe))
-	if probe.Version != 2 {
-		t.Fatalf("rewritten version = %d, want 2", probe.Version)
-	}
-	again, err := decodeBundle(key, out)
-	mustOK(t, err)
-	if backupKeyOf(again, "repo-1") != "old-pw" {
-		t.Fatal("rewritten bundle lost the backup key")
-	}
-}
-
 func TestOfflineReadFromCopyAndWriteBackMerges(t *testing.T) {
 	f := newFakeServer(t)
 	const email = "offline@example.com"

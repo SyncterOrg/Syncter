@@ -189,7 +189,10 @@ func TestKeptPasswordKeyOfAnOlderPasswordIsDropped(t *testing.T) {
 	f.dropCopy(email, "password")
 	b, _ := newTestDevice(t, f)
 	signInPassword(t, f, b, email)
-	mustOK(t, a.SetPasswordCopy(testPassword))
+	// Another sign-in with the older password makes the copy that a change needs.
+	d, _ := newTestDevice(t, f)
+	signInPassword(t, f, d, email)
+	mustOK(t, d.UnlockWithRecoveryKey(recovery))
 	const newPassword = "a completely different password"
 	mustOK(t, a.ChangePassword(testPassword, newPassword))
 

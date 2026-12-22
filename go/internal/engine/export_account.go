@@ -101,7 +101,7 @@ func AccountOpenVault(inputJSON string) string {
 	}
 	v, err := vault.UnlockWithKey(path, key)
 	if err != nil {
-		return accountFail(account.Fail("vault_key_invalid"))
+		return keyFail(err)
 	}
 	accountService().SetVault(v)
 	setKeyVault(v)

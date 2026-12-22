@@ -23,7 +23,6 @@ import (
 )
 
 const (
-	vaultPassword   = "integration vault password"
 	accountPassword = "integration password 2026"
 	refreshContext  = "syncter-session-refresh-v1"
 )
@@ -37,7 +36,7 @@ type device struct {
 func newDevice(t *testing.T) device {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "syncter-vault.json")
-	v, _, err := vault.Create(path, vaultPassword, false, vault.TestKDF)
+	v, err := vault.CreateWithKey(path, make([]byte, 32), make([]byte, 32), nil)
 	if err != nil {
 		t.Fatalf("create vault: %v", err)
 	}

@@ -66,7 +66,6 @@ String accountErrorText(Object error, {required String fallback}) {
     'policy_invalid' => "That setting isn't allowed. Choose another.",
     'two_factor_not_enabled' =>
       'Turn on two-step sign-in on your account first.',
-    'approver_invalid' => "That person can't approve restores.",
     'approver_missing' => 'Choose who approves first.',
     'approver_key_missing' => "That approver hasn't finished joining yet.",
     'approval_not_required' => 'This restore needs no approval.',
@@ -102,6 +101,6 @@ String _engineText(FfiException error, {String? fallback}) {
   return text;
 }
 
-/// Entered-password rule: the engine's vault rule, 12 characters after
+/// Entered-password rule: the engine's account rule, 12 characters after
 /// trimming.
 bool accountPasswordLongEnough(String password) => password.trim().length >= 12;

@@ -150,7 +150,6 @@ func TestMatchID(t *testing.T) {
 // The storage commands work on the key store, so they need the vault open.
 func TestWorkspaceStorageOpensTheVault(t *testing.T) {
 	newSandboxDB(t)
-	t.Setenv("SYNCTER_VAULT_PASSWORD", "")
 	mustRunCLI(t, "vault", "init")
 	mustRunCLI(t, "workspace", "storage", "list", "w1", "--json")
 	// This process still has the first vault open. A command that opens the

@@ -3,9 +3,6 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/SyncterOrg/Syncter/go/internal/store"
@@ -117,76 +114,5 @@ func TestRemoteConfigMap(t *testing.T) {
 	}
 	if len(empty) != 0 {
 		t.Errorf("empty object = %v, want empty map", empty)
-	}
-}
-
-func TestVaultPasswordEnvWinsOverFile(t *testing.T) {
-	dir := t.TempDir()
-	file := filepath.Join(dir, "pw")
-	if err := os.WriteFile(file, []byte("from-file"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	got, err := vaultPassword(file,
-		func(string) string { return "from-env" },
-		true,
-		func() (string, error) {
-			t.Fatal("prompt must not run when the environment is set")
-			return "", nil
-		})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if got != "from-env" {
-		t.Errorf("password = %q, want from-env", got)
-	}
-}
-
-func TestVaultPasswordFileWhenEnvEmpty(t *testing.T) {
-	dir := t.TempDir()
-	file := filepath.Join(dir, "pw")
-	if err := os.WriteFile(file, []byte("file-pw\r\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	got, err := vaultPassword(file,
-		func(string) string { return "" },
-		true,
-		func() (string, error) {
-			t.Fatal("prompt must not run when a file is given")
-			return "", nil
-		})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if got != "file-pw" {
-		t.Errorf("password = %q, want file-pw (CR trimmed)", got)
-	}
-}
-
-func TestVaultPasswordPromptWhenNothingSet(t *testing.T) {
-	got, err := vaultPassword("",
-		func(string) string { return "" },
-		true,
-		func() (string, error) { return "typed", nil })
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if got != "typed" {
-		t.Errorf("password = %q, want typed", got)
-	}
-}
-
-func TestVaultPasswordRequiredWhenNonInteractive(t *testing.T) {
-	_, err := vaultPassword("",
-		func(string) string { return "" },
-		false,
-		func() (string, error) {
-			t.Fatal("prompt must not run when not interactive")
-			return "", nil
-		})
-	if err == nil {
-		t.Fatal("expected an error")
-	}
-	if !strings.Contains(err.Error(), "vault password required") {
-		t.Errorf("error %q should say the password is required", err)
 	}
 }

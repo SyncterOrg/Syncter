@@ -474,12 +474,6 @@ func AccountResetPassword(inputJSON *C.char) (out *C.char) {
 	return C.CString(engine.AccountResetPassword(C.GoString(inputJSON)))
 }
 
-//export AccountSetPasswordCopy
-func AccountSetPasswordCopy(inputJSON *C.char) (out *C.char) {
-	defer guard(&out)
-	return C.CString(engine.AccountSetPasswordCopy(C.GoString(inputJSON)))
-}
-
 //export AccountStartOverCode
 func AccountStartOverCode(inputJSON *C.char) (out *C.char) {
 	defer guard(&out)
@@ -793,12 +787,6 @@ func VaultConfirmRecoveryKeySaved(inputJSON *C.char) (out *C.char) {
 func VaultReopenWithRecoveryKey(inputJSON *C.char) (out *C.char) {
 	defer guard(&out)
 	return C.CString(engine.VaultReopenWithRecoveryKey(C.GoString(inputJSON)))
-}
-
-//export VaultConvertPasswordVault
-func VaultConvertPasswordVault(inputJSON *C.char) (out *C.char) {
-	defer guard(&out)
-	return C.CString(engine.VaultConvertPasswordVault(C.GoString(inputJSON)))
 }
 
 //export VaultRenewRecoveryKey

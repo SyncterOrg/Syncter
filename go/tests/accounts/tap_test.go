@@ -2,8 +2,10 @@ package accounts
 
 import (
 	"testing"
+	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/account"
+	"github.com/pquerna/otp/totp"
 )
 
 // tapAnswerable finds the first sign-in tap on the approver's list.
@@ -42,7 +44,7 @@ func TestSignInTapAgainstRealServer(t *testing.T) {
 	other := newDevice(t)
 	signInOn(t, other, root, email, accountPassword)
 
-	st, err := owner.svc.TwoStepDeviceEnable()
+	st, err := owner.svc.TwoStepDeviceEnable("")
 	must(t, err)
 	if !st.DeviceEnabled {
 		t.Fatalf("device step after enable = %+v", st)
@@ -116,9 +118,14 @@ func TestTwoStepSettingsOffViaEngineAgainstRealServer(t *testing.T) {
 	other := newDevice(t)
 	signInOn(t, other, root, email, accountPassword)
 
-	_, err := owner.svc.TwoStepDeviceEnable()
+	_, err := owner.svc.TwoStepDeviceEnable("")
 	must(t, err)
-	setup, err := owner.svc.TwoStepAppSetup()
+	// The device step is on, so another one needs a code.
+	_, err = owner.svc.TwoStepAppSetup("")
+	wantCode(t, err, "second_step_required")
+	_, err = owner.svc.TwoStepEmailSend()
+	must(t, err)
+	setup, err := owner.svc.TwoStepAppSetup(waitCode(t, logs, email, "mfa_email"))
 	must(t, err)
 	if setup.Secret == "" {
 		t.Fatal("authenticator setup returned no secret")
@@ -131,7 +138,10 @@ func TestTwoStepSettingsOffViaEngineAgainstRealServer(t *testing.T) {
 	if off.DeviceEnabled || !off.TOTPEnabled {
 		t.Fatalf("status after device off = %+v, want device off and app on", off)
 	}
-	_, err = owner.svc.TwoStepDeviceEnable()
+	// The present authenticator code is used up, so this takes the next one.
+	next, err := totp.GenerateCode(setup.Secret, time.Now().Add(30*time.Second))
+	must(t, err)
+	_, err = owner.svc.TwoStepDeviceEnable(next)
 	must(t, err)
 	_, err = owner.svc.TwoStepDeviceDisable("000000")
 	wantCode(t, err, "invalid_code")

@@ -94,7 +94,6 @@ var methods = map[string]method{
 	// Vault and key store methods. The two that return a recovery key are
 	// blocked like AccountConfirmEmail.
 	"VaultCreateLocal":                        mSecret(engine.VaultCreateLocal),
-	"VaultConvertPasswordVault":               mSecret(engine.VaultConvertPasswordVault),
 	"KeyStoreConnectBackup":                   mJSON(engine.KeyStoreConnectBackup),
 	"KeyStoreRegisterLogin":                   mJSON(engine.KeyStoreRegisterLogin),
 	"FolderSyncCryptRemote":                   mJSON(engine.FolderSyncCryptRemote),
@@ -174,7 +173,6 @@ var methods = map[string]method{
 	"AccountChangePassword":                   mJSON(engine.AccountChangePassword),
 	"AccountRequestPasswordReset":             mJSON(engine.AccountRequestPasswordReset),
 	"AccountResetPassword":                    mJSON(engine.AccountResetPassword),
-	"AccountSetPasswordCopy":                  mJSON(engine.AccountSetPasswordCopy),
 	"AccountStartOverCode":                    mJSON(engine.AccountStartOverCode),
 	"AccountStartOver":                        mSecret(engine.AccountStartOver),
 	"AccountTryPreviousRecoveryKey":           mJSON(engine.AccountTryPreviousRecoveryKey),

@@ -208,10 +208,10 @@ func (s *SyncServer) accountCheckTOTP(factor *MFAFactor, code string) (bool, err
 }
 
 // accountCheckSecondStep checks the code that a change to the second steps needs:
-// turning one off, removing a passkey, or making new recovery codes. It takes a code
-// from the authenticator app, a recovery code or an emailed code, whichever step is
-// being changed, so a person who lost one step can use another. It writes the answer
-// itself when the change must not go on.
+// adding another one, turning one off, removing a passkey, or making new recovery
+// codes. It takes a code from the authenticator app, a recovery code or an emailed
+// code, whichever step is being changed, so a person who lost one step can use
+// another. It writes the answer itself when the change must not go on.
 func (s *SyncServer) accountCheckSecondStep(w http.ResponseWriter, userID string, factor *MFAFactor, code string) bool {
 	if strings.TrimSpace(code) == "" {
 		methods := make([]string, 0, 3)
@@ -253,6 +253,19 @@ func (s *SyncServer) accountCheckSecondStep(w http.ResponseWriter, userID string
 		accountWriteError(w, http.StatusUnauthorized, "invalid_code", "Invalid code")
 	}
 	return valid
+}
+
+// accountCheckAnotherStep checks the code that adding a second step needs. The first
+// one needs none; another one does, so a person at an open device cannot add a step of
+// their own. on reports whether two-step is on, and with ok the code was right. Without
+// ok it has written the answer.
+func (s *SyncServer) accountCheckAnotherStep(w http.ResponseWriter, userID string, factor *MFAFactor, code string) (on, ok bool) {
+	on, err := s.accountTwoStepOn(userID, factor)
+	if err != nil {
+		accountWriteError(w, http.StatusInternalServerError, "mfa_read_failed", "Failed to read MFA status")
+		return false, false
+	}
+	return on, !on || s.accountCheckSecondStep(w, userID, factor, code)
 }
 
 // accountDropSpareRecoveryCodes deletes the recovery codes when no second step is left
@@ -315,6 +328,11 @@ func (s *SyncServer) handleMFATOTPSetup(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	userID := user.ID
+	var req accountCodeRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+		accountWriteError(w, http.StatusBadRequest, "invalid_request", "Invalid request")
+		return
+	}
 
 	factor, err := s.accountLoadMFAFactor(userID)
 	if err != nil {
@@ -323,6 +341,10 @@ func (s *SyncServer) handleMFATOTPSetup(w http.ResponseWriter, r *http.Request) 
 	}
 	if factor.TOTPEnabled {
 		accountWriteError(w, http.StatusConflict, "totp_already_enabled", "TOTP is already enabled")
+		return
+	}
+	on, ok := s.accountCheckAnotherStep(w, userID, factor, req.Code)
+	if !ok {
 		return
 	}
 
@@ -344,6 +366,7 @@ func (s *SyncServer) handleMFATOTPSetup(w http.ResponseWriter, r *http.Request) 
 	}
 
 	factor.TOTPSecretEncrypted = encrypted
+	factor.TOTPSecretProven = on
 	factor.TOTPEnabled = false
 	if err := s.accountSaveMFAFactor(factor); err != nil {
 		accountWriteError(w, http.StatusInternalServerError, "totp_setup_failed", "Failed to save TOTP setup")
@@ -384,6 +407,18 @@ func (s *SyncServer) handleMFATOTPEnable(w http.ResponseWriter, r *http.Request)
 	if factor.TOTPSecretEncrypted == "" {
 		accountWriteError(w, http.StatusBadRequest, "totp_setup_required", "Start TOTP setup first")
 		return
+	}
+	// The setup may be from before another second step was turned on.
+	if !factor.TOTPSecretProven {
+		on, err := s.accountTwoStepOn(userID, factor)
+		if err != nil {
+			accountWriteError(w, http.StatusInternalServerError, "mfa_read_failed", "Failed to read MFA status")
+			return
+		}
+		if on {
+			accountWriteError(w, http.StatusBadRequest, "totp_setup_required", "Start TOTP setup again")
+			return
+		}
 	}
 	secret, err := s.decryptString(factor.TOTPSecretEncrypted)
 	if err != nil {
@@ -463,6 +498,9 @@ func (s *SyncServer) handleMFAEmailSend(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
+// handleMFAEmailEnable turns the email step on with an emailed code. That code is also
+// one that accountCheckSecondStep takes for every other change, so an account with
+// another second step needs no further one; it only shares that check's limit.
 func (s *SyncServer) handleMFAEmailEnable(w http.ResponseWriter, r *http.Request) {
 	userID, _ := r.Context().Value("userID").(string)
 	var req accountCodeRequest
@@ -472,6 +510,20 @@ func (s *SyncServer) handleMFAEmailEnable(w http.ResponseWriter, r *http.Request
 	}
 	if strings.TrimSpace(req.Code) == "" {
 		accountWriteError(w, http.StatusBadRequest, "code_required", "code is required")
+		return
+	}
+	factor, err := s.accountLoadMFAFactor(userID)
+	if err != nil {
+		accountWriteError(w, http.StatusInternalServerError, "mfa_read_failed", "Failed to read MFA status")
+		return
+	}
+	on, err := s.accountTwoStepOn(userID, factor)
+	if err != nil {
+		accountWriteError(w, http.StatusInternalServerError, "mfa_read_failed", "Failed to read MFA status")
+		return
+	}
+	if on && !s.accountCheckRateLimit("second-step:"+userID, mfaSettingsCodeLimit, mfaSettingsCodeWindow) {
+		accountWriteError(w, http.StatusTooManyRequests, "too_many_attempts", "Too many codes. Try again later.")
 		return
 	}
 
@@ -492,11 +544,6 @@ func (s *SyncServer) handleMFAEmailEnable(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	factor, err := s.accountLoadMFAFactor(userID)
-	if err != nil {
-		accountWriteError(w, http.StatusInternalServerError, "mfa_read_failed", "Failed to read MFA status")
-		return
-	}
 	factor.EmailEnabled = true
 	if err := s.accountSaveMFAFactor(factor); err != nil {
 		accountWriteError(w, http.StatusInternalServerError, "mfa_enable_failed", "Failed to enable email MFA")
@@ -718,6 +765,11 @@ func accountContainsString(values []string, target string) bool {
 // that could answer, so the step is never on with nobody to tap.
 func (s *SyncServer) handleMFADeviceEnable(w http.ResponseWriter, r *http.Request) {
 	userID, _ := r.Context().Value("userID").(string)
+	var req accountCodeRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+		accountWriteError(w, http.StatusBadRequest, "invalid_request", "Invalid request")
+		return
+	}
 	deviceID := accountRequestDeviceID(r)
 	if !s.accountDeviceCanAnswer(userID, deviceID) {
 		accountWriteError(w, http.StatusConflict, "second_device_required", "Sign in on another device first.")
@@ -726,6 +778,9 @@ func (s *SyncServer) handleMFADeviceEnable(w http.ResponseWriter, r *http.Reques
 	factor, err := s.accountLoadMFAFactor(userID)
 	if err != nil {
 		accountWriteError(w, http.StatusInternalServerError, "mfa_read_failed", "Failed to read MFA status")
+		return
+	}
+	if _, ok := s.accountCheckAnotherStep(w, userID, factor, req.Code); !ok {
 		return
 	}
 	factor.DeviceEnabled = true

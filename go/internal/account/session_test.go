@@ -13,7 +13,7 @@ import (
 func TestSessionSurvivesRestartAndRefreshes(t *testing.T) {
 	f := newFakeServer(t)
 	path := filepath.Join(t.TempDir(), "syncter-vault.json")
-	v, _, err := vault.Create(path, testVaultPW, false, vault.TestKDF)
+	v, err := vault.CreateWithKey(path, testVaultKey, testVaultKey, nil)
 	mustOK(t, err)
 	s1 := NewService(v)
 	signUpAndSetup(t, f, s1, "person@example.com")
@@ -21,9 +21,8 @@ func TestSessionSurvivesRestartAndRefreshes(t *testing.T) {
 	mustOK(t, err)
 
 	for restart := 0; restart < 3; restart++ {
-		reopened, err := vault.Open(path)
+		reopened, err := vault.UnlockWithKey(path, testVaultKey)
 		mustOK(t, err)
-		mustOK(t, reopened.Unlock(testVaultPW))
 		s := NewService(reopened)
 		st, err := s.Status()
 		mustOK(t, err)

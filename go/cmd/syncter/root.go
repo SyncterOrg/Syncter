@@ -8,10 +8,9 @@ import (
 
 // Persistent flag values, shared by every command.
 var (
-	jsonFlag          bool
-	dataDirFlag       string
-	repoFlag          string
-	vaultPasswordFile string
+	jsonFlag    bool
+	dataDirFlag string
+	repoFlag    string
 )
 
 func newRootCmd() *cobra.Command {
@@ -24,7 +23,6 @@ func newRootCmd() *cobra.Command {
 	root.PersistentFlags().BoolVar(&jsonFlag, "json", false, "print machine-readable JSON")
 	root.PersistentFlags().StringVar(&dataDirFlag, "data-dir", "", "Syncter data directory (default: the desktop app's)")
 	root.PersistentFlags().StringVarP(&repoFlag, "repo", "r", "", "repository name or id")
-	root.PersistentFlags().StringVar(&vaultPasswordFile, "vault-password-file", "", "read the vault password from this file (used only to convert a vault made with a password)")
 	root.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
 		if dataDirFlag != "" {
 			return os.Setenv("SYNCTER_DATA_DIR", dataDirFlag)

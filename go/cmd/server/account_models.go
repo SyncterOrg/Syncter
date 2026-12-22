@@ -10,9 +10,12 @@ type MFAFactor struct {
 	ID                  string `gorm:"primaryKey" json:"-"`
 	UserID              string `gorm:"uniqueIndex;not null" json:"-"`
 	TOTPSecretEncrypted string `json:"-"`
-	TOTPEnabled         bool   `gorm:"default:false" json:"totpEnabled"`
-	EmailEnabled        bool   `gorm:"default:false" json:"emailEnabled"`
-	DeviceEnabled       bool   `gorm:"default:false" json:"deviceEnabled"`
+	// TOTPSecretProven says that a code from another second step was given for the
+	// secret while it waits to be turned on.
+	TOTPSecretProven bool `gorm:"not null;default:false" json:"-"`
+	TOTPEnabled      bool `gorm:"default:false" json:"totpEnabled"`
+	EmailEnabled     bool `gorm:"default:false" json:"emailEnabled"`
+	DeviceEnabled    bool `gorm:"default:false" json:"deviceEnabled"`
 	// TOTPLastStep is the 30-second step of the last authenticator code used.
 	TOTPLastStep int64     `gorm:"not null;default:0" json:"-"`
 	CreatedAt    time.Time `json:"-"`
@@ -246,7 +249,8 @@ type PasskeyCeremony struct {
 	Purpose     string    `gorm:"index;not null" json:"-"` // register, unlock or sign_in
 	Kind        string    `json:"-"`
 	Name        string    `json:"-"`
-	ChallengeID string    `gorm:"index" json:"-"` // SHA-256 of the MFA challenge token (sign_in)
+	Proven      bool      `gorm:"not null;default:false" json:"-"` // a code from a second step was given (register)
+	ChallengeID string    `gorm:"index" json:"-"`                  // SHA-256 of the MFA challenge token (sign_in)
 	SessionData string    `gorm:"type:text;not null" json:"-"`
 	ExpiresAt   time.Time `gorm:"index;not null" json:"-"`
 	CreatedAt   time.Time `json:"-"`

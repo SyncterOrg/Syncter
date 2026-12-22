@@ -19,7 +19,7 @@ func TestDocumentsMoveIntoBundleAgainstRealServer(t *testing.T) {
 	const email = "documents@example.com"
 	owner := signedUp(t, root, logs, email)
 
-	must(t, owner.svc.DocumentSet("settings", json.RawMessage(`{"theme":"dark","marker":"doc-marker-7e-a"}`), time.Now()))
+	must(t, owner.svc.DocumentSet("appearance_settings", json.RawMessage(`{"theme":"dark","marker":"doc-marker-7e-a"}`), time.Now()))
 	must(t, owner.svc.DocumentSet("folder_sync_pairs", json.RawMessage(`{"pairs":[{"name":"doc-marker-7e-b"}]}`), time.Now()))
 
 	// Device B signs in and reads what device A wrote.
@@ -27,18 +27,18 @@ func TestDocumentsMoveIntoBundleAgainstRealServer(t *testing.T) {
 	if res := signInOn(t, keeper, root, email, accountPassword); !opened(res) {
 		t.Fatal("second device did not open the keys")
 	}
-	assertDocument(t, keeper, "settings", "doc-marker-7e-a")
+	assertDocument(t, keeper, "appearance_settings", "doc-marker-7e-a")
 	assertDocument(t, keeper, "folder_sync_pairs", "doc-marker-7e-b")
-	if _, ok, err := keeper.svc.DocumentGet("appearance_settings"); err != nil || ok {
+	if _, ok, err := keeper.svc.DocumentGet("global_backup_defaults"); err != nil || ok {
 		t.Fatalf("unset document: ok=%v err=%v, want not stored", ok, err)
 	}
 
 	// Device B changes one document; device A keeps the other one it wrote and
 	// sees the change once its bundle is read again.
-	must(t, keeper.svc.DocumentSet("settings", json.RawMessage(`{"theme":"light","marker":"doc-marker-7e-c"}`), time.Now()))
+	must(t, keeper.svc.DocumentSet("appearance_settings", json.RawMessage(`{"theme":"light","marker":"doc-marker-7e-c"}`), time.Now()))
 	must(t, owner.svc.DocumentSet("sync_preferences", json.RawMessage(`{"marker":"doc-marker-7e-d"}`), time.Now()))
 	must(t, owner.svc.UpdateBundle(func(*account.Bundle) error { return nil }))
-	assertDocument(t, owner, "settings", "doc-marker-7e-c")
+	assertDocument(t, owner, "appearance_settings", "doc-marker-7e-c")
 	assertDocument(t, owner, "folder_sync_pairs", "doc-marker-7e-b")
 	assertDocument(t, owner, "sync_preferences", "doc-marker-7e-d")
 

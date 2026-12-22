@@ -185,50 +185,14 @@ func readNewSecret(title, envVar string) (string, error) {
 	return first, nil
 }
 
-// unlockVault opens the vault for a command. A password-free vault opens with
-// the device key. A vault that still has a password converts once: the
-// password comes from SYNCTER_VAULT_PASSWORD, --vault-password-file or a prompt.
+// unlockVault opens the vault for a command with this device's key.
 func unlockVault() (*vault.Vault, error) {
-	v, recoveryKey, err := openVault()
-	if err != nil || recoveryKey == "" {
-		return v, err
+	v, err := engine.OpenDeviceKeyVault(appdirs.VaultPath())
+	if err != nil {
+		return nil, err
 	}
-	const converted = "This vault now opens with this device's key. Its password is no longer used."
-	if stderrIsTTY() {
-		printNewRecoveryKey(recoveryKey, converted+" Save this recovery key now. It is shown once.")
-	} else {
-		// A service writes stderr to its log, where a key must not stand.
-		fmt.Fprintln(os.Stderr, converted+" Make a recovery key for it with: syncter vault recovery renew")
-	}
+	finishRecoveryKeyRemovals(v)
 	return v, nil
-}
-
-// openVault opens the vault. Opening a vault that still has a password takes the
-// password away and returns the vault's new recovery key.
-func openVault() (v *vault.Vault, recoveryKey string, err error) {
-	path := appdirs.VaultPath()
-	rec, err := vault.Load(path)
-	if err != nil {
-		return nil, "", err
-	}
-	if rec.Passwordless {
-		if passwordSet() {
-			fmt.Fprintln(os.Stderr, "note: this vault opens with the device key; the vault password is ignored.")
-		}
-		v, err := engine.OpenDeviceKeyVault(path)
-		if err != nil {
-			return nil, "", err
-		}
-		finishRecoveryKeyRemovals(v)
-		return v, "", nil
-	}
-	pw, err := vaultPassword(vaultPasswordFile, os.Getenv,
-		stdinIsTTY() && stderrIsTTY(), promptVaultPassword)
-	if err != nil {
-		return nil, "", err
-	}
-	recoveryKey, v, err = engine.ConvertPasswordVault(path, pw, nil)
-	return v, recoveryKey, err
 }
 
 // finishRecoveryKeyRemovals removes old recovery keys still pending, but does not hold
@@ -239,9 +203,4 @@ func finishRecoveryKeyRemovals(v *vault.Vault) {
 	case <-engine.StartRecoveryKeyRemovals(v):
 	case <-time.After(3 * time.Second):
 	}
-}
-
-// passwordSet reports whether a vault password was given by environment or file.
-func passwordSet() bool {
-	return os.Getenv("SYNCTER_VAULT_PASSWORD") != "" || vaultPasswordFile != ""
 }

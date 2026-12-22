@@ -75,8 +75,7 @@ func TestResetPasswordThenApprovalAndPasswordCopy(t *testing.T) {
 		t.Fatal("approved device did not open the bundle")
 	}
 
-	// The device that holds the keys makes the new password copy.
-	mustOK(t, b.SetPasswordCopy(resetPassword))
+	// Opening the keys made a password copy for the new password.
 	c, _ := newTestDevice(t, f)
 	res, err = c.SignIn(SignInInput{Email: email, Password: resetPassword, DeviceName: "Tablet", ServerURL: f.url()})
 	mustOK(t, err)
@@ -99,9 +98,14 @@ func TestResetPasswordRecoveryKeyPathAfterReset(t *testing.T) {
 	_, err = b.SignIn(SignInInput{Email: email, Password: resetPassword, DeviceName: "Phone", ServerURL: f.url()})
 	mustOK(t, err)
 	mustOK(t, b.UnlockWithRecoveryKey(recovery))
-	mustOK(t, b.SetPasswordCopy(resetPassword))
 	if !b.BundleOpen() {
 		t.Fatal("recovery key did not open the bundle")
+	}
+	c, _ := newTestDevice(t, f)
+	res, err := c.SignIn(SignInInput{Email: email, Password: resetPassword, DeviceName: "Tablet", ServerURL: f.url()})
+	mustOK(t, err)
+	if res.BundleOpen == nil || !*res.BundleOpen {
+		t.Fatal("the new password signs in but does not open the keys")
 	}
 }
 

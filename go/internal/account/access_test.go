@@ -12,7 +12,7 @@ import (
 func TestAccessTokenFreshExpiredAndSignedOut(t *testing.T) {
 	f := newFakeServer(t)
 	path := filepath.Join(t.TempDir(), "syncter-vault.json")
-	v, _, err := vault.Create(path, testVaultPW, false, vault.TestKDF)
+	v, err := vault.CreateWithKey(path, testVaultKey, testVaultKey, nil)
 	mustOK(t, err)
 	s := NewService(v)
 	signUpAndSetup(t, f, s, "access@example.com")

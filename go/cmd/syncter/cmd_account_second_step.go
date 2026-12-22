@@ -111,13 +111,13 @@ func runSignInTap(c accountClient, status io.Writer) (account.SignInResult, erro
 // twoStepClient is the part of account.Service the two-step commands use.
 type twoStepClient interface {
 	TwoStepStatus() (account.TwoStepStatus, error)
-	TwoStepAppSetup() (account.TOTPSetup, error)
+	TwoStepAppSetup(code string) (account.TOTPSetup, error)
 	TwoStepAppEnable(code string) (account.TwoStepStatus, error)
 	TwoStepAppDisable(code string) (account.TwoStepStatus, error)
 	TwoStepEmailSend() (account.CodeSentResult, error)
 	TwoStepEmailEnable(code string) (account.TwoStepStatus, error)
 	TwoStepEmailDisable(code string) (account.TwoStepStatus, error)
-	TwoStepDeviceEnable() (account.TwoStepStatus, error)
+	TwoStepDeviceEnable(code string) (account.TwoStepStatus, error)
 	TwoStepDeviceDisable(code string) (account.TwoStepStatus, error)
 	TwoStepBackupCodes(code string) (account.RecoveryCodes, error)
 }
@@ -136,6 +136,21 @@ func (p twoStepPrompts) needCode() (string, error) {
 	return p.code()
 }
 
+// withSecondStep runs a change that takes a code from a second step. The first try is
+// without one, because the server asks only while a second step is on.
+func withSecondStep[T any](p twoStepPrompts, change func(code string) (T, error)) (T, error) {
+	res, err := change("")
+	var ae *account.Error
+	if !errors.As(err, &ae) || ae.Code != "second_step_required" {
+		return res, err
+	}
+	code, err := p.needCode()
+	if err != nil {
+		return res, err
+	}
+	return change(code)
+}
+
 func runTwoStepStatus(c twoStepClient, out io.Writer) error {
 	st, err := c.TwoStepStatus()
 	if err != nil {
@@ -150,12 +165,13 @@ func runTwoStepStatus(c twoStepClient, out io.Writer) error {
 }
 
 // runTwoStepAppOn starts the authenticator app. The setup key is shown on a
-// terminal only, and the first code from the app turns the step on.
+// terminal only, and the first code from the app turns the step on. While another
+// second step is on, a code from it is asked for first.
 func runTwoStepAppOn(c twoStepClient, p twoStepPrompts, out, status io.Writer) error {
 	if !p.terminal {
 		return errors.New("the setup key shows only in a terminal: run this in a terminal")
 	}
-	setup, err := c.TwoStepAppSetup()
+	setup, err := withSecondStep(p, c.TwoStepAppSetup)
 	if err != nil {
 		return err
 	}
@@ -221,9 +237,9 @@ func runTwoStepEmailSend(c twoStepClient, out, status io.Writer) error {
 	return writeAccountResult(out, sent, [][2]string{{"code valid for", fmt.Sprintf("%d seconds", sent.ExpiresIn)}})
 }
 
-// runTwoStepDeviceOn needs no code: another signed-in device must answer taps.
-func runTwoStepDeviceOn(c twoStepClient, out io.Writer) error {
-	st, err := c.TwoStepDeviceEnable()
+// runTwoStepDeviceOn turns the tap step on. Another signed-in device must answer taps.
+func runTwoStepDeviceOn(c twoStepClient, p twoStepPrompts, out io.Writer) error {
+	st, err := withSecondStep(p, c.TwoStepDeviceEnable)
 	if err != nil {
 		return err
 	}
@@ -384,7 +400,7 @@ var accountTwoStepEmailOffCmd = &cobra.Command{
 
 var accountTwoStepEmailSendCmd = &cobra.Command{
 	Use:   "send",
-	Short: "Email a code, for turning off a step with it",
+	Short: "Email a code for a change to the second steps",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return accountCommand(func(svc *account.Service) error {
@@ -401,7 +417,7 @@ var accountTwoStepDeviceOnCmd = &cobra.Command{
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return accountCommand(func(svc *account.Service) error {
-			return runTwoStepDeviceOn(svc, os.Stdout)
+			return runTwoStepDeviceOn(svc, twoStepPromptsFor(), os.Stdout)
 		})
 	},
 }
@@ -479,6 +495,7 @@ func codeSource() func() (string, error) {
 var accountCodeStdin bool
 
 func init() {
+	accountTwoStepCmd.PersistentFlags().BoolVar(&accountCodeStdin, "code-stdin", false, "read the second-step code from stdin")
 	accountTwoStepAppCmd.AddCommand(accountTwoStepAppOnCmd, accountTwoStepAppOffCmd)
 	accountTwoStepEmailCmd.AddCommand(accountTwoStepEmailOnCmd, accountTwoStepEmailOffCmd, accountTwoStepEmailSendCmd)
 	accountTwoStepDeviceCmd.AddCommand(accountTwoStepDeviceOnCmd, accountTwoStepDeviceOffCmd)

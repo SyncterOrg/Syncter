@@ -1,6 +1,7 @@
 package account
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"path/filepath"
@@ -14,14 +15,16 @@ import (
 
 const (
 	testPassword = "correct horse battery staple"
-	testVaultPW  = "vault password for tests"
 )
+
+// testVaultKey opens every vault made in these tests.
+var testVaultKey = bytes.Repeat([]byte{7}, 32)
 
 // newTestDevice makes a service on a fresh vault in a temporary folder.
 func newTestDevice(t *testing.T, f *fakeServer) (*Service, *vault.Vault) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "syncter-vault.json")
-	v, _, err := vault.Create(path, testVaultPW, false, vault.TestKDF)
+	v, err := vault.CreateWithKey(path, testVaultKey, testVaultKey, nil)
 	if err != nil {
 		t.Fatalf("create vault: %v", err)
 	}
@@ -594,7 +597,7 @@ func TestBundleVersionRefused(t *testing.T) {
 	key := make([]byte, 32)
 	b, err := newBundle()
 	mustOK(t, err)
-	b.Version = 3
+	b.Version = bundleVersion + 1
 	sealed, err := encodeBundle(key, b)
 	mustOK(t, err)
 	_, err = decodeBundle(key, sealed)
@@ -650,7 +653,7 @@ func TestNoSecretInOutputs(t *testing.T) {
 	st, err := a.loadState()
 	mustOK(t, err)
 	secrets := []string{
-		testPassword, testVaultPW,
+		testPassword, b64(testVaultKey),
 		b64(signIn), b64(copyKey), b64(st.BundleKey),
 		b64(st.SigningPrivateKey), b64(st.WrappingPrivateKey), st.RefreshToken,
 	}

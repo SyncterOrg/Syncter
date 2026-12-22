@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/ffi/repository.dart' show FfiException;
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/quiet_ui.dart';
 import '../../../core/widgets/tone/tone_button.dart';
@@ -70,19 +71,25 @@ class _TwoStepScreenState extends ConsumerState<TwoStepScreen> {
     );
   }
 
-  /// Runs one change that needs no code. Shows its result or its error.
-  Future<void> _change(
-    Future<void> Function() action, {
-    required String success,
+  /// Adds a second step. Null when it was not added: the person closed the
+  /// question for a code, or an error is shown.
+  Future<T?> _add<T extends Object>(
+    Future<T> Function(String? code) add, {
+    required String title,
     required String fallback,
   }) async {
-    if (_busy) return;
+    if (_busy) return null;
     setState(() => _busy = true);
     try {
-      await action();
-      _refresh(success);
+      return await addWithSecondStepCode(
+        context,
+        title: title,
+        sendCode: ref.read(engineAccountProvider).twoStepEmailSend,
+        add: add,
+      );
     } on Object catch (error) {
       _fail(error, fallback: fallback);
+      return null;
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -103,28 +110,37 @@ class _TwoStepScreenState extends ConsumerState<TwoStepScreen> {
     if (done == true) _refresh(success);
   }
 
-  Future<void> _turnAppOn() => _openSheet(
-    title: 'Set up authenticator app',
-    success: 'Authenticator app is on.',
-    sheet: TwoStepCodeSheet(
-      intro:
-          'Add this key to your authenticator app, then enter the six-digit '
-          'code it shows. The key is shown once and is never saved on this '
-          'device.',
-      prepare: () => ref.read(engineAccountProvider).twoStepAppSetup(),
-      preparedBuilder: (context, prepared) =>
-          _SetupKeyView(setup: prepared as TwoStepAppSetup),
-      codeLabel: 'Six-digit code',
-      codeHint: '123456',
-      codeLength: 6,
-      numeric: true,
-      submitLabel: 'Turn on authenticator app',
-      submit: (code) async {
-        await ref.read(engineAccountProvider).twoStepAppEnable(code);
-        return null;
-      },
-    ),
-  );
+  Future<void> _turnAppOn() async {
+    const title = 'Set up authenticator app';
+    final setup = await _add(
+      (code) => ref.read(engineAccountProvider).twoStepAppSetup(code: code),
+      title: title,
+      fallback: "Couldn't start that. Try again.",
+    );
+    if (setup == null || !mounted) return;
+    await _openSheet(
+      title: title,
+      success: 'Authenticator app is on.',
+      sheet: TwoStepCodeSheet(
+        intro:
+            'Add this key to your authenticator app, then enter the six-digit '
+            'code it shows. The key is shown once and is never saved on this '
+            'device.',
+        prepare: () async => setup,
+        preparedBuilder: (context, prepared) =>
+            _SetupKeyView(setup: prepared as TwoStepAppSetup),
+        codeLabel: 'Six-digit code',
+        codeHint: '123456',
+        codeLength: 6,
+        numeric: true,
+        submitLabel: 'Turn on authenticator app',
+        submit: (code) async {
+          await ref.read(engineAccountProvider).twoStepAppEnable(code);
+          return null;
+        },
+      ),
+    );
+  }
 
   Future<void> _turnAppOff() => _openSheet(
     title: 'Turn off authenticator app',
@@ -177,6 +193,18 @@ class _TwoStepScreenState extends ConsumerState<TwoStepScreen> {
       },
     ),
   );
+
+  Future<void> _turnDeviceOn() async {
+    final done = await _add(
+      (code) async {
+        await ref.read(engineAccountProvider).twoStepDeviceEnable(code: code);
+        return true;
+      },
+      title: 'Turn on tap on another device',
+      fallback: "Couldn't turn on. Try again.",
+    );
+    if (done != null) _refresh('Tap on another device is on.');
+  }
 
   Future<void> _turnDeviceOff() => _openSheet(
     title: 'Turn off tap on another device',
@@ -284,14 +312,7 @@ class _TwoStepScreenState extends ConsumerState<TwoStepScreen> {
               subtitle: 'Tap "Is this you?" on a signed-in device',
               value: status.deviceEnabled,
               enabled: !_busy,
-              onChanged: (on) => on
-                  ? _change(
-                      () =>
-                          ref.read(engineAccountProvider).twoStepDeviceEnable(),
-                      success: 'Tap on another device is on.',
-                      fallback: "Couldn't turn on. Try again.",
-                    )
-                  : _turnDeviceOff(),
+              onChanged: (on) => on ? _turnDeviceOn() : _turnDeviceOff(),
             ),
           ],
         ),
@@ -352,6 +373,40 @@ class _TwoStepScreenState extends ConsumerState<TwoStepScreen> {
       ],
     );
   }
+}
+
+/// Runs [add], which adds a second step. The first one needs no code. While one
+/// is on, the server asks for a code from it, and so does this. Null when the
+/// person closed that question.
+Future<T?> addWithSecondStepCode<T extends Object>(
+  BuildContext context, {
+  required String title,
+  required Future<Object?> Function() sendCode,
+  required Future<T> Function(String? code) add,
+}) async {
+  try {
+    return await add(null);
+  } on FfiException catch (error) {
+    if (error.code != 'second_step_required') rethrow;
+  }
+  if (!context.mounted) return null;
+  T? added;
+  await showToneSheet<bool>(
+    context,
+    title: title,
+    builder: (_) => TwoStepCodeSheet(
+      intro:
+          'Enter a code from your authenticator app, your email or a backup '
+          'code to add it.',
+      sendCode: sendCode,
+      submitLabel: 'Continue',
+      submit: (code) async {
+        added = await add(code);
+        return null;
+      },
+    ),
+  );
+  return added;
 }
 
 /// A sheet with an optional set-up step, one code field and one submit. When

@@ -23,16 +23,19 @@ type passkeyFinishInput struct {
 }
 
 // AccountPasskeyRegisterBegin starts adding a passkey or security key. Input:
-// {kind: "passkey"|"security_key", name}. Output: {options}.
+// {kind: "passkey"|"security_key", name, code}. Output: {options}. code is from a
+// second step. It may be missing while none is on; else the server answers
+// second_step_required.
 func AccountPasskeyRegisterBegin(inputJSON string) string {
 	var in struct {
 		Kind string `json:"kind"`
 		Name string `json:"name"`
+		Code string `json:"code"`
 	}
 	if err := accountInput(inputJSON, &in); err != nil {
 		return accountFail(err)
 	}
-	res, err := accountService().PasskeyRegisterBegin(in.Kind, in.Name)
+	res, err := accountService().PasskeyRegisterBegin(in.Kind, in.Name, in.Code)
 	if err != nil {
 		return accountFail(err)
 	}

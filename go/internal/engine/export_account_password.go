@@ -86,18 +86,3 @@ func AccountResetPassword(inputJSON string) string {
 	}
 	return accountOK(map[string]any{"success": true})
 }
-
-// AccountSetPasswordCopy makes a password copy after a reset, on a device that
-// holds the keys. Pass the password the device signed in with.
-func AccountSetPasswordCopy(inputJSON string) string {
-	var in struct {
-		AccountPassword string `json:"accountPassword"`
-	}
-	if err := accountInput(inputJSON, &in); err != nil {
-		return accountFail(err)
-	}
-	if err := accountService().SetPasswordCopy(in.AccountPassword); err != nil {
-		return accountFail(err)
-	}
-	return accountOK(map[string]any{"success": true})
-}

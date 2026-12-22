@@ -18,8 +18,8 @@ func TestAccountDocumentInputErrors(t *testing.T) {
 	}{
 		{"unknown kind get", AccountDocumentGet(`{"key":"not_a_kind"}`), "document_key_invalid"},
 		{"unknown kind set", AccountDocumentSet(`{"key":"not_a_kind","value":{}}`), "document_key_invalid"},
-		{"array value", AccountDocumentSet(`{"key":"settings","value":["secret-marker-7e"]}`), "document_invalid"},
-		{"scalar value", AccountDocumentSet(`{"key":"settings","value":"secret-marker-7e"}`), "document_invalid"},
+		{"array value", AccountDocumentSet(`{"key":"appearance_settings","value":["secret-marker-7e"]}`), "document_invalid"},
+		{"scalar value", AccountDocumentSet(`{"key":"appearance_settings","value":"secret-marker-7e"}`), "document_invalid"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -37,7 +37,7 @@ func TestAccountDocumentInputErrors(t *testing.T) {
 // Without a session the read refuses; it never returns a stored document.
 func TestAccountDocumentGetWithoutSessionRefuses(t *testing.T) {
 	resetAccountService(t)
-	success, code, data := accountEnvelope(t, AccountDocumentGet(`{"key":"settings"}`))
+	success, code, data := accountEnvelope(t, AccountDocumentGet(`{"key":"appearance_settings"}`))
 	if success || code == "" {
 		t.Fatalf("got success=%v code=%q data=%v, want a refusal", success, code, data)
 	}

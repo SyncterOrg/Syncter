@@ -295,9 +295,8 @@ func TestPendingKeysOfTwoProcessesBothStay(t *testing.T) {
 	f := newFakeServer(t)
 	app, v := newTestDevice(t, f)
 	signUpAndSetup(t, f, app, "two-pending@example.com")
-	w, err := vault.Open(v.Path)
+	w, err := vault.UnlockWithKey(v.Path, testVaultKey)
 	mustOK(t, err)
-	mustOK(t, w.Unlock(testVaultPW))
 	cli := NewService(w)
 	cli.retryFor = 0
 	addKeyOffline(t, cli, "from-cli", "k1")

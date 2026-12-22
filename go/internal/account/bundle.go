@@ -6,9 +6,8 @@ import (
 	"github.com/SyncterOrg/Syncter/go/internal/keystore"
 )
 
-// bundleVersion is the plaintext layout this build writes. Version 1 (values
-// without change times) is still read; each value becomes an entry at time 0.
-const bundleVersion = 2
+// bundleVersion is the only plaintext layout this build reads and writes.
+const bundleVersion = 1
 
 // Bundle is the decrypted key bundle: everything the account keeps on the
 // server in locked form. Backup keys, storage logins and backup settings are
@@ -35,27 +34,7 @@ type KeyPair struct {
 	PrivateKey string `json:"privateKey"`
 }
 
-// bundleV1 is the version 1 layout: plain values, no change times.
-type bundleV1 struct {
-	Version        int                        `json:"version"`
-	Account        KeyPair                    `json:"account"`
-	BackupKeys     map[string]json.RawMessage `json:"backupKeys"`
-	StorageLogins  map[string]json.RawMessage `json:"storageLogins"`
-	BackupSettings map[string]json.RawMessage `json:"backupSettings"`
-	TeamKeys       map[string]string          `json:"teamKeys"`
-}
-
-// entriesOf turns version 1 values into entries at time 0, so any change from
-// another device wins over them.
-func entriesOf(values map[string]json.RawMessage) keystore.Entries {
-	out := keystore.Entries{}
-	for id, raw := range values {
-		out.Put(id, raw, 0)
-	}
-	return out
-}
-
-// newBundle makes an empty version 1 bundle with a new account key pair.
+// newBundle makes an empty bundle with a new account key pair.
 func newBundle() (Bundle, error) {
 	// The account key pair is random, not derived: a copy of the bundle can
 	// never reveal it without the bundle key.
@@ -115,8 +94,8 @@ func encodeBundle(key []byte, b Bundle) (string, error) {
 }
 
 // decodeBundle opens and parses a sealed bundle. A wrong key, a changed byte
-// or a malformed payload is bundle_tampered. A version other than 1 or 2 is
-// refused before any field is read.
+// or a malformed payload is bundle_tampered. Another version is refused before any
+// other field is read.
 func decodeBundle(key []byte, sealed string) (Bundle, error) {
 	plain, err := openAEAD(key, aadBundle, sealed)
 	if err != nil {
@@ -129,27 +108,12 @@ func decodeBundle(key []byte, sealed string) (Bundle, error) {
 	if err := json.Unmarshal(plain, &probe); err != nil {
 		return Bundle{}, fail("bundle_tampered")
 	}
-	var b Bundle
-	switch probe.Version {
-	case 1:
-		var v1 bundleV1
-		if err := json.Unmarshal(plain, &v1); err != nil {
-			return Bundle{}, fail("bundle_tampered")
-		}
-		b = Bundle{
-			Version:        bundleVersion,
-			Account:        v1.Account,
-			BackupKeys:     entriesOf(v1.BackupKeys),
-			StorageLogins:  entriesOf(v1.StorageLogins),
-			BackupSettings: entriesOf(v1.BackupSettings),
-			TeamKeys:       v1.TeamKeys,
-		}
-	case bundleVersion:
-		if err := json.Unmarshal(plain, &b); err != nil {
-			return Bundle{}, fail("bundle_tampered")
-		}
-	default:
+	if probe.Version != bundleVersion {
 		return Bundle{}, fail("bundle_version_unsupported")
+	}
+	var b Bundle
+	if err := json.Unmarshal(plain, &b); err != nil {
+		return Bundle{}, fail("bundle_tampered")
 	}
 	b.normalize()
 	return b, nil

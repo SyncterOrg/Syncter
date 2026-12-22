@@ -67,7 +67,7 @@ func TestAccountNeedsVaultAndKeyFormat(t *testing.T) {
 func TestAccountOpenVaultAndStatus(t *testing.T) {
 	resetAccountService(t)
 	path := filepath.Join(t.TempDir(), "vault.json")
-	v, _, err := vault.Create(path, "vault password for tests", false, vault.TestKDF)
+	v, err := vault.CreateWithKey(path, make([]byte, 32), make([]byte, 32), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,6 @@ func TestAccountPasswordAndStartOverExportsNeedVault(t *testing.T) {
 	for name, out := range map[string]string{
 		"ChangePassword":      AccountChangePassword(`{"accountPassword":"old password 2026","newAccountPassword":"new password 2026"}`),
 		"ResetPassword":       AccountResetPassword(`{"email":"a@example.com","code":"","accountPassword":"new password 2026"}`),
-		"SetPasswordCopy":     AccountSetPasswordCopy(`{"accountPassword":"new password 2026"}`),
 		"StartOverCode":       AccountStartOverCode("{}"),
 		"StartOver":           AccountStartOver(`{"code":"123456"}`),
 		"TryPreviousRecovery": AccountTryPreviousRecoveryKey(`{"recoveryKey":"23456789ABCDEFGHJKMNPQRSTVWXYZ23"}`),

@@ -40,9 +40,9 @@ func TestEngineOpsCancelsOnlyMaintenanceOwner(t *testing.T) {
 	st := newStore(t)
 	addRepository(t, st, "repo-1")
 	vaultPath := filepath.Join(t.TempDir(), "vault.json")
-	v, _, err := vault.Create(vaultPath, "test vault password", false, vault.TestKDF)
+	v, err := vault.CreateWithKey(vaultPath, make([]byte, 32), make([]byte, 32), nil)
 	if err != nil {
-		t.Fatalf("vault.Create: %v", err)
+		t.Fatalf("vault.CreateWithKey: %v", err)
 	}
 	ops := engineOps{st: st, v: v}
 	repo := store.Repository{ID: "repo-1", Name: "repo-1", Path: "/tmp/repo-1", Type: "local"}

@@ -39,45 +39,6 @@ func openStore() (*store.Store, error) {
 	return st, nil
 }
 
-// vaultPassword resolves the vault password: environment variable first,
-// then the password file (first line, CR trimmed), then an interactive
-// prompt when the terminal allows one.
-func vaultPassword(file string, getenv func(string) string, interactive bool, prompt func() (string, error)) (string, error) {
-	if v := getenv("SYNCTER_VAULT_PASSWORD"); v != "" {
-		return v, nil
-	}
-	if file != "" {
-		raw, err := os.ReadFile(file)
-		if err != nil {
-			return "", fmt.Errorf("read vault password file: %w", err)
-		}
-		content := string(raw)
-		if i := strings.IndexByte(content, '\n'); i >= 0 {
-			content = content[:i]
-		}
-		content = strings.TrimSuffix(content, "\r")
-		return content, nil
-	}
-	if interactive {
-		return prompt()
-	}
-	return "", errors.New("vault password required: set SYNCTER_VAULT_PASSWORD or pass --vault-password-file")
-}
-
-// promptVaultPassword asks for the vault password on the terminal. The form
-// writes to stderr so stdout stays clean for pipes.
-func promptVaultPassword() (string, error) {
-	var pw string
-	field := huh.NewInput().
-		Title("Syncter vault password").
-		EchoMode(huh.EchoModePassword).
-		Value(&pw)
-	if err := huh.NewForm(huh.NewGroup(field)).WithOutput(os.Stderr).Run(); err != nil {
-		return "", err
-	}
-	return pw, nil
-}
-
 // repoSession is one connected repository: the resolved row and the remote the
 // engine connects with. It holds no repository key; the engine reads the key
 // from the key store by the repository's ID.

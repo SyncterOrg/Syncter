@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -11,7 +10,6 @@ import (
 
 	"github.com/SyncterOrg/Syncter/go/internal/appdirs"
 	"github.com/SyncterOrg/Syncter/go/internal/devicekey"
-	"github.com/SyncterOrg/Syncter/go/internal/engine"
 	"github.com/SyncterOrg/Syncter/go/internal/keystore"
 	"github.com/SyncterOrg/Syncter/go/internal/vault"
 )
@@ -72,10 +70,9 @@ func redact(text string, secrets ...string) string {
 	return text
 }
 
-func TestVaultInitMakesPasswordFreeVaultAndPrintsRecoveryKeyOnce(t *testing.T) {
+func TestVaultInitMakesAVaultAndPrintsRecoveryKeyOnce(t *testing.T) {
 	newSandboxDB(t)
 	useDeviceKeyStore(t)
-	t.Setenv("SYNCTER_VAULT_PASSWORD", "")
 
 	stdout, stderr, err := runCLICapture(t, "vault", "init")
 	if err != nil {
@@ -88,98 +85,30 @@ func TestVaultInitMakesPasswordFreeVaultAndPrintsRecoveryKeyOnce(t *testing.T) {
 	if strings.Contains(stdout, key) {
 		t.Error("recovery key on stdout; it must stay on stderr")
 	}
-	rec, err := vault.Load(appdirs.VaultPath())
-	if err != nil {
+	if _, err := vault.Load(appdirs.VaultPath()); err != nil {
 		t.Fatalf("load vault: %v", err)
-	}
-	if !rec.Passwordless {
-		t.Error("vault init made a vault with a password")
 	}
 	if _, err := devicekey.Read(appdirs.DataDir()); err != nil {
 		t.Errorf("no device key after vault init: %v", err)
 	}
 }
 
-func TestDaemonUnlockOpensPasswordFreeVaultWithDeviceKey(t *testing.T) {
+func TestDaemonUnlockOpensTheVaultWithDeviceKey(t *testing.T) {
 	newSandboxDB(t)
 	useDeviceKeyStore(t)
-	t.Setenv("SYNCTER_VAULT_PASSWORD", "")
-	// An empty stdin makes any password prompt fail, so a prompt would show up here.
+	// An empty stdin makes any prompt fail, so a prompt would show up here.
 	stdinFrom(t, "")
 	if _, _, err := runCLICapture(t, "vault", "init"); err != nil {
 		t.Fatalf("vault init: %v", err)
 	}
 
-	// The daemon calls unlockVault at start; a passwordless vault opens with the device key alone.
+	// The daemon calls unlockVault at start; the vault opens with the device key alone.
 	v, err := unlockVault()
 	if err != nil {
 		t.Fatalf("unlockVault: %v", err)
 	}
 	if !v.Unlocked() {
 		t.Error("vault is not unlocked after the device key open")
-	}
-}
-
-func TestPasswordVaultConvertsThroughCLIAndKeepsBackupKeys(t *testing.T) {
-	newSandboxDB(t)
-	useDeviceKeyStore(t)
-	const oldPassword = "vault password for tests"
-	path := appdirs.VaultPath()
-	if _, _, err := vault.Create(path, oldPassword, false, vault.TestKDF); err != nil {
-		t.Fatalf("create password vault: %v", err)
-	}
-	v, err := vault.Open(path)
-	if err != nil {
-		t.Fatalf("open password vault: %v", err)
-	}
-	if err := v.Unlock(oldPassword); err != nil {
-		t.Fatalf("unlock password vault: %v", err)
-	}
-	keys := map[string]string{"repo-a": vault.GenerateBackupKey(), "repo-b": vault.GenerateBackupKey()}
-	for id, k := range keys {
-		if err := v.SetBackupKey(id, k); err != nil {
-			t.Fatalf("set backup key %s: %v", id, err)
-		}
-	}
-
-	t.Setenv("SYNCTER_VAULT_PASSWORD", oldPassword)
-	stdout, stderr, err := runCLICapture(t, "vault", "check", "--json")
-	if err != nil {
-		t.Fatalf("vault check (converts the vault): %v", err)
-	}
-	var got struct {
-		Unlocked       bool `json:"unlocked"`
-		RepositoryKeys int  `json:"repositoryKeys"`
-	}
-	if err := json.Unmarshal([]byte(stdout), &got); err != nil {
-		t.Fatalf("vault check output is not JSON: %v", err)
-	}
-	if !got.Unlocked || got.RepositoryKeys != len(keys) {
-		t.Errorf("vault check = %+v, want unlocked with %d repository keys", got, len(keys))
-	}
-	// Without a terminal the key would land in a log; renew shows a new one.
-	if !strings.Contains(stderr, "syncter vault recovery renew") {
-		t.Errorf("stderr = %q, want the command that makes a recovery key", stderr)
-	}
-
-	rec, err := vault.Load(path)
-	if err != nil {
-		t.Fatalf("load vault: %v", err)
-	}
-	if !rec.Passwordless {
-		t.Fatal("conversion left the vault with a password")
-	}
-	opened, err := engine.OpenDeviceKeyVault(path)
-	if err != nil {
-		t.Fatalf("open converted vault with device key: %v", err)
-	}
-	for id, want := range keys {
-		if got, ok := opened.BackupKey(id); !ok || got != want {
-			t.Errorf("backup key %s not kept by conversion", id)
-		}
-	}
-	if old, err := vault.Open(path); err == nil && old.Unlock(oldPassword) == nil {
-		t.Error("old password still opens the converted vault")
 	}
 }
 

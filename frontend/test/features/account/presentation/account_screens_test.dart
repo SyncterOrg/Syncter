@@ -78,7 +78,6 @@ class _FakeEngine {
       case 'VaultStatus':
         return _ok({
           'exists': true,
-          'kind': 'passwordless',
           'open': true,
           'deviceKeyPresent': true,
         });

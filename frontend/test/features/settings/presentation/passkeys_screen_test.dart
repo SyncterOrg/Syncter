@@ -109,6 +109,52 @@ void main() {
       expect(find.text('Pixel 9'), findsOneWidget);
     });
 
+    testWidgets('another key asks for a code before the prompt', (
+      tester,
+    ) async {
+      final engine = PasskeyEngine(
+        passkeys: [passkeyJson(id: 'p1', name: 'Synced passkey')],
+      );
+      final platform = FakePasskeyPlatform();
+      await _pumpScreen(tester, engine, platform);
+
+      for (final (link, kind, title, naming) in [
+        (
+          PasskeysKeys.addPasskeyLink,
+          'passkey',
+          'Add a passkey',
+          'Name this passkey',
+        ),
+        (
+          PasskeysKeys.addKeyLink,
+          'security_key',
+          'Add a security key',
+          'Name this security key',
+        ),
+      ]) {
+        final before = platform.prompts;
+        await tester.tap(find.byKey(link));
+        await settle(tester);
+        expect(find.text(title), findsOneWidget);
+        expect(platform.prompts, before);
+
+        await tester.enterText(find.byKey(TwoStepKeys.code), '12345678');
+        await tester.pump();
+        await tester.tap(find.byKey(TwoStepKeys.submit));
+        await _until(tester, find.text(naming));
+        await settle(tester);
+        expect(platform.prompts, before + 1);
+        expect(engine.input('AccountPasskeyRegisterBegin'), {
+          'kind': kind,
+          'name': kind == 'passkey' ? 'Passkey' : 'Security key',
+          'code': '12345678',
+        });
+        await tester.tap(find.byKey(PasskeysKeys.nameSave));
+        await settle(tester);
+      }
+      expect(engine.passkeys, hasLength(3));
+    });
+
     testWidgets('a security key shows two steps; Cancel aborts at each', (
       tester,
     ) async {

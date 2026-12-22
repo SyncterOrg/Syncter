@@ -1,19 +1,15 @@
 import '../data/engine_account.dart';
 import '../data/passkey_platform_base.dart';
 
-/// Makes a passkey or security key: the engine starts it, the platform prompt
-/// answers, and the engine finishes it. Answers null when the person cancels.
+/// Makes a passkey or security key from the [options] the engine started it
+/// with: the platform prompt answers, and the engine finishes it. Answers null
+/// when the person cancels.
 Future<AccountPasskeyRegistered?> addPasskeyFlow({
   required EngineAccount engine,
   required PasskeyPlatform platform,
   required PasskeyAbort abort,
-  required String kind,
-  required String defaultName,
+  required Map<String, dynamic> options,
 }) async {
-  final options = await engine.passkeyRegisterBegin(
-    kind: kind,
-    name: defaultName,
-  );
   final credential = await platform.register(options, abort);
   if (credential == null) {
     await engine.passkeyCancel('AccountPasskeyRegisterFinish');

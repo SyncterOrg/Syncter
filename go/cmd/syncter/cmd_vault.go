@@ -34,30 +34,14 @@ var vaultStatusCmd = &cobra.Command{
 		}
 		if jsonFlag {
 			return printJSON(map[string]any{
-				"path":         appdirs.VaultPath(),
-				"generation":   rec.Generation,
-				"kdf":          rec.KDF,
-				"memoryKib":    rec.MemoryKiB,
-				"iterations":   rec.Iterations,
-				"parallelism":  rec.Parallelism,
-				"passwordless": rec.Passwordless,
-				"recovery":     rec.RecoveryEnvelope != nil || rec.DeviceRecovery != nil,
-				"passkey":      rec.Passkey != nil,
-				"passkeyOnly":  rec.PasskeyOnly,
-				"updatedAt":    rec.UpdatedAt,
+				"path":       appdirs.VaultPath(),
+				"generation": rec.Generation,
+				"updatedAt":  rec.UpdatedAt,
 			})
 		}
 		printKV([][2]string{
 			{"path", appdirs.VaultPath()},
 			{"generation", fmt.Sprintf("%d", rec.Generation)},
-			{"kdf", rec.KDF},
-			{"memoryKib", fmt.Sprintf("%d", rec.MemoryKiB)},
-			{"iterations", fmt.Sprintf("%d", rec.Iterations)},
-			{"parallelism", fmt.Sprintf("%d", rec.Parallelism)},
-			{"passwordless", yesNo(rec.Passwordless)},
-			{"recovery", yesNo(rec.RecoveryEnvelope != nil || rec.DeviceRecovery != nil)},
-			{"passkey", yesNo(rec.Passkey != nil)},
-			{"passkeyOnly", yesNo(rec.PasskeyOnly)},
 			{"updatedAt", rec.UpdatedAt},
 		})
 		return nil
@@ -68,7 +52,7 @@ var vaultInitCmd = &cobra.Command{
 	Use:   "init",
 	Short: "Create the vault on a machine where the app was never set up",
 	Long: "Create the vault on a machine where the app was never set up.\n" +
-		"The vault has no password. This device's key opens it: the engine keeps the key in\n" +
+		"This device's key opens the vault. The engine keeps the key in\n" +
 		"the macOS Keychain or Windows Credential Manager, or in a file only you can read on Linux.\n" +
 		"The recovery key is printed once, on stderr. Save it: it reopens the vault on another device.",
 	Args: cobra.NoArgs,
@@ -91,7 +75,7 @@ var vaultInitCmd = &cobra.Command{
 var vaultRecoverCmd = &cobra.Command{
 	Use:   "recover",
 	Short: "Open the vault with its recovery key on a device that lost its device key",
-	Long: "Open the password-free vault with its recovery key, and make a new device key\n" +
+	Long: "Open the vault with its recovery key, and make a new device key\n" +
 		"for this device. The recovery key is read from the terminal, or from stdin when\n" +
 		"stdin is not a terminal.",
 	Args: cobra.NoArgs,
@@ -168,44 +152,26 @@ var vaultRecoveryRenewCmd = &cobra.Command{
 		if err := confirmLoss(vaultRecoveryYes, "the recovery key you saved before stops working", ""); err != nil {
 			return err
 		}
-		// A vault that still had a password gets its new key on opening.
-		_, key, err := openVault()
+		if _, err := unlockVault(); err != nil {
+			return err
+		}
+		data, err := parseEnvelope(engine.VaultRenewRecoveryKey("{}"))
 		if err != nil {
 			return err
 		}
-		if key == "" {
-			data, err := parseEnvelope(engine.VaultRenewRecoveryKey("{}"))
-			if err != nil {
-				return err
-			}
-			var renewed struct {
-				RecoveryKey string `json:"recoveryKey"`
-			}
-			if err := json.Unmarshal(data, &renewed); err != nil {
-				return err
-			}
-			key = renewed.RecoveryKey
+		var renewed struct {
+			RecoveryKey string `json:"recoveryKey"`
 		}
-		printNewRecoveryKey(key,
+		if err := json.Unmarshal(data, &renewed); err != nil {
+			return err
+		}
+		printNewRecoveryKey(renewed.RecoveryKey,
 			"Save this recovery key now. It is shown once and reopens this vault on another device.")
 		if jsonFlag {
 			return printJSON(map[string]any{"renewed": true})
 		}
 		return nil
 	},
-}
-
-// noVaultPassword answers the old password commands. Opening a vault that still
-// has a password takes the password away, so there is none left to manage.
-func noVaultPassword(use string) *cobra.Command {
-	return &cobra.Command{
-		Use:                use,
-		Hidden:             true,
-		DisableFlagParsing: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return errors.New("vaults have no password any more; a vault opens with this device's key. For a new recovery key use: syncter vault recovery renew")
-		},
-	}
 }
 
 // printNewRecoveryKey shows a new recovery key once. It goes to stderr so the
@@ -234,7 +200,7 @@ func readRecoveryKey() (string, error) {
 }
 
 func init() {
-	vaultCmd.AddCommand(vaultInitCmd, vaultRecoverCmd, vaultStatusCmd, vaultCheckCmd, vaultRecoveryCmd, noVaultPassword("passwd"))
-	vaultRecoveryCmd.AddCommand(vaultRecoveryRenewCmd, noVaultPassword("enable"), noVaultPassword("disable"))
+	vaultCmd.AddCommand(vaultInitCmd, vaultRecoverCmd, vaultStatusCmd, vaultCheckCmd, vaultRecoveryCmd)
+	vaultRecoveryCmd.AddCommand(vaultRecoveryRenewCmd)
 	vaultRecoveryRenewCmd.Flags().BoolVar(&vaultRecoveryYes, "yes", false, "renew without asking")
 }

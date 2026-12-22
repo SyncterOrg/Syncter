@@ -391,7 +391,6 @@ func TestPairRunCLIPrintsSkippedWarningsAndExitsThree(t *testing.T) {
 
 func TestBackupCLIPrintsIgnoreProblemsAsWarningsAndExitsZero(t *testing.T) {
 	_, _ = newSandboxDB(t)
-	t.Setenv("SYNCTER_VAULT_PASSWORD", "test vault password")
 	repoDir := filepath.Join(t.TempDir(), "repo")
 	srcDir := t.TempDir()
 	for rel, content := range map[string]string{
@@ -443,7 +442,6 @@ func TestBackupCLISkippedAndProblemsExitsThreeWithBothLists(t *testing.T) {
 		t.Skip("POSIX permissions are not available")
 	}
 	_, _ = newSandboxDB(t)
-	t.Setenv("SYNCTER_VAULT_PASSWORD", "test vault password")
 	repoDir := filepath.Join(t.TempDir(), "repo")
 	srcDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(srcDir, ".stignore"), []byte("[bad\n*.tmp\n"), 0o600); err != nil {
@@ -493,7 +491,6 @@ func TestBackupCLISkippedAndProblemsExitsThreeWithBothLists(t *testing.T) {
 
 func TestBackupCLIAppliesSavedAndFlagExcludeRules(t *testing.T) {
 	_, _ = newSandboxDB(t)
-	t.Setenv("SYNCTER_VAULT_PASSWORD", "test vault password")
 	repoDir := filepath.Join(t.TempDir(), "repo")
 	srcDir := t.TempDir()
 	for rel, content := range map[string]string{

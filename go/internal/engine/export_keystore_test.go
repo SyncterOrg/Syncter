@@ -146,36 +146,6 @@ func TestRecoveryRenewInvalidatesOldKey(t *testing.T) {
 	}
 }
 
-func TestPasswordVaultConvertsOnce(t *testing.T) {
-	keyTestAppDB(t)
-	dir := t.TempDir()
-	vaultPath := filepath.Join(dir, "vault.json")
-	legacy, _, err := vault.Create(vaultPath, "a legacy password here", false, vault.TestKDF)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := legacy.SetBackupKey("backup-old", "legacy-restic-key"); err != nil {
-		t.Fatal(err)
-	}
-	legacy.Lock()
-
-	out := VaultConvertPasswordVault(`{"vaultPath":"` + vaultPath + `","accountPassword":"a legacy password here","newVaultKeyB64":"` + keyTestKey() + `"}`)
-	recovery := keyTestDataString(t, out, "recoveryKey")
-	if strings.Contains(out, "legacy-restic-key") {
-		t.Fatal("conversion output leaks a backup key")
-	}
-	if again := VaultConvertPasswordVault(`{"vaultPath":"` + vaultPath + `","accountPassword":"a legacy password here","newVaultKeyB64":"` + keyTestKey() + `"}`); keyTestEnvelope(t, again)["success"] == true {
-		t.Fatal("converted vault still opens with the password")
-	}
-	if pw, err := keyStore().Password("backup-old"); err != nil || pw != "legacy-restic-key" {
-		t.Fatalf("backup key after conversion: %v", err)
-	}
-	reopen := VaultReopenWithRecoveryKey(`{"vaultPath":"` + vaultPath + `","recoveryKey":"` + recovery + `","newVaultKeyB64":"` + keyTestKey() + `"}`)
-	if keyTestEnvelope(t, reopen)["success"] != true {
-		t.Fatalf("recovery key after conversion: %s", reopen)
-	}
-}
-
 // A recovery key must open every backup. Renew moves each backup to the new
 // key and removes the old one.
 func TestRecoveryKeyOpensBackupsAndRenewMovesIt(t *testing.T) {

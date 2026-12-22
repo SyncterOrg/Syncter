@@ -1,13 +1,11 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-const integrationVaultPassword = 'integration-account-password-123';
-
 /// Passes the local vault gate on a fresh or existing test install.
 ///
 /// A fresh install offers the first-run choice: "Use without an account"
-/// makes the vault silently and shows the recovery key screen: tick "I saved my recovery key" and tap Continue. An old password
-/// vault asks for its password once, then shows the recovery key screen too.
+/// makes the vault silently and shows the recovery key screen: tick "I saved
+/// my recovery key" and tap Continue.
 Future<void> ensureIntegrationVault(WidgetTester tester) async {
   final deadline = DateTime.now().add(const Duration(seconds: 30));
   while (DateTime.now().isBefore(deadline)) {
@@ -21,13 +19,6 @@ Future<void> ensureIntegrationVault(WidgetTester tester) async {
     if (find.text('Save your recovery key').evaluate().isNotEmpty) {
       await _passRecoveryKeyScreen(tester);
       return;
-    }
-    if (find.text('Update your vault').evaluate().isNotEmpty) {
-      await _enterSecret(tester, integrationVaultPassword);
-      await tester.pump(const Duration(milliseconds: 300));
-      await tester.tap(find.text('Update vault'));
-      await tester.pumpAndSettle(const Duration(milliseconds: 500));
-      continue;
     }
     if (find.text('Open your vault').evaluate().isNotEmpty) {
       fail(
@@ -52,13 +43,6 @@ Future<void> _passRecoveryKeyScreen(WidgetTester tester) async {
   await tester.ensureVisible(continueButton);
   await tester.tap(continueButton);
   await tester.pumpAndSettle(const Duration(milliseconds: 500));
-}
-
-Future<void> _enterSecret(WidgetTester tester, String text) async {
-  final field = find.byType(EditableText).first;
-  await enterTextReliably(tester, field, text);
-  FocusManager.instance.primaryFocus?.unfocus();
-  await tester.pump(const Duration(milliseconds: 300));
 }
 
 /// [WidgetTester.enterText], then the field's controller when the text did

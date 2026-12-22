@@ -132,11 +132,6 @@ class _DatabaseAuthSessionStore implements AuthSessionStore {
           SyncSessionsCompanion(
             id: const Value(_sessionId),
             serverUrl: Value(session.serverUrl),
-            // Clears tokens and ids that builds before the engine sign-in stored.
-            token: const Value(null),
-            userId: const Value(null),
-            email: const Value(null),
-            expiresAt: const Value(null),
           ),
         );
   }

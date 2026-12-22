@@ -163,8 +163,8 @@ type ResetPasswordInput struct {
 
 // ResetPassword sets a new sign-in key after the email code (and the second
 // factor, when on). The server drops the password copy, because it was locked
-// with the old password. The keys open again by approval or by the recovery
-// key, and SetPasswordCopy then makes a new password copy.
+// with the old password. The next sign-in with the new password keeps the key for a new
+// copy, which is made as soon as the keys are open on that device (finishHandoverWait).
 func (s *Service) ResetPassword(in ResetPasswordInput) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -206,50 +206,4 @@ func (s *Service) ResetPassword(in ResetPasswordInput) error {
 		body["mfaCode"] = strings.TrimSpace(in.MFACode)
 	}
 	return s.api(root).do("POST", "/accounts/password/reset", "", body, nil)
-}
-
-// SetPasswordCopy makes a password copy under the given password, for a device
-// that holds the bundle key. Use it only after ResetPassword, with the password
-// the sign-in key was made from: the server cannot check the copy against it.
-func (s *Service) SetPasswordCopy(password string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	st, err := s.requireSession()
-	if err != nil {
-		return err
-	}
-	if st.NoPassword {
-		return fail("no_password")
-	}
-	if err := checkPassword(password); err != nil {
-		return err
-	}
-	key, err := s.bundleKeyFor(st)
-	if err != nil {
-		return err
-	}
-	defer zero(key)
-	// The copy uses the account KDF the server holds for sign-in, so that sign-in
-	// derives the same copy key.
-	var pre struct {
-		KDF KDF `json:"kdf"`
-	}
-	if err := s.api(st.ServerURL).do("POST", "/accounts/kdf", "", map[string]string{"email": st.Email}, &pre); err != nil {
-		return err
-	}
-	kdf := pre.KDF
-	_, copyKey, err := derivePasswordKeys(password, kdf)
-	if err != nil {
-		return err
-	}
-	defer zero(copyKey)
-	wrapped, err := sealAEAD(copyKey, aadPasswordCopy, key)
-	if err != nil {
-		return err
-	}
-	return s.authedWith(st, "PUT", "/accounts/keys/copies", map[string]any{
-		"kind":       "password",
-		"wrappedKey": wrapped,
-		"kdf":        kdf,
-	}, nil)
 }

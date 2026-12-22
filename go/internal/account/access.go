@@ -1,7 +1,7 @@
 package account
 
 // AccessToken is a short-lived session token for the server routes the app
-// still calls itself. The refresh token never leaves the engine.
+// calls itself. The refresh token never leaves the engine.
 type AccessToken struct {
 	AccessToken string `json:"accessToken"`
 	ServerURL   string `json:"serverUrl"`

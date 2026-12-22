@@ -9,9 +9,8 @@ final engineVaultProvider = Provider<EngineVault>((ref) => EngineVault());
 /// Where the app stands with the local vault.
 ///
 /// `checking` while the engine answers. `uninitialized` on a first run.
-/// `recoveryKey` after a vault was made or converted, until the person saves
-/// the recovery key. `locked` when the vault must be opened with the recovery
-/// key, or an old password vault must convert once.
+/// `recoveryKey` after a vault was made, until the person saves the recovery
+/// key. `locked` when this device could not open the vault.
 enum VaultGateState { checking, uninitialized, locked, recoveryKey, unlocked }
 
 final vaultGateControllerProvider =
@@ -39,6 +38,11 @@ class VaultGateController extends Notifier<VaultGateState> {
   bool get keyLost => _keyLost;
   bool _keyLost = false;
 
+  /// True when the vault is locked because a newer Syncter wrote it. No key
+  /// opens it here; only an update does.
+  bool get newerVersion => _newerVersion;
+  bool _newerVersion = false;
+
   /// The recovery key to show until the person saves it.
   String? get pendingRecoveryKey => _pendingRecoveryKey;
 
@@ -52,6 +56,7 @@ class VaultGateController extends Notifier<VaultGateState> {
     // The state stays what it was until the engine answers, so the open pages
     // stay when the status is read again.
     _keyLost = false;
+    _newerVersion = false;
     try {
       await _open();
     } on Object catch (error) {
@@ -74,20 +79,17 @@ class VaultGateController extends Notifier<VaultGateState> {
       state = VaultGateState.unlocked;
       return;
     }
-    if (status.kind == 'passwordless') {
-      try {
-        await _vault.open();
-        state = VaultGateState.unlocked;
-      } on Object catch (error) {
-        final code = _codeOf(error);
-        debugPrint('[VaultGate] open failed: $code');
-        _keyLost =
-            code == 'DEVICE_KEY_MISSING' || code == 'vault_bad_credentials';
-        state = VaultGateState.locked;
-      }
-      return;
+    try {
+      await _vault.open();
+      state = VaultGateState.unlocked;
+    } on Object catch (error) {
+      final code = _codeOf(error);
+      debugPrint('[VaultGate] open failed: $code');
+      _keyLost =
+          code == 'DEVICE_KEY_MISSING' || code == 'vault_bad_credentials';
+      _newerVersion = code == 'vault_newer_version';
+      state = VaultGateState.locked;
     }
-    state = VaultGateState.locked;
   }
 
   /// First setup without an account: the vault is made at once, and the
@@ -114,12 +116,6 @@ class VaultGateController extends Notifier<VaultGateState> {
     if (status.exists) return;
     await _vault.createVault();
     _status = await _vault.status();
-  }
-
-  /// Converts an old password vault, once. The recovery key screen follows.
-  Future<void> convertPasswordVault(String password) async {
-    _pendingRecoveryKey = await _vault.convertPasswordVault(password);
-    state = VaultGateState.recoveryKey;
   }
 
   /// Opens a vault on a device that lost its key.

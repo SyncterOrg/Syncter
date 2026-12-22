@@ -60,6 +60,82 @@ func TestTapSignInDeniedEnds(t *testing.T) {
 	}
 }
 
+// fakeTwoStep is an account whose server wants code for another second step; "" is an
+// account without one. Calls that no test here makes are left to the nil interface.
+type fakeTwoStep struct {
+	twoStepClient
+	code    string
+	enabled []string
+}
+
+func (f *fakeTwoStep) refuses(code string) error {
+	if code != f.code {
+		return &account.Error{Code: "second_step_required", Message: "Enter a code"}
+	}
+	return nil
+}
+
+func (f *fakeTwoStep) TwoStepAppSetup(code string) (account.TOTPSetup, error) {
+	return account.TOTPSetup{Secret: "SETUPKEY"}, f.refuses(code)
+}
+
+func (f *fakeTwoStep) TwoStepAppEnable(code string) (account.TwoStepStatus, error) {
+	f.enabled = append(f.enabled, "app "+code)
+	return account.TwoStepStatus{TOTPEnabled: true}, nil
+}
+
+func (f *fakeTwoStep) TwoStepDeviceEnable(code string) (account.TwoStepStatus, error) {
+	if err := f.refuses(code); err != nil {
+		return account.TwoStepStatus{}, err
+	}
+	f.enabled = append(f.enabled, "device")
+	return account.TwoStepStatus{DeviceEnabled: true}, nil
+}
+
+// TestAnotherSecondStepAsksForACode checks that the first second step turns on without
+// a question, and that another one asks for a code from a step that is on.
+func TestAnotherSecondStepAsksForACode(t *testing.T) {
+	prompts := func(codes ...string) twoStepPrompts {
+		return twoStepPrompts{terminal: true, code: func() (string, error) {
+			if len(codes) == 0 {
+				t.Fatal("a code was asked for once too often")
+			}
+			next := codes[0]
+			codes = codes[1:]
+			return next, nil
+		}}
+	}
+	first := &fakeTwoStep{}
+	if err := runTwoStepDeviceOn(first, prompts(), io.Discard); err != nil || len(first.enabled) != 1 {
+		t.Fatalf("the first step: err = %v, turned on %v", err, first.enabled)
+	}
+
+	f := &fakeTwoStep{code: "111111"}
+	var status bytes.Buffer
+	if err := runTwoStepAppOn(f, prompts("111111", "222222"), io.Discard, &status); err != nil {
+		t.Fatal(err)
+	}
+	if err := runTwoStepDeviceOn(f, prompts("111111"), io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(f.enabled, ","); got != "app 222222,device" {
+		t.Fatalf("turned on %q", got)
+	}
+	if !strings.Contains(status.String(), "SETUPKEY") {
+		t.Fatalf("status text lacks the setup key: %q", status.String())
+	}
+
+	// Without a way to ask, nothing is turned on.
+	f.enabled = nil
+	err := runTwoStepDeviceOn(f, twoStepPrompts{}, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "--code-stdin") || len(f.enabled) != 0 {
+		t.Fatalf("without a code source: err = %v, turned on %v", err, f.enabled)
+	}
+	if accountTwoStepDeviceOnCmd.InheritedFlags().Lookup("code-stdin") == nil {
+		t.Fatal("two-step device on has no --code-stdin")
+	}
+}
+
 // TestTwoStepFlagPicksOfferedStep checks the --two-step names and the offered list.
 func TestTwoStepFlagPicksOfferedStep(t *testing.T) {
 	cases := []struct {

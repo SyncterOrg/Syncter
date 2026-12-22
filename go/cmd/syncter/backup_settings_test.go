@@ -68,7 +68,6 @@ func TestBackupSettingsReachTheOtherDevices(t *testing.T) {
 
 func TestRepoAddKeepsTheStorageLoginOutOfTheDatabase(t *testing.T) {
 	newSandboxDB(t)
-	t.Setenv("SYNCTER_VAULT_PASSWORD", "")
 	mustRunCLI(t, "vault", "init")
 	cfgFile := filepath.Join(t.TempDir(), "login.json")
 	if err := os.WriteFile(cfgFile, []byte(`{"type":"memory","region":"eu","secret_access_key":"top-secret-value"}`), 0o600); err != nil {
@@ -102,7 +101,6 @@ func TestRepoAddKeepsTheStorageLoginOutOfTheDatabase(t *testing.T) {
 
 func TestAFailedRepoAddLeavesNoLogin(t *testing.T) {
 	newSandboxDB(t)
-	t.Setenv("SYNCTER_VAULT_PASSWORD", "")
 	mustRunCLI(t, "vault", "init")
 	cfgFile := filepath.Join(t.TempDir(), "login.json")
 	if err := os.WriteFile(cfgFile, []byte(`{"type":"memory"}`), 0o600); err != nil {

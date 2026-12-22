@@ -123,6 +123,49 @@ func TestTwoStepSettingsApplyToAccountSignInAgainstRealServer(t *testing.T) {
 	}
 }
 
+// TestAnotherSecondStepNeedsACodeAgainstRealServer turns the authenticator on with the
+// session alone. The device step and a passkey then need a code, and a code works once.
+func TestAnotherSecondStepNeedsACodeAgainstRealServer(t *testing.T) {
+	root, logs := startServerWithEnv(t, buildServer(t), "SYNC_SERVER_PUBLIC_URL="+passkeyOrigin)
+	const email = "another-step@example.com"
+	owner := signedUp(t, root, logs, email)
+	other := newDevice(t)
+	signInOn(t, other, root, email, accountPassword)
+
+	setup, err := owner.svc.TwoStepAppSetup("")
+	must(t, err)
+	_, err = owner.svc.TwoStepAppEnable(totpNow(t, setup.Secret))
+	must(t, err)
+
+	adds := map[string]func(code string) error{
+		"device": func(code string) error {
+			_, err := owner.svc.TwoStepDeviceEnable(code)
+			return err
+		},
+		"passkey": func(code string) error {
+			_, err := owner.svc.PasskeyRegisterBegin("passkey", "Phone", code)
+			return err
+		},
+	}
+	for name, add := range adds {
+		t.Logf("adding a %s", name)
+		wantCode(t, add(""), "second_step_required")
+		wantCode(t, add("000000"), "invalid_code")
+	}
+	st, err := owner.svc.TwoStepStatus()
+	must(t, err)
+	if st.DeviceEnabled || containsAll(st.Methods, "passkey") {
+		t.Fatalf("a refused step is on: %+v", st)
+	}
+
+	code := totpNow(t, setup.Secret)
+	must(t, adds["device"](code))
+	wantCode(t, adds["passkey"](code), "invalid_code") // used up
+	next, err := totp.GenerateCode(setup.Secret, time.Now().Add(30*time.Second))
+	must(t, err)
+	must(t, adds["passkey"](next))
+}
+
 // totpNow returns the authenticator code for secret at the current time.
 func totpNow(t *testing.T, secret string) string {
 	t.Helper()

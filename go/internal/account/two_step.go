@@ -49,10 +49,12 @@ func (s *Service) TwoStepStatus() (TwoStepStatus, error) {
 	return out, err
 }
 
-// TwoStepAppSetup starts the authenticator app. Enable it with the first code.
-func (s *Service) TwoStepAppSetup() (TOTPSetup, error) {
+// TwoStepAppSetup starts the authenticator app. Enable it with the first code. code
+// is from a second step that is on; while one is, the server answers
+// second_step_required without it. The first second step needs none.
+func (s *Service) TwoStepAppSetup(code string) (TOTPSetup, error) {
 	var out TOTPSetup
-	err := s.twoStepCall("POST", "/auth/mfa/totp/setup", map[string]any{}, &out)
+	err := s.twoStepCall("POST", "/auth/mfa/totp/setup", map[string]string{"code": strings.TrimSpace(code)}, &out)
 	return out, err
 }
 
@@ -67,7 +69,7 @@ func (s *Service) TwoStepAppDisable(code string) (TwoStepStatus, error) {
 	return s.twoStepWithCode("/auth/mfa/totp/disable", code)
 }
 
-// TwoStepEmailSend emails a code for turning the email step on or off.
+// TwoStepEmailSend emails a code for a change to the second steps.
 func (s *Service) TwoStepEmailSend() (CodeSentResult, error) {
 	var out CodeSentResult
 	err := s.twoStepCall("POST", "/auth/mfa/email/send", map[string]any{}, &out)
@@ -85,10 +87,10 @@ func (s *Service) TwoStepEmailDisable(code string) (TwoStepStatus, error) {
 }
 
 // TwoStepDeviceEnable turns on "Tap on another device". It needs another signed-in
-// device to answer the tap.
-func (s *Service) TwoStepDeviceEnable() (TwoStepStatus, error) {
+// device to answer the tap, and a code as in TwoStepAppSetup.
+func (s *Service) TwoStepDeviceEnable(code string) (TwoStepStatus, error) {
 	var out TwoStepStatus
-	err := s.twoStepCall("POST", "/auth/mfa/device/enable", map[string]any{}, &out)
+	err := s.twoStepCall("POST", "/auth/mfa/device/enable", map[string]string{"code": strings.TrimSpace(code)}, &out)
 	return out, err
 }
 

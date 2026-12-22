@@ -56,8 +56,7 @@ func keyStore() *keystore.Store {
 	return keystore.NewWithSource(currentKeyVault, account.KeySource(accountService()))
 }
 
-// storeFor is keyStore over the vault v. Recovery work on a vault that is not
-// yet the key vault (a convert) still reads keys from the account when signed in.
+// storeFor is keyStore over the vault v.
 func storeFor(v *vault.Vault) *keystore.Store {
 	return keystore.NewWithSource(func() *vault.Vault { return v }, account.KeySource(accountService()))
 }
@@ -143,13 +142,13 @@ func wipe(b []byte) {
 	}
 }
 
-// CreateDeviceKeyVault makes a password-free vault at path whose device key
+// CreateDeviceKeyVault makes a vault at path whose device key
 // the engine keeps. It returns the recovery key, which is shown once.
 func CreateDeviceKeyVault(path string) (string, error) {
 	return createLocal(path, nil)
 }
 
-// createLocal makes the password-free vault at path, sealed with key. A nil
+// createLocal makes the vault at path, sealed with key. A nil
 // key means the engine makes and stores the device key.
 func createLocal(path string, key []byte) (string, error) {
 	if key == nil {
@@ -176,7 +175,7 @@ func createLocal(path string, key []byte) (string, error) {
 	return display, nil
 }
 
-// VaultCreateLocal makes a password-free vault. Without vaultKeyB64 the engine
+// VaultCreateLocal makes a vault. Without vaultKeyB64 the engine
 // keeps the device key (desktop); with it the app keeps the key (phones). The
 // recovery key returns once.
 // Input: {"vaultPath"?, "vaultKeyB64"?}. Output: {"recoveryKey"}.
@@ -200,18 +199,12 @@ func VaultCreateLocal(inputJSON string) string {
 	return encodeResponse(true, map[string]any{"recoveryKey": display}, "", "")
 }
 
-// OpenDeviceKeyVault opens the password-free vault at path with the device
-// key and makes it the vault the key store uses.
+// OpenDeviceKeyVault opens the vault at path with the device key and makes it the
+// vault the key store uses.
 func OpenDeviceKeyVault(path string) (*vault.Vault, error) {
-	rec, err := vault.Load(path)
-	if err != nil {
+	// A missing, damaged or newer vault is reported as that, not as a missing key.
+	if _, err := vault.Load(path); err != nil {
 		return nil, err
-	}
-	if !rec.Passwordless {
-		return nil, &vault.Error{
-			Code:    "VAULT_PASSWORD_REQUIRED",
-			Message: "This vault is protected by a password. Unlock it with its password once to move it to the device key.",
-		}
 	}
 	key, err := devicekey.Read(filepath.Dir(path))
 	if err != nil {
@@ -226,7 +219,7 @@ func OpenDeviceKeyVault(path string) (*vault.Vault, error) {
 	return v, nil
 }
 
-// VaultOpenWithDeviceKey opens the password-free vault with the device key.
+// VaultOpenWithDeviceKey opens the vault with the device key.
 // Recovery key removals left from an earlier change go on in the background.
 // Input: {"vaultPath"?}. Output: {"opened": true}.
 func VaultOpenWithDeviceKey(inputJSON string) string {
@@ -294,7 +287,7 @@ func ReopenVaultWithRecoveryKey(path, recoveryKey string, key []byte) (*vault.Va
 		}
 	}
 	defer wipe(key)
-	v, err := vault.ReopenWithDeviceRecovery(path, keystore.RecoveryKEK(normalized), key)
+	v, err := vault.ReopenWithRecovery(path, keystore.RecoveryKEK(normalized), key)
 	if err != nil {
 		var verr *vault.Error
 		if errors.As(err, &verr) && verr.Code == "vault_bad_credentials" {
@@ -337,62 +330,6 @@ func VaultReopenWithRecoveryKey(inputJSON string) string {
 	return encodeResponse(true, map[string]any{"opened": true}, "", "")
 }
 
-// ConvertPasswordVault opens a vault made by the password app with its password
-// once, adds a recovery key to every backup and makes the vault password-free.
-// A nil key makes a new device key, which is stored before the vault changes.
-// It returns the recovery key, which is shown once.
-func ConvertPasswordVault(path, password string, key []byte) (string, *vault.Vault, error) {
-	v, err := vault.Open(path)
-	if err != nil {
-		return "", nil, err
-	}
-	if err := v.Unlock(password); err != nil {
-		return "", nil, err
-	}
-	if key == nil {
-		if key, err = devicekey.Generate(); err != nil {
-			return "", nil, err
-		}
-		defer wipe(key)
-		if err := devicekey.Save(filepath.Dir(path), key); err != nil {
-			return "", nil, err
-		}
-	}
-	display, normalized, err := keystore.NewRecoveryKey()
-	if err != nil {
-		return "", nil, err
-	}
-	defer wipe(normalized)
-	if err := commitRecoveryKey(v, normalized, key); err != nil {
-		return "", nil, err
-	}
-	setKeyVault(v)
-	return display, v, nil
-}
-
-// VaultConvertPasswordVault is ConvertPasswordVault for the export. Input:
-// {"vaultPath"?, "accountPassword", "newVaultKeyB64"?}. Output: {"recoveryKey"}.
-func VaultConvertPasswordVault(inputJSON string) string {
-	var in struct {
-		VaultPath       string `json:"vaultPath"`
-		AccountPassword string `json:"accountPassword"`
-		NewVaultKeyB64  string `json:"newVaultKeyB64"`
-	}
-	if err := keyInput(inputJSON, &in); err != nil {
-		return encodeResponse(false, nil, "invalid JSON", "INVALID_INPUT")
-	}
-	key, err := optionalDeviceKey(in.NewVaultKeyB64)
-	if err != nil {
-		return keyFail(err)
-	}
-	defer wipe(key)
-	display, _, err := ConvertPasswordVault(vaultPathOr(in.VaultPath), in.AccountPassword, key)
-	if err != nil {
-		return keyFail(err)
-	}
-	return encodeResponse(true, map[string]any{"recoveryKey": display}, "", "")
-}
-
 // VaultRenewRecoveryKey replaces the recovery key. The old key stops opening
 // this vault. Old keys that could not be removed from a backup stay pending and
 // are removed on a later open. Output: {"recoveryKey", "recoveryKeyUnconfirmed": true,
@@ -427,9 +364,8 @@ func VaultRenewRecoveryKey(inputJSON string) string {
 
 // VaultStatus reports non-secret vault state for the app. Recovery and pending
 // fields are null while the vault is not open, because they are inside it.
-// Input: {"vaultPath"?}. Output: {"exists", "kind", "open", "deviceKeyPresent",
-// "recoveryKeyUnconfirmed", "pendingRemovals"}. kind is "passwordless",
-// "password" or "unreadable" ("" when no vault exists).
+// Input: {"vaultPath"?}. Output: {"exists", "open", "deviceKeyPresent",
+// "recoveryKeyUnconfirmed", "pendingRemovals"}.
 func VaultStatus(inputJSON string) string {
 	var in struct {
 		VaultPath string `json:"vaultPath"`
@@ -440,7 +376,6 @@ func VaultStatus(inputJSON string) string {
 	path := vaultPathOr(in.VaultPath)
 	out := map[string]any{
 		"exists":                 false,
-		"kind":                   "",
 		"open":                   false,
 		"deviceKeyPresent":       false,
 		"recoveryKeyUnconfirmed": nil,
@@ -448,13 +383,6 @@ func VaultStatus(inputJSON string) string {
 	}
 	if _, err := os.Stat(path); err == nil {
 		out["exists"] = true
-		out["kind"] = "unreadable"
-		if rec, err := vault.Load(path); err == nil {
-			out["kind"] = "password"
-			if rec.Passwordless {
-				out["kind"] = "passwordless"
-			}
-		}
 	}
 	if key, err := devicekey.Read(filepath.Dir(path)); err == nil {
 		wipe(key)

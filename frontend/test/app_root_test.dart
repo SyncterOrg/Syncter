@@ -46,7 +46,6 @@ class _Engine {
   Map<String, dynamic> _answer(String export) => switch (export) {
     'VaultStatus' => {
       'exists': true,
-      'kind': 'passwordless',
       'open': vaultOpen,
       'deviceKeyPresent': true,
     },

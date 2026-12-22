@@ -89,7 +89,6 @@ func browserKeyConnect(payload string) string {
 func browserVaultStatus() string {
 	return encodeResponseJSON(true, map[string]any{
 		"exists":                 false,
-		"kind":                   "",
 		"open":                   false,
 		"deviceKeyPresent":       false,
 		"recoveryKeyUnconfirmed": nil,
