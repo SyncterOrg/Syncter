@@ -701,7 +701,7 @@ func TestIndexReloadGoesOnAfterAPanic(t *testing.T) {
 			var err error
 			defer func() { ended <- err }()
 			defer crash.Catch("index reload", &err)
-			err = withIndexReload(context.Background(), nil, func() error { return errors.New("blob not found in repository") })
+			err = resticops.WithIndexReload(context.Background(), nil, func() error { return errors.New("blob not found in repository") })
 		}()
 	}
 	for range 2 {
