@@ -29,8 +29,8 @@ const (
 // ErrNotFound means no device key is stored for the data folder.
 var ErrNotFound = errors.New("devicekey: no device key on this device")
 
-// ErrUnavailable means the credential store could not be used and no file
-// fallback applies on this platform.
+// ErrUnavailable means the credential store could not be used and no key file
+// takes its place.
 var ErrUnavailable = errors.New("devicekey: the device key store could not be used")
 
 // Credentials is an OS credential store. Get returns ErrNotFound when no
@@ -145,6 +145,11 @@ func (b backend) ensure(dir string) ([]byte, error) {
 	if err == nil {
 		return key, nil
 	}
+	if b.file && errors.Is(err, ErrUnavailable) {
+		// The credential store may hold a key it cannot give now. The new one goes to the
+		// file and replaces nothing.
+		return backend{file: true}.replace(dir)
+	}
 	if !errors.Is(err, ErrNotFound) {
 		return nil, err
 	}
@@ -164,27 +169,32 @@ func (b backend) replace(dir string) ([]byte, error) {
 }
 
 func (b backend) read(dir string) ([]byte, error) {
-	if b.creds != nil {
-		secret, err := b.creds.Get(service, account(dir))
-		if err == nil {
-			return decode(secret)
-		}
-		if !b.file && !errors.Is(err, ErrNotFound) {
-			return nil, ErrUnavailable
-		}
-		if !b.file {
-			return nil, ErrNotFound
+	if b.file {
+		// A key file is there only when the newest key went to it (see store).
+		key, err := readFile(filepath.Join(dir, keyFileName))
+		if b.creds == nil || !errors.Is(err, ErrNotFound) {
+			return key, err
 		}
 	}
-	return readFile(filepath.Join(dir, keyFileName))
+	secret, err := b.creds.Get(service, account(dir))
+	switch {
+	case err == nil:
+		return decode(secret)
+	case errors.Is(err, ErrNotFound):
+		return nil, ErrNotFound
+	}
+	// Not "no key": a caller would make a new one in place of the one that is there.
+	return nil, ErrUnavailable
 }
 
 func (b backend) store(dir string, key []byte) error {
 	if b.creds != nil {
 		err := b.creds.Set(service, account(dir), base64.StdEncoding.EncodeToString(key))
 		if err == nil {
-			// A key file left by an earlier fallback would be a second key.
-			_ = os.Remove(filepath.Join(dir, keyFileName))
+			// A key file left by an earlier fallback would be read instead of this key.
+			if err := os.Remove(filepath.Join(dir, keyFileName)); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
 			return nil
 		}
 		if !b.file {
