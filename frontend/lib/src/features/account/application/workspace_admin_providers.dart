@@ -8,8 +8,39 @@ part 'workspace_admin_providers.g.dart';
 
 /// The policy object of one workspace. Needs `manage_policies`.
 @riverpod
-Future<Map<String, dynamic>> workspacePolicies(Ref ref, String workspaceId) {
-  return ref.read(engineAccountProvider).workspacePolicies(workspaceId);
+class WorkspacePolicies extends _$WorkspacePolicies {
+  Future<void> _last = Future.value();
+
+  @override
+  Future<Map<String, dynamic>> build(String workspaceId) {
+    return ref.read(engineAccountProvider).workspacePolicies(workspaceId);
+  }
+
+  /// Saves one change. Changes run one after the other, each on the policy the
+  /// one before it saved: a save sends the whole object, so two at once would
+  /// undo each other. When somebody else changed the policy meanwhile, the
+  /// server refuses, and the page loads what is there now.
+  Future<void> change(
+    Map<String, dynamic> Function(Map<String, dynamic> current) edit,
+  ) {
+    final engine = ref.read(engineAccountProvider);
+    final run = _last.then((_) async {
+      if (!ref.mounted) return;
+      final current = await future;
+      try {
+        final saved = await engine.workspaceSavePolicies(
+          workspaceId: workspaceId,
+          policies: edit(current),
+        );
+        if (ref.mounted) state = AsyncData(saved);
+      } on FfiException catch (error) {
+        if (error.code == 'policy_changed' && ref.mounted) ref.invalidateSelf();
+        rethrow;
+      }
+    });
+    _last = run.then((_) {}, onError: (_) {});
+    return run;
+  }
 }
 
 /// Active members who may approve a restore of this workspace's backups.
@@ -58,6 +89,9 @@ Future<String> backupWorkspaceId(Ref ref, String backupId) async {
 class AuditLog extends _$AuditLog {
   String _workspaceId = '';
   String _kind = '';
+  // Goes up with each chip: an answer for an older chip is dropped.
+  int _ask = 0;
+  bool _loadingMore = false;
 
   @override
   Future<AuditPage> build(String workspaceId) {
@@ -70,14 +104,23 @@ class AuditLog extends _$AuditLog {
 
   Future<void> setKind(String kind) async {
     _kind = kind;
-    state = await AsyncValue.guard(_fetch);
+    final ask = ++_ask;
+    final page = await AsyncValue.guard(_fetch);
+    if (ask == _ask && ref.mounted) state = page;
   }
 
+  /// Throws when the next page does not load; the pages so far stay.
   Future<void> loadMore() async {
     final current = state.asData?.value;
-    if (current == null || current.nextBefore == 0) return;
-    final next = await _fetch(before: current.nextBefore);
-    state = AsyncData(current.append(next));
+    if (_loadingMore || current == null || current.nextBefore == 0) return;
+    _loadingMore = true;
+    final ask = _ask;
+    try {
+      final next = await _fetch(before: current.nextBefore);
+      if (ask == _ask && ref.mounted) state = AsyncData(current.append(next));
+    } finally {
+      _loadingMore = false;
+    }
   }
 
   Future<AuditPage> _fetch({int? before}) {

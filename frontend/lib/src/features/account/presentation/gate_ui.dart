@@ -7,8 +7,10 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/surface_card.dart';
 import '../../../core/widgets/tone/halftone_painter.dart';
+import '../../../core/widgets/tone/tone_button.dart';
 import '../../../core/widgets/tone/tone_illustration.dart';
 import '../../../core/widgets/tone/tone_tap_target.dart';
+import '../../../core/widgets/tone/tone_text.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
 
 /// Shared gate layout and form primitives for the first-run and account
@@ -736,4 +738,29 @@ class _DottedRulePainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _DottedRulePainter oldDelegate) =>
       oldDelegate.color != color;
+}
+
+/// What a page shows when it could not load: the reason and "Try again".
+class ToneGateRetry extends StatelessWidget {
+  const ToneGateRetry({super.key, required this.message, required this.onRetry});
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ToneErrorNote(message, size: 13),
+        const SizedBox(height: 16),
+        ToneButton(
+          label: 'Try again',
+          kind: ToneButtonKind.secondary,
+          expand: true,
+          onPressed: onRetry,
+        ),
+      ],
+    );
+  }
 }

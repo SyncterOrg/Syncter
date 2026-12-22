@@ -39,6 +39,7 @@ class _Engine {
   String requestStatus = 'pending';
   bool useExpired = false;
   bool verifyFails = false;
+  String? domainAddError;
   bool ssoSaved = false;
   bool ssoSaveFails = false;
   bool ssoRequire = false;
@@ -192,6 +193,7 @@ class _Engine {
           'domains': [for (final d in domains) _domain(d)],
         });
       case 'AccountWorkspaceDomainAdd':
+        if (domainAddError case final code?) return fail(code, 'Refused.');
         domains.add(input['domain'] as String);
         return ok({'domain': _domain(input['domain'] as String)});
       case 'AccountWorkspaceDomainVerify':
@@ -679,7 +681,7 @@ void main() {
       expect(find.text('Enter the client secret.'), findsOneWidget);
     });
 
-    testWidgets('remove deletes the set-up', (tester) async {
+    testWidgets('remove asks first, then deletes the set-up', (tester) async {
       final engine = _Engine()..ssoSaved = true;
       final container = _container(engine);
       addTearDown(container.dispose);
@@ -690,6 +692,9 @@ void main() {
       );
       await _openForm(tester);
       await _tap(tester, find.byKey(CompanySignInKeys.remove));
+      await tester.pumpAndSettle();
+      expect(engine.count('AccountWorkspaceSSODelete'), 0);
+      await tester.tap(find.byKey(CompanySignInKeys.confirmRemove));
       await tester.pumpAndSettle();
 
       expect(engine.count('AccountWorkspaceSSODelete'), 1);
@@ -854,7 +859,28 @@ void main() {
       expect(find.text('The TXT record was not found yet.'), findsOneWidget);
     });
 
-    testWidgets('changing the domain removes the old one and adds the new', (
+    testWidgets('a refused new domain keeps the old one', (tester) async {
+      final engine = _Engine()
+        ..ssoSaved = true
+        ..domainAddError = 'domain_taken'
+        ..domains.add('acme.test');
+      final container = _container(engine);
+      addTearDown(container.dispose);
+      await _pump(
+        tester,
+        container,
+        const CompanySignInScreen(workspaceId: 'ws-1'),
+      );
+      await _openForm(tester);
+      await tester.enterText(find.byKey(CompanySignInKeys.domain), 'new.test');
+      await _tap(tester, find.byKey(CompanySignInKeys.save));
+      await tester.pumpAndSettle();
+
+      expect(engine.count('AccountWorkspaceDomainRemove'), 0);
+      expect(engine.domains, ['acme.test']);
+    });
+
+    testWidgets('changing the domain adds the new one and removes the old', (
       tester,
     ) async {
       final engine = _Engine()
@@ -900,18 +926,14 @@ void main() {
       expect(engine.domains, isEmpty);
     });
 
-    testWidgets('the row is disabled for a role without manage_policies', (
-      tester,
-    ) async {
-      final engine = _Engine(role: 'member');
+    testWidgets('the row is only there for the owner', (tester) async {
+      final engine = _Engine(role: 'admin');
       final container = _container(engine);
       addTearDown(container.dispose);
       await _pump(tester, container, const PoliciesScreen(workspaceId: 'ws-1'));
 
-      final row = tester.widget<ToneListRow>(
-        find.byKey(PolicyKeys.companySignIn),
-      );
-      expect(row.onTap, isNull);
+      expect(find.byKey(PolicyKeys.domainJoin), findsOneWidget);
+      expect(find.byKey(PolicyKeys.companySignIn), findsNothing);
     });
 
     testWidgets('the company sign-in screen fits 360 and 1280 wide', (

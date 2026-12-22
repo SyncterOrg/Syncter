@@ -10,21 +10,12 @@ part of 'workspace_admin_providers.dart';
 // ignore_for_file: type=lint, type=warning
 /// The policy object of one workspace. Needs `manage_policies`.
 
-@ProviderFor(workspacePolicies)
+@ProviderFor(WorkspacePolicies)
 final workspacePoliciesProvider = WorkspacePoliciesFamily._();
 
 /// The policy object of one workspace. Needs `manage_policies`.
-
 final class WorkspacePoliciesProvider
-    extends
-        $FunctionalProvider<
-          AsyncValue<Map<String, dynamic>>,
-          Map<String, dynamic>,
-          FutureOr<Map<String, dynamic>>
-        >
-    with
-        $FutureModifier<Map<String, dynamic>>,
-        $FutureProvider<Map<String, dynamic>> {
+    extends $AsyncNotifierProvider<WorkspacePolicies, Map<String, dynamic>> {
   /// The policy object of one workspace. Needs `manage_policies`.
   WorkspacePoliciesProvider._({
     required WorkspacePoliciesFamily super.from,
@@ -49,15 +40,7 @@ final class WorkspacePoliciesProvider
 
   @$internal
   @override
-  $FutureProviderElement<Map<String, dynamic>> $createElement(
-    $ProviderPointer pointer,
-  ) => $FutureProviderElement(pointer);
-
-  @override
-  FutureOr<Map<String, dynamic>> create(Ref ref) {
-    final argument = this.argument as String;
-    return workspacePolicies(ref, argument);
-  }
+  WorkspacePolicies create() => WorkspacePolicies();
 
   @override
   bool operator ==(Object other) {
@@ -70,12 +53,19 @@ final class WorkspacePoliciesProvider
   }
 }
 
-String _$workspacePoliciesHash() => r'f7df834fdfa1b545a730ea90560e037b55dbb154';
+String _$workspacePoliciesHash() => r'df6bca8b8faafa528a2b367b38bbb2197829317e';
 
 /// The policy object of one workspace. Needs `manage_policies`.
 
 final class WorkspacePoliciesFamily extends $Family
-    with $FunctionalFamilyOverride<FutureOr<Map<String, dynamic>>, String> {
+    with
+        $ClassFamilyOverride<
+          WorkspacePolicies,
+          AsyncValue<Map<String, dynamic>>,
+          Map<String, dynamic>,
+          FutureOr<Map<String, dynamic>>,
+          String
+        > {
   WorkspacePoliciesFamily._()
     : super(
         retry: null,
@@ -92,6 +82,35 @@ final class WorkspacePoliciesFamily extends $Family
 
   @override
   String toString() => r'workspacePoliciesProvider';
+}
+
+/// The policy object of one workspace. Needs `manage_policies`.
+
+abstract class _$WorkspacePolicies
+    extends $AsyncNotifier<Map<String, dynamic>> {
+  late final _$args = ref.$arg as String;
+  String get workspaceId => _$args;
+
+  FutureOr<Map<String, dynamic>> build(String workspaceId);
+  @$mustCallSuper
+  @override
+  WhenComplete runBuild() {
+    final ref =
+        this.ref
+            as $Ref<AsyncValue<Map<String, dynamic>>, Map<String, dynamic>>;
+    final element =
+        ref.element
+            as $ClassProviderElement<
+              AnyNotifier<
+                AsyncValue<Map<String, dynamic>>,
+                Map<String, dynamic>
+              >,
+              AsyncValue<Map<String, dynamic>>,
+              Object?,
+              Object?
+            >;
+    return element.handleCreate(ref, () => build(_$args));
+  }
 }
 
 /// Active members who may approve a restore of this workspace's backups.
@@ -568,7 +587,7 @@ final class AuditLogProvider
   }
 }
 
-String _$auditLogHash() => r'0c43d87d56298ec352657ec47745a868dc0a8cd0';
+String _$auditLogHash() => r'1c3f06a08210be100a1c65d04deedfe7a6dc0241';
 
 /// The audit log of one workspace, newest first, with the kind chip applied
 /// on the server. Pages continue with [loadMore].

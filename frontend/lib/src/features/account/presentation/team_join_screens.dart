@@ -7,12 +7,15 @@ import '../../../core/ffi/repository.dart' show FfiException;
 import '../../../core/widgets/tone/tone_button.dart';
 import '../../../core/widgets/tone/tone_illustration.dart';
 import '../../../core/widgets/tone/tone_text.dart';
+import '../../settings/presentation/two_step_screen.dart';
 import '../application/account_status_provider.dart';
 import '../application/workspace_providers.dart';
 import '../data/engine_account.dart';
+import 'account_flow.dart';
 import 'account_messages.dart';
 import 'gate_ui.dart';
 import 'sign_in_screen.dart';
+import 'space_sheets.dart';
 
 /// The invite token of a `<server>/invite/<token>` page address, or null.
 String? inviteTokenOf(Uri uri) {
@@ -25,6 +28,8 @@ String? inviteTokenOf(Uri uri) {
 abstract final class JoinKeys {
   static const open = ValueKey('account.join.open');
   static const signIn = ValueKey('account.join.sign-in');
+  static const twoStep = ValueKey('account.join.two-step');
+  static const workspaces = ValueKey('account.join.workspaces');
 }
 
 /// The team keys for a workspace this device has just joined. Shows
@@ -60,18 +65,56 @@ class _TeamWaitScreenState extends ConsumerState<TeamWaitScreen> {
     super.dispose();
   }
 
+  Future<void> _openTwoStep() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const TwoStepScreen()),
+    );
+    if (mounted) ref.invalidate(accountWorkspacesProvider);
+  }
+
   @override
   Widget build(BuildContext context) {
     final workspaces = ref.watch(accountWorkspacesProvider);
     AccountWorkspace? workspace;
-    for (final w in workspaces.asData?.value ?? const <AccountWorkspace>[]) {
+    for (final w in workspaces.value ?? const <AccountWorkspace>[]) {
       if (w.id == widget.workspaceId) workspace = w;
     }
     final name = workspace?.name ?? '';
 
     final Widget body;
-    if (workspace == null) {
+    if (workspace == null && workspaces.hasValue) {
+      body = _Message(
+        illustration: ToneIllustrationSubject.offline,
+        title: 'Not in this workspace',
+        text: "This workspace isn't available any more. Ask an admin for a new invite.",
+        action: ToneButton(
+          label: 'Done',
+          expand: true,
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
+      );
+    } else if (workspace == null && workspaces.hasError) {
+      body = ToneGateRetry(
+        message: accountErrorText(
+          workspaces.error!,
+          fallback: "Couldn't load the workspace. Try again.",
+        ),
+        onRetry: () => ref.invalidate(accountWorkspacesProvider),
+      );
+    } else if (workspace == null) {
       body = const Center(child: CircularProgressIndicator());
+    } else if (workspace.twoFactorRequired) {
+      body = _Message(
+        illustration: ToneIllustrationSubject.protected,
+        title: 'Turn on two-step verification',
+        text: '$name asks every member for it. Its backups open here after you turn it on.',
+        action: ToneButton(
+          key: JoinKeys.twoStep,
+          label: 'Turn it on',
+          expand: true,
+          onPressed: _openTwoStep,
+        ),
+      );
     } else if (workspace.pendingApproval) {
       body = _Message(
         illustration: ToneIllustrationSubject.protected,
@@ -121,6 +164,7 @@ class JoinInviteScreen extends ConsumerStatefulWidget {
 
 class _JoinInviteScreenState extends ConsumerState<JoinInviteScreen> {
   String? _error;
+  String? _errorCode;
   bool _busy = false;
   bool _needsSignIn = false;
 
@@ -135,10 +179,11 @@ class _JoinInviteScreenState extends ConsumerState<JoinInviteScreen> {
     setState(() {
       _busy = true;
       _error = null;
+      _needsSignIn = false;
     });
     try {
       final status = await ref.refresh(engineAccountStatusProvider.future);
-      if (!status.signedIn) {
+      if (!status.signedIn || status.sessionExpired) {
         if (!mounted) return;
         setState(() {
           _busy = false;
@@ -162,6 +207,7 @@ class _JoinInviteScreenState extends ConsumerState<JoinInviteScreen> {
       setState(() {
         _busy = false;
         _error = _inviteErrorText(error);
+        _errorCode = error is FfiException ? error.code : null;
       });
     }
   }
@@ -170,10 +216,48 @@ class _JoinInviteScreenState extends ConsumerState<JoinInviteScreen> {
     await Navigator.of(
       context,
       rootNavigator: true,
-    ).push(MaterialPageRoute<void>(builder: (_) => const SignInScreen()));
+    ).push(accountFlowRoute((_) => const SignInScreen()));
     if (!mounted) return;
     await _join();
   }
+
+  Future<void> _turnOnTwoStep() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const TwoStepScreen()),
+    );
+    if (!mounted) return;
+    await _join();
+  }
+
+  Future<void> _showWorkspaces() async {
+    await showSpaceSwitcherSheet(context);
+    if (mounted) unawaited(Navigator.of(context).maybePop());
+  }
+
+  /// The way on after a refusal. An invite that is used up or meant for
+  /// another address has none: the text says what to do.
+  Widget? _wayOn() => switch (_errorCode) {
+    'invite_not_found' ||
+    'invite_expired' ||
+    'invite_email_mismatch' => null,
+    'already_member' => ToneButton(
+      key: JoinKeys.workspaces,
+      label: 'Show my workspaces',
+      expand: true,
+      onPressed: _showWorkspaces,
+    ),
+    'two_factor_required' => ToneButton(
+      key: JoinKeys.twoStep,
+      label: 'Turn it on',
+      expand: true,
+      onPressed: _turnOnTwoStep,
+    ),
+    _ => ToneButton(
+      label: 'Try again',
+      expand: true,
+      onPressed: () => unawaited(_join()),
+    ),
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -189,6 +273,7 @@ class _JoinInviteScreenState extends ConsumerState<JoinInviteScreen> {
           if (_error != null) ...[
             ToneErrorNote(_error!, size: 13),
             const SizedBox(height: 16),
+            ?_wayOn(),
           ],
           if (_needsSignIn)
             ToneButton(

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,6 +8,7 @@ import 'package:syncter/src/core/ffi/repository.dart' show FfiException;
 import 'package:syncter/src/core/database/app_database.dart';
 import 'package:syncter/src/core/theme/app_theme.dart';
 import 'package:syncter/src/features/account/application/account_status_provider.dart';
+import 'package:syncter/src/features/account/application/workspace_admin_providers.dart';
 import 'package:syncter/src/features/account/data/engine_account.dart';
 import 'package:syncter/src/features/account/data/workspace_admin_models.dart';
 import 'package:syncter/src/features/account/presentation/audit_log_screen.dart';
@@ -26,6 +29,11 @@ class _Admin {
   bool requireApproval = true;
   bool approversLeft = false;
   String requestStatus = 'pending';
+
+  /// The policy on the server when a test follows it; null answers [_policies].
+  Map<String, dynamic>? policies;
+  String? policyError;
+  Completer<void>? auditGate;
   final List<(String, Map<String, dynamic>)> calls = [];
 
   Map<String, dynamic>? input(String export) {
@@ -242,10 +250,24 @@ class _Admin {
         });
       case 'AccountWorkspaceDeleteRole':
       case 'AccountWorkspaceSetMemberRole':
+        return ok({'success': true});
       case 'AccountWorkspaceSavePolicies':
-        return ok({'success': true, 'policies': input['policies'] ?? {}});
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        if (policyError case final code?) {
+          return {
+            'success': false,
+            'exit_code': 1,
+            'error': code,
+            'code': code,
+          };
+        }
+        policies = Map<String, dynamic>.of(input['policies'] as Map<String, dynamic>);
+        return ok({'success': true, 'policies': policies});
       case 'AccountWorkspacePolicies':
-        return ok({'policies': _policies});
+        if (policies?['fail'] == true) {
+          return {'success': false, 'exit_code': 1, 'error': '', 'code': 'x'};
+        }
+        return ok({'policies': policies ?? _policies});
       case 'AccountRestoreApprovers':
         return ok({
           'required': requireApproval,
@@ -264,6 +286,7 @@ class _Admin {
       case 'AccountRestoreRequests':
         return ok({'requests': <Object>[]});
       case 'AccountAuditList':
+        if (input['before'] != null) await auditGate?.future;
         return ok(_auditPage(input));
     }
     return ok();
@@ -477,6 +500,87 @@ void main() {
       expect(policies['whoCanDelete'], 'members');
     });
 
+    testWidgets('two quick changes are both kept', (tester) async {
+      final admin = _Admin();
+      final container = _container(admin);
+      addTearDown(container.dispose);
+      await _pump(tester, container, const PoliciesScreen(workspaceId: 'ws-1'));
+      await tester.tap(find.byKey(PolicyKeys.require2fa));
+      await tester.ensureVisible(find.byKey(PolicyKeys.adminApproves));
+      await tester.tap(find.byKey(PolicyKeys.adminApproves));
+      await tester.pumpAndSettle();
+
+      expect(admin.count('AccountWorkspaceSavePolicies'), 2);
+      expect(admin.policies!['require2FA'], isTrue);
+      expect((admin.policies!['devices'] as Map)['adminApproval'], isTrue);
+    });
+
+    testWidgets('a policy somebody else changed is loaded again', (
+      tester,
+    ) async {
+      final admin = _Admin()..policyError = 'policy_changed';
+      final container = _container(admin);
+      addTearDown(container.dispose);
+      await _pump(tester, container, const PoliciesScreen(workspaceId: 'ws-1'));
+      admin.policies = {..._Admin._policies, 'blockWebApp': true};
+      await tester.tap(find.byKey(PolicyKeys.require2fa));
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 400));
+
+      expect(
+        find.text('Somebody changed the policies. Check them and try again.'),
+        findsOneWidget,
+      );
+      expect(find.text('Blocked'), findsOneWidget);
+      expect(admin.count('AccountWorkspacePolicies'), 2);
+      await tester.pumpAndSettle(const Duration(seconds: 5));
+    });
+
+    testWidgets('an approver who left is not saved again', (tester) async {
+      final admin = _Admin()
+        ..policies = {
+          ..._Admin._policies,
+          'restoreApproval': {
+            'required': true,
+            'approverIds': ['gone'],
+            'lifetime': '24h',
+          },
+        };
+      final container = _container(admin);
+      addTearDown(container.dispose);
+      await _pump(
+        tester,
+        container,
+        const RestoreApprovalPolicyScreen(workspaceId: 'ws-1'),
+      );
+      await tester.tap(find.byKey(PolicyKeys.approvers));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('account.restore.pick.u-2')));
+      await tester.pump();
+      await tester.tap(find.byKey(PolicyKeys.saveApprovers));
+      await tester.pumpAndSettle();
+
+      expect((admin.policies!['restoreApproval'] as Map)['approverIds'], [
+        'u-2',
+      ]);
+    });
+
+    testWidgets('the restore approval page can load again', (tester) async {
+      final admin = _Admin()..policies = {'fail': true};
+      final container = _container(admin);
+      addTearDown(container.dispose);
+      await _pump(
+        tester,
+        container,
+        const RestoreApprovalPolicyScreen(workspaceId: 'ws-1'),
+      );
+      expect(find.byKey(PolicyKeys.requireApproval), findsNothing);
+      admin.policies = null;
+      await tester.tap(find.text('TRY AGAIN'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(PolicyKeys.requireApproval), findsOneWidget);
+    });
+
     testWidgets('a device limit is picked from the sheet', (tester) async {
       final admin = _Admin();
       final container = _container(admin);
@@ -670,6 +774,25 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('lee@example.test restored a backup'), findsOneWidget);
       expect(find.text('kai@example.test joined the workspace'), findsNothing);
+    });
+
+    test('a page asked for before the filter changed is dropped', () async {
+      final admin = _Admin()..auditGate = Completer<void>();
+      final container = _container(admin);
+      addTearDown(container.dispose);
+      final provider = auditLogProvider('ws-1');
+      container.listen(provider, (_, _) {});
+      await container.read(provider.future);
+      final log = container.read(provider.notifier);
+      final more = log.loadMore();
+      await log.setKind('member');
+      admin.auditGate!.complete();
+      await more;
+
+      expect(container.read(provider).value!.entries.map((e) => e.kind), [
+        'member',
+        'member',
+      ]);
     });
 
     testWidgets('a role without the right has no audit row', (tester) async {

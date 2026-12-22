@@ -115,8 +115,17 @@ ProviderContainer _container(
 }) {
   return ProviderContainer(
     overrides: [
-      if (configs != null)
-        repositoryConfigServiceProvider.overrideWith((ref) => configs),
+      appDatabaseProvider.overrideWithValue(
+        AppDatabase.test(NativeDatabase.memory()),
+      ),
+      repositoryConfigServiceProvider.overrideWith(
+        (ref) =>
+            configs ??
+            RepositoryConfigService(
+              ref.watch(appDatabaseProvider),
+              _MemorySecureStorage(),
+            ),
+      ),
       engineVaultProvider.overrideWith(
         (ref) => EngineVault(
           storage: _MemorySecureStorage(),
@@ -657,6 +666,35 @@ void main() {
             'deletedIds': ['b1'],
           },
         ),
+      });
+      final seeded = await seed(tester);
+      final container = _container(engine, configs: seeded.configs);
+      addTearDown(container.dispose);
+      await _pump(tester, container, _host(() => const DeleteAccountScreen()));
+      await _openHost(tester);
+      await openReview(tester);
+      await tester.pumpAndSettle();
+
+      final left = await tester.runAsync(
+        () => seeded.configs.getRepositories(),
+      );
+      expect([for (final r in left!) r.id], ['b2']);
+    });
+
+    testWidgets('a finished deletion takes the deleted backups off the list', (
+      tester,
+    ) async {
+      final engine = _Engine({
+        'AccountDeleteCheck': _ok({
+          'ownedWorkspaces': <Map<String, dynamic>>[],
+          'storages': ['Google Drive'],
+          'backupsAtStorage': 1,
+          'backupsOnOtherDevices': 0,
+        }),
+        'AccountDelete': _ok({
+          'success': true,
+          'deletedIds': ['b1'],
+        }),
       });
       final seeded = await seed(tester);
       final container = _container(engine, configs: seeded.configs);

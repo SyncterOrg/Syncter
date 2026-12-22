@@ -70,6 +70,12 @@ String accountErrorText(Object error, {required String fallback}) {
     'already_member' => 'They are already in this workspace.',
     'two_factor_required' =>
       'Turn on two-step verification to join this workspace.',
+    'workspace_has_members' =>
+      'Other people are still in this workspace. Remove them or hand it over.',
+    'policy_changed' =>
+      'Somebody changed the policies. Check them and try again.',
+    'different_account' =>
+      'This device is signed in to another account. Sign out first.',
     'no_password' => 'This account has no password.',
     'second_device_required' => 'Sign in on another device first.',
     'UNSUPPORTED_PLATFORM' || 'FFI_ERROR' => fallback,

@@ -3,9 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+// ignore: depend_on_referenced_packages
+import 'package:riverpod/misc.dart' show Override;
 import 'package:syncter/src/core/database/app_database.dart';
 import 'package:syncter/src/core/theme/app_theme.dart';
 import 'package:syncter/src/features/account/application/account_status_provider.dart';
+import 'package:syncter/src/features/account/application/backup_list_cleaner.dart';
 import 'package:syncter/src/features/account/application/workspace_providers.dart';
 import 'package:syncter/src/features/account/data/engine_account.dart';
 import 'package:syncter/src/features/account/data/workspace_space_store.dart';
@@ -14,6 +17,7 @@ import 'package:syncter/src/features/account/presentation/space_sheets.dart';
 import 'package:syncter/src/features/account/presentation/team_join_screens.dart';
 import 'package:syncter/src/features/account/presentation/workspace_page.dart';
 import 'package:syncter/src/features/auth/data/sync_client_service.dart';
+import 'package:syncter/src/features/settings/presentation/two_step_screen.dart';
 
 /// A fake engine. Answers workspace exports from the fixture below and
 /// records every call.
@@ -29,6 +33,8 @@ class _Engine {
   bool waitingForTeam;
   String? inviteError;
   String? acceptError;
+  bool failList = false;
+  bool failMembers = false;
   String joinStatus = 'active';
   List<Map<String, dynamic>> invites = const [];
 
@@ -137,6 +143,7 @@ class _Engine {
     };
     switch (export) {
       case 'AccountWorkspaceList':
+        if (failList) return fail('');
         return ok({
           'workspaces': [
             for (final w in workspaces)
@@ -158,6 +165,7 @@ class _Engine {
           },
         });
       case 'AccountWorkspaceMembers':
+        if (failMembers) return fail('');
         return ok({
           'members':
               _members[input['workspaceId']] ??
@@ -206,6 +214,19 @@ class _Engine {
   }
 }
 
+class _RecordingCleaner implements BackupListCleaner {
+  final forgotten = <String>[];
+
+  @override
+  Future<List<String>> backupsOf(String workspaceId) async => [
+    '$workspaceId-backup',
+  ];
+
+  @override
+  Future<void> forget(Iterable<String> backupIds) async =>
+      forgotten.addAll(backupIds);
+}
+
 EngineAccountStatus _status({bool signedIn = true}) => EngineAccountStatus(
   vaultOpen: true,
   signedIn: signedIn,
@@ -221,9 +242,11 @@ ProviderContainer _container(
   _Engine engine, {
   AppDatabase? database,
   bool signedIn = true,
+  List<Override> extra = const [],
 }) {
   return ProviderContainer(
     overrides: [
+      ...extra,
       appDatabaseProvider.overrideWithValue(
         database ?? AppDatabase.test(NativeDatabase.memory()),
       ),
@@ -585,6 +608,139 @@ void main() {
     });
   });
 
+  group('ways on after a refusal', () {
+    testWidgets('no connection offers another try', (tester) async {
+      final engine = _Engine(workspaces: [_acme])..acceptError = 'http_error';
+      final container = _container(engine);
+      addTearDown(container.dispose);
+      await _pump(tester, container, const JoinInviteScreen(token: 'tok-1'));
+      engine.acceptError = null;
+      await tester.tap(find.text('TRY AGAIN'));
+      await tester.pumpAndSettle();
+      expect(find.text('Team backups ready'), findsOneWidget);
+    });
+
+    testWidgets('a member of the workspace gets to it', (tester) async {
+      final engine = _Engine(workspaces: [_acme])
+        ..acceptError = 'already_member';
+      final container = _container(engine);
+      addTearDown(container.dispose);
+      await _pump(tester, container, const JoinInviteScreen(token: 'tok-1'));
+      await tester.tap(find.byKey(JoinKeys.workspaces));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(SpaceKeys.workspace('ws-1')));
+      await tester.pumpAndSettle();
+      expect(container.read(activeSpaceProvider), 'ws-1');
+    });
+
+    testWidgets('two-step verification is one tap away', (tester) async {
+      final engine = _Engine()..acceptError = 'two_factor_required';
+      final container = _container(engine);
+      addTearDown(container.dispose);
+      await _pump(tester, container, const JoinInviteScreen(token: 'tok-1'));
+      await tester.tap(find.byKey(JoinKeys.twoStep));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(TwoStepScreen), findsOneWidget);
+    });
+
+    testWidgets('a workspace that is gone says so and closes', (tester) async {
+      final engine = _Engine();
+      final container = _container(engine);
+      addTearDown(container.dispose);
+      for (final page in const [
+        TeamWaitScreen(workspaceId: 'ws-1'),
+        WorkspacePage(workspaceId: 'ws-1'),
+      ]) {
+        await _pump(tester, container, page);
+        expect(find.text('DONE'), findsOneWidget, reason: '$page');
+      }
+    });
+
+    testWidgets('a list that did not load can load again', (tester) async {
+      for (final page in const [
+        TeamWaitScreen(workspaceId: 'ws-1'),
+        WorkspacePage(workspaceId: 'ws-1'),
+      ]) {
+        final engine = _Engine(workspaces: [_acme])..failList = true;
+        final container = _container(engine);
+        addTearDown(container.dispose);
+        await _pump(tester, container, page);
+        engine.failList = false;
+        await tester.tap(find.text('TRY AGAIN'));
+        await tester.pumpAndSettle();
+        expect(find.text('Acme Design'), findsWidgets, reason: '$page');
+      }
+    });
+
+    testWidgets('a workspace that needs two-step verification keeps its row', (
+      tester,
+    ) async {
+      final engine = _Engine(
+        workspaces: [
+          {..._acme, 'twoFactorRequired': true},
+          _family,
+        ],
+      );
+      final container = _container(engine);
+      addTearDown(container.dispose);
+      await _pump(tester, container, const _SwitcherHost());
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      expect(find.text('Family'), findsOneWidget);
+      expect(find.text('Turn on two-step verification'), findsOneWidget);
+      await tester.tap(find.byKey(SpaceKeys.workspace('ws-1')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(JoinKeys.twoStep), findsOneWidget);
+    });
+
+    testWidgets('the new states fit 320 px and larger text', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final cases = <(_Engine, Widget)>[
+        (_Engine(), const TeamWaitScreen(workspaceId: 'ws-1')),
+        (
+          _Engine(
+            workspaces: [
+              {..._acme, 'twoFactorRequired': true},
+            ],
+          ),
+          const TeamWaitScreen(workspaceId: 'ws-1'),
+        ),
+        (
+          _Engine(
+            workspaces: [
+              {..._acme, 'twoFactorRequired': true},
+            ],
+          ),
+          const WorkspacePage(workspaceId: 'ws-1'),
+        ),
+        (
+          _Engine(
+            workspaces: [
+              {..._acme, 'keyChangeNeeded': true},
+            ],
+          )..failMembers = true,
+          const WorkspacePage(workspaceId: 'ws-1'),
+        ),
+        (
+          _Engine()..acceptError = 'already_member',
+          const JoinInviteScreen(token: 't'),
+        ),
+        (
+          _Engine()..acceptError = 'two_factor_required',
+          const JoinInviteScreen(token: 't'),
+        ),
+      ];
+      for (final (engine, page) in cases) {
+        final container = _container(engine);
+        addTearDown(container.dispose);
+        await _pump(tester, container, page, size: const Size(320, 640));
+        expect(tester.takeException(), isNull, reason: '$page');
+      }
+    });
+  });
+
   group('waiting and ready', () {
     testWidgets('ready once the team key arrives', (tester) async {
       final engine = _Engine(workspaces: [_acme]);
@@ -638,6 +794,62 @@ void main() {
 
       expect(engine.input('AccountWorkspaceLeave'), {'workspaceId': 'ws-1'});
       expect(container.read(activeSpaceProvider), '');
+    });
+
+    testWidgets('its backups leave the list with the workspace', (
+      tester,
+    ) async {
+      final engine = _Engine(role: 'member', workspaces: [_acme]);
+      final cleaner = _RecordingCleaner();
+      final container = _container(
+        engine,
+        extra: [backupListCleanerProvider.overrideWithValue(cleaner)],
+      );
+      addTearDown(container.dispose);
+      await _pump(tester, container, const WorkspacePage(workspaceId: 'ws-1'));
+      await tester.tap(find.byKey(WorkspacePageKeys.leave));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(WorkspacePageKeys.confirm));
+      await tester.pumpAndSettle();
+      expect(cleaner.forgotten, ['ws-1-backup']);
+    });
+
+    testWidgets('no delete while the member list is unknown', (tester) async {
+      final solo = {..._acme, 'id': 'ws-solo', 'name': 'Solo'};
+      final engine = _Engine(role: 'owner', workspaces: [solo])
+        ..failMembers = true;
+      final container = _container(engine);
+      addTearDown(container.dispose);
+      await _pump(
+        tester,
+        container,
+        const WorkspacePage(workspaceId: 'ws-solo'),
+      );
+      expect(find.byKey(WorkspacePageKeys.delete), findsNothing);
+      expect(find.byKey(WorkspacePageKeys.handOver), findsNothing);
+      engine.failMembers = false;
+      await tester.ensureVisible(find.text('TRY AGAIN'));
+      await tester.tap(find.text('TRY AGAIN'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(WorkspacePageKeys.delete), findsOneWidget);
+    });
+
+    testWidgets('a team key that did not change yet is named', (tester) async {
+      final changed = {..._acme, 'keyChangeNeeded': true};
+      for (final (role, shown) in [('admin', true), ('member', false)]) {
+        final container = _container(_Engine(role: role, workspaces: [changed]));
+        addTearDown(container.dispose);
+        await _pump(
+          tester,
+          container,
+          const WorkspacePage(workspaceId: 'ws-1'),
+        );
+        expect(
+          find.byKey(WorkspacePageKeys.keyChange),
+          shown ? findsOneWidget : findsNothing,
+          reason: role,
+        );
+      }
     });
 
     testWidgets('an owner alone can delete the workspace', (tester) async {

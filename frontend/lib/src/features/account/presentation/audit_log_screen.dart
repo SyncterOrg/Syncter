@@ -10,6 +10,7 @@ import '../../../core/widgets/tone/tone_row.dart';
 import '../../../core/widgets/tone/tone_section_header.dart';
 import '../../../core/widgets/tone/tone_sheet.dart';
 import '../../../core/widgets/tone/tone_text.dart';
+import '../../../core/widgets/tone/tone_toast.dart';
 import '../application/workspace_admin_providers.dart';
 import '../data/workspace_admin_models.dart';
 import 'account_messages.dart';
@@ -191,6 +192,11 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen> {
                 workspaceName: widget.workspaceName,
                 onTap: (e) => _showEntry(context, e),
               ),
+            // The search sees the loaded pages only.
+            if (page!.nextBefore > 0) ...[
+              const SizedBox(height: 16),
+              _more('Search older entries'),
+            ],
           ] else if (page!.entries.isEmpty)
             const ToneNote('Nothing logged yet.')
           else ...[
@@ -201,20 +207,37 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen> {
             ),
             if (page.nextBefore > 0) ...[
               const SizedBox(height: 16),
-              ToneButton(
-                key: AuditKeys.more,
-                label: 'Show more',
-                kind: ToneButtonKind.secondary,
-                expand: true,
-                onPressed: () => ref
-                    .read(auditLogProvider(widget.workspaceId).notifier)
-                    .loadMore(),
-              ),
+              _more('Show more'),
             ],
           ],
         ],
       ),
     );
+  }
+
+  Widget _more(String label) => ToneButton(
+    key: AuditKeys.more,
+    label: label,
+    kind: ToneButtonKind.secondary,
+    expand: true,
+    onPressed: _loadMore,
+  );
+
+  Future<void> _loadMore() async {
+    try {
+      await ref.read(auditLogProvider(widget.workspaceId).notifier).loadMore();
+    } on Object catch (error) {
+      debugPrint('[AuditLogScreen] load more failed: ${error.runtimeType}');
+      if (!mounted) return;
+      showToneToast(
+        context,
+        message: accountErrorText(
+          error,
+          fallback: "Couldn't load more. Try again.",
+        ),
+        type: ToneToastType.error,
+      );
+    }
   }
 
   void _showEntry(BuildContext context, AuditEntry e) {

@@ -93,6 +93,7 @@ class _SpaceSwitcherBody extends ConsumerWidget {
   }
 
   String _workspaceSubtitle(WidgetRef ref, AccountWorkspace workspace) {
+    if (workspace.twoFactorRequired) return 'Turn on two-step verification';
     if (workspace.pendingApproval) return 'Waiting for approval';
     if (workspace.waitingForTeam) return 'Waiting for your team';
     final active = ref
@@ -117,7 +118,9 @@ class _SpaceSwitcherBody extends ConsumerWidget {
     WidgetRef ref,
     AccountWorkspace workspace,
   ) {
-    if (workspace.waitingForTeam || workspace.pendingApproval) {
+    if (workspace.twoFactorRequired ||
+        workspace.waitingForTeam ||
+        workspace.pendingApproval) {
       final navigator = Navigator.of(context, rootNavigator: true);
       navigator.pop();
       navigator.push(

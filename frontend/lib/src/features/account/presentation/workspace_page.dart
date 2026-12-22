@@ -3,11 +3,16 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/widgets/tone/tone_banner.dart';
 import '../../../core/widgets/tone/tone_button.dart';
 import '../../../core/widgets/tone/tone_card.dart';
 import '../../../core/widgets/tone/tone_row.dart';
 import '../../../core/widgets/tone/tone_sheet.dart';
+import '../../../core/widgets/tone/tone_text.dart';
 import '../../../core/widgets/tone/tone_toast.dart';
+import '../../../core/widgets/tone/tone_tokens.dart';
+import '../../settings/presentation/two_step_screen.dart';
+import '../application/backup_list_cleaner.dart';
 import '../application/workspace_admin_providers.dart';
 import '../application/workspace_providers.dart';
 import '../data/engine_account.dart';
@@ -31,6 +36,8 @@ abstract final class WorkspacePageKeys {
   static const restoreRequests = ValueKey('account.workspace.restore-requests');
   static const audit = ValueKey('account.workspace.audit');
   static const teamDevice = ValueKey('account.workspace.team-device');
+  static const twoStep = ValueKey('account.workspace.two-step');
+  static const keyChange = ValueKey('account.workspace.key-change');
 }
 
 /// One workspace's page: members, leaving it, and deleting it when nobody
@@ -42,15 +49,17 @@ class WorkspacePage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final workspaces = ref.watch(accountWorkspacesProvider).asData?.value;
+    final workspaces = ref.watch(accountWorkspacesProvider);
     AccountWorkspace? workspace;
-    for (final w in workspaces ?? const <AccountWorkspace>[]) {
+    for (final w in workspaces.value ?? const <AccountWorkspace>[]) {
       if (w.id == workspaceId) workspace = w;
     }
     final name = workspace?.name ?? '';
-    final members = ref.watch(workspaceMembersProvider(workspaceId)).asData;
-    final others = (members?.value ?? const <AccountMember>[])
-        .where((m) => m.status == 'active' && m.roleKey != 'owner')
+    final members = ref.watch(workspaceMembersProvider(workspaceId));
+    // Null until the list is here: nobody may take a list that did not load
+    // for a workspace without members.
+    final others = members.value
+        ?.where((m) => m.status == 'active' && m.roleKey != 'owner')
         .length;
     final isOwner = workspace?.role == 'owner';
     final roles = ref
@@ -66,10 +75,39 @@ class WorkspacePage extends ConsumerWidget {
       onBack: () => Navigator.of(context).maybePop(),
       maxPhoneWidth: 560,
       child: workspace == null
-          ? const Center(child: CircularProgressIndicator())
+          ? _missing(context, ref, workspaces)
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (workspace.twoFactorRequired) ...[
+                  ToneBanner(
+                    key: WorkspacePageKeys.twoStep,
+                    role: ToneRole.amber,
+                    title: 'Turn on two-step verification',
+                    body: 'This workspace asks every member for it. Its backups open here after you turn it on.',
+                    actionLabel: 'Turn it on',
+                    onAction: () async {
+                      await Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const TwoStepScreen(),
+                        ),
+                      );
+                      if (context.mounted) {
+                        ref.invalidate(accountWorkspacesProvider);
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 16),
+                ] else if (workspace.keyChangeNeeded &&
+                    can('manage_members')) ...[
+                  const ToneBanner(
+                    key: WorkspacePageKeys.keyChange,
+                    role: ToneRole.amber,
+                    title: "The team key hasn't changed yet",
+                    body: 'Somebody left, and their old key still works. Open Syncter on a device that opens the team backups.',
+                  ),
+                  const SizedBox(height: 16),
+                ],
                 ToneCard(
                   child: Column(
                     children: [
@@ -159,6 +197,17 @@ class WorkspacePage extends ConsumerWidget {
                     label: 'Leave workspace',
                     onPressed: () => _confirmLeave(context, workspace!),
                   )
+                else if (others == null && members.hasError)
+                  ToneGateRetry(
+                    message: accountErrorText(
+                      members.error!,
+                      fallback: "Couldn't load the members. Try again.",
+                    ),
+                    onRetry: () =>
+                        ref.invalidate(workspaceMembersProvider(workspaceId)),
+                  )
+                else if (others == null)
+                  const Center(child: CircularProgressIndicator())
                 else if (others == 0)
                   _DangerButton(
                     key: WorkspacePageKeys.delete,
@@ -185,6 +234,39 @@ class WorkspacePage extends ConsumerWidget {
     );
   }
 
+  /// The workspace is not in the list: it is loading, the list failed, or this
+  /// account is not in it any more.
+  Widget _missing(
+    BuildContext context,
+    WidgetRef ref,
+    AsyncValue<List<AccountWorkspace>> workspaces,
+  ) {
+    if (workspaces.hasValue) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const ToneBody("This workspace isn't available any more."),
+          const SizedBox(height: 16),
+          ToneButton(
+            label: 'Done',
+            expand: true,
+            onPressed: () => Navigator.of(context).maybePop(),
+          ),
+        ],
+      );
+    }
+    if (workspaces.hasError) {
+      return ToneGateRetry(
+        message: accountErrorText(
+          workspaces.error!,
+          fallback: "Couldn't load the workspace. Try again.",
+        ),
+        onRetry: () => ref.invalidate(accountWorkspacesProvider),
+      );
+    }
+    return const Center(child: CircularProgressIndicator());
+  }
+
   static void _push(BuildContext context, Widget page) {
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
   }
@@ -196,10 +278,11 @@ class WorkspacePage extends ConsumerWidget {
       subtitle: 'You lose access to its backups on this device.',
       label: 'Leave workspace',
       done: (container, host) async {
-        await container
-            .read(engineAccountProvider)
-            .workspaceLeave(workspace.id);
-        await _forgetSpace(container, workspace.id);
+        await _endWorkspace(
+          container,
+          workspace.id,
+          container.read(engineAccountProvider).workspaceLeave,
+        );
         return 'You left ${workspace.name}';
       },
     );
@@ -209,13 +292,14 @@ class WorkspacePage extends ConsumerWidget {
     _confirm(
       context,
       title: 'Delete ${workspace.name}?',
-      subtitle: 'Its members and invites are removed. This cannot be undone.',
+      subtitle: "Nobody can open the team's backups any more. This cannot be undone.",
       label: 'Delete workspace',
       done: (container, host) async {
-        await container
-            .read(engineAccountProvider)
-            .workspaceDelete(workspace.id);
-        await _forgetSpace(container, workspace.id);
+        await _endWorkspace(
+          container,
+          workspace.id,
+          container.read(engineAccountProvider).workspaceDelete,
+        );
         return 'Deleted ${workspace.name}';
       },
     );
@@ -290,11 +374,27 @@ class WorkspacePage extends ConsumerWidget {
   }
 }
 
-/// Removes the space choice when the workspace it named is gone.
-Future<void> _forgetSpace(
+/// Leaves or deletes a workspace, then takes its backups and the space choice
+/// off this device.
+Future<void> _endWorkspace(
   ProviderContainer container,
   String workspaceId,
+  Future<void> Function(String id) end,
 ) async {
+  final cleaner = container.read(backupListCleanerProvider);
+  var backups = const <String>[];
+  try {
+    backups = await cleaner.backupsOf(workspaceId);
+  } on Object catch (error) {
+    debugPrint('[WorkspacePage] backups not read: ${error.runtimeType}');
+  }
+  await end(workspaceId);
+  try {
+    await cleaner.forget(backups);
+  } on Object catch (error) {
+    // The workspace ended all the same; its rows stay and do not open.
+    debugPrint('[WorkspacePage] backups not removed: ${error.runtimeType}');
+  }
   final current = container.read(activeSpaceProvider);
   if (current == workspaceId) {
     await container.read(activeSpaceProvider.notifier).select('');

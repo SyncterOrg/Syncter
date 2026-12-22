@@ -175,19 +175,20 @@ Map<String, dynamic> _withField(
   group: {..._group(p, group), key: value},
 };
 
-/// Saves the whole policy object and reloads it. Errors stay on the page as
-/// a toast; the page keeps showing the saved policy.
+/// One change, applied to the policy as it is when its turn comes.
+typedef _PolicyEdit =
+    Map<String, dynamic> Function(Map<String, dynamic> current);
+
+/// Saves one change of the policies. Errors stay on the page as a toast; the
+/// page keeps showing the saved policy.
 Future<void> _savePolicies(
   BuildContext context,
   WidgetRef ref,
   String workspaceId,
-  Map<String, dynamic> next,
+  _PolicyEdit edit,
 ) async {
   try {
-    await ref
-        .read(engineAccountProvider)
-        .workspaceSavePolicies(workspaceId: workspaceId, policies: next);
-    ref.invalidate(workspacePoliciesProvider(workspaceId));
+    await ref.read(workspacePoliciesProvider(workspaceId).notifier).change(edit);
     if (!context.mounted) return;
     showToneToast(
       context,
@@ -218,7 +219,7 @@ class PoliciesScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final workspace = _find(ref.watch(accountWorkspacesProvider), workspaceId);
     final policies = ref.watch(workspacePoliciesProvider(workspaceId));
-    final p = policies.asData?.value;
+    final p = policies.value;
 
     return ToneGateScaffold(
       title: 'Policies',
@@ -228,13 +229,14 @@ class PoliciesScreen extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (policies.hasError)
-            ToneErrorNote(
-              accountErrorText(
+          if (p == null && policies.hasError)
+            ToneGateRetry(
+              message: accountErrorText(
                 policies.error!,
                 fallback: "Couldn't load the policies. Try again.",
               ),
-              size: 13,
+              onRetry: () =>
+                  ref.invalidate(workspacePoliciesProvider(workspaceId)),
             )
           else if (p == null)
             const Center(child: CircularProgressIndicator())
@@ -250,13 +252,12 @@ class PoliciesScreen extends ConsumerWidget {
     WidgetRef ref,
     Map<String, dynamic> p,
   ) {
-    final canManagePolicies = holdsWorkspacePermission(
-      ref.watch(workspaceRolesForProvider(workspaceId)).asData?.value,
-      _find(ref.watch(accountWorkspacesProvider), workspaceId),
-      'manage_policies',
-    );
-    void save(Map<String, dynamic> next) =>
-        _savePolicies(context, ref, workspaceId, next);
+    // Who controls the company sign-in can sign in as anybody in the company.
+    final isOwner =
+        _find(ref.watch(accountWorkspacesProvider), workspaceId)?.role ==
+        'owner';
+    void save(_PolicyEdit edit) =>
+        _savePolicies(context, ref, workspaceId, edit);
     final devices = _group(p, 'devices');
     final limit = (devices['limit'] as num?)?.toInt() ?? 0;
     final signInDays = (devices['signInDays'] as num?)?.toInt() ?? 0;
@@ -278,7 +279,7 @@ class PoliciesScreen extends ConsumerWidget {
               title: 'Require 2FA',
               subtitle: 'Second step at sign-in',
               value: p['require2FA'] == true,
-              onChanged: (v) => save({...p, 'require2FA': v}),
+              onChanged: (v) => save((c) => {...c, 'require2FA': v}),
             ),
             const Divider(height: 1),
             ToneListRow(
@@ -296,7 +297,7 @@ class PoliciesScreen extends ConsumerWidget {
                   ],
                 );
                 if (picked != null && context.mounted) {
-                  save({...p, 'blockWebApp': picked});
+                  save((c) => {...c, 'blockWebApp': picked});
                 }
               },
             ),
@@ -320,7 +321,7 @@ class PoliciesScreen extends ConsumerWidget {
                   options: _deviceLimitOptions,
                 );
                 if (picked != null && context.mounted) {
-                  save(_withField(p, 'devices', 'limit', picked));
+                  save((c) => _withField(c, 'devices', 'limit', picked));
                 }
               },
             ),
@@ -331,7 +332,7 @@ class PoliciesScreen extends ConsumerWidget {
               subtitle: 'New devices wait for an admin',
               value: devices['adminApproval'] == true,
               onChanged: (v) =>
-                  save(_withField(p, 'devices', 'adminApproval', v)),
+                  save((c) => _withField(c, 'devices', 'adminApproval', v)),
             ),
             const Divider(height: 1),
             ToneListRow(
@@ -346,7 +347,7 @@ class PoliciesScreen extends ConsumerWidget {
                   options: _signInDayOptions,
                 );
                 if (picked != null && context.mounted) {
-                  save(_withField(p, 'devices', 'signInDays', picked));
+                  save((c) => _withField(c, 'devices', 'signInDays', picked));
                 }
               },
             ),
@@ -370,7 +371,7 @@ class PoliciesScreen extends ConsumerWidget {
                   options: _deleteOptions,
                 );
                 if (picked != null && context.mounted) {
-                  save({...p, 'whoCanDelete': picked});
+                  save((c) => {...c, 'whoCanDelete': picked});
                 }
               },
             ),
@@ -389,7 +390,7 @@ class PoliciesScreen extends ConsumerWidget {
                   options: _retentionOptions,
                 );
                 if (picked != null && context.mounted) {
-                  save({...p, 'retentionLockDays': picked});
+                  save((c) => {...c, 'retentionLockDays': picked});
                 }
               },
             ),
@@ -399,7 +400,7 @@ class PoliciesScreen extends ConsumerWidget {
               title: 'Audit log',
               subtitle: 'Admins read it on their devices',
               value: p['auditLog'] == true,
-              onChanged: (v) => save({...p, 'auditLog': v}),
+              onChanged: (v) => save((c) => {...c, 'auditLog': v}),
             ),
             const Divider(height: 1),
             ToneListRow(
@@ -439,7 +440,7 @@ class PoliciesScreen extends ConsumerWidget {
               options: _sharingOptions,
             );
             if (picked != null && context.mounted) {
-              save({...p, 'sharing': picked});
+              save((c) => {...c, 'sharing': picked});
             }
           },
         ),
@@ -464,26 +465,25 @@ class PoliciesScreen extends ConsumerWidget {
                   options: _teamKeyOptions,
                 );
                 if (picked != null && context.mounted) {
-                  save({...p, 'teamKeyMode': picked});
+                  save((c) => {...c, 'teamKeyMode': picked});
                 }
               },
             ),
             const Divider(height: 1),
-            ToneListRow(
-              key: PolicyKeys.companySignIn,
-              title: 'Company sign-in',
-              subtitle: 'OpenID Connect and domains',
-              trailingChevron: canManagePolicies,
-              onTap: canManagePolicies
-                  ? () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) =>
-                            CompanySignInScreen(workspaceId: workspaceId),
-                      ),
-                    )
-                  : null,
-            ),
-            const Divider(height: 1),
+            if (isOwner) ...[
+              ToneListRow(
+                key: PolicyKeys.companySignIn,
+                title: 'Company sign-in',
+                subtitle: 'OpenID Connect and domains',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        CompanySignInScreen(workspaceId: workspaceId),
+                  ),
+                ),
+              ),
+              const Divider(height: 1),
+            ],
             ToneListRow(
               key: PolicyKeys.domainJoin,
               title: 'Domain auto-join',
@@ -502,7 +502,7 @@ class PoliciesScreen extends ConsumerWidget {
                   options: _domainJoinOptions,
                 );
                 if (picked != null && context.mounted) {
-                  save({...p, 'ssoAutoJoin': picked});
+                  save((c) => {...c, 'ssoAutoJoin': picked});
                 }
               },
             ),
@@ -522,7 +522,8 @@ class RestoreApprovalPolicyScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final p = ref.watch(workspacePoliciesProvider(workspaceId)).asData?.value;
+    final policies = ref.watch(workspacePoliciesProvider(workspaceId));
+    final p = policies.value;
     final restore = p == null
         ? const <String, dynamic>{}
         : _group(p, 'restoreApproval');
@@ -533,8 +534,9 @@ class RestoreApprovalPolicyScreen extends ConsumerWidget {
     final members = ref.watch(workspaceMembersProvider(workspaceId)).asData;
     final names = [
       for (final m in members?.value ?? const <AccountMember>[])
-        if (approverIds.contains(m.userId)) m.email,
+        if (m.status == 'active' && approverIds.contains(m.userId)) m.email,
     ];
+    final noApprover = members == null ? approverIds.isEmpty : names.isEmpty;
     final isRequired = restore['required'] == true;
     final lifetime = restore['lifetime'] as String? ?? '24h';
 
@@ -543,7 +545,16 @@ class RestoreApprovalPolicyScreen extends ConsumerWidget {
       subtitle: 'Whole-backup restore and bulk download.',
       onBack: () => Navigator.of(context).maybePop(),
       maxPhoneWidth: 560,
-      child: p == null
+      child: p == null && policies.hasError
+          ? ToneGateRetry(
+              message: accountErrorText(
+                policies.error!,
+                fallback: "Couldn't load the policies. Try again.",
+              ),
+              onRetry: () =>
+                  ref.invalidate(workspacePoliciesProvider(workspaceId)),
+            )
+          : p == null
           ? const Center(child: CircularProgressIndicator())
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -554,7 +565,7 @@ class RestoreApprovalPolicyScreen extends ConsumerWidget {
                     title: 'Require approval',
                     value: isRequired,
                     onChanged: (v) {
-                      if (v && approverIds.isEmpty) {
+                      if (v && noApprover) {
                         showToneToast(
                           context,
                           message: 'Choose who approves first.',
@@ -562,7 +573,7 @@ class RestoreApprovalPolicyScreen extends ConsumerWidget {
                         );
                         return;
                       }
-                      _save(context, ref, p, {...restore, 'required': v});
+                      _save(context, ref, 'required', v);
                     },
                   ),
                 ),
@@ -577,7 +588,7 @@ class RestoreApprovalPolicyScreen extends ConsumerWidget {
                     title: 'Who approves',
                     subtitle: names.isEmpty ? null : names.join(', '),
                     value: names.isEmpty ? 'None' : '${names.length}',
-                    onTap: () => _pickApprovers(context, ref, p, members),
+                    onTap: () => _pickApprovers(context, ref, p),
                   ),
                 ),
                 const SizedBox(height: 20),
@@ -596,10 +607,7 @@ class RestoreApprovalPolicyScreen extends ConsumerWidget {
                         options: _lifetimeOptions,
                       );
                       if (picked != null && context.mounted) {
-                        _save(context, ref, p, {
-                          ...restore,
-                          'lifetime': picked,
-                        });
+                        _save(context, ref, 'lifetime', picked);
                       }
                     },
                   ),
@@ -612,17 +620,14 @@ class RestoreApprovalPolicyScreen extends ConsumerWidget {
     );
   }
 
-  void _save(
-    BuildContext context,
-    WidgetRef ref,
-    Map<String, dynamic> policies,
-    Map<String, dynamic> restore,
-  ) {
+  void _save(BuildContext context, WidgetRef ref, String key, Object value) {
     unawaited(
-      _savePolicies(context, ref, workspaceId, {
-        ...policies,
-        'restoreApproval': restore,
-      }),
+      _savePolicies(
+        context,
+        ref,
+        workspaceId,
+        (c) => _withField(c, 'restoreApproval', key, value),
+      ),
     );
   }
 
@@ -630,17 +635,34 @@ class RestoreApprovalPolicyScreen extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref,
     Map<String, dynamic> policies,
-    AsyncValue<List<AccountMember>>? members,
   ) async {
-    final restore = _group(policies, 'restoreApproval');
-    final chosen = {
-      for (final id in restore['approverIds'] as List<dynamic>? ?? const [])
-        if (id is String) id,
-    };
-    final active = (members?.value ?? const <AccountMember>[])
+    final List<AccountMember> members;
+    try {
+      members = await ref.read(workspaceMembersProvider(workspaceId).future);
+    } on Object catch (error) {
+      debugPrint('[RestoreApprovalPolicyScreen] members failed: $error');
+      if (!context.mounted) return;
+      showToneToast(
+        context,
+        message: accountErrorText(
+          error,
+          fallback: "Couldn't load the members. Try again.",
+        ),
+        type: ToneToastType.error,
+      );
+      ref.invalidate(workspaceMembersProvider(workspaceId));
+      return;
+    }
+    if (!context.mounted) return;
+    final active = members
         .where((m) => m.status == 'active')
         .toList(growable: false);
-    if (!context.mounted) return;
+    // Somebody who left stays out, or the hidden choice would block the save.
+    final saved = _group(policies, 'restoreApproval')['approverIds'];
+    final chosen = {
+      for (final m in active)
+        if (saved is List && saved.contains(m.userId)) m.userId,
+    };
     final picked = await showToneSheet<Set<String>>(
       context,
       title: 'Who approves',
@@ -652,10 +674,7 @@ class RestoreApprovalPolicyScreen extends ConsumerWidget {
       ),
     );
     if (picked == null || !context.mounted) return;
-    _save(context, ref, policies, {
-      ...restore,
-      'approverIds': picked.toList(growable: false),
-    });
+    _save(context, ref, 'approverIds', picked.toList(growable: false));
   }
 }
 
@@ -718,7 +737,7 @@ class _ApproverPickerState extends State<_ApproverPicker> {
 }
 
 AccountWorkspace? _find(AsyncValue<List<AccountWorkspace>> list, String id) {
-  for (final w in list.asData?.value ?? const <AccountWorkspace>[]) {
+  for (final w in list.value ?? const <AccountWorkspace>[]) {
     if (w.id == id) return w;
   }
   return null;
