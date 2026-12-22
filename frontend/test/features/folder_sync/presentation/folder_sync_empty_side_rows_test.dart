@@ -12,7 +12,6 @@ import 'package:syncter/src/core/notifications/root_navigator_key.dart';
 import 'package:syncter/src/core/theme/app_theme.dart';
 import 'package:syncter/src/core/widgets/tone/tone_tokens.dart';
 import 'package:syncter/src/features/connections/data/connection_service.dart';
-import 'package:syncter/src/features/dashboard/data/repository_config_service.dart';
 import 'package:syncter/src/features/dashboard/application/repository_browser_controller.dart';
 import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
 import 'package:syncter/src/features/dashboard/presentation/activity_screen.dart'
@@ -39,11 +38,6 @@ class _UnusedConnections implements ConnectionService {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-class _UnusedRepositories implements RepositoryConfigService {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
 class _NoopMetadata implements FolderSyncMetadataSyncService {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -57,7 +51,6 @@ class _UnusedRunner extends FolderSyncRunner {
   _UnusedRunner({required super.pairs})
     : super(
         connections: _UnusedConnections(),
-        repositories: _UnusedRepositories(),
       );
 
   @override
@@ -130,12 +123,14 @@ Map<String, Object?> _review({
   String side = 'source',
   String name = 'Edits',
   int count = 312,
+  String? reason,
 }) => {
   'id': '7f3c9a11b2d4e5f6',
   'kind': kind,
   'side': side,
   'path': side == 'source' ? '/Users/me/Pictures/Edits' : 'workfiles/Backup',
   'name': name,
+  'reason': ?reason,
   'files': [
     {'path': 'Edits/IMG_0412.jpg', 'size': 14889779},
   ],
@@ -466,7 +461,7 @@ void main() {
         pairName: 'Photo edits',
         sourceFolder: 'Edits',
         destinationFolder: 'photo-edits',
-        emptySideFolder: 'Edits',
+        stopReview: SyncEmptySideReview.tryParse(_review()),
         stats: activity.folderRunStats(
           jsonEncode({'review': _review()}),
         ),
@@ -477,6 +472,23 @@ void main() {
       expect(item.icon, 'refresh-cw');
       expect(item.openPairPage, isTrue);
       expect(item.pairId, 'pair-1');
+    });
+
+    test('a stop for another reason says that reason', () {
+      final item = activity.folderRunActivityItem(
+        id: 'run-changed',
+        pairId: 'pair-1',
+        status: 'failed',
+        startedAt: 1797442800000,
+        finishedAt: 1797442860000,
+        errorMessage: _emptySideError,
+        pairName: 'Photo edits',
+        stopReview: SyncEmptySideReview.tryParse(
+          _review(kind: 'copy', reason: 'all_changed'),
+        ),
+        stats: activity.folderRunStats('{}'),
+      );
+      expect(item.subtitle, 'Photo edits · Every file in “Edits” was changed');
     });
 
     testWidgets('tapping the empty-side row opens the pair page', (
@@ -510,7 +522,7 @@ void main() {
                   finishedAt: 1797442860000,
                   errorMessage: _emptySideError,
                   pairName: 'Photo edits',
-                  emptySideFolder: 'Edits',
+                  stopReview: SyncEmptySideReview.tryParse(_review()),
                   stats: activity.folderRunStats(
                     jsonEncode({'review': _review()}),
                   ),

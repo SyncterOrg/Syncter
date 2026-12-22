@@ -127,8 +127,8 @@ class SyncPairService {
   /// Closes the runs of a pair that ended without a word: the app was killed
   /// or the device lost power. The pair can run again after it.
   Future<void> settleKilledRuns(String pairId) async {
-    final now = DateTime.now();
-    final cutoff = now.subtract(SyncRun.heartbeatLimit).millisecondsSinceEpoch;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final limit = SyncRun.heartbeatLimit.inMilliseconds;
     await _database.transaction(() async {
       await (_database.update(_database.syncRuns)..where(
             (table) =>
@@ -136,12 +136,13 @@ class SyncPairService {
                 table.status.equals(SyncRunStatus.running.wireValue) &
                 drift
                     .coalesce([table.heartbeatAt, table.startedAt])
-                    .isSmallerOrEqualValue(cutoff),
+                    .isBetweenValues(now - limit, now + limit)
+                    .not(),
           ))
           .write(
             SyncRunsCompanion(
               status: drift.Value(SyncRunStatus.interrupted.wireValue),
-              finishedAt: drift.Value(now.millisecondsSinceEpoch),
+              finishedAt: drift.Value(now),
             ),
           );
       if ((await runningRuns(pairId: pairId)).isNotEmpty) return;
@@ -285,6 +286,17 @@ class SyncPairService {
         _database.syncPairTombstones,
       )..where((table) => table.id.equals(pairId))).getSingleOrNull() !=
       null;
+
+  /// Records a new run and marks its pair as syncing, unless a run of the pair
+  /// is still live: then it changes nothing and answers false. The check and
+  /// the insert are one step, so of two processes only one starts the pair.
+  Future<bool> startRun(SyncRun run) => _database.writeTransaction(() async {
+    await settleKilledRuns(run.pairId);
+    if ((await runningRuns(pairId: run.pairId)).isNotEmpty) return false;
+    await saveRun(run);
+    await updateRunState(run.pairId, SyncPairStatus.syncing);
+    return true;
+  });
 
   /// Saves [run], unless its pair was deleted meanwhile.
   Future<void> saveRun(SyncRun run) async {

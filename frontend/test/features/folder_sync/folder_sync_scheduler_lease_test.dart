@@ -2,7 +2,6 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/database/app_database.dart';
 import 'package:syncter/src/features/connections/data/connection_service.dart';
-import 'package:syncter/src/features/dashboard/data/repository_config_service.dart';
 import 'package:syncter/src/features/folder_sync/application/folder_sync_runner.dart';
 import 'package:syncter/src/features/folder_sync/application/folder_sync_scheduler.dart';
 import 'package:syncter/src/features/folder_sync/data/sync_pair_service.dart';
@@ -30,17 +29,10 @@ class _UnusedConnections implements ConnectionService {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-class _UnusedRepositories implements RepositoryConfigService {
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
 class _RecordingRunner extends FolderSyncRunner {
   _RecordingRunner({required super.pairs})
     : super(
         connections: _UnusedConnections(),
-        repositories: _UnusedRepositories(),
       );
 
   final List<String> started = <String>[];
@@ -237,7 +229,6 @@ void main() {
       runner = FolderSyncRunner(
         pairs: pairs,
         connections: _UnusedConnections(),
-        repositories: _UnusedRepositories(),
         backend: backend,
       );
     });

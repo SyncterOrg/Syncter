@@ -267,6 +267,23 @@ void main() {
     expect((await late.pair)!.name, 'Papers');
   });
 
+  test(
+    'a pair deleted long ago stays deleted for a device that was away',
+    () async {
+      await turnOn(laptop, '/home/me/docs');
+      await mac.sync();
+      await mac.pairs.delete('pair-1', deletedAt: DateTime(2026, 1, 2));
+      await mac.sync();
+      await mac.sync();
+
+      await laptop.sync();
+      expect(await laptop.pair, isNull);
+      await mac.sync();
+      expect(await mac.pair, isNull);
+      expect(account.list('pairs'), isEmpty);
+    },
+  );
+
   test('a backup that only shares the name is not the same backup', () async {
     final other = _Device(
       account,

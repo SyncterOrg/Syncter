@@ -61,11 +61,7 @@ void folderSyncBackgroundDispatcher() {
         connections,
         repositories,
       ).sync();
-      final runner = FolderSyncRunner(
-        pairs: pairs,
-        connections: connections,
-        repositories: repositories,
-      );
+      final runner = FolderSyncRunner(pairs: pairs, connections: connections);
       // A background run stopped by folder access notifies,
       // for as long as this background task holds the pairs.
       final stopWatcher = startFolderSyncStopWatcher(

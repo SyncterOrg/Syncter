@@ -626,6 +626,7 @@ class _FolderSyncPairDetailScreenState
         : syncEmptySideCardCopy(
             copy: !emptySide.review.deletes,
             folder: emptySide.folder,
+            reason: emptySide.review.reason,
           );
 
     return InlineJobRegistration(

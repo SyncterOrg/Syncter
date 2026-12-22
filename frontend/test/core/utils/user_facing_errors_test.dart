@@ -237,6 +237,32 @@ void main() {
       expect(tray.actionLabel, isNull);
     });
 
+    test('a sync stop notification names its reason', () {
+      expect(
+        syncEmptySideNotificationCopy(copy: false, folder: 'Edits').message,
+        '“Edits” is empty on this device. Check the folder, or review what a '
+        'sync would delete.',
+      );
+      expect(
+        syncEmptySideNotificationCopy(
+          copy: false,
+          folder: 'Edits',
+          reason: 'many_deleted',
+        ).message,
+        'Many files were deleted from “Edits”. Check the folder, or review '
+        'what a sync would delete.',
+      );
+      expect(
+        syncEmptySideNotificationCopy(
+          copy: true,
+          folder: 'Edits',
+          reason: 'all_changed',
+        ).message,
+        'Every file in “Edits” was changed. Check the folder, or review what '
+        'a sync would copy.',
+      );
+    });
+
     test('sync and password messages use exact wording', () {
       final sync = syncSourceEmptyCopy('Documents');
       expect(sync.title, 'Sync stopped, nothing was deleted');

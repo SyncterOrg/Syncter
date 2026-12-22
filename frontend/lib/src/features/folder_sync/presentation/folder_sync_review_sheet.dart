@@ -34,10 +34,15 @@ Future<bool> showFolderSyncReviewSheet(
     copy: copy,
     pairName: pairName,
     count: review.count,
+    reason: review.reason,
   );
   return showToneSheet<bool>(
     context,
-    title: syncReviewSheetTitle(copy: copy, count: review.count),
+    title: syncReviewSheetTitle(
+      copy: copy,
+      count: review.count,
+      reason: review.reason,
+    ),
     subtitle: subtitle,
     builder: (sheetContext) =>
         _ReviewSheetBody(review: review, subtitle: subtitle),
@@ -117,7 +122,11 @@ class _ReviewSheetBodyState extends State<_ReviewSheetBody> {
               ),
             const SizedBox(height: 10),
             ToneButton(
-              label: review.deletes ? 'Delete these files' : 'Copy them again',
+              label: review.deletes
+                  ? 'Delete these files'
+                  : review.reason.isEmpty
+                  ? 'Copy them again'
+                  : 'Copy them',
               kind: review.deletes
                   ? ToneButtonKind.danger
                   : ToneButtonKind.primary,

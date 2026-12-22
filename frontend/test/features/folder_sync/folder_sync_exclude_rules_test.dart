@@ -1,10 +1,8 @@
 import 'package:drift/native.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/database/app_database.dart';
 import 'package:syncter/src/core/ignore/exclude_rules.dart';
 import 'package:syncter/src/features/connections/data/connection_service.dart';
-import 'package:syncter/src/features/dashboard/data/repository_config_service.dart';
 import 'package:syncter/src/features/folder_sync/application/folder_sync_runner.dart';
 import 'package:syncter/src/features/folder_sync/data/sync_pair_service.dart';
 import 'package:syncter/src/features/folder_sync/domain/sync_endpoint.dart';
@@ -30,13 +28,6 @@ class _CapturingBackend implements FolderSyncBackend {
   Map<String, dynamic> cancel(String runId) => {'success': true};
 }
 
-class _UnusedStorage implements FlutterSecureStorage {
-  const _UnusedStorage();
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late AppDatabase database;
@@ -51,10 +42,6 @@ void main() {
     runner = FolderSyncRunner(
       pairs: pairs,
       connections: ConnectionService(database),
-      repositories: RepositoryConfigService(
-        database,
-        const _UnusedStorage(),
-      ),
       backend: backend,
     );
   });
@@ -63,7 +50,7 @@ void main() {
     await database.close();
   });
 
-  test('a pair run sends exclude_rules beside the legacy filters', () async {
+  test('a pair run sends exclude_rules beside the filters', () async {
     const rules = ExcludeRules(
       entries: [ExcludeEntry.path('/src/raw'), ExcludeEntry.pattern('*.tmp')],
       followStignore: true,

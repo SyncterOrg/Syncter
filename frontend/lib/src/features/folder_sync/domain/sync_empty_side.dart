@@ -17,7 +17,8 @@ class SyncReviewFile {
   }
 }
 
-/// The empty-side review a stopped run reports.
+/// The review a run reports when it stopped before changing anything: one side
+/// is empty, or it changed too much ([reason]).
 ///
 /// [count] is exact over the whole list while [files] holds at most the first
 /// 200 paths, so the UI must take every number from [count] and [bytes].
@@ -30,6 +31,7 @@ class SyncEmptySideReview {
     required this.files,
     required this.count,
     this.bytes = 0,
+    this.reason = '',
   });
 
   /// The confirm id the run needs to pass the empty-side guard once.
@@ -39,10 +41,14 @@ class SyncEmptySideReview {
   /// `"copy"` for a mirror/move with an empty destination.
   final String kind;
 
-  /// The empty side: `"source"` or `"destination"`.
+  /// Empty for an empty side, `"many_deleted"` when a large share of the
+  /// side's files is gone, `"all_changed"` when every file of it changed.
+  final String reason;
+
+  /// The side that stopped the run: `"source"` or `"destination"`.
   final String side;
 
-  /// The empty side's folder base name, e.g. "Edits" or "Backup".
+  /// That side's folder base name, e.g. "Edits" or "Backup".
   final String name;
 
   /// The first paths of the list, sorted, relative to the side that has them.
@@ -75,6 +81,7 @@ class SyncEmptySideReview {
           : const [],
       count: rawCount is num ? rawCount.toInt() : 0,
       bytes: rawBytes is num ? rawBytes.toInt() : 0,
+      reason: (json['reason'] ?? '').toString(),
     );
   }
 

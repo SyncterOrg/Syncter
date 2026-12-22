@@ -32,12 +32,13 @@ class SyncRun {
   final String statsJson;
   final String? errorMessage;
 
-  /// True while some process really runs it.
+  /// True while some process really runs it. The distance counts in both
+  /// directions: a clock that was turned back must not keep a dead run alive
+  /// until it has caught up.
   bool get isLive =>
       status == SyncRunStatus.running &&
-      (heartbeatAt ?? startedAt).isAfter(
-        DateTime.now().subtract(heartbeatLimit),
-      );
+      DateTime.now().difference(heartbeatAt ?? startedAt).abs() <=
+          heartbeatLimit;
 
   SyncRun copyWith({
     String? id,

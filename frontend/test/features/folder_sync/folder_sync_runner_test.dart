@@ -139,6 +139,7 @@ SyncPair _pair({
 Map<String, dynamic> _copy(String path, {String side = 'local'}) => {
   'path': path,
   'side': side,
+  'original': 'a.txt',
 };
 
 void main() {
@@ -164,7 +165,6 @@ void main() {
     runner = FolderSyncRunner(
       pairs: pairs,
       connections: _Unused(),
-      repositories: _Unused(),
       backend: backend,
       scheduler: SchedulerTransport(scheduler),
       pollInterval: const Duration(milliseconds: 10),
@@ -297,11 +297,47 @@ void main() {
         throwsA(isA<FolderSyncException>()),
       );
       expect((await pairs.get('pair-1'))!.status, SyncPairStatus.error);
+      expect(
+        folderSyncErrorCode((await pairs.latestRun('pair-1'))!.errorMessage),
+        'SOURCE_UNREADABLE',
+      );
 
       backend.startAnswer = null;
       await runner.start('pair-1');
       expect(runner.isRunning('pair-1'), isTrue);
     });
+
+    test('changes nothing when another process got there first', () async {
+      await pairs.save(_pair());
+      final run = SyncRun(
+        id: 'mine',
+        pairId: 'pair-1',
+        status: SyncRunStatus.running,
+        startedAt: DateTime.now(),
+      );
+      await addRun(age: const Duration(seconds: 5));
+      expect(await pairs.startRun(run), isFalse);
+      expect((await pairs.runs('pair-1')).single.id, 'other-run');
+      expect((await pairs.get('pair-1'))!.status, SyncPairStatus.idle);
+    });
+
+    for (final (name, age) in [
+      ('a killed run', const Duration(minutes: 5)),
+      (
+        'a run from before the clock was turned back',
+        const Duration(hours: -5),
+      ),
+    ]) {
+      test('closes $name and goes on', () async {
+        await pairs.save(_pair());
+        await addRun(age: age);
+        await runner.start('pair-1');
+        final other = (await pairs.runs('pair-1'))
+            .singleWhere((run) => run.id == 'other-run');
+        expect(other.status, SyncRunStatus.interrupted);
+        expect((await pairs.get('pair-1'))!.status, SyncPairStatus.syncing);
+      });
+    }
 
     test('keeps the guard files where the engine looks for them', () async {
       final id = 'pair-1';
@@ -449,11 +485,11 @@ void main() {
   });
 
   group('conflicts', () {
-    const first = [
-      {'path': 'a.txt..syncter-conflict1', 'side': 'local'},
-      {'path': 'a.txt..syncter-conflict2', 'side': 'remote'},
-      {'path': 'a.txt..syncter-conflict1', 'side': 'remote'},
-      {'path': 'a.txt..syncter-conflict2', 'side': 'local'},
+    final first = [
+      _copy('a.txt..syncter-conflict1'),
+      _copy('a.txt..syncter-conflict2', side: 'remote'),
+      _copy('a.txt..syncter-conflict1', side: 'remote'),
+      _copy('a.txt..syncter-conflict2'),
     ];
 
     Future<void> run(List<Map<String, dynamic>> found) async {
@@ -501,7 +537,8 @@ void main() {
 
     test('are resolved in the folders a two-way run uses', () async {
       await pairs.save(
-        _pair(mode: SyncMode.twoWay).copyWith(includeSourceFolder: true),
+        _pair(mode: SyncMode.twoWay)
+            .copyWith(includeSourceFolder: true, trashPath: '_old'),
       );
       await run(first);
       final calls = <Map<String, dynamic>>[];
@@ -515,6 +552,7 @@ void main() {
 
       expect(calls.single['destination'], {'remote': '', 'path': '/data/Copy'});
       expect(calls.single['choice'], 'both');
+      expect(calls.single['trashPath'], '_old');
       expect((await pairs.conflicts('pair-1')).single.resolution, 'both');
     });
 

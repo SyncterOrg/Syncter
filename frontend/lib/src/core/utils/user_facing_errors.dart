@@ -352,16 +352,27 @@ String syncStoppedStatusLine({required bool write, required String folder}) =>
     ? "Sync stopped · Can't write $folder"
     : "Sync stopped · Can't read $folder";
 
+/// What stopped a sync before it changed anything. [reason] is the engine's
+/// `review.reason`: many files of [folder] deleted, every file of it changed,
+/// or, without a reason, the folder empty.
+String syncStopCause({required String reason, required String folder}) =>
+    switch (reason) {
+      'many_deleted' => 'Many files were deleted from “$folder”',
+      'all_changed' => 'Every file in “$folder” was changed',
+      _ => '“$folder” is empty',
+    };
+
 /// The amber card on a pair whose run stopped because
-/// one side became empty. [copy] is the copy case (an empty destination),
-/// [folder] the empty side's folder name.
+/// one side became empty or changed too much. [copy] is the copy case (an
+/// empty destination), [folder] that side's folder name.
 UiErrorCopy syncEmptySideCardCopy({
   required bool copy,
   required String folder,
+  String reason = '',
 }) => UiErrorCopy(
   code: 'SOURCE_EMPTY',
   label: 'Sync stopped',
-  title: '“$folder” is empty',
+  title: syncStopCause(reason: reason, folder: folder),
   message: copy ? 'Nothing was copied.' : 'Nothing was deleted.',
   actionLabel: 'Review',
   secondaryActionLabel: 'Try again',
@@ -370,29 +381,37 @@ UiErrorCopy syncEmptySideCardCopy({
 
 /// The pair row and run status line of an empty-side
 /// stop, and the waiting line of a run in its three tries.
-String syncEmptySideStatusLine({required bool copy, required String folder}) =>
-    'Sync stopped · “$folder” is empty';
+String syncEmptySideStatusLine({required String folder, String reason = ''}) =>
+    'Sync stopped · ${syncStopCause(reason: reason, folder: folder)}';
 
 /// The phone heads-up and desktop notification body of a
-/// background folder sync stopped because one side became empty.
+/// background folder sync stopped because one side became empty or changed too
+/// much.
 UiErrorCopy syncEmptySideNotificationCopy({
   required bool copy,
   required String folder,
+  String reason = '',
 }) => UiErrorCopy(
   code: 'SOURCE_EMPTY',
   title: copy
       ? 'Sync stopped, nothing was copied'
       : 'Sync stopped, nothing was deleted',
   message:
-      '“$folder” is empty on this device. Check the folder, or review what a '
-      'sync would ${copy ? 'copy' : 'delete'}.',
+      '${syncStopCause(reason: reason, folder: folder)}'
+      '${reason.isEmpty ? ' on this device' : ''}. Check the folder, or '
+      'review what a sync would ${copy ? 'copy' : 'delete'}.',
   actionLabel: 'Review',
   tone: UiErrorTone.warning,
 );
 
 /// The REVIEW sheet title, from the review's exact count.
-String syncReviewSheetTitle({required bool copy, required int count}) => copy
-    ? 'Copy $count ${count == 1 ? 'file' : 'files'} again?'
+String syncReviewSheetTitle({
+  required bool copy,
+  required int count,
+  String reason = '',
+}) => copy
+    ? 'Copy $count ${count == 1 ? 'file' : 'files'}'
+          '${reason.isEmpty ? ' again' : ''}?'
     : 'Delete $count ${count == 1 ? 'file' : 'files'}?';
 
 /// The REVIEW sheet subtitle: why the sync stopped and what confirming does.
@@ -400,13 +419,23 @@ String syncReviewSheetSubtitle({
   required bool copy,
   required String pairName,
   required int count,
-}) => copy
-    ? 'The destination of $pairName is empty, so this sync would copy $count '
-          'files again. Confirming runs it once; the protection stays on for '
-          'later runs.'
-    : 'One side of $pairName is empty, so this sync would delete $count files '
-          'from the other side. Confirming runs it once; the protection stays '
-          'on for later runs.';
+  String reason = '',
+}) {
+  final files = '$count ${count == 1 ? 'file' : 'files'}';
+  final why = switch (reason) {
+    'many_deleted' => 'Many files were deleted from one side of $pairName',
+    'all_changed' => 'Every file on one side of $pairName was changed',
+    _ when copy => 'The destination of $pairName is empty',
+    _ => 'One side of $pairName is empty',
+  };
+  final what = !copy
+      ? 'delete $files from the other side'
+      : reason.isEmpty
+      ? 'copy $files again'
+      : 'copy $files to the other side';
+  return '$why, so this sync would $what. Confirming runs it once; the '
+      'protection stays on for later runs.';
+}
 
 /// Folder-sync variant of [skippedFilesBody]; a sync state
 /// never says "backed up".
@@ -534,9 +563,6 @@ UiErrorCopy filtersExcludeAllCopy({String? subject}) => UiErrorCopy(
   actionLabel: 'Edit filters',
   tone: UiErrorTone.warning,
 );
-
-UiErrorCopy folderSyncSourceEmptyCopy(String? subject) =>
-    syncSourceEmptyCopy(subject);
 
 /// Unreadable files are skipped and listed; the rest of the backup is kept.
 String skippedFilesTitle(int count) =>

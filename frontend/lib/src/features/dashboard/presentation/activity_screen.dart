@@ -220,7 +220,7 @@ final activityFeedProvider =
             pairName: pairNames[run.pairId] ?? 'Folder pair',
             sourceFolder: _baseName(pairSources[run.pairId] ?? ''),
             destinationFolder: _baseName(pairDestinations[run.pairId] ?? ''),
-            emptySideFolder: syncEmptySideReview(run.statsJson)?.name ?? '',
+            stopReview: syncEmptySideReview(run.statsJson),
             stats: runStats[run.id] ?? folderRunStats('{}'),
           ),
         for (final event in restoreEvents)
@@ -330,7 +330,7 @@ ActivityFeedItem folderRunActivityItem({
   required String pairName,
   String sourceFolder = '',
   String destinationFolder = '',
-  String emptySideFolder = '',
+  SyncEmptySideReview? stopReview,
   required ({
     List<IgnoreProblem> problems,
     int problemCount,
@@ -372,16 +372,20 @@ ActivityFeedItem folderRunActivityItem({
       skippedCount: stats.skippedCount,
     );
   }
-  if (error.contains('SOURCE_EMPTY') || error.contains('folder is empty')) {
+  if (error.contains('SOURCE_EMPTY')) {
     // The amber row names the pair and the empty
     // side the run stopped on.
-    final folder = emptySideFolder.isNotEmpty ? emptySideFolder : sourceFolder;
+    final named = stopReview?.name ?? '';
+    final cause = syncStopCause(
+      reason: stopReview?.reason ?? '',
+      folder: named.isNotEmpty ? named : sourceFolder,
+    );
     return ActivityFeedItem(
       id: 'folder-$id',
       kind: ActivityKind.folderSync,
       title: 'Sync stopped',
       detail: pairName,
-      subtitle: '$pairName · “$folder” is empty',
+      subtitle: '$pairName · $cause',
       time: time,
       role: ToneRole.amber,
       icon: 'refresh-cw',
