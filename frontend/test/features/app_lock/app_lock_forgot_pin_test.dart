@@ -1,8 +1,14 @@
+import 'dart:async';
+
+import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 // ignore: depend_on_referenced_packages
 import 'package:riverpod/misc.dart' show Override;
+import 'package:syncter/src/core/database/app_database.dart';
 import 'package:syncter/src/core/theme/app_theme.dart';
 import 'package:syncter/src/core/vault/vault_providers.dart';
 import 'package:syncter/src/features/account/application/account_status_provider.dart';
@@ -16,9 +22,15 @@ class _MemoryLockStore implements AppLockStore {
   AppLockMode mode = AppLockMode.off;
   AppLockAutoLock autoLock = AppLockAutoLock.oneMinute;
   String? secret;
+  Completer<void>? readGate;
+  bool unreadable = false;
 
   @override
-  Future<AppLockMode> readMode() async => mode;
+  Future<AppLockMode> readMode() async {
+    await readGate?.future;
+    if (unreadable) throw StateError('storage');
+    return mode;
+  }
 
   @override
   Future<void> writeMode(AppLockMode value) async => mode = value;
@@ -36,6 +48,34 @@ class _MemoryLockStore implements AppLockStore {
 
   @override
   Future<bool> matchesSecret(String value) async => value == secret;
+
+  AppLockTries tries = const AppLockTries();
+
+  @override
+  Future<AppLockTries> readTries() async => tries;
+
+  @override
+  Future<void> writeTries(AppLockTries value) async => tries = value;
+
+  @override
+  Future<bool> wasOn() async => mode != AppLockMode.off;
+}
+
+/// Biometrics that never pass, or pass while the system's window has the focus.
+class _Biometrics implements AppLockBiometrics {
+  _Biometrics({this.onAsk, this.passes = false});
+
+  final void Function()? onAsk;
+  final bool passes;
+
+  @override
+  Future<bool> isAvailable() async => true;
+
+  @override
+  Future<bool> authenticate(String reason) async {
+    onAsk?.call();
+    return passes;
+  }
 }
 
 class _NoBiometrics implements AppLockBiometrics {
@@ -54,19 +94,36 @@ class _FakeAccount {
   _FakeAccount({required this.signedIn});
 
   final bool signedIn;
+  bool sessionExpired = false;
+
+  /// While the keys are open the engine answers yes to any password.
+  bool keysOpen = true;
   final passwordsTried = <String>[];
 
   EngineAccount account() => EngineAccount(
     serverUrl: () async => 'https://sync.test',
     platform: 'macos',
     call: (export, input) async {
-      if (export == 'AccountUnlockWithPassword') {
+      if (export == 'AccountLock') keysOpen = false;
+      if (export == 'AccountUnlock') keysOpen = true;
+      if (export == 'AccountUnlockWithPassword' || export == 'AccountSignIn') {
         final password = input['accountPassword'] as String;
         passwordsTried.add(password);
+        if (!keysOpen && password != 'account-pw') {
+          return {
+            'success': false,
+            'exit_code': 1,
+            'error': 'Wrong password.',
+            'code': export == 'AccountSignIn'
+                ? 'invalid_credentials'
+                : 'password_wrong',
+          };
+        }
+        keysOpen = true;
         return {
           'success': true,
           'exit_code': 0,
-          'data': {'bundleOpen': password == 'account-pw'},
+          'data': {'bundleOpen': true, 'signedIn': true},
         };
       }
       return {'success': true, 'exit_code': 0, 'data': <String, dynamic>{}};
@@ -83,6 +140,7 @@ class _FakeAccount {
     mfaPending: false,
     recoveryKeyUnconfirmed: false,
     hasPassword: signedIn,
+    sessionExpired: sessionExpired,
   );
 }
 
@@ -115,16 +173,18 @@ Future<void> _pump(
   required Widget home,
   required _MemoryLockStore store,
   required _FakeAccount account,
+  AppLockBiometrics biometrics = const _NoBiometrics(),
+  Size size = const Size(390, 844),
 }) async {
   tester.view.devicePixelRatio = 1;
-  tester.view.physicalSize = const Size(390, 844);
+  tester.view.physicalSize = size;
   addTearDown(() {
     tester.view.resetPhysicalSize();
     tester.view.resetDevicePixelRatio();
   });
   final List<Override> overrides = [
     appLockStoreProvider.overrideWithValue(store),
-    appLockBiometricsProvider.overrideWithValue(const _NoBiometrics()),
+    appLockBiometricsProvider.overrideWithValue(biometrics),
     engineAccountProvider.overrideWithValue(account.account()),
     engineAccountStatusProvider.overrideWith((ref) async => account.status()),
     vaultGateControllerProvider.overrideWith(_FakeVaultGate.new),
@@ -172,6 +232,58 @@ void main() {
     expect(_lockState(tester).mode, AppLockMode.off);
     expect(_lockState(tester).locked, isFalse);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a wrong account password does not pass while the keys are open', (
+    tester,
+  ) async {
+    final store = _MemoryLockStore()
+      ..mode = AppLockMode.pin
+      ..secret = '123456';
+    final account = _FakeAccount(signedIn: true);
+    await _pump(
+      tester,
+      home: const AppLockScreen(),
+      store: store,
+      account: account,
+    );
+    await tester.tap(find.byKey(AppLockKeys.forgot));
+    await _settle(tester);
+    await tester.enterText(find.byKey(AppLockKeys.forgotField), 'any word');
+    await tester.tap(find.byKey(AppLockKeys.forgotContinue));
+    await _settle(tester);
+
+    expect(find.text("That password isn't right. Try again."), findsOneWidget);
+    expect(store.mode, AppLockMode.pin);
+    expect(account.keysOpen, isTrue, reason: 'the keys open again');
+  });
+
+  testWidgets('forgot PIN after the session ended signs in to prove it', (
+    tester,
+  ) async {
+    final store = _MemoryLockStore()
+      ..mode = AppLockMode.pin
+      ..secret = '123456';
+    final account = _FakeAccount(signedIn: true)
+      ..sessionExpired = true
+      ..keysOpen = false;
+    await _pump(
+      tester,
+      home: const AppLockScreen(),
+      store: store,
+      account: account,
+    );
+    await tester.tap(find.byKey(AppLockKeys.forgot));
+    await _settle(tester);
+    for (final (password, mode) in [
+      ('wrong', AppLockMode.pin),
+      ('account-pw', AppLockMode.off),
+    ]) {
+      await tester.enterText(find.byKey(AppLockKeys.forgotField), password);
+      await tester.tap(find.byKey(AppLockKeys.forgotContinue));
+      await _settle(tester);
+      expect(store.mode, mode, reason: password);
+    }
   });
 
   testWidgets('forgot PIN without an account uses the recovery key', (
@@ -257,7 +369,321 @@ void main() {
     expect(store.mode, AppLockMode.off);
     expect(find.byKey(AppLockKeys.confirmField), findsNothing);
   });
+
+  group('the gate', () {
+    Widget app(FocusNode focus) => AppLockGate(
+      child: Scaffold(
+        body: Column(
+          children: [
+            const Text('app content'),
+            TextField(focusNode: focus),
+          ],
+        ),
+      ),
+    );
+
+    /// Leaves the app and comes back, as [states] say.
+    void leave(WidgetTester tester, List<AppLifecycleState> states) {
+      for (final state in [...states, AppLifecycleState.resumed]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+    }
+
+    testWidgets('a window that lost the focus locks; a phone needs a pause', (
+      tester,
+    ) async {
+      final focus = FocusNode();
+      addTearDown(focus.dispose);
+      for (final (platform, states, locks) in [
+        (TargetPlatform.macOS, [AppLifecycleState.inactive], true),
+        (
+          TargetPlatform.windows,
+          [
+            AppLifecycleState.inactive,
+            AppLifecycleState.hidden,
+            AppLifecycleState.inactive,
+          ],
+          true,
+        ),
+        (TargetPlatform.iOS, [AppLifecycleState.inactive], false),
+        (
+          TargetPlatform.iOS,
+          [
+            AppLifecycleState.inactive,
+            AppLifecycleState.hidden,
+            AppLifecycleState.paused,
+            AppLifecycleState.hidden,
+            AppLifecycleState.inactive,
+          ],
+          true,
+        ),
+      ]) {
+        debugDefaultTargetPlatformOverride = platform;
+        final store = _MemoryLockStore()
+          ..mode = AppLockMode.pin
+          ..autoLock = AppLockAutoLock.immediately
+          ..secret = '123456';
+        await tester.pumpWidget(const SizedBox());
+        await _pump(
+          tester,
+          home: app(focus),
+          store: store,
+          account: _FakeAccount(signedIn: true),
+        );
+        expect(await _controller(tester).unlockWithSecret('123456'), isTrue);
+        await tester.pump();
+        leave(tester, states);
+        await tester.pump();
+        expect(_lockState(tester).locked, locks, reason: '$platform $states');
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+
+    testWidgets('the time runs from the first sign of leaving', (tester) async {
+      final store = _MemoryLockStore()
+        ..mode = AppLockMode.pin
+        ..autoLock = AppLockAutoLock.fiveMinutes
+        ..secret = '123456';
+      final focus = FocusNode();
+      addTearDown(focus.dispose);
+      await _pump(
+        tester,
+        home: app(focus),
+        store: store,
+        account: _FakeAccount(signedIn: true),
+      );
+      final controller = _controller(tester);
+      await controller.unlockWithSecret('123456');
+      final start = DateTime(2026, 12, 22, 9);
+      controller.onPaused(start);
+      controller.onPaused(start.add(const Duration(minutes: 4)));
+      controller.onResumed(start.add(const Duration(minutes: 5)));
+      expect(_lockState(tester).locked, isTrue);
+    });
+
+    testWidgets('nothing of the app shows until the settings are read', (
+      tester,
+    ) async {
+      final store = _MemoryLockStore()..readGate = Completer<void>();
+      final focus = FocusNode();
+      addTearDown(focus.dispose);
+      await _pump(
+        tester,
+        home: app(focus),
+        store: store,
+        account: _FakeAccount(signedIn: true),
+      );
+      expect(find.text('app content'), findsNothing);
+      store.readGate!.complete();
+      await _settle(tester);
+      expect(find.text('app content'), findsOneWidget);
+    });
+
+    testWidgets('the locked app keeps its state, but no focus', (tester) async {
+      final store = _MemoryLockStore()
+        ..mode = AppLockMode.pin
+        ..autoLock = AppLockAutoLock.immediately
+        ..secret = '123456';
+      final focus = FocusNode();
+      addTearDown(focus.dispose);
+      final semantics = tester.ensureSemantics();
+      await _pump(
+        tester,
+        home: app(focus),
+        store: store,
+        account: _FakeAccount(signedIn: true),
+      );
+      final controller = _controller(tester);
+      await controller.unlockWithSecret('123456');
+      await tester.pump();
+      focus.requestFocus();
+      await tester.pump();
+      await tester.enterText(find.byType(TextField), 'half typed');
+      expect(focus.hasFocus, isTrue);
+      expect(find.bySemanticsLabel('app content'), findsOneWidget);
+
+      controller.onPaused(DateTime.now());
+      controller.onResumed(DateTime.now());
+      await tester.pump();
+      expect(focus.hasFocus, isFalse);
+      focus.requestFocus();
+      await tester.pump();
+      expect(focus.hasFocus, isFalse);
+      expect(find.bySemanticsLabel('app content'), findsNothing);
+
+      await controller.unlockWithSecret('123456');
+      await tester.pump();
+      expect(find.text('half typed'), findsOneWidget);
+      semantics.dispose();
+    });
+
+    testWidgets('the system biometric window does not lock the app again', (
+      tester,
+    ) async {
+      final store = _MemoryLockStore()
+        ..mode = AppLockMode.biometric
+        ..autoLock = AppLockAutoLock.immediately;
+      final focus = FocusNode();
+      addTearDown(focus.dispose);
+      late AppLockController controller;
+      await _pump(
+        tester,
+        home: app(focus),
+        store: store,
+        account: _FakeAccount(signedIn: true),
+        biometrics: _Biometrics(
+          passes: true,
+          onAsk: () {
+            controller = _controller(tester);
+            controller.onPaused(DateTime.now());
+          },
+        ),
+      );
+      controller.onResumed(DateTime.now());
+      expect(_lockState(tester).locked, isFalse);
+      await controller.verifyBiometrics();
+      controller.onResumed(DateTime.now());
+      expect(_lockState(tester).locked, isFalse);
+    });
+  });
+
+  testWidgets('biometrics that fail leave another way in', (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final store = _MemoryLockStore()..mode = AppLockMode.biometric;
+    await _pump(
+      tester,
+      home: const AppLockScreen(),
+      store: store,
+      account: _FakeAccount(signedIn: true),
+      biometrics: _Biometrics(),
+      size: const Size(320, 640),
+    );
+    await tester.tap(find.byKey(AppLockKeys.unlock));
+    await _settle(tester);
+    expect(find.text('Use your recovery key or sign in'), findsOneWidget);
+    await tester.tap(find.byKey(AppLockKeys.forgot));
+    await _settle(tester);
+    await tester.enterText(find.byKey(AppLockKeys.forgotField), 'account-pw');
+    await tester.tap(find.byKey(AppLockKeys.forgotContinue));
+    await _settle(tester);
+    expect(store.mode, AppLockMode.off);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('five wrong PINs start a wait that a restart does not end', (
+    tester,
+  ) async {
+    final store = _MemoryLockStore()
+      ..mode = AppLockMode.pin
+      ..secret = '123456';
+    Future<void> start() => _pump(
+      tester,
+      home: const AppLockScreen(),
+      store: store,
+      account: _FakeAccount(signedIn: true),
+      size: const Size(320, 640),
+    );
+    await start();
+    for (var i = 0; i < 5; i++) {
+      expect(find.textContaining('Too many tries'), findsNothing);
+      await tester.enterText(find.byKey(AppLockKeys.secret), '000000');
+      await tester.tap(find.byKey(AppLockKeys.unlock));
+      await _settle(tester);
+    }
+    expect(find.textContaining('Too many tries. Try again in'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    await start();
+    expect(find.textContaining('Too many tries. Try again in'), findsOneWidget);
+    expect(await _controller(tester).unlockWithSecret('123456'), isFalse);
+    expect(tester.takeException(), isNull);
+
+    store.tries = AppLockTries(failed: 5, waitUntil: DateTime(2020));
+    await tester.pumpWidget(const SizedBox());
+    await start();
+    expect(await _controller(tester).unlockWithSecret('123456'), isTrue);
+    expect(store.tries.failed, 0);
+  });
+
+  test('the wait grows with each wrong try', () {
+    final now = DateTime(2026, 12, 22);
+    var tries = const AppLockTries();
+    final waits = <int?>[];
+    for (var i = 0; i < 9; i++) {
+      tries = tries.wrong(now);
+      waits.add(tries.waitAt(now)?.inSeconds);
+    }
+    expect(waits, [null, null, null, null, 30, 60, 300, 900, 900]);
+    expect(
+      tries.waitAt(now.subtract(const Duration(days: 9))),
+      const Duration(minutes: 15),
+      reason: 'a clock that went back does not make the wait longer',
+    );
+  });
+
+  testWidgets('settings that cannot be read keep a lock that was on', (
+    tester,
+  ) async {
+    final store = _MemoryLockStore()
+      ..mode = AppLockMode.pin
+      ..secret = '123456'
+      ..unreadable = true;
+    await _pump(
+      tester,
+      home: const AppLockScreen(),
+      store: store,
+      account: _FakeAccount(signedIn: true),
+      size: const Size(320, 640),
+    );
+    expect(_lockState(tester).locked, isTrue);
+    expect(find.text('Use your recovery key or sign in'), findsOneWidget);
+    store.unreadable = false;
+    await tester.tap(find.byKey(AppLockKeys.unlock));
+    await _settle(tester);
+    expect(find.byKey(AppLockKeys.secret), findsOneWidget);
+  });
+
+  test('settings that cannot be read do not lock an app without a lock', () async {
+    final container = ProviderContainer(
+      overrides: [
+        appLockStoreProvider.overrideWithValue(
+          _MemoryLockStore()..unreadable = true,
+        ),
+        appLockBiometricsProvider.overrideWithValue(const _NoBiometrics()),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.listen(appLockControllerProvider, (_, _) {});
+    await container.read(appLockControllerProvider.notifier).ready;
+    expect(container.read(appLockControllerProvider).covered, isFalse);
+  });
+
+  test('the store remembers a lock outside the secure storage', () async {
+    final database = AppDatabase.test(NativeDatabase.memory());
+    addTearDown(database.close);
+    FlutterSecureStorage.setMockInitialValues({});
+    final store = SecureAppLockStore(
+      storage: const FlutterSecureStorage(),
+      database: database,
+    );
+    expect(await store.wasOn(), isFalse);
+    await store.writeMode(AppLockMode.pin);
+    expect(await store.wasOn(), isTrue);
+    await store.writeMode(AppLockMode.off);
+    expect(await store.wasOn(), isFalse);
+
+    final until = DateTime.fromMillisecondsSinceEpoch(1790000000000);
+    await store.writeTries(AppLockTries(failed: 6, waitUntil: until));
+    final tries = await store.readTries();
+    expect((tries.failed, tries.waitUntil), (6, until));
+  });
 }
+
+AppLockController _controller(WidgetTester tester) => ProviderScope.containerOf(
+  tester.element(find.byType(MaterialApp)),
+  listen: false,
+).read(appLockControllerProvider.notifier);
 
 AppLockState _lockState(WidgetTester tester) {
   final container = ProviderScope.containerOf(

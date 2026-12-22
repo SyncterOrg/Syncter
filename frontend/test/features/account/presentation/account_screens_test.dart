@@ -282,6 +282,17 @@ class _MemoryLockStore implements AppLockStore {
 
   @override
   Future<bool> matchesSecret(String value) async => value == secret;
+
+  AppLockTries tries = const AppLockTries();
+
+  @override
+  Future<AppLockTries> readTries() async => tries;
+
+  @override
+  Future<void> writeTries(AppLockTries value) async => tries = value;
+
+  @override
+  Future<bool> wasOn() async => mode != AppLockMode.off;
 }
 
 class _FakeBiometrics implements AppLockBiometrics {

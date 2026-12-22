@@ -351,6 +351,31 @@ class EngineAccount {
     return data['bundleOpen'] == true;
   }
 
+  /// Whether [password] is the account's password, for a check while the keys
+  /// are in use. Throws the engine's refusal, `password_wrong` for a wrong one.
+  Future<bool> provePassword(String password) =>
+      _prove(() => unlockWithPassword(password));
+
+  /// The same check with the recovery key.
+  Future<bool> proveRecoveryKey(String recoveryKey) =>
+      _prove(() => unlockWithRecoveryKey(recoveryKey));
+
+  /// The engine says yes without a look while the keys are open, so they close
+  /// for the check. Backups go on: they read this device's copy.
+  Future<bool> _prove(Future<bool> Function() open) async {
+    await _run('AccountLock', const {});
+    try {
+      return await open();
+    } on Object {
+      try {
+        await _run('AccountUnlock', const {});
+      } on Object catch (error) {
+        debugPrint('[EngineAccount] keys stay closed: ${error.runtimeType}');
+      }
+      rethrow;
+    }
+  }
+
   /// A new device asks a signed-in device to approve it. The number shown here
   /// is the one the approving device must pick.
   Future<AccountApproval> requestApproval() async {

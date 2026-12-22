@@ -1,9 +1,12 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/ffi/repository.dart' show FfiException;
+import '../../../core/platform_detection.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/vault/vault_providers.dart';
 import '../../../core/widgets/tone/tone_button.dart';
@@ -68,7 +71,15 @@ class _AppLockGateState extends ConsumerState<AppLockGate>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final controller = ref.read(appLockControllerProvider.notifier);
-    if (state == AppLifecycleState.paused) {
+    // A window never pauses; it loses the focus or is hidden. A phone is
+    // inactive under a system panel too, so only a pause counts there.
+    final left = switch (state) {
+      AppLifecycleState.inactive ||
+      AppLifecycleState.hidden => kIsWeb || isDesktopPlatform(),
+      AppLifecycleState.paused => true,
+      AppLifecycleState.resumed || AppLifecycleState.detached => false,
+    };
+    if (left) {
       controller.onPaused(DateTime.now());
     } else if (state == AppLifecycleState.resumed) {
       controller.onResumed(DateTime.now());
@@ -77,11 +88,26 @@ class _AppLockGateState extends ConsumerState<AppLockGate>
 
   @override
   Widget build(BuildContext context) {
-    final locked = ref.watch(appLockControllerProvider).locked;
+    final lock = ref.watch(appLockControllerProvider);
     return Stack(
+      fit: StackFit.expand,
       children: [
-        widget.child,
-        if (locked) const Positioned.fill(child: AppLockScreen()),
+        // The app stays alive below, but keys and screen readers do not reach
+        // it, and it is not painted.
+        Offstage(
+          offstage: lock.covered,
+          child: ExcludeFocus(excluding: lock.covered, child: widget.child),
+        ),
+        if (!lock.loaded)
+          Positioned.fill(child: ColoredBox(color: context.mono.canvas))
+        else if (lock.locked)
+          // The lock sits above the app's Navigator; its fields need an
+          // overlay of their own.
+          Positioned.fill(
+            child: Overlay.wrap(
+              child: const FocusScope(autofocus: true, child: AppLockScreen()),
+            ),
+          ),
       ],
     );
   }
@@ -102,9 +128,12 @@ class _AppLockScreenState extends ConsumerState<AppLockScreen> {
   bool _busy = false;
   bool _askedBiometrics = false;
   bool _forgot = false;
+  // Counts the wait after too many tries down on the screen.
+  Timer? _waitTick;
 
   @override
   void dispose() {
+    _waitTick?.cancel();
     _secret.dispose();
     _forgotField.dispose();
     super.dispose();
@@ -153,9 +182,16 @@ class _AppLockScreenState extends ConsumerState<AppLockScreen> {
       _busy = true;
       _error = null;
     });
-    final opened = await ref
-        .read(appLockControllerProvider.notifier)
-        .unlockWithSecret(value);
+    var opened = false;
+    String? error;
+    try {
+      opened = await ref
+          .read(appLockControllerProvider.notifier)
+          .unlockWithSecret(value);
+    } on Object catch (failure) {
+      debugPrint('[AppLockScreen] check failed: ${failure.runtimeType}');
+      error = "Couldn't check that. Try again.";
+    }
     if (!mounted) return;
     if (opened) {
       _secret.clear();
@@ -164,10 +200,15 @@ class _AppLockScreenState extends ConsumerState<AppLockScreen> {
     setState(() {
       _busy = false;
       _secret.clear();
-      _error = _lock.mode == AppLockMode.pin
-          ? "That PIN isn't right. Try again."
-          : "That password isn't right. Try again.";
+      _error = error ?? _wrongSecretText(_lock);
     });
+  }
+
+  Future<void> _reload() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    await ref.read(appLockControllerProvider.notifier).reload();
+    if (mounted) setState(() => _busy = false);
   }
 
   void _openForgot() {
@@ -211,14 +252,21 @@ class _AppLockScreenState extends ConsumerState<AppLockScreen> {
     final controller = ref.read(appLockControllerProvider.notifier);
     try {
       final bool opened;
-      if (usePassword) {
-        opened = await ref
-            .read(engineAccountProvider)
-            .unlockWithPassword(value);
+      final account = ref.read(engineAccountProvider);
+      if (usePassword && status.sessionExpired) {
+        // Without a session only a new sign-in can check the password. A
+        // second step that still waits does not matter here.
+        await account.signIn(
+          email: status.email,
+          password: value,
+          deviceName: accountDeviceName(account.platform),
+        );
+        ref.invalidate(engineAccountStatusProvider);
+        opened = true;
+      } else if (usePassword) {
+        opened = await account.provePassword(value);
       } else if (signedIn) {
-        opened = await ref
-            .read(engineAccountProvider)
-            .unlockWithRecoveryKey(value);
+        opened = await account.proveRecoveryKey(value);
       } else {
         await ref
             .read(vaultGateControllerProvider.notifier)
@@ -236,14 +284,21 @@ class _AppLockScreenState extends ConsumerState<AppLockScreen> {
       }
       await controller.clearAfterRecovery();
     } on Object catch (error) {
-      debugPrint('[AppLockScreen] forgot check failed: ${error.runtimeType}');
+      final code = error is FfiException ? error.code : null;
+      debugPrint(
+        '[AppLockScreen] forgot check failed: ${code ?? error.runtimeType}',
+      );
       if (!mounted) return;
       setState(() {
         _busy = false;
         _forgotField.clear();
-        _error = usePassword
-            ? "Couldn't check your password. Try again."
-            : "That recovery key isn't right. Try again.";
+        _error = switch (code) {
+          'password_wrong' || 'invalid_credentials' =>
+            "That password isn't right. Try again.",
+          _ when usePassword => "Couldn't check your password. Try again.",
+          'network_error' => "Couldn't check your recovery key. Try again.",
+          _ => "That recovery key isn't right. Try again.",
+        };
       });
     }
   }
@@ -267,43 +322,62 @@ class _AppLockScreenState extends ConsumerState<AppLockScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final mode = ref.watch(appLockControllerProvider).mode;
+    final lock = ref.watch(appLockControllerProvider);
+    final mode = lock.mode;
     if (_forgot) return _forgotView();
     final biometric = mode == AppLockMode.biometric;
+    final wait = lock.tries.waitAt(DateTime.now());
+    if (wait != null) {
+      _waitTick ??= Timer(const Duration(seconds: 1), () {
+        _waitTick = null;
+        if (mounted) setState(() {});
+      });
+    }
+    final error = wait == null ? _error : _waitText(wait);
     return ToneGateScaffold(
       title: 'Syncter is locked',
       subtitle: 'Unlock to see your backups and settings.',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (!biometric) ...[
+          if (lock.unreadable) ...[
+            const ToneErrorNote(
+              "Your app lock couldn't be read on this device.",
+              size: 13,
+            ),
+            const SizedBox(height: 16),
+          ] else if (!biometric) ...[
             _SecretField(
               controller: _secret,
               fieldKey: AppLockKeys.secret,
               pin: mode == AppLockMode.pin,
               label: mode == AppLockMode.pin ? 'PIN' : 'Password',
-              errorText: _error,
+              errorText: error,
               onSubmitted: _unlockWithSecret,
             ),
             const SizedBox(height: 24),
-          ] else if (_error != null) ...[
-            ToneErrorNote(_error!, size: 13),
+          ] else if (error != null) ...[
+            ToneErrorNote(error, size: 13),
             const SizedBox(height: 16),
           ],
           ToneButton(
             key: AppLockKeys.unlock,
-            label: 'Unlock',
+            label: lock.unreadable ? 'Try again' : 'Unlock',
             expand: true,
             loading: _busy,
-            onPressed: _busy
+            onPressed: _busy || (wait != null && !biometric)
                 ? null
+                : lock.unreadable
+                ? _reload
                 : (biometric ? _unlockWithBiometrics : _unlockWithSecret),
           ),
-          if (!biometric) ...[
+          if (lock.unreadable || !biometric || _error != null) ...[
             const SizedBox(height: 12),
             ToneLink(
               key: AppLockKeys.forgot,
-              label: 'Forgot PIN?',
+              label: lock.unreadable || biometric
+                  ? 'Use your recovery key or sign in'
+                  : 'Forgot PIN?',
               centered: true,
               onTap: _busy ? null : _openForgot,
             ),
@@ -319,8 +393,11 @@ class _AppLockScreenState extends ConsumerState<AppLockScreen> {
     final status = ref.watch(engineAccountStatusProvider).asData?.value;
     final usePassword =
         (status?.signedIn ?? false) && (status?.hasPassword ?? true);
+    final lock = ref.watch(appLockControllerProvider);
     return ToneGateScaffold(
-      title: 'Forgot PIN?',
+      title: lock.unreadable || lock.mode == AppLockMode.biometric
+          ? 'Unlock another way'
+          : 'Forgot PIN?',
       subtitle: usePassword
           ? 'Enter your account password. The app lock is then off until you set a new one.'
           : 'Enter your recovery key. The app lock is then off until you set a new one.',
@@ -356,6 +433,24 @@ class _AppLockScreenState extends ConsumerState<AppLockScreen> {
       ),
     );
   }
+}
+
+String _wrongSecretText(AppLockState lock) {
+  final wait = lock.tries.waitAt(DateTime.now());
+  if (wait != null) return _waitText(wait);
+  return lock.mode == AppLockMode.pin
+      ? "That PIN isn't right. Try again."
+      : "That password isn't right. Try again.";
+}
+
+String _waitText(Duration wait) {
+  final seconds = (wait.inMilliseconds / 1000).ceil();
+  final time = seconds == 1
+      ? '1 second'
+      : seconds <= 60
+      ? '$seconds seconds'
+      : '${(seconds / 60).ceil()} minutes';
+  return 'Too many tries. Try again in $time.';
 }
 
 /// A PIN or app password field. A PIN shows six dots; the keyboard types in
@@ -684,9 +779,16 @@ class _ConfirmLockScreenState extends ConsumerState<_ConfirmLockScreen> {
       _busy = true;
       _error = null;
     });
-    final matches = await ref
-        .read(appLockControllerProvider.notifier)
-        .verifySecret(value);
+    var matches = false;
+    String? error;
+    try {
+      matches = await ref
+          .read(appLockControllerProvider.notifier)
+          .verifySecret(value);
+    } on Object catch (failure) {
+      debugPrint('[AppLock] check failed: ${failure.runtimeType}');
+      error = "Couldn't check that. Try again.";
+    }
     if (!mounted) return;
     if (matches) {
       Navigator.of(context).pop(true);
@@ -695,9 +797,7 @@ class _ConfirmLockScreenState extends ConsumerState<_ConfirmLockScreen> {
     _secret.clear();
     setState(() {
       _busy = false;
-      _error = pin
-          ? "That PIN isn't right. Try again."
-          : "That password isn't right. Try again.";
+      _error = error ?? _wrongSecretText(ref.read(appLockControllerProvider));
     });
   }
 

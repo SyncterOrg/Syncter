@@ -565,7 +565,7 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
     // either is closed.
     final shortcutsEnabled =
         ref.watch(vaultGateControllerProvider) == VaultGateState.unlocked &&
-        !ref.watch(appLockControllerProvider.select((lock) => lock.locked));
+        !ref.watch(appLockControllerProvider.select((lock) => lock.covered));
 
     return CallbackShortcuts(
       bindings: shortcutsEnabled
