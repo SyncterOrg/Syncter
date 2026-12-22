@@ -4,11 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"io"
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 	"testing"
 	"time"
 
@@ -16,11 +14,8 @@ import (
 	"github.com/SyncterOrg/Syncter/go/internal/session"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
 	"github.com/SyncterOrg/Syncter/go/internal/vault"
-	"github.com/rclone/rclone/fs"
 	fsconfig "github.com/rclone/rclone/fs/config"
 	"github.com/rclone/rclone/fs/config/obscure"
-	"github.com/rclone/rclone/fs/object"
-	"github.com/rclone/rclone/fs/walk"
 )
 
 // Helpers for tests that run pairs through the real engine: a vault of their
@@ -109,24 +104,6 @@ func filesBelow(t *testing.T, root string) []string {
 	return out
 }
 
-// filesOn lists the files below a remote path, by the names its key gives them.
-func filesOn(t *testing.T, remotePath string) []string {
-	t.Helper()
-	f, err := fs.NewFs(context.Background(), remotePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	out := []string{}
-	_ = walk.ListR(context.Background(), f, "", true, -1, walk.ListObjects, func(entries fs.DirEntries) error {
-		for _, e := range entries {
-			out = append(out, e.Remote())
-		}
-		return nil
-	})
-	sort.Strings(out)
-	return out
-}
-
 // folderPair is an encrypted pair from a local folder to dst on connection conn.
 func folderPair(src, conn, dst string, cols map[string]any) map[string]any {
 	enc := func(v any) string { b, _ := json.Marshal(v); return string(b) }
@@ -159,59 +136,4 @@ func mustRun(t *testing.T, r *Runner, pairID string, opts Options) store.SyncRun
 		t.Fatalf("run %s: %s: %s", pairID, run.Status, run.ErrorMessage)
 	}
 	return run
-}
-
-// uploadTime is the modification time of everything uploadFiles writes.
-var uploadTime = time.Now().Add(-time.Hour).Truncate(time.Second)
-
-// uploadFiles writes files to an encryption remote over the local connection base.
-func uploadFiles(t *testing.T, remote, base string, files map[string]string) {
-	t.Helper()
-	if err := session.RegisterRemote(base, map[string]string{"type": "local"}); err != nil {
-		t.Fatal(err)
-	}
-	f, err := fs.NewFs(t.Context(), remote+":")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, body := range files {
-		info := object.NewStaticObjectInfo(name, uploadTime, int64(len(body)), true, nil, nil)
-		if _, err := f.Put(t.Context(), strings.NewReader(body), info); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
-func readOn(t *testing.T, remotePath, name string) string {
-	t.Helper()
-	in, err := objectOn(t, remotePath, name).Open(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer in.Close()
-	body, err := io.ReadAll(in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(body)
-}
-
-func removeOn(t *testing.T, remotePath, name string) {
-	t.Helper()
-	if err := objectOn(t, remotePath, name).Remove(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func objectOn(t *testing.T, remotePath, name string) fs.Object {
-	t.Helper()
-	f, err := fs.NewFs(t.Context(), remotePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	o, err := f.NewObject(t.Context(), name)
-	if err != nil {
-		t.Fatalf("%s: %v", name, err)
-	}
-	return o
 }

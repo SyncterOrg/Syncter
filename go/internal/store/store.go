@@ -52,7 +52,9 @@ func Open(path string) (*Store, error) {
 		}
 		return nil, err
 	}
-	db, err := sql.Open("sqlite3", "file:"+path+"?_busy_timeout=5000")
+	// A transaction takes the write lock before it reads, so one that started
+	// beside another process's write waits for it instead of failing.
+	db, err := sql.Open("sqlite3", "file:"+path+"?_busy_timeout=5000&_txlock=immediate")
 	if err != nil {
 		return nil, err
 	}
@@ -590,8 +592,18 @@ const HiddenPairPrefix = "pin-"
 // SyncPairs lists the person's sync pairs ordered by name. Hidden pairs are
 // left out; SyncPair still finds one by its ID.
 func (s *Store) SyncPairs() ([]SyncPair, error) {
+	return s.syncPairs(`substr(id, 1, ?) <> ?`)
+}
+
+// HiddenSyncPairs lists the pairs the engine keeps for itself. Only the
+// scheduler asks for them; they belong in no list a person sees.
+func (s *Store) HiddenSyncPairs() ([]SyncPair, error) {
+	return s.syncPairs(`substr(id, 1, ?) = ?`)
+}
+
+func (s *Store) syncPairs(hiddenTest string) ([]SyncPair, error) {
 	rows, err := s.db.Query(`SELECT `+syncPairColumns+
-		` FROM sync_pairs WHERE substr(id, 1, ?) <> ? ORDER BY name COLLATE NOCASE`,
+		` FROM sync_pairs WHERE `+hiddenTest+` ORDER BY name COLLATE NOCASE`,
 		len(HiddenPairPrefix), HiddenPairPrefix)
 	if err != nil {
 		return nil, err
@@ -947,6 +959,10 @@ func (s *Store) SaveSyncRun(r SyncRun) error {
 	if err := s.checkWritable(); err != nil {
 		return err
 	}
+	return saveSyncRun(s.db, r)
+}
+
+func saveSyncRun(db execer, r SyncRun) error {
 	trigger := r.TriggerType
 	if trigger == "" {
 		trigger = "manual"
@@ -971,7 +987,7 @@ func (s *Store) SaveSyncRun(r SyncRun) error {
 	if r.ErrorMessage != "" {
 		errorMessage = r.ErrorMessage
 	}
-	_, err := s.db.Exec(`
+	_, err := db.Exec(`
 		INSERT INTO sync_runs
 			(id, pair_id, trigger_type, mode, dry_run, status, started_at,
 			 finished_at, heartbeat_at, attempt, stats_json, error_message)
@@ -992,12 +1008,90 @@ func (s *Store) SaveSyncRun(r SyncRun) error {
 	return err
 }
 
-// LatestSyncRun returns the newest run of a sync pair by started_at. ok is
-// false when the pair has no runs.
+// StartSyncRun records a new run and marks its pair as syncing, unless a run of
+// the pair is still live: then it changes nothing and reports false. The check
+// and the insert are one step, so of two processes only one starts the pair.
+func (s *Store) StartSyncRun(r SyncRun, staleAfter time.Duration) (bool, error) {
+	if err := s.checkWritable(); err != nil {
+		return false, err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	if err := settleSyncRuns(tx, r.PairID, staleAfter); err != nil {
+		return false, err
+	}
+	var live bool
+	if err := tx.QueryRow(
+		`SELECT EXISTS (SELECT 1 FROM sync_runs WHERE pair_id = ? AND status = 'running')`,
+		r.PairID).Scan(&live); err != nil || live {
+		return false, err
+	}
+	if err := saveSyncRun(tx, r); err != nil {
+		return false, err
+	}
+	if _, err := tx.Exec(`UPDATE sync_pairs SET status = 'syncing' WHERE id = ?`, r.PairID); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
+}
+
+// liveSyncRun is the test for a running run whose process is still there. The
+// distance counts in both directions: a clock that was turned back must not
+// keep a dead run alive until it has caught up.
+const liveSyncRun = `status = 'running' AND ABS(COALESCE(heartbeat_at, started_at) - ?) <= ?`
+
+// SettleSyncRuns ends the running runs of a pair whose process is gone: they
+// become interrupted and the pair idle again.
+func (s *Store) SettleSyncRuns(pairID string, staleAfter time.Duration) error {
+	if err := s.checkWritable(); err != nil {
+		return err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := settleSyncRuns(tx, pairID, staleAfter); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func settleSyncRuns(tx *sql.Tx, pairID string, staleAfter time.Duration) error {
+	now := time.Now().UnixMilli()
+	if _, err := tx.Exec(
+		`UPDATE sync_runs SET status = 'interrupted', finished_at = ?
+		 WHERE pair_id = ? AND status = 'running' AND NOT (`+liveSyncRun+`)`,
+		now, pairID, now, staleAfter.Milliseconds()); err != nil {
+		return err
+	}
+	_, err := tx.Exec(
+		`UPDATE sync_pairs SET status = 'idle' WHERE id = ? AND status = 'syncing'
+		 AND NOT EXISTS (SELECT 1 FROM sync_runs WHERE pair_id = sync_pairs.id AND status = 'running')`,
+		pairID)
+	return err
+}
+
+// LatestSyncRun returns the newest run of a sync pair that was not a dry run.
+// ok is false when there is none. Newest is the one recorded last: started_at
+// lies in the future after the clock was turned back.
 func (s *Store) LatestSyncRun(pairID string) (SyncRun, bool, error) {
-	r, err := scanSyncRun(s.db.QueryRow(
-		`SELECT `+syncRunColumns+` FROM sync_runs WHERE pair_id = ?
-		 ORDER BY started_at DESC LIMIT 1`, pairID))
+	return s.oneSyncRun(`pair_id = ? AND dry_run = 0 ORDER BY rowid DESC LIMIT 1`, pairID)
+}
+
+// ActiveSyncRun returns the run of a sync pair that is going on now, in this
+// or another process: its last heartbeat is no older than staleAfter. ok is
+// false when there is none.
+func (s *Store) ActiveSyncRun(pairID string, staleAfter time.Duration) (SyncRun, bool, error) {
+	return s.oneSyncRun(`pair_id = ? AND `+liveSyncRun+` LIMIT 1`,
+		pairID, time.Now().UnixMilli(), staleAfter.Milliseconds())
+}
+
+func (s *Store) oneSyncRun(where string, args ...any) (SyncRun, bool, error) {
+	r, err := scanSyncRun(s.db.QueryRow(`SELECT `+syncRunColumns+` FROM sync_runs WHERE `+where, args...))
 	if errors.Is(err, sql.ErrNoRows) {
 		return SyncRun{}, false, nil
 	}
@@ -1007,25 +1101,31 @@ func (s *Store) LatestSyncRun(pairID string) (SyncRun, bool, error) {
 	return r, true, nil
 }
 
-// ActiveSyncRun reports whether the newest run of a sync pair is still live:
-// its status is 'running' and max(heartbeat_at, started_at) is within
-// staleAfter of now.
-func (s *Store) ActiveSyncRun(pairID string, staleAfter time.Duration) (SyncRun, bool, error) {
-	r, ok, err := s.LatestSyncRun(pairID)
-	if err != nil || !ok {
-		return SyncRun{}, false, err
+// PruneHistory deletes finished runs and backup jobs that started before
+// cutoff. The newest run of each pair and the newest job of each backup stay:
+// they say when the next one is due.
+func (s *Store) PruneHistory(cutoff time.Time) (int64, error) {
+	if err := s.checkWritable(); err != nil {
+		return 0, err
 	}
-	if r.Status != "running" {
-		return SyncRun{}, false, nil
+	var deleted int64
+	for _, query := range []string{
+		`DELETE FROM sync_runs
+		 WHERE started_at < ? AND status NOT IN ('running', 'queued')
+		   AND rowid NOT IN (SELECT MAX(rowid) FROM sync_runs GROUP BY pair_id)
+		   AND rowid NOT IN (SELECT MAX(rowid) FROM sync_runs WHERE dry_run = 0 GROUP BY pair_id)`,
+		`DELETE FROM sync_jobs
+		 WHERE created_at < ? AND status IN ('done', 'failed', 'dead', 'cancelled')
+		   AND rowid NOT IN (SELECT MAX(rowid) FROM sync_jobs GROUP BY repository_id)`,
+	} {
+		res, err := s.db.Exec(query, cutoff.UnixMilli())
+		if err != nil {
+			return deleted, err
+		}
+		n, _ := res.RowsAffected()
+		deleted += n
 	}
-	last := r.HeartbeatAt
-	if r.StartedAt > last {
-		last = r.StartedAt
-	}
-	if last < time.Now().Add(-staleAfter).UnixMilli() {
-		return SyncRun{}, false, nil
-	}
-	return r, true, nil
+	return deleted, nil
 }
 
 // SyncConflict is a file conflict recorded during a sync run. Resolution is
@@ -1083,12 +1183,11 @@ func saveSyncConflict(db execer, c SyncConflict) error {
 	return err
 }
 
-// ReplaceSyncConflicts stores the conflicts one run found, open, by the file
-// they belong to. A dismissed conflict stays dismissed while its newest copy is
-// the same. The other rows of these files are closed, and with complete (the
-// run saw every file) also the rows of files that have no copies any more.
-// Older versions kept a row per copy; originalOf names the file of a row.
-func (s *Store) ReplaceSyncConflicts(pairID string, open map[string]SyncConflict, originalOf func(path string) string, complete bool) error {
+// ReplaceSyncConflicts stores the conflicts one run found, one row per file. A
+// dismissed conflict stays dismissed while its newest copy is the same. With
+// complete (the run saw every file) the rows of files that have no copies any
+// more are closed.
+func (s *Store) ReplaceSyncConflicts(pairID string, found []SyncConflict, complete bool) error {
 	if err := s.checkWritable(); err != nil {
 		return err
 	}
@@ -1101,18 +1200,19 @@ func (s *Store) ReplaceSyncConflicts(pairID string, open map[string]SyncConflict
 	if err != nil {
 		return err
 	}
-	dismissed := map[string]bool{}
+	open := map[string]SyncConflict{}
+	for _, conflict := range found {
+		open[conflict.ID] = conflict
+	}
 	for _, row := range stored {
-		original := originalOf(row.Path)
-		now, found := open[original]
-		if row.Resolution == "dismissed" && found && row.Path == now.Path {
-			dismissed[original] = true
+		now, still := open[row.ID]
+		if row.Resolution == "dismissed" && still && row.Path == now.Path {
+			delete(open, row.ID)
 			continue
 		}
-		waiting := row.Resolution == "" || row.Resolution == "unresolved"
 		// Closing a dismissed row too lets the next conflict of the file, which
 		// may use the same copy names again, show up.
-		if (waiting && found && row.ID != now.ID) || (complete && !found && (waiting || row.Resolution == "dismissed")) {
+		if waiting := row.Resolution == "" || row.Resolution == "unresolved"; complete && !still && (waiting || row.Resolution == "dismissed") {
 			if _, err := tx.Exec(
 				`UPDATE sync_conflicts SET resolution = 'resolved', resolved_at = ? WHERE id = ?`,
 				time.Now().UnixMilli(), row.ID); err != nil {
@@ -1120,10 +1220,7 @@ func (s *Store) ReplaceSyncConflicts(pairID string, open map[string]SyncConflict
 			}
 		}
 	}
-	for original, conflict := range open {
-		if dismissed[original] {
-			continue
-		}
+	for _, conflict := range open {
 		if err := saveSyncConflict(tx, conflict); err != nil {
 			return err
 		}

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/engine"
 	"github.com/SyncterOrg/Syncter/go/internal/session"
@@ -84,7 +83,7 @@ func (r *Runner) ResolveConflict(ctx context.Context, pairID, conflictID, choice
 		return fmt.Errorf("sync conflict %q: %w", conflictID, store.ErrNotFound)
 	}
 
-	if _, active, err := r.Store.ActiveSyncRun(pair.ID, 30*time.Second); err != nil {
+	if _, active, err := r.Store.ActiveSyncRun(pair.ID, staleAfter); err != nil {
 		return err
 	} else if active {
 		return &Error{
@@ -120,18 +119,6 @@ func (r *Runner) ResolveConflict(ctx context.Context, pairID, conflictID, choice
 	if _, err := resolver.ResolveConflict(request); err != nil {
 		return engineError("CONFLICT_RESOLVE_FAILED", err)
 	}
-	// The app stores the choice as the resolution after a successful keep. Older
-	// versions kept a row per copy, so the file's other rows close with it.
-	original, _ := engine.SplitConflictCopy(conflict.Path, pair.ConflictSuffix)
-	for _, row := range conflicts {
-		file, _ := engine.SplitConflictCopy(row.Path, pair.ConflictSuffix)
-		waiting := row.Resolution == "" || row.Resolution == "unresolved"
-		if row.ID != conflict.ID && (file != original || !waiting) {
-			continue
-		}
-		if err := r.Store.ResolveSyncConflict(row.ID, choice); err != nil {
-			return err
-		}
-	}
-	return nil
+	// The app stores the choice as the resolution after a successful keep.
+	return r.Store.ResolveSyncConflict(conflict.ID, choice)
 }

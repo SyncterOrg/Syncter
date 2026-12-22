@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -113,12 +114,12 @@ func insertRun(t *testing.T, raw *sql.DB, id, pairID, status string, startedAt i
 
 // fakeEngine records requests and plays scripted polls.
 type fakeEngine struct {
-	mu        sync.Mutex
-	requests  []map[string]any
-	startErr  error
-	pollFn    func(runID string) (map[string]any, error)
-	cancelErr error
-	cancelled []string
+	mu            sync.Mutex
+	requests      []map[string]any
+	startErr      error
+	pollFn        func(runID string) (map[string]any, error)
+	cancelled     []string
+	ignoresCancel bool // a run whose last copy does not end
 }
 
 func (f *fakeEngine) Start(request map[string]any) error {
@@ -131,7 +132,11 @@ func (f *fakeEngine) Start(request map[string]any) error {
 func (f *fakeEngine) Poll(runID string) (map[string]any, error) {
 	f.mu.Lock()
 	fn := f.pollFn
+	stopped := !f.ignoresCancel && slices.Contains(f.cancelled, runID)
 	f.mu.Unlock()
+	if stopped {
+		return map[string]any{"status": "cancelled", "phase": "cancelled"}, nil
+	}
 	if fn == nil {
 		return map[string]any{"status": "success"}, nil
 	}
@@ -142,7 +147,7 @@ func (f *fakeEngine) Cancel(runID string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.cancelled = append(f.cancelled, runID)
-	return f.cancelErr
+	return nil
 }
 
 // remoteRecorder records RegisterRemote calls.
@@ -256,7 +261,7 @@ func TestRunCopyPair(t *testing.T) {
 	remotes := &remoteRecorder{}
 	r := newRunner(t, st, eng, remotes)
 
-	run, err := r.Run(context.Background(), "pair-1", Options{DryRun: true})
+	run, err := r.Run(context.Background(), "pair-1", Options{})
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -291,8 +296,8 @@ func TestRunCopyPair(t *testing.T) {
 	if destinations[0]["remote"] != "conn-1" || destinations[0]["path"] != "backups" {
 		t.Errorf("destination = %#v", destinations[0])
 	}
-	if req["dryRun"] != true {
-		t.Errorf("dryRun = %v, want true", req["dryRun"])
+	if req["dryRun"] != false {
+		t.Errorf("dryRun = %v, want false", req["dryRun"])
 	}
 	filters, ok := req["filters"].(json.RawMessage)
 	if !ok || string(filters) != `["*.tmp","*.log"]` {
@@ -542,8 +547,9 @@ func TestRunStartFailure(t *testing.T) {
 		t.Errorf("run status = %q, want failed", run.Status)
 	}
 	status, finishedAt, _, errorMessage := runState(t, raw, run.ID)
-	if status != "failed" || finishedAt == 0 || errorMessage != "boom" {
-		t.Errorf("run row = %q/%d/%q, want failed/nonzero/boom",
+	// The app reads the code from the stored text.
+	if status != "failed" || finishedAt == 0 || errorMessage != "X: boom" {
+		t.Errorf("run row = %q/%d/%q, want failed/nonzero/X: boom",
 			status, finishedAt, errorMessage)
 	}
 	pairStatus, lastRunID, _ := pairState(t, raw, "pair-start")
@@ -559,8 +565,8 @@ func TestRunStartFailure(t *testing.T) {
 		t.Errorf("run status = %q, want failed", run.Status)
 	}
 	_, _, _, errorMessage = runState(t, raw, run.ID)
-	if errorMessage != "network down" {
-		t.Errorf("error message = %q, want network down", errorMessage)
+	if errorMessage != "SYNC_START_FAILED: network down" {
+		t.Errorf("error message = %q, want SYNC_START_FAILED: network down", errorMessage)
 	}
 }
 

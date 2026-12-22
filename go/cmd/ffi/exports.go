@@ -700,8 +700,8 @@ func KeyStoreRegisterLogin(inputJSON *C.char) *C.char {
 }
 
 //export FolderSyncCryptRemote
-func FolderSyncCryptRemote(inputJSON *C.char) *C.char {
-	return C.CString(engine.FolderSyncCryptRemote(C.GoString(inputJSON)))
+func FolderSyncCryptRemote(in *C.char) (out *C.char) {
+	return C.CString(engine.FolderSyncCryptRemote(C.GoString(in)))
 }
 
 //export RcloneRegisterRemoteByLogin

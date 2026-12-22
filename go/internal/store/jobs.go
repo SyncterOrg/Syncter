@@ -116,8 +116,10 @@ func (s *Store) NextQueuedSyncJob(now time.Time) (SyncJob, bool, error) {
 		if err != nil {
 			return SyncJob{}, false, err
 		}
+		// The distance counts in both directions: a failure far in the future
+		// was before the clock was turned back.
 		if j.RetryCount > 0 && j.FinishedAt != 0 &&
-			nowMs < j.FinishedAt+SyncJobRetryDelay(j.RetryCount).Milliseconds() {
+			max(nowMs-j.FinishedAt, j.FinishedAt-nowMs) < SyncJobRetryDelay(j.RetryCount).Milliseconds() {
 			continue
 		}
 		return j, true, nil
@@ -128,12 +130,13 @@ func (s *Store) NextQueuedSyncJob(now time.Time) (SyncJob, bool, error) {
 	return SyncJob{}, false, nil
 }
 
-// LastSyncJob returns the newest job of a repository by created_at. ok is
-// false when the repository has no jobs.
+// LastSyncJob returns the newest job of a repository, the one recorded last:
+// created_at lies in the future after the clock was turned back. ok is false
+// when the repository has no jobs.
 func (s *Store) LastSyncJob(repositoryID string) (SyncJob, bool, error) {
 	j, err := scanSyncJob(s.db.QueryRow(
 		`SELECT `+syncJobColumns+` FROM sync_jobs WHERE repository_id = ?
-		 ORDER BY created_at DESC, rowid DESC LIMIT 1`, repositoryID))
+		 ORDER BY rowid DESC LIMIT 1`, repositoryID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return SyncJob{}, false, nil
 	}

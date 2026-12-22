@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -1271,5 +1272,111 @@ func TestSyncPairsLeaveOutHiddenPairs(t *testing.T) {
 	}
 	if p, err := s.SyncPair(HiddenPairPrefix + "p1"); err != nil || p.Name != "Pin p1" {
 		t.Fatalf("SyncPair(hidden) = %+v, %v", p, err)
+	}
+}
+
+// Two processes that start one pair at the same moment: exactly one may run it.
+func TestStartSyncRunLetsOneProcessWin(t *testing.T) {
+	path := newTestDB(t)
+	first, second := mustOpen(t, path), mustOpen(t, path)
+	if _, err := first.db.Exec(`INSERT INTO sync_pairs (id, repository_id, name, mode, sources_json, destinations_json, created_at, updated_at)
+		VALUES ('p', '', 'p', 'copy', '[]', '[]', 1, 1)`); err != nil {
+		t.Fatal(err)
+	}
+	for round := range 20 {
+		var wg sync.WaitGroup
+		started := make([]bool, 2)
+		for i, s := range []*Store{first, second} {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				var err error
+				started[i], err = s.StartSyncRun(SyncRun{
+					ID: fmt.Sprintf("run-%d-%d", round, i), PairID: "p", Status: "running",
+					StartedAt: time.Now().UnixMilli(),
+				}, 30*time.Second)
+				if err != nil {
+					t.Errorf("round %d: %v", round, err)
+				}
+			}()
+		}
+		wg.Wait()
+		if started[0] == started[1] {
+			t.Fatalf("round %d: started = %v, want exactly one", round, started)
+		}
+		if _, err := first.db.Exec(`UPDATE sync_runs SET status = 'success'`); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A transaction that reads first and then writes must wait for the write of
+// another process instead of failing at once.
+func TestTransactionsWaitForAnotherWriter(t *testing.T) {
+	path := newTestDB(t)
+	s, other := mustOpen(t, path), mustOpen(t, path)
+	tx, err := other.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(`DELETE FROM sync_runs`); err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		tx.Commit()
+	}()
+	if err := s.SettleSyncRuns("p", 30*time.Second); err != nil {
+		t.Errorf("SettleSyncRuns beside another write: %v", err)
+	}
+}
+
+func TestPruneHistoryKeepsTheNewest(t *testing.T) {
+	s := mustOpen(t, newTestDB(t))
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := s.db.Exec(query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cutoff := time.Now().Add(-90 * 24 * time.Hour)
+	old, recent := cutoff.Add(-time.Hour).UnixMilli(), cutoff.Add(time.Hour).UnixMilli()
+	for _, r := range []struct {
+		id, pair, status string
+		dry              int
+		at               int64
+	}{
+		{"a-1", "a", "success", 0, old},
+		{"a-2", "a", "success", 0, old}, // the newest real run of a: it says when a is due
+		{"a-3", "a", "success", 1, old}, // the newest of all
+		{"b-1", "b", "running", 0, old},
+		{"b-2", "b", "failed", 0, old},
+		{"b-3", "b", "success", 0, recent},
+	} {
+		exec(`INSERT INTO sync_runs (id, pair_id, mode, dry_run, status, started_at) VALUES (?, ?, 'copy', ?, ?, ?)`,
+			r.id, r.pair, r.dry, r.status, r.at)
+	}
+	for _, j := range []struct {
+		id, repo, status string
+		at               int64
+	}{
+		{"r-1", "r", "done", old},
+		{"r-2", "r", "paused", old},
+		{"r-3", "r", "cancelled", old},
+		{"r-4", "r", "done", old},
+	} {
+		exec(`INSERT INTO sync_jobs (id, repository_id, status, created_at) VALUES (?, ?, ?, ?)`, j.id, j.repo, j.status, j.at)
+	}
+	n, err := s.PruneHistory(cutoff)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var left string
+	if err := s.db.QueryRow(`SELECT group_concat(id, ' ') FROM
+		(SELECT id FROM sync_runs UNION ALL SELECT id FROM sync_jobs ORDER BY id)`).Scan(&left); err != nil {
+		t.Fatal(err)
+	}
+	if n != 4 || left != "a-2 a-3 b-1 b-3 r-2 r-4" {
+		t.Errorf("deleted %d, left %q, want 4 and the newest, live and paused rows", n, left)
 	}
 }

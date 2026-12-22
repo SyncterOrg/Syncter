@@ -1,21 +1,15 @@
 package foldersync
 
 import (
-	"encoding/base64"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
-	"strings"
 	"sync/atomic"
 	"testing"
 
 	"github.com/SyncterOrg/Syncter/go/internal/engine"
 	"github.com/SyncterOrg/Syncter/go/internal/session"
-	"github.com/SyncterOrg/Syncter/go/internal/vault"
 	fsconfig "github.com/rclone/rclone/fs/config"
 )
 
@@ -47,93 +41,6 @@ func TestAppAndBackgroundShareThePairKey(t *testing.T) {
 	}
 	if got := filesBelow(t, dst); len(got) != 2 {
 		t.Fatalf("destination holds %d files for 2 source files", len(got))
-	}
-}
-
-// A pair that ran only in the background has its key in the vault. The key
-// stays the pair's key, so everything uploaded stays readable, and it goes to
-// the key store, so the other devices get it.
-func TestPairKeepsItsOldVaultKey(t *testing.T) {
-	v := openTestVault(t)
-	st, raw := newTestStore(t)
-	src, dst := t.TempDir(), t.TempDir()
-	writeFile(t, filepath.Join(src, "a.txt"), "alpha")
-	insertConnection(t, raw, "conn_old", `{"type":"local"}`)
-	insertPair(t, raw, "pair-old", folderPair(src, "conn_old", dst, nil))
-	uploadWithOldKey(t, v, "pair-old", "conn_old:"+dst, map[string]string{"a.txt": "alpha"})
-	if err := os.Chtimes(filepath.Join(src, "a.txt"), uploadTime, uploadTime); err != nil {
-		t.Fatal(err)
-	}
-	before := filesBelow(t, dst)
-
-	mustRun(t, engineRunner(t, st, v), "pair-old", Options{})
-	if got := filesOn(t, "syncter_pair_old_0_crypt:"); !reflect.DeepEqual(got, []string{"a.txt"}) {
-		t.Fatalf("the pair reads %v", got)
-	}
-	if got := filesBelow(t, dst); !reflect.DeepEqual(got, before) {
-		t.Fatalf("destination changed from %v to %v", before, got)
-	}
-}
-
-// A move pair ran under both keys: the old set holds the only copy of a file.
-// The next run brings that file into the set of the present key, replaces
-// nothing, and leaves the old set and the old key where they are.
-func TestFilesUnderTheOldKeyAreTakenOver(t *testing.T) {
-	v := openTestVault(t)
-	st, raw := newTestStore(t)
-	src, dst := t.TempDir(), t.TempDir()
-	insertConnection(t, raw, "conn_two", `{"type":"local"}`)
-	insertPair(t, raw, "pair-two", folderPair(src, "conn_two", dst, map[string]any{"mode": "move"}))
-
-	// The app's key is in the key store, with one moved file under it.
-	appKey := base64.URLEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))
-	storeLogin(t, "syncter_pair_two_0_crypt", map[string]string{
-		"type": "crypt", "remote": "conn_two:" + dst, "password": appKey,
-		"filename_encryption": "standard", "directory_name_encryption": "true",
-		"filename_encoding": "base64", "suffix": "none",
-	})
-	fromApp := map[string]string{"both.txt": "from the app"}
-	for i := range 600 {
-		// Enough names that some decrypt to random bytes under the other key.
-		fromApp[fmt.Sprintf("many/%03d.txt", i)] = "x"
-	}
-	uploadFiles(t, "syncter_pair_two_0_crypt", "conn_two", fromApp)
-	uploadWithOldKey(t, v, "pair-two", "conn_two:"+dst, map[string]string{
-		"both.txt": "from the background", "only/old.txt": "the only copy",
-	})
-	oldSet := filesBelow(t, dst)
-
-	writeFile(t, filepath.Join(src, "new.txt"), "moved now")
-	r := engineRunner(t, st, v)
-	mustRun(t, r, "pair-two", Options{})
-
-	const remote = "syncter_pair_two_0_crypt:"
-	if got, want := without(filesOn(t, remote), "many/"), []string{"both.txt", "new.txt", "only/old.txt"}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("the pair reads %q, want %q", got, want)
-	}
-	for name, want := range map[string]string{"only/old.txt": "the only copy", "both.txt": "from the app"} {
-		if got := readOn(t, remote, name); got != want {
-			t.Errorf("%s = %q, want %q", name, got, want)
-		}
-	}
-	now := map[string]bool{}
-	for _, name := range filesBelow(t, dst) {
-		now[name] = true
-	}
-	for _, name := range oldSet {
-		if !now[name] {
-			t.Errorf("a file of the two old sets is gone: %s", name)
-		}
-	}
-	if _, ok := v.Setting("folder_sync_crypt_key::pair-two"); !ok {
-		t.Error("the old key left the vault")
-	}
-
-	// Handled once: a file removed later does not come back from the old set.
-	removeOn(t, remote, "only/old.txt")
-	mustRun(t, r, "pair-two", Options{})
-	if got, want := without(filesOn(t, remote), "many/"), []string{"both.txt", "new.txt"}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("after a second run the pair reads %q, want %q", got, want)
 	}
 }
 
@@ -218,28 +125,4 @@ func TestRunUsesALoginWithoutAConnectionRow(t *testing.T) {
 	if got := filesBelow(t, to); !reflect.DeepEqual(got, []string{"a.txt"}) {
 		t.Fatalf("copied %v", got)
 	}
-}
-
-// uploadWithOldKey uploads files the way the background runner once did: with
-// a key kept only in the vault.
-func uploadWithOldKey(t *testing.T, v *vault.Vault, pairID, base string, files map[string]string) {
-	t.Helper()
-	key := vault.GenerateBackupKey()
-	if err := v.SetSetting("folder_sync_crypt_key::"+pairID, key); err != nil {
-		t.Fatal(err)
-	}
-	// That runner handed the key to rclone as if it were hidden already.
-	if err := session.RegisterRemote("old_key_"+pairID, map[string]string{
-		"type": "crypt", "remote": base, "password": key,
-		"filename_encryption": "standard", "directory_name_encryption": "true",
-		"filename_encoding": "base64", "suffix": "none",
-	}); err != nil {
-		t.Fatal(err)
-	}
-	uploadFiles(t, "old_key_"+pairID, "conn_"+map[string]string{"pair-old": "old", "pair-two": "two"}[pairID], files)
-}
-
-// without drops the names below prefix.
-func without(names []string, prefix string) []string {
-	return slices.DeleteFunc(names, func(n string) bool { return strings.HasPrefix(n, prefix) })
 }

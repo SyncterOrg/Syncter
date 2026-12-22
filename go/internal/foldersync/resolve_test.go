@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"maps"
-	"strings"
 	"testing"
 	"time"
 
@@ -230,48 +229,6 @@ func TestConflictRowsFollowTheFile(t *testing.T) {
 		map[string]string{id: "a.txt..syncter-conflict4 resolved"})
 	wantStates(t, "the same names again", conflictStates(t, st, "success", "a.txt..syncter-conflict4"),
 		map[string]string{id: "a.txt..syncter-conflict4 unresolved"})
-}
-
-// Rows of older versions, one per copy and side, end with the next run or with
-// the first of them that is resolved.
-func TestOldConflictRowsClose(t *testing.T) {
-	st, raw := newTestStore(t)
-	insertTwoWayPair(t, raw)
-	old := func() {
-		for _, id := range []string{"path1:a.txt..syncter-conflict1", "path2:a.txt..syncter-conflict1", "path1:a.txt..syncter-conflict2", "path1:b.txt..syncter-conflict1"} {
-			_, path, _ := strings.Cut(id, ":")
-			if err := st.SaveSyncConflict(store.SyncConflict{ID: "pair:" + id, PairID: "pair", RunID: "run-0", Path: path}); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	old()
-	if err := newResolveRunner(t, st, &resolveFakeEngine{}).ResolveConflict(
-		context.Background(), "pair", "pair:path2:a.txt..syncter-conflict1", "local"); err != nil {
-		t.Fatal(err)
-	}
-	rows, err := st.SyncConflicts("pair")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, row := range rows {
-		want := "local"
-		if strings.HasPrefix(row.Path, "b.txt") {
-			want = "unresolved"
-		}
-		if row.Resolution != want {
-			t.Errorf("%s = %s, want %s", row.ID, row.Resolution, want)
-		}
-	}
-
-	old()
-	wantStates(t, "next run", conflictStates(t, st, "success", "a.txt..syncter-conflict2"), map[string]string{
-		"pair:a.txt":                          "a.txt..syncter-conflict2 unresolved",
-		"pair:path1:a.txt..syncter-conflict1": "a.txt..syncter-conflict1 resolved",
-		"pair:path2:a.txt..syncter-conflict1": "a.txt..syncter-conflict1 resolved",
-		"pair:path1:a.txt..syncter-conflict2": "a.txt..syncter-conflict2 resolved",
-		"pair:path1:b.txt..syncter-conflict1": "b.txt..syncter-conflict1 resolved",
-	})
 }
 
 func TestResolveConflictWaitsForARun(t *testing.T) {

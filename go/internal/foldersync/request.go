@@ -147,11 +147,12 @@ func (r *Runner) encodeEndpoint(
 	registered map[string]struct{},
 ) (map[string]any, error) {
 	if ep.Kind == "local" {
-		path := strings.TrimSpace(ep.LocalPath)
-		if path == "" {
-			path = strings.TrimSpace(ep.Path)
+		// Not trimmed: a folder name may start or end with a space.
+		path := ep.LocalPath
+		if strings.TrimSpace(path) == "" {
+			path = ep.Path
 		}
-		if path == "" {
+		if strings.TrimSpace(path) == "" {
 			return nil, &Error{
 				Code:    "EMPTY_SOURCE_PATH",
 				Message: "A local sync folder is missing.",
@@ -164,7 +165,7 @@ func (r *Runner) encodeEndpoint(
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"remote": remote, "path": strings.TrimSpace(ep.Path)}, nil
+	return map[string]any{"remote": remote, "path": ep.Path}, nil
 }
 
 // connectionRemote registers the storage of a remote endpoint and returns its
@@ -254,7 +255,7 @@ func (r *Runner) encodeDestination(
 	}
 
 	baseRemote := strings.TrimSpace(stringField(base, "remote"))
-	basePath := strings.TrimSpace(stringField(base, "path"))
+	basePath := stringField(base, "path")
 	if baseRemote == "" {
 		return nil, &Error{
 			Code:    "ENCRYPTION_REQUIRES_REMOTE",

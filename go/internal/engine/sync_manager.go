@@ -298,8 +298,10 @@ type syncRun struct {
 	startedAt  time.Time
 	finishedAt time.Time
 
-	ctx    context.Context
-	cancel context.CancelFunc
+	stateDir string // one per pair
+	stopping bool   // cancelled, but still running
+	ctx      context.Context
+	cancel   context.CancelFunc
 }
 
 func newSyncRun(req *syncStartRequest, ctx context.Context, cancel context.CancelFunc) *syncRun {
@@ -308,6 +310,7 @@ func newSyncRun(req *syncStartRequest, ctx context.Context, cancel context.Cance
 		status:    syncStatusRunning,
 		phase:     "queued",
 		startedAt: time.Now(),
+		stateDir:  strings.TrimSpace(req.StateDir),
 		ctx:       ctx,
 		cancel:    cancel,
 	}
@@ -319,7 +322,7 @@ func (r *syncRun) reportPhase(phase string) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.status == syncStatusRunning {
+	if r.status == syncStatusRunning && !r.stopping {
 		r.phase = phase
 	}
 }
@@ -416,9 +419,7 @@ func (r *syncRun) reportReview(review *syncReview) {
 	r.review = review
 }
 
-// finish records the terminal state. It is a no-op once a run is finished, so
-// a context cancellation that races with a runner return cannot overwrite the
-// cancellation status set by SyncCancel.
+// finish records the terminal state. It is a no-op once a run is finished.
 func (r *syncRun) finish(err error, cancelled bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -429,7 +430,7 @@ func (r *syncRun) finish(err error, cancelled bool) {
 	r.currentPath = ""
 	r.waiting = nil
 	switch {
-	case cancelled || errors.Is(err, context.Canceled):
+	case cancelled || r.stopping || errors.Is(err, context.Canceled):
 		r.status = syncStatusCancelled
 		r.phase = "cancelled"
 	case err != nil:
@@ -450,24 +451,19 @@ func (r *syncRun) finish(err error, cancelled bool) {
 	}
 }
 
-// cancelRun is idempotent. It marks the run cancelled before releasing the
-// lock so a concurrent finish cannot report success first.
+// cancelRun asks the run to stop. The run counts as running until its last copy
+// has ended, so nobody starts the pair again beside it.
 func (r *syncRun) cancelRun() {
 	r.mu.Lock()
-	if r.status != syncStatusRunning {
-		r.mu.Unlock()
+	defer r.mu.Unlock()
+	if r.status != syncStatusRunning || r.stopping {
 		return
 	}
-	r.status = syncStatusCancelled
-	r.phase = "cancelled"
-	r.finishedAt = time.Now()
+	r.stopping = true
+	r.phase = "cancelling"
 	r.currentPath = ""
 	r.waiting = nil
-	cancel := r.cancel
-	r.mu.Unlock()
-	if cancel != nil {
-		cancel()
-	}
+	r.cancel()
 }
 
 func (r *syncRun) snapshot() syncPollData {
@@ -558,6 +554,13 @@ func (m *syncRunManager) Start(raw string) (string, error) {
 		m.mu.Unlock()
 		cancel()
 		return "", newSyncError(syncCodeRunExists, "sync run %q already exists", req.RunID)
+	}
+	for _, other := range m.runs {
+		if _, ended := other.finishedAtTime(); !ended && run.stateDir != "" && other.stateDir == run.stateDir {
+			m.mu.Unlock()
+			cancel()
+			return "", newSyncError(syncCodeRunExists, "another sync of these folders is still running")
+		}
 	}
 	m.runs[req.RunID] = run
 	m.mu.Unlock()
@@ -805,7 +808,7 @@ func validateSyncFilters(filters []string) error {
 // combineSyncDestinationPath appends the source folder name when requested.
 // rclone remote paths use forward slashes even on Windows/macOS clients.
 func combineSyncDestinationPath(destinationPath, sourcePath string, includeSourceFolder bool) string {
-	cleanedDest := path.Clean(filepath.ToSlash(strings.TrimSpace(destinationPath)))
+	cleanedDest := path.Clean(filepath.ToSlash(destinationPath))
 	if cleanedDest == "." {
 		cleanedDest = ""
 	}
@@ -840,7 +843,7 @@ func normalizeSyncRemote(remote string) string {
 }
 
 func normalizeSyncPath(p string) string {
-	cleaned := path.Clean(filepath.ToSlash(strings.TrimSpace(p)))
+	cleaned := path.Clean(filepath.ToSlash(p))
 	if cleaned == "." {
 		return ""
 	}
@@ -995,7 +998,7 @@ func localEndpointPath(ep syncEndpoint) (string, bool) {
 	if normalizeSyncRemote(ep.Remote) != "local" {
 		return "", false
 	}
-	return filepath.FromSlash(strings.TrimSpace(ep.Path)), true
+	return filepath.FromSlash(ep.Path), true
 }
 
 func classifySourceListError(path string, err error) error {
@@ -1031,13 +1034,6 @@ func (r *rcloneSyncRunner) Run(parent context.Context, req *syncStartRequest, re
 	// a fast run of small files could drop a refusal between ticks; this cap
 	// keeps a bounded window (a few MB) that no tick can outrun.
 	accounting.Stats(ctx).SetMaxCompletedTransfers(syncCompletedTransfersKept)
-	if !req.DryRun {
-		for _, destination := range req.Destinations {
-			if err := takeOverOldCryptSet(ctx, destination.Remote); err != nil {
-				return newSyncError(syncCodeDestinationError, "%v", err)
-			}
-		}
-	}
 	skips := newSyncSkipList()
 	plans, confirm, err := r.preflightWithEmptySideWait(ctx, req, reporter, skips)
 	if err != nil {

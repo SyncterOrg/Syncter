@@ -25,7 +25,7 @@ func TestRunStoresIgnoreProblems(t *testing.T) {
 	}}
 	remotes := &remoteRecorder{}
 	r := newRunner(t, st, eng, remotes)
-	run, err := r.Run(context.Background(), "pair-ignore", Options{DryRun: true})
+	run, err := r.Run(context.Background(), "pair-ignore", Options{})
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -90,7 +90,7 @@ func TestRunStoresSkippedFiles(t *testing.T) {
 	}}
 	remotes := &remoteRecorder{}
 	r := newRunner(t, st, eng, remotes)
-	run, err := r.Run(context.Background(), "pair-skipped", Options{DryRun: true})
+	run, err := r.Run(context.Background(), "pair-skipped", Options{})
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -134,7 +134,7 @@ func TestRunCarriesExcludeRules(t *testing.T) {
 	eng := &fakeEngine{}
 	remotes := &remoteRecorder{}
 	r := newRunner(t, st, eng, remotes)
-	if _, err := r.Run(context.Background(), "pair-excl", Options{DryRun: true}); err != nil {
+	if _, err := r.Run(context.Background(), "pair-excl", Options{}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if len(eng.requests) != 1 {
@@ -159,7 +159,7 @@ func TestRunCarriesEmptyExcludeRulesDefault(t *testing.T) {
 	eng := &fakeEngine{}
 	remotes := &remoteRecorder{}
 	r := newRunner(t, st, eng, remotes)
-	if _, err := r.Run(context.Background(), "pair-default", Options{DryRun: true}); err != nil {
+	if _, err := r.Run(context.Background(), "pair-default", Options{}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	got, ok := eng.requests[0]["exclude_rules"].(json.RawMessage)
@@ -179,7 +179,7 @@ func TestRunCarriesInvalidStoredExcludeRulesAsEmpty(t *testing.T) {
 	eng := &fakeEngine{}
 	remotes := &remoteRecorder{}
 	r := newRunner(t, st, eng, remotes)
-	if _, err := r.Run(context.Background(), "pair-invalid", Options{DryRun: true}); err != nil {
+	if _, err := r.Run(context.Background(), "pair-invalid", Options{}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	got, ok := eng.requests[0]["exclude_rules"].(json.RawMessage)
