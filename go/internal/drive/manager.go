@@ -78,6 +78,7 @@ type Drive struct {
 	mu          sync.Mutex
 	lease       bool
 	srv         *http.Server
+	ln          net.Listener
 	port        int
 	portChanged bool
 	lastErr     string
@@ -336,7 +337,7 @@ func (d *Drive) serve() error {
 	}
 	d.refreshNames()
 	d.mu.Lock()
-	d.srv = srv
+	d.srv, d.ln = srv, ln
 	d.port = port
 	d.portChanged = changed && want != 0
 	d.secret = secret
@@ -390,12 +391,15 @@ func (d *Drive) stopServing() {
 	d.serveMu.Lock()
 	defer d.serveMu.Unlock()
 	d.mu.Lock()
-	srv := d.srv
-	d.srv = nil
+	srv, ln := d.srv, d.ln
+	d.srv, d.ln = nil, nil
 	d.secret = ""
 	d.mu.Unlock()
 	if srv != nil {
 		_ = srv.Close()
+		// The server closes the port only once Serve has started. The next
+		// start needs the same port, or the mount on the desktop breaks.
+		_ = ln.Close()
 	}
 }
 

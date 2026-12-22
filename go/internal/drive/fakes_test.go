@@ -112,16 +112,17 @@ func (m *memFiles) writeCheck(base string) error {
 }
 
 func (m *memFiles) Create(_ context.Context, id string, body io.Reader) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	base, rel := splitKey(id)
 	if err := m.writeCheck(base); err != nil {
 		return err
 	}
+	// Read without the lock: the body of a COPY comes from Open.
 	data, err := io.ReadAll(body)
 	if err != nil {
 		return err
 	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.files[base+"#"+rel] = string(data)
 	return nil
 }
