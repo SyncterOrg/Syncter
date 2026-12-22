@@ -65,6 +65,10 @@ func TestConnectionAddTestEditAndRemove(t *testing.T) {
 		t.Errorf("test printed %q", out)
 	}
 
+	if _, _, err := runCLICapture(t, "connection", "edit", "Home", "--login", "--client-id", "x"); err == nil || !strings.Contains(err.Error(), "signs in in the browser") {
+		t.Errorf("an own app for a storage without a browser sign-in: %v", err)
+	}
+
 	// A login that does not open is saved, and the command says so.
 	stdinFrom(t, `{"pass":"wrong"}`)
 	if _, _, err := runCLICapture(t, "connection", "edit", "Home", "--login"); err == nil || !strings.Contains(err.Error(), "the change is saved, but") {

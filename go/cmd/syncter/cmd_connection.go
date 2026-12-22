@@ -503,6 +503,9 @@ Google Drive, OneDrive or Dropbox signs in again in the browser.`,
 		if connectionName != "" {
 			c.DisplayName = connectionName
 		}
+		if _, cloud := cloudNames[c.Provider]; (!cloud || !connectionLogin) && (connectionNoBrowser || connectionClientID != "" || connectionSecretIn) {
+			return errors.New("--no-browser, --client-id and --client-secret-stdin need --login and a storage that signs in in the browser")
+		}
 		if login {
 			if err := openFiles(); err != nil {
 				return err
@@ -665,11 +668,11 @@ func init() {
 		c.Flags().StringVar(&connectionName, "name", "", "name of the connection in the lists")
 		c.Flags().StringVar(&connectionConfig, "rclone-config", "", "path to a JSON file with the login fields")
 		c.Flags().BoolVar(&connectionNoBrowser, "no-browser", false, "print the sign-in address instead of opening a browser")
+		c.Flags().StringVar(&connectionClientID, "client-id", "", "sign in with your own app at the provider; its secret is asked for")
+		c.Flags().BoolVar(&connectionSecretIn, "client-secret-stdin", false, "read the secret of your own app from stdin")
 	}
 	connectionAddCmd.Flags().StringVar(&connectionWith, "with", "", "sign in in the browser: google, onedrive or dropbox")
 	connectionAddCmd.Flags().StringVar(&connectionWorkspace, "workspace", "", "keep the login in this workspace, for all its members")
-	connectionAddCmd.Flags().StringVar(&connectionClientID, "client-id", "", "sign in with your own app at the provider; its secret is asked for")
-	connectionAddCmd.Flags().BoolVar(&connectionSecretIn, "client-secret-stdin", false, "read the secret of your own app from stdin")
 	connectionEditCmd.Flags().BoolVar(&connectionLogin, "login", false, "change the login")
 	connectionEditCmd.Flags().BoolVar(&connectionYes, "yes", false, "move to another server or account without asking")
 	connectionRemoveCmd.Flags().BoolVar(&connectionYes, "yes", false, "remove without asking")
