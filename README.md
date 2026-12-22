@@ -86,8 +86,9 @@ syncter -r <repo> restore latest --target ~/restore
 syncter call --list
 ```
 
-The vault password is prompted on a terminal; for scripts use
-`SYNCTER_VAULT_PASSWORD` or `--vault-password-file`.
+The vault opens with this computer's device key, so scripts need no password.
+`SYNCTER_VAULT_PASSWORD` and `--vault-password-file` only convert a vault made
+with a password.
 
 Settings and vault changes work while the app is open: both sides lock the
 vault file, and the app reloads within a few seconds when the CLI writes.

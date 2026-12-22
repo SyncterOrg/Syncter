@@ -62,10 +62,6 @@ emit_command() {
 
   while IFS= read -r sub; do
     [[ -n "${sub}" ]] || continue
-    if [[ "${depth}" -ge 3 ]]; then
-      echo "warning: not descending past 3 levels at ${label} ${sub}" >&2
-      continue
-    fi
     emit_command "${args[@]}" "${sub}"
   done < <(printf '%s\n' "${help_text}" | subcommands)
 }
