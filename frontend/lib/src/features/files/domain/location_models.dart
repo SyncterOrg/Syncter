@@ -368,9 +368,10 @@ class SearchHit {
 class IndexedPlace {
   const IndexedPlace({required this.place, required this.indexed});
 
+  // An engine that lists only the places that are on may leave `indexed` out.
   factory IndexedPlace.fromJson(Map<String, dynamic> json) => IndexedPlace(
     place: json['place'] as String? ?? '',
-    indexed: json['indexed'] == true,
+    indexed: json['indexed'] != false,
   );
 
   final String place;

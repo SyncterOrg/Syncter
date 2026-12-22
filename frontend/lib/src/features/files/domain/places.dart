@@ -1,5 +1,6 @@
 import '../../dashboard/domain/repository_config.dart';
 import 'folder_path.dart';
+import 'typed_path.dart';
 
 /// Places sidebar groups, in display order. Empty groups are not shown.
 enum PlaceGroup {
@@ -75,6 +76,16 @@ List<PlaceSection> groupPlaces(Map<PlaceGroup, List<PlaceItem>> itemsByGroup) {
         PlaceSection(group: group, items: itemsByGroup[group]!),
   ];
 }
+
+/// Whether a local place is a folder the person added. The others are the
+/// system's own folders, which the engine always lists.
+bool isAddedFolder(String locationId) => !const {
+  'local:home',
+  'local:desktop',
+  'local:documents',
+  'local:downloads',
+  'local:pictures',
+}.contains(locationKey(locationId));
 
 /// Display name for a local place key from the engine.
 String localPlaceTitle(String key) => switch (key) {

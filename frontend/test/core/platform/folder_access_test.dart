@@ -55,6 +55,26 @@ void main() {
     },
   );
 
+  test('items of a transfer are reopened until they are forgotten', () async {
+    final service = FolderAccessService(db, enabled: true);
+    await service.remember('/a');
+    await service.rememberForTransfer('/upload.bin');
+    await service.rememberForTransfer('/b');
+
+    expect(await service.restoreAll(), 3);
+    calls.clear();
+    await service.restoreAll();
+    expect(
+      calls.map((c) => c.arguments['bookmark']),
+      containsAll(['bm:/a', 'bm:/upload.bin', 'bm:/b:fresh']),
+    );
+
+    await service.forgetTransfers();
+    calls.clear();
+    expect(await service.restoreAll(), 1);
+    expect(calls.single.arguments['bookmark'], 'bm:/a');
+  });
+
   test('does nothing off macOS', () async {
     final service = FolderAccessService(db, enabled: false);
     await service.remember('/a');

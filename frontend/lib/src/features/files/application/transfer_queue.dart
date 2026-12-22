@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import '../../../core/platform/folder_access.dart';
 import '../data/transfers_service.dart';
 import '../domain/file_actions.dart';
 import '../domain/transfer_job.dart';
@@ -31,6 +32,9 @@ class TransferQueue extends _$TransferQueue {
   // Absolute folder each download in this run was sent to.
   final Map<String, String> _downloadFolders = {};
   final Set<String> _pausing = {};
+  // Whether folder access kept for transfers may be stored. An earlier run can
+  // have left some.
+  bool _accessKept = true;
   Timer? _timer;
   AppLifecycleListener? _lifecycle;
   bool _polling = false;
@@ -60,6 +64,7 @@ class TransferQueue extends _$TransferQueue {
     _timer = Timer.periodic(_interval, (_) => unawaited(refresh()));
     final jobs = await _service.list();
     if (!_disposed) _noteEnded(jobs);
+    unawaited(_forgetAccess(jobs));
     return jobs;
   }
 
@@ -78,6 +83,7 @@ class TransferQueue extends _$TransferQueue {
       if (_disposed) return;
       state = AsyncData(jobs);
       _noteEnded(jobs);
+      unawaited(_forgetAccess(jobs));
     } catch (error) {
       debugPrint('[TransferQueue] read failed: ${error.runtimeType}');
     } finally {
@@ -109,6 +115,7 @@ class TransferQueue extends _$TransferQueue {
     for (final job in jobs) {
       _places[job.id] = places;
     }
+    unawaited(_keepAccess(paths));
     await refresh();
     return jobs;
   }
@@ -125,9 +132,42 @@ class TransferQueue extends _$TransferQueue {
       _places[job.id] = places;
       _downloadFolders[job.id] = folder;
     }
+    unawaited(_keepAccess([folder]));
     await refresh();
     return jobs;
   }
+
+  /// Keeps picked [paths] readable after a restart, for the jobs that are not
+  /// done by then.
+  Future<void> _keepAccess(List<String> paths) async {
+    try {
+      final access = ref.read(folderAccessServiceProvider);
+      for (final path in paths) {
+        await access.rememberForTransfer(path);
+      }
+    } catch (error) {
+      debugPrint('[TransferQueue] access not kept: ${error.runtimeType}');
+    } finally {
+      _accessKept = true;
+    }
+  }
+
+  /// Gives up the kept access once no upload or download can need it. A failed
+  /// one can be tried again, so it still does.
+  Future<void> _forgetAccess(List<TransferJob> jobs) async {
+    if (!_accessKept || _disposed || jobs.any(_needsAccess)) return;
+    _accessKept = false;
+    try {
+      await ref.read(folderAccessServiceProvider).forgetTransfers();
+    } catch (error) {
+      debugPrint('[TransferQueue] access not dropped: ${error.runtimeType}');
+    }
+  }
+
+  static bool _needsAccess(TransferJob job) =>
+      (job.kind == TransferKind.upload || job.kind == TransferKind.download) &&
+      job.state != TransferState.done &&
+      job.state != TransferState.cancelled;
 
   TransferPlaces? placesOf(String jobId) => _places[jobId];
 

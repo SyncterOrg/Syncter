@@ -276,6 +276,17 @@ class _Ffi implements FFIRepository {
   );
 
   @override
+  Future<String> extractFileWithProgress({
+    required String snapshotId,
+    required String filePath,
+    required String backupId,
+    String? parentTreeId,
+  }) async => '/device/cache/photo.jpg';
+
+  @override
+  Future<Map<String, dynamic>> getExtractProgress() async => {'active': true};
+
+  @override
   Future<void> registerRemoteFromLogin(
     String remoteName, {
     String workspaceId = '',

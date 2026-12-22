@@ -1,11 +1,14 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:syncter/src/core/database/app_database.dart' hide Connection;
+import 'package:syncter/src/core/platform/folder_access.dart';
 import 'package:syncter/src/features/files/application/files_providers.dart';
 import 'package:syncter/src/features/files/application/folder_entries.dart';
 import 'package:syncter/src/features/files/application/files_workspace.dart';
@@ -60,6 +63,14 @@ Future<void> _settle(WidgetTester tester) async {
   for (var i = 0; i < 12; i++) {
     await tester.pump(const Duration(milliseconds: 50));
   }
+}
+
+Future<void> waitUntilAsync(Future<bool> Function() condition) async {
+  for (var i = 0; i < 500; i++) {
+    if (await condition()) return;
+    await Future<void>.delayed(const Duration(milliseconds: 2));
+  }
+  fail('condition not met');
 }
 
 void main() {
@@ -248,6 +259,66 @@ void main() {
         await Future<void>.delayed(Duration.zero);
       }
     }
+
+    test('picked items stay readable until their transfers are done', () async {
+      const access = MethodChannel('org.syncter/folder_access');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            access,
+            (call) async => 'bm:${call.arguments['path']}',
+          );
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(access, null),
+      );
+      final database = AppDatabase.test(NativeDatabase.memory());
+      addTearDown(database.close);
+      Future<List<String>> kept() async => [
+        for (final row in await database.select(database.appPreferences).get())
+          if (row.key.contains('bookmark')) row.value,
+      ];
+      var jobs = [jobJson('j1', kind: 'upload', state: 'failed')];
+      engine = FakeEngine({
+        'transfersAddUpload': (_) => okEnvelope({
+          'jobs': [jobJson('j1', kind: 'upload', state: 'queued')],
+        }),
+        'transfersAddDownload': (_) => okEnvelope({
+          'jobs': [jobJson('j2', kind: 'download', state: 'queued')],
+        }),
+        'transfersList': (_) => okEnvelope({'jobs': jobs}),
+      });
+      container = ProviderContainer(
+        overrides: [
+          transfersServiceProvider.overrideWithValue(
+            TransfersService(engine.invoke),
+          ),
+          folderAccessServiceProvider.overrideWithValue(
+            FolderAccessService(database, enabled: true),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(transferQueueProvider, (_, _) {});
+      final queue = container.read(transferQueueProvider.notifier);
+
+      await uploadOne();
+      await queue.addDownloads(
+        sources: const ['conn:s3/x'],
+        folder: '/Users/me/Out',
+        places: (from: 'Work S3', to: 'Out'),
+      );
+      await waitUntilAsync(() async => (await kept()).length == 2);
+      await queue.refresh();
+      await flush();
+      expect(await kept(), ['bm:/Users/me/a.txt', 'bm:/Users/me/Out']);
+
+      jobs = [
+        jobJson('j1', kind: 'upload', state: 'done'),
+        jobJson('j2', kind: 'download', state: 'cancelled'),
+      ];
+      await queue.refresh();
+      await waitUntilAsync(() async => (await kept()).isEmpty);
+    });
 
     test('a finished upload refreshes the open folder once', () async {
       arrange(dest: 'local:home/', open: _home);

@@ -10,6 +10,7 @@ import '../../../core/widgets/tone/tone_button.dart';
 import '../../../core/widgets/tone/tone_field.dart';
 import '../../../core/widgets/tone/tone_row.dart';
 import '../../../core/widgets/tone/tone_sheet.dart';
+import '../../../core/widgets/tone/tone_toast.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
 import '../application/file_actions_controller.dart';
 import '../application/files_place_roots.dart';
@@ -18,6 +19,7 @@ import '../application/files_providers.dart';
 import '../application/place_sections.dart';
 import '../domain/file_actions.dart';
 import '../domain/location_models.dart';
+import '../domain/places.dart';
 import 'files_batch.dart';
 import 'files_errors.dart';
 import 'files_file_actions.dart';
@@ -40,6 +42,70 @@ Future<void> addFolderOnDevice(BuildContext context, WidgetRef ref) async {
     ref.invalidate(localPlaceRootsProvider);
   } catch (error) {
     debugPrint('[FilesAddFolder] failed: ${error.runtimeType}');
+    if (context.mounted) showFilesError(context, error);
+  }
+}
+
+/// Whether a row of the places list has a menu: a favourite, and a folder the
+/// person added on this device.
+bool placeHasMenu(PlaceItem item, PlaceGroup group) =>
+    item.target is FolderTarget &&
+    (group == PlaceGroup.favourites ||
+        group == PlaceGroup.thisDevice && isAddedFolder(item.key));
+
+/// The menu of a place row, for one that [placeHasMenu]. It works for a folder
+/// that is gone too. Next to [anchor], or as a sheet without one.
+Future<void> placeMenuFlow(
+  BuildContext context,
+  WidgetRef ref, {
+  required PlaceItem item,
+  required PlaceGroup group,
+  Offset? anchor,
+}) async {
+  final target = item.target;
+  if (target is! FolderTarget) return;
+  final favourite = group == PlaceGroup.favourites;
+  final label = favourite ? 'Remove from Favourites' : 'Remove from Files';
+  final bool? remove;
+  if (anchor != null) {
+    final overlay =
+        Overlay.of(context).context.findRenderObject()! as RenderBox;
+    remove = await showMenu<bool>(
+      context: context,
+      position: RelativeRect.fromRect(
+        anchor & Size.zero,
+        Offset.zero & overlay.size,
+      ),
+      items: [PopupMenuItem<bool>(value: true, child: Text(label))],
+    );
+  } else {
+    remove = await showToneSheet<bool>(
+      context,
+      title: item.title,
+      builder: (sheetContext) => ToneListRow(
+        title: label,
+        leading: const ToneRowGlyph('x'),
+        trailingChevron: false,
+        onTap: () => Navigator.of(sheetContext).pop(true),
+      ),
+    );
+  }
+  if (remove != true || !context.mounted) return;
+  final prefs = ref.read(filesPreferencesProvider.notifier);
+  if (favourite) return prefs.toggleFavourite(target.path);
+  try {
+    await ref.read(locationsServiceProvider).removeLocal(item.key);
+    await prefs.forgetPlace(item.key);
+    if (!context.mounted) return;
+    ref.invalidate(placeSectionsProvider);
+    ref.invalidate(localPlaceRootsProvider);
+    showToneToast(
+      context,
+      message: 'Removed from Files. The folder itself was not changed.',
+      type: ToneToastType.success,
+    );
+  } catch (error) {
+    debugPrint('[FilesRemoveFolder] failed: ${error.runtimeType}');
     if (context.mounted) showFilesError(context, error);
   }
 }

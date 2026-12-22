@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -14,13 +16,13 @@ import '../../../core/widgets/tone/tone_toggle_row.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
 import '../../account/presentation/gate_ui.dart';
 import '../application/backup_places.dart';
-import '../application/files_providers.dart';
 import '../application/name_search.dart';
 import '../application/place_sections.dart';
 import '../domain/folder_path.dart';
 import '../domain/location_models.dart';
 import '../domain/places.dart';
 import '../domain/search_path.dart';
+import 'files_batch.dart';
 import 'files_errors.dart';
 import 'files_widgets.dart';
 
@@ -103,11 +105,25 @@ class _NameSearchScreenState extends ConsumerState<NameSearchScreen> {
     text: widget.initialQuery,
   );
   late String _query = widget.initialQuery.trim();
+  Timer? _typing;
 
   @override
   void dispose() {
+    _typing?.cancel();
     _text.dispose();
     super.dispose();
+  }
+
+  /// Searches once the person stops typing. An empty field clears at once.
+  void _typed(String value) {
+    _typing?.cancel();
+    if (value.trim().isEmpty) return _search(value);
+    _typing = Timer(const Duration(milliseconds: 250), () => _search(value));
+  }
+
+  void _search(String value) {
+    _typing?.cancel();
+    if (value.trim() != _query) setState(() => _query = value.trim());
   }
 
   @override
@@ -127,7 +143,8 @@ class _NameSearchScreenState extends ConsumerState<NameSearchScreen> {
             controller: _text,
             hint: 'Search indexed places',
             autofocus: widget.initialQuery.isEmpty,
-            onChanged: (value) => setState(() => _query = value.trim()),
+            onChanged: _typed,
+            onFieldSubmitted: _search,
           ),
           const SizedBox(height: 16),
           if (_query.isEmpty) const SizedBox.shrink() else _results(context),
@@ -225,7 +242,8 @@ class _SearchIndexScreenState extends ConsumerState<SearchIndexScreen> {
   @override
   Widget build(BuildContext context) {
     final rows = ref.watch(indexSettingsRowsProvider);
-    final places = ref.watch(indexedPlacesProvider).asData?.value ?? const [];
+    final places = ref.watch(indexedPlacesProvider).value ?? const [];
+    final building = ref.watch(indexBuildsProvider);
     final indexed = {
       for (final place in places)
         if (place.indexed) place.place,
@@ -243,14 +261,31 @@ class _SearchIndexScreenState extends ConsumerState<SearchIndexScreen> {
           body: uiErrorMessage(error),
         ),
         data: (list) {
+          final known = {for (final row in list) row.place};
+          // A place that is gone keeps its names until its index is off.
+          final all = [
+            ...list,
+            for (final place in indexed)
+              if (!known.contains(place))
+                IndexRow(
+                  title: 'Not set up any more',
+                  place: place,
+                  backup: place.startsWith('snap:'),
+                ),
+          ];
           final connections = [
-            for (final row in list)
+            for (final row in all)
               if (!row.backup) row,
           ];
           final backups = [
-            for (final row in list)
+            for (final row in all)
               if (row.backup) row,
           ];
+          final rebuildable = [
+            for (final row in list)
+              if (indexed.contains(row.place)) row,
+          ];
+          final busy = _rebuilding || building.isNotEmpty;
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -258,7 +293,8 @@ class _SearchIndexScreenState extends ConsumerState<SearchIndexScreen> {
                 const ToneSectionLabel('Connections'),
                 ToneGroupCard(
                   children: [
-                    for (final row in connections) _toggle(row, indexed),
+                    for (final row in connections)
+                      _toggle(row, indexed, building),
                   ],
                 ),
                 const SizedBox(height: 16),
@@ -266,17 +302,19 @@ class _SearchIndexScreenState extends ConsumerState<SearchIndexScreen> {
               if (backups.isNotEmpty) ...[
                 const ToneSectionLabel('Backups'),
                 ToneGroupCard(
-                  children: [for (final row in backups) _toggle(row, indexed)],
+                  children: [
+                    for (final row in backups) _toggle(row, indexed, building),
+                  ],
                 ),
                 const SizedBox(height: 16),
               ],
-              if (indexed.isNotEmpty)
+              if (rebuildable.isNotEmpty)
                 ToneButton(
                   label: 'Rebuild index',
                   kind: ToneButtonKind.secondary,
                   expand: true,
-                  loading: _rebuilding,
-                  onPressed: _rebuilding ? null : () => _rebuild(indexed),
+                  loading: busy,
+                  onPressed: busy ? null : () => _rebuild(rebuildable),
                 ),
               if (_message != null) ...[
                 const SizedBox(height: 12),
@@ -289,48 +327,77 @@ class _SearchIndexScreenState extends ConsumerState<SearchIndexScreen> {
     );
   }
 
-  Widget _toggle(IndexRow row, Set<String> indexed) {
+  Widget _toggle(
+    IndexRow row,
+    Set<String> indexed,
+    Map<String, String> building,
+  ) {
     final on = indexed.contains(row.place);
+    final reading = building.containsKey(row.place);
     return ToneToggleRow(
       title: row.title,
-      subtitle: on ? 'Indexed' : 'Not indexed',
-      value: on,
-      onChanged: (value) => _setOn(row, value),
+      subtitle: reading
+          ? 'Reading names… Tap to stop.'
+          : on
+          ? 'Indexed'
+          : 'Not indexed',
+      value: on || reading,
+      onChanged: (_) => _setOn(row, on: !on, reading: reading),
     );
   }
 
-  Future<void> _setOn(IndexRow row, bool on) async {
+  Future<void> _setOn(
+    IndexRow row, {
+    required bool on,
+    required bool reading,
+  }) async {
+    final builds = ref.read(indexBuildsProvider.notifier);
     try {
-      await ref.read(nameIndexServiceProvider).setOn(row.place, on: on);
+      if (reading) {
+        await builds.stop(row.place);
+      } else if (on) {
+        await builds.turnOn(row.place);
+      } else {
+        await builds.turnOff(row.place);
+      }
     } catch (error) {
+      if (_isStopped(error)) return;
       debugPrint('[FilesIndex] toggle failed: ${error.runtimeType}');
       if (mounted) showFilesError(context, error);
     }
-    ref.invalidate(indexedPlacesProvider);
   }
 
-  Future<void> _rebuild(Set<String> indexed) async {
+  Future<void> _rebuild(List<IndexRow> rows) async {
     setState(() {
       _rebuilding = true;
       _message = null;
     });
+    final builds = ref.read(indexBuildsProvider.notifier);
     var names = 0;
-    try {
-      final service = ref.read(nameIndexServiceProvider);
-      for (final place in indexed) {
-        names += await service.rebuild(
-          place,
-          requestId: 'rebuild-$place-${DateTime.now().microsecondsSinceEpoch}',
-        );
-      }
-      if (mounted) setState(() => _message = 'Indexed $names names.');
-    } catch (error) {
-      debugPrint('[FilesIndex] rebuild failed: ${error.runtimeType}');
-      if (mounted) showFilesError(context, error);
-    } finally {
-      if (mounted) setState(() => _rebuilding = false);
-    }
+    var read = 0;
+    await runForEach(
+      context,
+      rows,
+      nameOf: (row) => row.title,
+      done: 'indexed',
+      work: (row) async {
+        try {
+          names += await builds.rebuild(row.place);
+          read++;
+        } catch (error) {
+          if (!_isStopped(error)) rethrow;
+        }
+      },
+    );
+    if (!mounted) return;
+    setState(() {
+      _rebuilding = false;
+      if (read > 0) _message = 'Indexed $names names.';
+    });
   }
+
+  bool _isStopped(Object error) =>
+      error is LocationsException && error.code == 'CANCELLED';
 }
 
 /// The place a search hit belongs to, as a small outlined chip.

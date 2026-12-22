@@ -18,6 +18,7 @@ import '../application/backup_places.dart';
 import '../domain/backup_versions.dart';
 import '../domain/folder_path.dart';
 import '../domain/places.dart';
+import 'files_action_sheets.dart';
 import 'files_errors.dart';
 
 /// A place row. Backups open in Files at their newest version, sync pairs
@@ -41,7 +42,7 @@ class PlaceRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final target = item.target;
-    return _row(
+    final row = _row(
       context,
       onTap: () {
         switch (target) {
@@ -57,6 +58,15 @@ class PlaceRow extends ConsumerWidget {
             );
         }
       },
+    );
+    if (!placeHasMenu(item, group)) return row;
+    void menu([Offset? at]) => unawaited(
+      placeMenuFlow(context, ref, item: item, group: group, anchor: at),
+    );
+    return GestureDetector(
+      onLongPress: menu,
+      onSecondaryTapUp: (details) => menu(details.globalPosition),
+      child: row,
     );
   }
 

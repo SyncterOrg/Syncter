@@ -115,6 +115,7 @@ class TransferJob {
     this.skippedLinks = 0,
     this.skippedOwnFolders = 0,
     this.skippedItems = 0,
+    this.waiting = false,
   });
 
   factory TransferJob.fromJson(Map<String, dynamic> json) {
@@ -138,6 +139,7 @@ class TransferJob {
       skippedLinks: (json['skipped_links'] as num?)?.toInt() ?? 0,
       skippedOwnFolders: (json['skipped_own_folders'] as num?)?.toInt() ?? 0,
       skippedItems: (json['skipped_items'] as num?)?.toInt() ?? 0,
+      waiting: json['waiting'] == true,
     );
   }
 
@@ -163,6 +165,9 @@ class TransferJob {
 
   /// Items left out because they could not be read, or are not files.
   final int skippedItems;
+
+  /// Whether a queued job waits for the vault, the account or a folder to open.
+  final bool waiting;
 
   /// Progress 0..1: bytes when known, otherwise files. Null when neither
   /// total is known yet.

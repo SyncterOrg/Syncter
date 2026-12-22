@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -945,6 +946,182 @@ void main() {
       await _settle(tester);
       expect(engine.callsTo('indexRebuild'), hasLength(1));
       expect(find.text('Indexed 12 names.'), findsOneWidget);
+    });
+  });
+
+  group('search index switches', () {
+    List<Map<String, dynamic>> on(List<String> places) => [
+      for (final place in places) {'place': place, 'indexed': true},
+    ];
+
+    Future<void> pumpIndex(WidgetTester tester, FakeEngine engine) => _pump(
+      tester,
+      const SearchIndexScreen(),
+      size: const Size(390, 844),
+      engine: engine,
+      overrides: [
+        placeSectionsProvider.overrideWith((ref) async => _places()),
+        repositoriesProvider.overrideWith((ref) async => const []),
+      ],
+    );
+
+    testWidgets(
+      'turning a place on shows the read, and a second tap stops it',
+      (tester) async {
+        var answer = Completer<Map<String, dynamic>>();
+        final engine = _engine(
+          handlers: {
+            'indexPlaces': (_) => okEnvelope({'places': on(const [])}),
+            'indexOn': (_) => answer.future,
+            'indexCancel': (_) {
+              answer.complete(failEnvelope('CANCELLED'));
+              return okEnvelope({'cancelled': 1});
+            },
+          },
+        );
+        await pumpIndex(tester, engine);
+        expect(find.text('Not indexed'), findsOneWidget);
+
+        await tester.tap(find.text('Work S3'));
+        await _settle(tester);
+        expect(find.text('Reading names… Tap to stop.'), findsOneWidget);
+
+        await tester.tap(find.text('Work S3'));
+        await _settle(tester);
+        expect(engine.callsTo('indexOn'), hasLength(1));
+        final request =
+            jsonDecode(engine.callsTo('indexOn').single.payload) as Map;
+        expect(request['id'], 'conn:abc');
+        expect(
+          engine.callsTo('indexCancel').single.payload,
+          request['request_id'],
+        );
+        expect(find.text('Not indexed'), findsOneWidget);
+        expect(find.byType(SnackBar), findsNothing);
+
+        // A read that fails says why and leaves the switch off.
+        answer = Completer()..complete(failEnvelope('LIST_ERROR'));
+        await tester.tap(find.text('Work S3'));
+        await _settle(tester);
+        expect(
+          find.textContaining("Couldn't read this folder"),
+          findsOneWidget,
+        );
+        expect(find.text('Not indexed'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 7));
+      },
+    );
+
+    testWidgets('the read goes on when the page closes, and shows again', (
+      tester,
+    ) async {
+      final answer = Completer<Map<String, dynamic>>();
+      var indexed = const <String>[];
+      final engine = _engine(
+        handlers: {
+          'indexPlaces': (_) => okEnvelope({'places': on(indexed)}),
+          'indexOn': (_) => answer.future,
+        },
+      );
+      await _pump(
+        tester,
+        Builder(
+          builder: (context) => TextButton(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const SearchIndexScreen(),
+              ),
+            ),
+            child: const Text('go'),
+          ),
+        ),
+        size: const Size(390, 844),
+        engine: engine,
+        overrides: [
+          placeSectionsProvider.overrideWith((ref) async => _places()),
+          repositoriesProvider.overrideWith((ref) async => const []),
+        ],
+      );
+      await tester.tap(find.text('go'));
+      await _settle(tester);
+      await tester.tap(find.text('Work S3'));
+      await _settle(tester);
+      tester.state<NavigatorState>(find.byType(Navigator)).pop();
+      await _settle(tester);
+      await tester.tap(find.text('go'));
+      await _settle(tester);
+      expect(find.text('Reading names… Tap to stop.'), findsOneWidget);
+
+      indexed = const ['conn:abc'];
+      answer.complete(okEnvelope({'place': 'conn:abc', 'indexed': true}));
+      await _settle(tester);
+      expect(find.text('Indexed'), findsOneWidget);
+      expect(engine.callsTo('indexOn'), hasLength(1));
+    });
+
+    testWidgets('a place that is gone can be turned off and stops no rebuild', (
+      tester,
+    ) async {
+      var indexed = const ['conn:abc', 'conn:gone'];
+      final engine = _engine(
+        handlers: {
+          // The older answer names the places without `indexed`.
+          'indexPlaces': (_) => okEnvelope({
+            'places': [
+              for (final place in indexed) {'place': place, 'kind': 'x'},
+            ],
+          }),
+          'indexRebuild': (_) => okEnvelope({'id': 'conn:abc', 'entries': 5}),
+          'indexOff': (_) {
+            indexed = const ['conn:abc'];
+            return okEnvelope();
+          },
+        },
+      );
+      await pumpIndex(tester, engine);
+
+      await tester.tap(find.text('REBUILD INDEX'));
+      await _settle(tester);
+      expect(engine.callsTo('indexRebuild'), hasLength(1));
+      expect(find.text('Indexed 5 names.'), findsOneWidget);
+
+      await tester.tap(find.text('Not set up any more'));
+      await _settle(tester);
+      expect(engine.callsTo('indexOff').single.payload, '{"id":"conn:gone"}');
+      expect(find.text('Not set up any more'), findsNothing);
+    });
+
+    testWidgets('typing searches once the person pauses', (tester) async {
+      final engine = _engine(
+        handlers: {
+          'search': (_) => okEnvelope({'results': const []}),
+        },
+      );
+      await _pump(
+        tester,
+        const NameSearchScreen(initialQuery: '', onOpenFolder: _noOpen),
+        size: const Size(390, 844),
+        engine: engine,
+        overrides: [
+          placeSectionsProvider.overrideWith((ref) async => _places()),
+        ],
+      );
+      for (final text in ['i', 'in', 'inv', 'invo']) {
+        await tester.enterText(find.byType(EditableText), text);
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(engine.callsTo('search'), isEmpty);
+      await tester.pump(const Duration(milliseconds: 300));
+      await _settle(tester);
+      expect(
+        engine.callsTo('search').single.payload,
+        '{"query":"invo","limit":100}',
+      );
+
+      // An emptied field drops the results at once.
+      await tester.enterText(find.byType(EditableText), '');
+      await tester.pump();
+      expect(find.text('Nothing matches “invo”'), findsNothing);
     });
   });
 

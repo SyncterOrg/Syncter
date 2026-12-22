@@ -4,6 +4,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import '../../dashboard/application/repository_browser_controller.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../data/backup_versions_service.dart';
+import '../data/name_index_service.dart';
 import '../domain/location_models.dart';
 import '../domain/places.dart';
 import 'backup_places.dart';
@@ -26,6 +27,58 @@ Future<List<SearchHit>> nameSearch(Ref ref, String query) =>
 @riverpod
 Future<List<IndexedPlace>> indexedPlaces(Ref ref) =>
     ref.watch(nameIndexServiceProvider).places();
+
+/// The places whose names are being read now, each with the request that reads
+/// it. A large storage takes minutes, so a read goes on when its page closes.
+@Riverpod(keepAlive: true)
+class IndexBuilds extends _$IndexBuilds {
+  @override
+  Map<String, String> build() => const {};
+
+  NameIndexService get _service => ref.read(nameIndexServiceProvider);
+
+  /// Reads [place] and turns its index on. Does nothing while it is read.
+  Future<void> turnOn(String place) => _read(place, _service.turnOn);
+
+  /// Reads [place] again. Returns how many names it holds.
+  Future<int> rebuild(String place) async =>
+      await _read(place, _service.rebuild) ?? 0;
+
+  /// Stops the read of [place]. Its call then fails as cancelled.
+  Future<void> stop(String place) async {
+    final requestId = state[place];
+    if (requestId != null) await _service.cancel(requestId);
+  }
+
+  Future<void> turnOff(String place) async {
+    try {
+      await _service.turnOff(place);
+    } finally {
+      _changed();
+    }
+  }
+
+  Future<T?> _read<T>(
+    String place,
+    Future<T> Function(String place, {required String requestId}) read,
+  ) async {
+    if (state.containsKey(place)) return null;
+    final requestId = 'index-${DateTime.now().microsecondsSinceEpoch}';
+    state = {...state, place: requestId};
+    try {
+      return await read(place, requestId: requestId);
+    } finally {
+      state = {...state}..remove(place);
+      _changed();
+    }
+  }
+
+  void _changed() {
+    ref
+      ..invalidate(indexedPlacesProvider)
+      ..invalidate(nameSearchProvider);
+  }
+}
 
 /// One place a name index can cover: a connection or a backup, by the ID the
 /// index takes.

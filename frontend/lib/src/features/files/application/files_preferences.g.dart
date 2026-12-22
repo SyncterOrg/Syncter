@@ -36,7 +36,7 @@ final class FilesPreferencesProvider
   FilesPreferences create() => FilesPreferences();
 }
 
-String _$filesPreferencesHash() => r'0b03e374b57e4a0c3004724de04afa4ce6d723ba';
+String _$filesPreferencesHash() => r'2d8fab23f7be35c635f8dcbed79c4a4c78d137b5';
 
 /// Favourites, Recent and the last desktop tabs, kept in the app's preferences.
 

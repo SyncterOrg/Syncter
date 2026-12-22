@@ -43,6 +43,7 @@ String filesErrorMessage(Object error) {
       "Couldn't read or write that item. Check the disk and the connection.",
     'STORE_ERROR' => "Couldn't save this on your device. Try again.",
     'VAULT_LOCKED' => 'Unlock Syncter, then try again.',
+    'NOT_ENOUGH_SPACE' => "This device has no room for the copy that a restore to this place needs. Free up some space, then try again.",
     'JOB_STATE' => 'This transfer has already moved on.',
     _ =>
       uiErrorCopyForCode(code)?.fullText ?? "Couldn't finish that. Try again.",

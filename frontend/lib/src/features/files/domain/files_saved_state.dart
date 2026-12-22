@@ -1,5 +1,6 @@
 import 'file_view.dart';
 import 'folder_path.dart';
+import 'typed_path.dart';
 
 /// Recent folders are capped so the list stays short; the cap is a
 /// placeholder until the designs set one.
@@ -74,7 +75,12 @@ class FilesSavedState {
   FileViewOptions viewFor(String placeId) =>
       placeViews[placeId] ?? const FileViewOptions();
 
-  bool isFavourite(FolderPath path) => favourites.contains(path);
+  /// Compared by Location ID: a renamed place keeps its favourites.
+  bool isFavourite(FolderPath path) =>
+      favourites.any((entry) => _sameFolder(entry, path));
+
+  static bool _sameFolder(FolderPath a, FolderPath b) =>
+      locationKey(a.locationId) == locationKey(b.locationId);
 
   /// Pins [path] to Favourites, or unpins it when already pinned. New pins go
   /// last, so the list keeps the order the person made it in.
@@ -84,12 +90,27 @@ class FilesSavedState {
       return copyWith(
         favourites: [
           for (final entry in favourites)
-            if (entry != path) entry,
+            if (!_sameFolder(entry, path)) entry,
         ],
       );
     }
     return copyWith(favourites: [...favourites, path]);
   }
+
+  /// Without the place [placeId]: its name, its view, and the favourites and
+  /// recent folders inside it.
+  FilesSavedState withoutPlace(String placeId) => copyWith(
+    favourites: [
+      for (final entry in favourites)
+        if (locationKey(entry.place.id) != locationKey(placeId)) entry,
+    ],
+    recent: [
+      for (final entry in recent)
+        if (locationKey(entry.place.id) != locationKey(placeId)) entry,
+    ],
+    folderNames: {...folderNames}..remove(placeId),
+    placeViews: {...placeViews}..remove(placeId),
+  );
 
   /// Most recent first, without repeats, capped at [recentFoldersLimit].
   FilesSavedState withRecent(FolderPath path) {

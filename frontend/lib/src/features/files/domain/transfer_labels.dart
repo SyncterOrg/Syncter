@@ -47,7 +47,13 @@ String transferStatusLine(TransferJob job, {String? to, bool pausing = false}) {
           : 'Finishing ${job.current}, then pausing',
     ].whereType<String>().join(' · '),
     TransferState.running => [toPart, percent].whereType<String>().join(' · '),
-    TransferState.queued => [toPart, 'Waiting'].whereType<String>().join(' · '),
+    TransferState.queued => [
+      toPart,
+      // A kept copy can also wait for room, which its own page explains.
+      job.waiting && job.kind != TransferKind.pin
+          ? 'Waiting until its places can be opened'
+          : 'Waiting',
+    ].whereType<String>().join(' · '),
     TransferState.paused => [toPart, 'Paused'].whereType<String>().join(' · '),
     TransferState.needsAnswer => 'Waiting for your answer',
     TransferState.failed =>
