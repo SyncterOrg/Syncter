@@ -9,11 +9,16 @@ import 'package:syncter/src/core/theme/app_theme.dart';
 import 'package:syncter/src/core/vault/engine_vault.dart';
 import 'package:syncter/src/core/vault/vault_providers.dart';
 import 'package:syncter/src/features/account/application/account_pass_runner.dart';
+import 'package:syncter/src/features/account/application/workspace_providers.dart';
 import 'package:syncter/src/features/account/data/engine_account.dart';
+import 'package:syncter/src/features/account/data/workspace_space_store.dart';
 import 'package:syncter/src/features/account/presentation/alerts_screen.dart';
 import 'package:syncter/src/features/account/presentation/approval_watcher.dart';
 import 'package:syncter/src/features/account/presentation/devices_screen.dart';
 import 'package:syncter/src/features/account/presentation/forgot_password_screen.dart';
+import 'package:syncter/src/features/account/presentation/recovery_key_screen.dart';
+import 'package:syncter/src/features/account/presentation/recovery_key_settings_screen.dart';
+import 'package:syncter/src/features/account/presentation/sign_out_sheet.dart';
 import 'package:syncter/src/features/account/presentation/start_over_screen.dart';
 import 'package:syncter/src/features/app_lock/application/app_lock_controller.dart';
 import 'package:syncter/src/features/app_lock/data/app_lock_biometrics.dart';
@@ -34,18 +39,20 @@ const _newKey = 'NEWK-EYAB-CDEF-GHJK-MNPQ-RSTU-VWXY-2345';
 class _FakeEngine {
   _FakeEngine({
     this.bundleOpen = false,
-    this.keysNotMoved = false,
+    this.keysNotMoved = 0,
     this.mfa = false,
     this.approvalStates = const ['approved'],
   });
 
   bool bundleOpen;
   bool signedIn = true;
-  final bool keysNotMoved;
+  final int keysNotMoved;
   final bool mfa;
   final List<String> approvalStates;
   int _approvalIndex = 0;
   bool passDelayed = false;
+  int signInFailures = 0;
+  bool newKeyAfterSignIn = false;
   Completer<void>? passGate;
   final List<(String, Map<String, dynamic>)> calls = [];
 
@@ -79,6 +86,7 @@ class _FakeEngine {
         return _ok({
           'vaultOpen': true,
           'signedIn': signedIn,
+          'emailVerified': true,
           'bundleOpen': bundleOpen,
           'waitingForDevices': false,
         });
@@ -95,11 +103,19 @@ class _FakeEngine {
         }
         return _ok({'success': true});
       case 'AccountSignIn':
+        if (signInFailures > 0) {
+          signInFailures--;
+          return _fail('network_error');
+        }
         if (input['accountPassword'] != _newPassword) {
           return _fail('invalid_credentials');
         }
         signedIn = true;
-        return _ok({'status': 'signed_in', 'bundleOpen': bundleOpen});
+        return _ok({
+          'status': 'signed_in',
+          'bundleOpen': bundleOpen,
+          if (newKeyAfterSignIn) 'recoveryKey': _newKey,
+        });
       case 'AccountPass':
         if (passDelayed) {
           passGate = Completer<void>();
@@ -110,8 +126,11 @@ class _FakeEngine {
         return _ok({'expiresIn': 600});
       case 'AccountStartOver':
         if (input['code'] != _startOverCode) return _fail('invalid_code');
+        if (mfa && input['mfaCode'] == null) return _fail('mfa_required');
         bundleOpen = true;
         return _ok({'recoveryKey': _newKey, 'recoveryKeyUnconfirmed': true});
+      case 'AccountRenewRecoveryKey':
+        return _ok({'recoveryKey': _newKey});
       case 'AccountConfirmRecoveryKeySaved':
         return _ok({'recoveryKeyUnconfirmed': false});
       case 'AccountTryPreviousRecoveryKey':
@@ -152,7 +171,7 @@ class _FakeEngine {
           'keysNotMoved': keysNotMoved,
         });
       case 'AccountSignOutThisDevice':
-        if (keysNotMoved) {
+        if (keysNotMoved > 0) {
           return _fail(
             'keys_not_moved',
             'Some backups on this device are not in your account yet. Connect to the internet, then sign out.',
@@ -272,6 +291,17 @@ class _MemoryLockStore implements AppLockStore {
 
   @override
   Future<bool> matchesSecret(String value) async => value == secret;
+
+  AppLockTries tries = const AppLockTries();
+
+  @override
+  Future<AppLockTries> readTries() async => tries;
+
+  @override
+  Future<void> writeTries(AppLockTries value) async => tries = value;
+
+  @override
+  Future<bool> wasOn() async => mode != AppLockMode.off;
 }
 
 class _FakeBiometrics implements AppLockBiometrics {
@@ -282,6 +312,16 @@ class _FakeBiometrics implements AppLockBiometrics {
 
   @override
   Future<bool> authenticate(String reason) async => false;
+}
+
+class _MemorySpaceStore implements WorkspaceSpaceStore {
+  String value = '';
+
+  @override
+  Future<String> read() async => value;
+
+  @override
+  Future<void> write(String workspaceId) async => value = workspaceId;
 }
 
 ProviderContainer _container(
@@ -311,6 +351,7 @@ ProviderContainer _container(
       appLockBiometricsProvider.overrideWith(
         (ref) => biometrics ?? const _FakeBiometrics(),
       ),
+      workspaceSpaceStoreProvider.overrideWithValue(_MemorySpaceStore()),
     ],
   );
 }
@@ -463,6 +504,47 @@ void main() {
       expect(find.byType(ForgotPasswordScreen), findsNothing);
     });
 
+    testWidgets('a reset that makes the first keys shows the recovery key', (
+      tester,
+    ) async {
+      final engine = _FakeEngine(bundleOpen: true)..newKeyAfterSignIn = true;
+      final container = _container(engine);
+      addTearDown(container.dispose);
+      await _pumpScreen(tester, container, const ForgotPasswordScreen());
+
+      await _enter(tester, ForgotPasswordKeys.email, _email);
+      await _enter(tester, ForgotPasswordKeys.code, _resetCode);
+      await _enter(tester, ForgotPasswordKeys.password, _newPassword);
+      await _tapKey(tester, ForgotPasswordKeys.reset);
+      await tester.pumpAndSettle();
+      expect(find.text(formatRecoveryKey(_newKey)), findsOneWidget);
+
+      await _tapKey(tester, const ValueKey<String>('recovery-key-saved'));
+      await _tapKey(tester, const ValueKey<String>('recovery-key-continue'));
+      expect(engine.exports(), contains('AccountConfirmRecoveryKeySaved'));
+      expect(find.text(formatRecoveryKey(_newKey)), findsNothing);
+    });
+
+    testWidgets('a sign-in that fails after the reset only signs in again', (
+      tester,
+    ) async {
+      final engine = _FakeEngine(bundleOpen: true)..signInFailures = 1;
+      final container = _container(engine);
+      addTearDown(container.dispose);
+      await _pumpScreen(tester, container, const ForgotPasswordScreen());
+
+      await _enter(tester, ForgotPasswordKeys.email, _email);
+      await _enter(tester, ForgotPasswordKeys.code, _resetCode);
+      await _enter(tester, ForgotPasswordKeys.password, _newPassword);
+      await _tapKey(tester, ForgotPasswordKeys.reset);
+      expect(find.textContaining('Your new password is set.'), findsOneWidget);
+
+      await _tapKey(tester, ForgotPasswordKeys.reset);
+      final exports = engine.exports();
+      expect(exports.where((e) => e == 'AccountResetPassword'), hasLength(1));
+      expect(exports.where((e) => e == 'AccountSignIn'), hasLength(2));
+    });
+
     testWidgets('the second factor is asked when the reset needs it', (
       tester,
     ) async {
@@ -540,16 +622,62 @@ void main() {
       expect(find.textContaining('NEWK'), findsOneWidget);
     });
 
+    testWidgets('a backup code works as the second step', (tester) async {
+      final engine = _FakeEngine(mfa: true);
+      final container = _container(engine);
+      addTearDown(container.dispose);
+      await _pumpScreen(tester, container, const StartOverScreen());
+      tester.view.physicalSize = const Size(320, 640);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+      await _tapLabel(tester, 'Start over');
+      await _enter(tester, StartOverKeys.code, _startOverCode);
+      await _tapKey(tester, StartOverKeys.confirm);
+      await _tapKey(tester, StartOverKeys.useBackupCode);
+      await _enter(tester, StartOverKeys.mfaCode, 'abcd-efgh-2345');
+      await _tapKey(tester, StartOverKeys.confirm);
+
+      final sent = engine.calls.lastWhere((c) => c.$1 == 'AccountStartOver').$2;
+      expect(sent['mfaMethod'], 'recovery_code');
+      expect(sent['mfaCode'], 'abcd-efgh-2345');
+      expect(find.textContaining('NEWK'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a signed-in device renews the recovery key of the account', (
+      tester,
+    ) async {
+      final engine = _FakeEngine();
+      final container = _container(engine);
+      addTearDown(container.dispose);
+      await _pumpScreen(tester, container, const RecoveryKeySettingsScreen());
+
+      await _tapLabel(tester, 'Renew recovery key');
+      expect(find.textContaining('NEWK'), findsOneWidget);
+      await _tapKey(tester, const ValueKey<String>('recovery-key-saved'));
+      await _tapKey(tester, const ValueKey<String>('recovery-key-continue'));
+
+      expect(
+        engine.exports(),
+        containsAllInOrder([
+          'AccountRenewRecoveryKey',
+          'AccountConfirmRecoveryKeySaved',
+        ]),
+      );
+      expect(engine.exports(), isNot(contains('VaultRenewRecoveryKey')));
+    });
+
     testWidgets('an old recovery key reports how many backups it opens', (
       tester,
     ) async {
       final engine = _FakeEngine();
       final container = _container(engine);
       addTearDown(container.dispose);
-      await _pumpScreen(tester, container, const StartOverScreen());
+      await _pumpScreen(tester, container, const RecoveryKeySettingsScreen());
 
       await _tapLabel(tester, 'Try an old recovery key');
-      await _enter(tester, StartOverKeys.oldKey, _oldKey);
+      await _enter(tester, RecoveryKeySettingsKeys.oldKey, _oldKey);
       await _tapLabel(tester, 'Check key');
       await tester.pumpAndSettle();
 
@@ -605,7 +733,7 @@ void main() {
 
       await _tapKey(tester, DeviceKeys.signOutThis);
       expect(find.text('2 backups'), findsOneWidget);
-      await _tapLabel(tester, 'Sign out');
+      await _tapKey(tester, SignOutKeys.confirm);
       await tester.pumpAndSettle();
 
       expect(engine.exports(), contains('AccountSignOutThisDevice'));
@@ -614,12 +742,14 @@ void main() {
     testWidgets('keys only on this device refuse the sign-out and keep it on', (
       tester,
     ) async {
-      final engine = _FakeEngine(keysNotMoved: true);
+      final engine = _FakeEngine(keysNotMoved: 3);
       final container = _container(engine);
       addTearDown(container.dispose);
       await _pumpScreen(tester, container, const DevicesScreen());
 
       await _tapKey(tester, DeviceKeys.signOutThis);
+      await tester.pumpAndSettle();
+      await _tapKey(tester, SignOutKeys.confirm);
       await tester.pumpAndSettle();
 
       expect(
@@ -634,6 +764,17 @@ void main() {
   });
 
   group('alerts', () {
+    test('the alerts of the server have titles and say what to do', () {
+      for (final kind in [
+        'earlier_devices_signed_out',
+        'company_sign_in_changed',
+      ]) {
+        expect(alertTitle(kind), isNot('Security event'));
+        final alert = AccountAlert.fromJson({'id': 'a', 'kind': kind});
+        expect(alertDetail(alert), contains("If this wasn't you"));
+      }
+    });
+
     testWidgets('opening an alert marks it read', (tester) async {
       final engine = _FakeEngine();
       final container = _container(engine);

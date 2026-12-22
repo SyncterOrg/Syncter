@@ -18,6 +18,7 @@ import 'browser_sign_in_buttons.dart';
 import 'browser_sign_in_continue.dart';
 import 'gate_ui.dart';
 import 'recovery_key_screen.dart';
+import 'server_address_sheet.dart';
 
 abstract final class SignUpKeys {
   static const email = ValueKey('account.sign-up.email');
@@ -32,20 +33,26 @@ enum _SignUpStage { form, code, recoveryKey }
 /// Create an account: email and password, the 6-digit email code, then the
 /// account recovery key. The flow ends only after the person saves the key.
 class SignUpScreen extends ConsumerStatefulWidget {
-  const SignUpScreen({super.key});
+  const SignUpScreen({super.key, this.confirmEmail});
+
+  /// The address of an account that is signed in here but not confirmed. The
+  /// screen then starts at the email code.
+  final String? confirmEmail;
 
   @override
   ConsumerState<SignUpScreen> createState() => _SignUpScreenState();
 }
 
 class _SignUpScreenState extends ConsumerState<SignUpScreen> {
-  final _email = TextEditingController();
+  late final _email = TextEditingController(text: widget.confirmEmail);
   final _password = TextEditingController();
   final _code = TextEditingController();
   late final BrowserSignInController _browser;
   bool _browserWaiting = false;
 
-  _SignUpStage _stage = _SignUpStage.form;
+  late _SignUpStage _stage = widget.confirmEmail == null
+      ? _SignUpStage.form
+      : _SignUpStage.code;
   String? _recoveryKey;
   String? _error;
   String? _notice;
@@ -211,7 +218,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
   }
 
   void _back() {
-    if (_stage == _SignUpStage.code) {
+    if (_stage == _SignUpStage.code && widget.confirmEmail == null) {
       setState(() {
         _stage = _SignUpStage.form;
         _error = null;
@@ -289,6 +296,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
           ),
           BrowserSignInButtons(onPick: _browserSignUp),
           if (_browserWaiting) _browserWaitingRow(),
+          ServerAddressLink(enabled: !_busy),
         ],
       ),
     );
@@ -323,7 +331,9 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
   Widget _buildCode(BuildContext context) {
     return ToneGateScaffold(
       title: 'Check your email',
-      subtitle: 'We sent a 6-digit code to ${_maskedEmail()}.',
+      subtitle: _email.text.trim().isEmpty
+          ? 'Enter the 6-digit code we sent to your email.'
+          : 'We sent a 6-digit code to ${_maskedEmail()}.',
       onBack: _back,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

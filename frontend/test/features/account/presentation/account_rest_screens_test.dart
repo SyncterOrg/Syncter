@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:syncter/src/core/database/app_database.dart';
+import 'package:syncter/src/features/account/presentation/devices_screen.dart';
 import 'package:syncter/src/features/dashboard/data/repository_config_service.dart';
 import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,6 +15,8 @@ import 'package:syncter/src/features/account/data/engine_account.dart';
 import 'package:syncter/src/features/account/presentation/change_password_screen.dart';
 import 'package:syncter/src/features/account/presentation/delete_account_screen.dart';
 import 'package:syncter/src/features/account/presentation/hand_over_screen.dart';
+import 'package:syncter/src/features/files/application/files_providers.dart';
+import 'package:syncter/src/features/files/data/locations_service.dart';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
@@ -115,8 +118,17 @@ ProviderContainer _container(
 }) {
   return ProviderContainer(
     overrides: [
-      if (configs != null)
-        repositoryConfigServiceProvider.overrideWith((ref) => configs),
+      appDatabaseProvider.overrideWithValue(
+        AppDatabase.test(NativeDatabase.memory()),
+      ),
+      repositoryConfigServiceProvider.overrideWith(
+        (ref) =>
+            configs ??
+            RepositoryConfigService(
+              ref.watch(appDatabaseProvider),
+              _MemorySecureStorage(),
+            ),
+      ),
       engineVaultProvider.overrideWith(
         (ref) => EngineVault(
           storage: _MemorySecureStorage(),
@@ -130,6 +142,12 @@ ProviderContainer _container(
           platform: 'macos',
           call: engine.call,
         ),
+      ),
+      locationsServiceProvider.overrideWithValue(
+        LocationsService((method, payload) async {
+          engine.calls.add(('files.$method', const {}));
+          return {'success': true, 'data': <String, dynamic>{}};
+        }),
       ),
     ],
   );
@@ -501,7 +519,52 @@ void main() {
     });
   });
 
+  testWidgets('a device list that did not load can load again', (tester) async {
+    final engine = _Engine({
+      'AccountListDevices': {'success': false, 'code': 'x', 'error': ''},
+    });
+    final container = _container(engine);
+    addTearDown(container.dispose);
+    await _pump(tester, container, const DevicesScreen());
+    await tester.pumpAndSettle();
+    expect(find.text("Couldn't finish that. Try again."), findsOneWidget);
+
+    engine.responses['AccountListDevices'] = _ok({'devices': <Object>[]});
+    await tester.tap(find.text('TRY AGAIN'));
+    await tester.pumpAndSettle();
+    expect(find.text('TRY AGAIN'), findsNothing);
+  });
+
   group('HandOverScreen', () {
+    testWidgets('says when nobody can take over, and loads again', (
+      tester,
+    ) async {
+      final engine = _Engine({
+        'AccountWorkspaceMembers': {'success': false, 'code': 'x', 'error': ''},
+      });
+      final container = _container(engine);
+      addTearDown(container.dispose);
+      await _pump(
+        tester,
+        container,
+        const HandOverScreen(workspaces: [(id: 'ws-1', name: 'Acme Design')]),
+      );
+      await tester.pumpAndSettle();
+      engine.responses['AccountWorkspaceMembers'] = _ok({
+        'members': [
+          {
+            'userId': 'u-owner',
+            'email': 'me@example.test',
+            'roleName': 'Owner',
+            'status': 'active',
+          },
+        ],
+      });
+      await tester.tap(find.text('TRY AGAIN'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Nobody can take over yet.'), findsOneWidget);
+    });
+
     testWidgets('picks an active member and hands over', (tester) async {
       final engine = _Engine({
         'AccountWorkspaceMembers': _ok({
@@ -670,6 +733,36 @@ void main() {
         () => seeded.configs.getRepositories(),
       );
       expect([for (final r in left!) r.id], ['b2']);
+    });
+
+    testWidgets('a finished deletion takes the deleted backups off the list', (
+      tester,
+    ) async {
+      final engine = _Engine({
+        'AccountDeleteCheck': _ok({
+          'ownedWorkspaces': <Map<String, dynamic>>[],
+          'storages': ['Google Drive'],
+          'backupsAtStorage': 1,
+          'backupsOnOtherDevices': 0,
+        }),
+        'AccountDelete': _ok({
+          'success': true,
+          'deletedIds': ['b1'],
+        }),
+      });
+      final seeded = await seed(tester);
+      final container = _container(engine, configs: seeded.configs);
+      addTearDown(container.dispose);
+      await _pump(tester, container, _host(() => const DeleteAccountScreen()));
+      await _openHost(tester);
+      await openReview(tester);
+      await tester.pumpAndSettle();
+
+      final left = await tester.runAsync(
+        () => seeded.configs.getRepositories(),
+      );
+      expect([for (final r in left!) r.id], ['b2']);
+      expect(engine.calls.map((call) => call.$1), contains('files.forget'));
     });
 
     testWidgets('progress is read while the deletion runs', (tester) async {

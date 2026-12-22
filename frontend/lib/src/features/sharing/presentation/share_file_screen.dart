@@ -17,6 +17,7 @@ import '../../../core/widgets/tone/tone_select_field.dart';
 import '../../../core/widgets/tone/tone_text.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
 import '../../account/application/account_status_provider.dart';
+import '../../account/presentation/account_flow.dart';
 import '../../account/presentation/sign_in_screen.dart';
 import '../../snapshot_browser/presentation/tone_controls.dart';
 import '../data/sharing_service.dart';
@@ -85,12 +86,11 @@ class _ShareFileScreenState extends ConsumerState<ShareFileScreen> {
   }
 
   Future<void> _signIn() async {
-    // Root navigator: after signing in the login flow pops back to the
-    // root, which lands here again instead of resetting the tab.
+    // Root navigator: the sign-in covers the tabs and ends back here.
     await Navigator.of(
       context,
       rootNavigator: true,
-    ).push(MaterialPageRoute<void>(builder: (_) => const SignInScreen()));
+    ).push(accountFlowRoute((_) => const SignInScreen()));
     if (!mounted) return;
     await _checkSignIn();
   }

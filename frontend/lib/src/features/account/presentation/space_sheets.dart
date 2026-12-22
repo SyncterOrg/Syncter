@@ -93,6 +93,7 @@ class _SpaceSwitcherBody extends ConsumerWidget {
   }
 
   String _workspaceSubtitle(WidgetRef ref, AccountWorkspace workspace) {
+    if (workspace.twoFactorRequired) return 'Turn on two-step verification';
     if (workspace.pendingApproval) return 'Waiting for approval';
     if (workspace.waitingForTeam) return 'Waiting for your team';
     final active = ref
@@ -117,7 +118,9 @@ class _SpaceSwitcherBody extends ConsumerWidget {
     WidgetRef ref,
     AccountWorkspace workspace,
   ) {
-    if (workspace.waitingForTeam || workspace.pendingApproval) {
+    if (workspace.twoFactorRequired ||
+        workspace.waitingForTeam ||
+        workspace.pendingApproval) {
       final navigator = Navigator.of(context, rootNavigator: true);
       navigator.pop();
       navigator.push(
@@ -147,18 +150,35 @@ Future<void> showNewWorkspaceSheet(BuildContext context) {
   );
 }
 
+/// The same sheet for a workspace that exists.
+Future<void> showRenameWorkspaceSheet(
+  BuildContext context,
+  AccountWorkspace workspace,
+) {
+  return showToneSheet<void>(
+    context,
+    title: 'Rename workspace',
+    subtitle: 'Every member sees the new name.',
+    builder: (_) =>
+        _NewWorkspaceBody(hostContext: context, renaming: workspace),
+  );
+}
+
 class _NewWorkspaceBody extends ConsumerStatefulWidget {
-  const _NewWorkspaceBody({required this.hostContext});
+  const _NewWorkspaceBody({required this.hostContext, this.renaming});
 
   /// The page under the sheet; the toast shows over it.
   final BuildContext hostContext;
+
+  /// The workspace that gets a new name; null makes a new one.
+  final AccountWorkspace? renaming;
 
   @override
   ConsumerState<_NewWorkspaceBody> createState() => _NewWorkspaceBodyState();
 }
 
 class _NewWorkspaceBodyState extends ConsumerState<_NewWorkspaceBody> {
-  final _name = TextEditingController();
+  late final _name = TextEditingController(text: widget.renaming?.name);
   String? _error;
   bool _busy = false;
 
@@ -168,35 +188,41 @@ class _NewWorkspaceBodyState extends ConsumerState<_NewWorkspaceBody> {
     super.dispose();
   }
 
-  Future<void> _create() async {
+  Future<void> _submit() async {
     final name = _name.text.trim();
     if (_busy) return;
+    final renaming = widget.renaming;
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      final created = await ref
-          .read(engineAccountProvider)
-          .workspaceCreate(name);
-      await ref.read(activeSpaceProvider.notifier).select(created.id);
+      final engine = ref.read(engineAccountProvider);
+      final String done;
+      if (renaming != null) {
+        await engine.workspaceRename(renaming.id, name);
+        done = 'Renamed to $name';
+      } else {
+        final created = await engine.workspaceCreate(name);
+        await ref.read(activeSpaceProvider.notifier).select(created.id);
+        done = 'Created ${created.name}';
+      }
       ref.invalidate(accountWorkspacesProvider);
       if (!mounted) return;
       final host = widget.hostContext;
       Navigator.of(context).pop();
-      showToneToast(
-        host,
-        message: 'Created ${created.name}',
-        type: ToneToastType.success,
-      );
+      if (!host.mounted) return;
+      showToneToast(host, message: done, type: ToneToastType.success);
     } on Object catch (error) {
-      debugPrint('[NewWorkspaceSheet] create failed: $error');
+      debugPrint('[NewWorkspaceSheet] save failed: $error');
       if (!mounted) return;
       setState(() {
         _busy = false;
         _error = accountErrorText(
           error,
-          fallback: "Couldn't create the workspace. Try again.",
+          fallback: renaming == null
+              ? "Couldn't create the workspace. Try again."
+              : "Couldn't rename the workspace. Try again.",
         );
       });
     }
@@ -211,11 +237,13 @@ class _NewWorkspaceBodyState extends ConsumerState<_NewWorkspaceBody> {
           fieldKey: SpaceKeys.name,
           controller: _name,
           label: 'Workspace name',
-          note: 'You can invite people after you create it.',
+          note: widget.renaming == null
+              ? 'You can invite people after you create it.'
+              : null,
           enabled: !_busy,
           autofocus: true,
           textInputAction: TextInputAction.done,
-          onFieldSubmitted: (_) => _create(),
+          onFieldSubmitted: (_) => _submit(),
         ),
         if (_error != null) ...[
           const SizedBox(height: 12),
@@ -224,10 +252,10 @@ class _NewWorkspaceBodyState extends ConsumerState<_NewWorkspaceBody> {
         const SizedBox(height: 16),
         ToneButton(
           key: SpaceKeys.create,
-          label: 'Create workspace',
+          label: widget.renaming == null ? 'Create workspace' : 'Save',
           expand: true,
           loading: _busy,
-          onPressed: _busy ? null : _create,
+          onPressed: _busy ? null : _submit,
         ),
       ],
     );

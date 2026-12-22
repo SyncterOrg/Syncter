@@ -13,6 +13,7 @@ import '../application/passkey_flows.dart';
 import '../application/passkey_providers.dart';
 import '../data/engine_account.dart';
 import '../data/passkey_platform_base.dart';
+import 'account_flow.dart';
 import 'account_messages.dart';
 import 'gate_ui.dart';
 import 'start_over_screen.dart';
@@ -26,13 +27,17 @@ abstract final class AddDeviceKeys {
   static const passkey = ValueKey('account.add-device.passkey');
 }
 
-enum _DeviceStage { waiting, expired, options, recoveryKey, password }
+enum _DeviceStage { waiting, failed, expired, options, recoveryKey, password }
 
 /// A new device without the account keys. It shows a number that a signed-in
 /// device approves, or opens the keys with the recovery key or the password.
 /// Pops `true` once the keys are open on this device, `false` on cancel.
 class AddDeviceScreen extends ConsumerStatefulWidget {
-  const AddDeviceScreen({super.key});
+  const AddDeviceScreen({super.key, this.signedInBefore = false});
+
+  /// The device was signed in already when this screen opened. Leaving then
+  /// keeps the session; after a sign-in it ends the unfinished one.
+  final bool signedInBefore;
 
   @override
   ConsumerState<AddDeviceScreen> createState() => _AddDeviceScreenState();
@@ -45,6 +50,8 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
   Timer? _timer;
   bool _polling = false;
   bool _busy = false;
+  bool _finished = false;
+  bool _leaving = false;
 
   _DeviceStage _stage = _DeviceStage.waiting;
   _DeviceStage _returnStage = _DeviceStage.waiting;
@@ -76,13 +83,17 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
       if (!mounted) return;
       setState(() {
         _approval = approval;
-        _stage = _DeviceStage.waiting;
+        _showRequestStage(_DeviceStage.waiting);
       });
-      _timer = Timer.periodic(_pollEvery, (_) => _poll());
+      if (_stage == _DeviceStage.waiting) {
+        _timer = Timer.periodic(_pollEvery, (_) => _poll());
+      }
     } on Object catch (error) {
       debugPrint('[AddDeviceScreen] request failed: $error');
       if (!mounted) return;
       setState(() {
+        _showRequestStage(_DeviceStage.failed);
+        if (_stage != _DeviceStage.failed) return;
         _error = accountErrorText(
           error,
           fallback: "Couldn't ask your other device. Try again.",
@@ -93,17 +104,30 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
     }
   }
 
+  /// Shows how the request stands. A person who went on to another way finds it
+  /// when they come back.
+  void _showRequestStage(_DeviceStage stage) {
+    switch (_stage) {
+      case _DeviceStage.options ||
+          _DeviceStage.recoveryKey ||
+          _DeviceStage.password:
+        _returnStage = stage;
+      default:
+        _stage = stage;
+    }
+  }
+
   Future<void> _poll() async {
     final approval = _approval;
-    if (_polling || approval == null || _stage == _DeviceStage.expired) {
-      return;
-    }
+    if (_polling || approval == null || _finished) return;
     _polling = true;
     try {
       final status = await ref
           .read(engineAccountProvider)
           .approvalStatus(approval.id);
-      if (!mounted) return;
+      // An answer that arrives while the person opens the keys another way must
+      // not take their screen away.
+      if (!mounted || _timer == null) return;
       switch (status.status) {
         case 'approved':
           if (status.bundleOpen) {
@@ -135,38 +159,71 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
     }
   }
 
-  void _showExpiredOrError(String? message) {
+  void _stopPolling() {
     _timer?.cancel();
+    _timer = null;
+  }
+
+  void _showExpiredOrError(String? message) {
+    _stopPolling();
     setState(() {
       _stage = _DeviceStage.expired;
       _error = message;
     });
   }
 
-  void _finish(bool opened) {
-    _timer?.cancel();
-    Navigator.of(context).pop(opened);
+  /// Leaves once, whichever way opened the keys first.
+  Future<void> _finish(bool opened) async {
+    if (_finished) return;
+    _finished = true;
+    _stopPolling();
+    if (!widget.signedInBefore) {
+      _pop(opened);
+      return;
+    }
+    if (opened) {
+      await completeAccountFlow(ref, Navigator.of(context));
+      return;
+    }
+    _pop(false);
   }
 
+  void _pop(bool opened) => Navigator.of(context).pop(opened);
+
   void _useAnotherWay() {
+    _stopPolling();
     setState(() {
-      _returnStage = _stage == _DeviceStage.waiting
-          ? _DeviceStage.waiting
-          : _DeviceStage.expired;
+      _returnStage = _stage;
       _stage = _DeviceStage.options;
       _error = null;
     });
   }
 
   Future<void> _cancel() async {
-    _timer?.cancel();
+    if (_leaving) return;
+    if (widget.signedInBefore) {
+      await _finish(false);
+      return;
+    }
+    _leaving = true;
+    _stopPolling();
+    setState(() => _error = null);
     try {
       await ref.read(engineAccountProvider).signOutThisDevice();
+      if (mounted) await _finish(false);
     } on Object catch (error) {
       debugPrint('[AddDeviceScreen] sign-out on cancel failed: $error');
+      if (!mounted) return;
+      setState(() {
+        _stage = _DeviceStage.failed;
+        _error = accountErrorText(
+          error,
+          fallback: "Couldn't sign out this device. Try again.",
+        );
+      });
+    } finally {
+      _leaving = false;
     }
-    if (!mounted) return;
-    Navigator.of(context).pop(false);
   }
 
   void _back() {
@@ -176,7 +233,8 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
         _error = null;
       });
       if (_stage == _DeviceStage.waiting) {
-        _timer ??= Timer.periodic(_pollEvery, (_) => _poll());
+        _timer = Timer.periodic(_pollEvery, (_) => _poll());
+        unawaited(_poll());
       }
       return;
     }
@@ -264,8 +322,20 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // The system's back does what the arrow does: the unfinished sign-in ends.
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _back();
+      },
+      child: _buildStage(context),
+    );
+  }
+
+  Widget _buildStage(BuildContext context) {
     return switch (_stage) {
       _DeviceStage.waiting => _buildWaiting(context),
+      _DeviceStage.failed => _buildExpired(),
       _DeviceStage.expired => _buildExpired(),
       _DeviceStage.options => _buildOptions(),
       _DeviceStage.recoveryKey => _buildSecret(
@@ -342,7 +412,9 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
 
   Widget _buildExpired() {
     return ToneGateScaffold(
-      title: 'This request expired',
+      title: _stage == _DeviceStage.failed
+          ? "Couldn't add this device"
+          : 'This request expired',
       subtitle: _error ?? 'Approval requests expire after 5 minutes.',
       onBack: _back,
       child: Column(
@@ -382,7 +454,7 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
             false);
     return ToneGateScaffold(
       title: 'Open your backups',
-      subtitle: 'No other device is signed in. Use one of these instead.',
+      subtitle: 'Use one of these if no other device can approve this one.',
       onBack: _back,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

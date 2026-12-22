@@ -7,7 +7,8 @@ import 'package:syncter/src/features/account/data/engine_account.dart';
 import 'package:syncter/src/features/settings/presentation/security_screen.dart';
 import 'package:syncter/src/features/settings/presentation/two_step_screen.dart';
 
-const _sizes = [Size(360, 800), Size(1280, 800)];
+/// The smallest one also gets larger text, see [_pump].
+const _sizes = [Size(320, 640), Size(360, 800), Size(1280, 800)];
 
 /// A fake engine: answers the account exports the two-step screens use. Each
 /// export named in [failures] answers with that error code instead.
@@ -96,6 +97,10 @@ Future<void> _pump(
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
   addTearDown(tester.view.reset);
+  if (size.width == 320) {
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+  }
   final container = ProviderContainer(
     retry: (_, _) => null,
     overrides: [
@@ -281,6 +286,44 @@ void main() {
         expect(engine.totp, isFalse);
       });
 
+      testWidgets('a lost authenticator is turned off with an emailed code', (
+        tester,
+      ) async {
+        final engine = _TwoStepEngine(totp: true);
+        await _pump(tester, engine, const TwoStepScreen(), size: size);
+        await _until(tester, find.byKey(TwoStepKeys.authenticatorToggle));
+        await _tapKey(tester, TwoStepKeys.authenticatorToggle);
+        await _until(tester, find.byKey(TwoStepKeys.sendCode));
+        await tester.pump(const Duration(milliseconds: 400));
+        await _tapKey(tester, TwoStepKeys.sendCode);
+        expect(engine.exports(), contains('AccountTwoStepEmailSend'));
+
+        await _enterCode(tester, '12345678');
+        await _tapKey(tester, TwoStepKeys.submit);
+        await _until(tester, find.text('Authenticator app is off.'));
+        expect(engine.input('AccountTwoStepAppDisable'), {'code': '12345678'});
+      });
+
+      testWidgets('the email code is turned off also when no email goes out', (
+        tester,
+      ) async {
+        final engine = _TwoStepEngine(
+          failures: const {'AccountTwoStepEmailSend': 'network_error'},
+        )..email = true;
+        await _pump(tester, engine, const TwoStepScreen(), size: size);
+        await _until(tester, find.byKey(TwoStepKeys.emailToggle));
+        await _tapKey(tester, TwoStepKeys.emailToggle);
+        await _until(tester, find.byKey(TwoStepKeys.code));
+        expect(engine.exports(), contains('AccountTwoStepEmailSend'));
+
+        await _enterCode(tester, 'ABCDE-12345');
+        await _tapKey(tester, TwoStepKeys.submit);
+        await _until(tester, find.text('Email code is off.'));
+        expect(engine.input('AccountTwoStepEmailDisable'), {
+          'code': 'ABCDE-12345',
+        });
+      });
+
       testWidgets('backup codes are shown once and dismissed', (tester) async {
         final engine = _TwoStepEngine(totp: true);
         await _pump(tester, engine, const TwoStepScreen(), size: size);
@@ -307,10 +350,7 @@ void main() {
           failures: {'AccountTwoStepStatus': 'rate_limited'},
         );
         await _pump(tester, engine, const TwoStepScreen(), size: size);
-        await _until(
-          tester,
-          find.text('Too many tries. Wait a moment and try again.'),
-        );
+        await _until(tester, find.text('Too many tries. Try again later.'));
         expect(find.byKey(TwoStepKeys.retry), findsOneWidget);
       });
     });

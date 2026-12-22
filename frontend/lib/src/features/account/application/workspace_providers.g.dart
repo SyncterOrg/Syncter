@@ -394,6 +394,72 @@ final class WorkspaceInvitesFamily extends $Family
   String toString() => r'workspaceInvitesProvider';
 }
 
+/// The secret parts of the invite links made in this run, by invite id. The
+/// server gives each once and the app never stores it, so this only spares a
+/// second link for the same copy.
+
+@ProviderFor(InviteLinkTokens)
+final inviteLinkTokensProvider = InviteLinkTokensProvider._();
+
+/// The secret parts of the invite links made in this run, by invite id. The
+/// server gives each once and the app never stores it, so this only spares a
+/// second link for the same copy.
+final class InviteLinkTokensProvider
+    extends $NotifierProvider<InviteLinkTokens, Map<String, String>> {
+  /// The secret parts of the invite links made in this run, by invite id. The
+  /// server gives each once and the app never stores it, so this only spares a
+  /// second link for the same copy.
+  InviteLinkTokensProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'inviteLinkTokensProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$inviteLinkTokensHash();
+
+  @$internal
+  @override
+  InviteLinkTokens create() => InviteLinkTokens();
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(Map<String, String> value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<Map<String, String>>(value),
+    );
+  }
+}
+
+String _$inviteLinkTokensHash() => r'5f332567a8cd7ed079b040cb3e1f5d37258eb2ff';
+
+/// The secret parts of the invite links made in this run, by invite id. The
+/// server gives each once and the app never stores it, so this only spares a
+/// second link for the same copy.
+
+abstract class _$InviteLinkTokens extends $Notifier<Map<String, String>> {
+  Map<String, String> build();
+  @$mustCallSuper
+  @override
+  WhenComplete runBuild() {
+    final ref = this.ref as $Ref<Map<String, String>, Map<String, String>>;
+    final element =
+        ref.element
+            as $ClassProviderElement<
+              AnyNotifier<Map<String, String>, Map<String, String>>,
+              Map<String, String>,
+              Object?,
+              Object?
+            >;
+    return element.handleCreate(ref, build);
+  }
+}
+
 /// The roles of one workspace, to decide which actions an account may use.
 
 @ProviderFor(workspaceRolesFor)

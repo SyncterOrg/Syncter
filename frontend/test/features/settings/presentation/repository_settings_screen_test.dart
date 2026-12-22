@@ -91,8 +91,12 @@ class _FakeFfi implements FFIRepository {
   @override
   Future<List<RepositoryKeyInfo>> listKeys(String password) async => keys;
 
+  Object? removeKeyError;
+  int webDavStops = 0;
+
   @override
   Future<void> removeKey({required String backupId, required String id}) async {
+    if (removeKeyError case final error?) throw error;
     removedKeys.add(id);
     keys = [
       for (final key in keys)
@@ -179,7 +183,7 @@ class _FakeFfi implements FFIRepository {
   }
 
   @override
-  Future<void> stopWebDav() async {}
+  Future<void> stopWebDav() async => webDavStops++;
 
   @override
   Future<String> registerRemote(
@@ -304,9 +308,25 @@ class _FakeConfigs implements RepositoryConfigService {
   final saved = <RepositoryConfig>[];
   final removed = <String>[];
   final selectedIds = <String>[];
+  Object? error;
 
   @override
   Future<List<RepositoryConfig>> getRepositories() async => [...repositories];
+
+  @override
+  Future<RepositoryConfig?> getRepository(String id) async =>
+      repositories.where((entry) => entry.id == id).firstOrNull;
+
+  @override
+  Future<RepositoryConfig> updateRepository(
+    String id,
+    RepositoryConfig Function(RepositoryConfig current) change,
+  ) async {
+    if (error case final error?) throw error;
+    final updated = change(repositories.firstWhere((entry) => entry.id == id));
+    await addRepository(updated);
+    return updated;
+  }
 
   @override
   Future<void> addRepository(RepositoryConfig repo) async {
@@ -321,6 +341,7 @@ class _FakeConfigs implements RepositoryConfigService {
 
   @override
   Future<void> removeRepository(String id) async {
+    if (error case final error?) throw error;
     removed.add(id);
     repositories.removeWhere((entry) => entry.id == id);
   }
@@ -1153,6 +1174,95 @@ void main() {
     await tester.tap(find.text('STOP SERVER'));
     await tester.pumpAndSettle();
     expect(find.text('Server stopped.'), findsOneWidget);
+  });
+
+  testWidgets('a running WebDAV server can be stopped after coming back', (
+    tester,
+  ) async {
+    final env = _Env();
+    await _pump(tester, env, home: const _RepositoriesStub());
+    await tester.tap(find.text('open-settings'));
+    await tester.pumpAndSettle();
+    await _openSheet(tester, 'Browse versions over WebDAV');
+    expect(find.text('STOP SERVER'), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(env.ffi.webDavStops, 0);
+    await tester.tap(find.text('open-settings'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('127.0.0.1:58942'), findsOneWidget);
+    await tester.ensureVisible(find.text('STOP SERVER'));
+    await tester.tap(find.text('STOP SERVER'));
+    await tester.pumpAndSettle();
+    expect(env.ffi.webDavStops, 1);
+    expect(find.text('STOP SERVER'), findsNothing);
+  });
+
+  testWidgets('rename and compression keep rules that were saved meanwhile', (
+    tester,
+  ) async {
+    final env = _Env();
+    await _pump(tester, env);
+    final rules = ExcludeRules(entries: [ExcludeEntry.pattern('*.tmp')]);
+    env.configs.repositories[0] = _repository.copyWith(excludeRules: rules);
+
+    await _openSheet(tester, 'Rename');
+    await tester.enterText(find.byType(TextField), 'Studio');
+    await _tapSheetButton(tester, 'Save');
+    expect(env.configs.repositories.single.name, 'Studio');
+    expect(env.configs.repositories.single.excludeRules, rules);
+
+    await _openSheet(tester, 'Default backup compression');
+    await tester.tap(find.text('Off'));
+    await tester.pump();
+    await _tapSheetButton(tester, 'Save');
+    expect(env.configs.repositories.single.defaultCompression, 'off');
+    expect(env.configs.repositories.single.name, 'Studio');
+    expect(env.configs.repositories.single.excludeRules, rules);
+  });
+
+  testWidgets('a rename that is not saved says so and keeps the old name', (
+    tester,
+  ) async {
+    final env = _Env()..configs.error = StateError('disk full');
+    await _pump(tester, env);
+
+    await _openSheet(tester, 'Rename');
+    await tester.enterText(find.byType(TextField), 'Studio');
+    await _tapSheetButton(tester, 'Save');
+    expect(find.text('Could not rename the backup'), findsOneWidget);
+    expect(find.text('Studio'), findsNothing);
+    await tester.pump(const Duration(seconds: 7));
+  });
+
+  testWidgets('removals that fail after the page is closed are reported', (
+    tester,
+  ) async {
+    final env = _Env()
+      ..configs.error = StateError('disk full')
+      ..ffi.removeKeyError = StateError('offline');
+    await _pump(tester, env, home: const _RepositoriesStub());
+    await tester.tap(find.text('open-settings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove'));
+    await tester.pump();
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await _expireUndo(tester);
+    expect(env.results.messages, ['Could not remove the key']);
+
+    await tester.tap(find.text('open-settings'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Remove this backup'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove this backup'));
+    await tester.pump();
+    await _expireUndo(tester);
+    expect(env.results.messages.last, 'Could not remove MacBook Pro');
+    expect(find.text('repos:MacBook Pro'), findsOneWidget);
   });
 
   testWidgets('desktop WebDAV row shows Open, Copy and Stop server', (

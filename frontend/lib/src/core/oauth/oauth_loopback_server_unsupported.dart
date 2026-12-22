@@ -11,6 +11,7 @@ Future<OAuthLoopbackServer> startOAuthLoopbackServer({
   required OAuthLoopbackCallback onCallback,
   List<int> preferredPorts = const <int>[],
   bool allowFallbackPort = true,
+  bool keepListening = false,
 }) {
   throw UnsupportedError(
     'Loopback OAuth callbacks are not available on this platform.',

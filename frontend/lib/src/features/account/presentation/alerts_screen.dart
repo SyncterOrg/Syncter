@@ -315,6 +315,8 @@ String alertTitle(String kind) {
     'backup_key_exported' => 'Backup key exported',
     'failed_sign_ins' => '5 failed sign-ins',
     'new_share' => 'New share',
+    'earlier_devices_signed_out' => 'Earlier devices were signed out',
+    'company_sign_in_changed' => 'Company sign-in changed',
     _ => 'Security event',
   };
 }
@@ -324,6 +326,7 @@ String alertSummary(AccountAlert alert) {
     'keys_handed_over' => 'A ${_device(alert)} received your keys.',
     'new_device_sign_in' => 'A ${_device(alert)} signed in.',
     'failed_sign_ins' => 'Check your account if this wasn\'t you',
+    'earlier_devices_signed_out' => 'Sign in there again to use your account',
     _ => _device(alert, fallback: ''),
   };
 }
@@ -333,6 +336,10 @@ String alertDetail(AccountAlert alert) {
     'keys_handed_over' =>
       'A ${_device(alert)} received your keys. If this wasn\'t you, tap "This wasn\'t me".',
     'failed_sign_ins' => "Check your account if this wasn't you.",
+    'earlier_devices_signed_out' =>
+      "Your email address was confirmed for the first time, so devices that signed in before were signed out. Their backups stay on them. Sign in there again to use your account. If this wasn't you, reset your password.",
+    'company_sign_in_changed' =>
+      "The sign-in of your workspace was set up, changed or turned off. If this wasn't you, sign out devices you don't know, change your password and check the company sign-in settings.",
     _ => alertSummary(alert),
   };
 }

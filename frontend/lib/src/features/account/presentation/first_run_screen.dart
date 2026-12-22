@@ -9,7 +9,9 @@ import '../../../core/widgets/tone/tone_button.dart';
 import '../../../core/widgets/tone/tone_illustration.dart';
 import '../../../core/widgets/tone/tone_text.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
+import 'account_flow.dart';
 import 'gate_ui.dart';
+import 'server_address_sheet.dart';
 import 'sign_in_screen.dart';
 import 'sign_up_screen.dart';
 
@@ -60,13 +62,11 @@ class _FirstRunScreenState extends ConsumerState<FirstRunScreen> {
   }
 
   void _openSignIn() {
-    Navigator.of(context)
-        .push(MaterialPageRoute<void>(builder: (_) => const SignInScreen()));
+    Navigator.of(context).push(accountFlowRoute((_) => const SignInScreen()));
   }
 
   void _openSignUp() {
-    Navigator.of(context)
-        .push(MaterialPageRoute<void>(builder: (_) => const SignUpScreen()));
+    Navigator.of(context).push(accountFlowRoute((_) => const SignUpScreen()));
   }
 
   @override
@@ -109,6 +109,7 @@ class _FirstRunScreenState extends ConsumerState<FirstRunScreen> {
               onTap: _busy ? null : _useWithoutAccount,
             ),
           ],
+          ServerAddressLink(enabled: !_busy),
           if (_error != null) ...[
             const SizedBox(height: 16),
             ToneErrorNote(_error!, size: 13),

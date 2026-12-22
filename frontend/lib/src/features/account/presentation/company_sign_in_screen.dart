@@ -13,6 +13,7 @@ import '../../../core/widgets/tone/tone_field.dart';
 import '../../../core/widgets/tone/tone_link.dart';
 import '../../../core/widgets/tone/tone_row.dart';
 import '../../../core/widgets/tone/tone_section_header.dart';
+import '../../../core/widgets/tone/tone_sheet.dart';
 import '../../../core/widgets/tone/tone_text.dart';
 import '../../../core/widgets/tone/tone_toast.dart';
 import '../../../core/widgets/tone/tone_toggle_row.dart';
@@ -33,6 +34,7 @@ abstract final class CompanySignInKeys {
   static const requireSignIn = ValueKey('account.sso.require');
   static const save = ValueKey('account.sso.save');
   static const remove = ValueKey('account.sso.remove');
+  static const confirmRemove = ValueKey('account.sso.confirm-remove');
   static const domain = ValueKey('account.sso.domain');
   static const redirectUri = ValueKey('account.sso.redirect-uri');
 
@@ -121,20 +123,22 @@ class _CompanySignInScreenState extends ConsumerState<CompanySignInScreen> {
     super.dispose();
   }
 
-  String? _storedDomain() {
-    final domains =
-        ref.read(workspaceDomainsProvider(widget.workspaceId)).asData?.value ??
-        const <WorkspaceDomain>[];
-    return domains.isEmpty ? null : domains.first.domain;
-  }
+  List<String> _storedDomains() => [
+    for (final domain
+        in ref.read(workspaceDomainsProvider(widget.workspaceId)).value ??
+            const <WorkspaceDomain>[])
+      domain.domain,
+  ];
 
-  /// Saves the set-up, then moves the domain: the old one is removed and the
-  /// new one added. A failed domain step keeps the saved set-up.
+  /// Saves the set-up, then moves the domain: the new one is added first, and
+  /// the old one goes only after that worked. A failed domain step keeps the
+  /// saved set-up.
   Future<void> _save() async {
     if (_busy) return;
     final id = widget.workspaceId;
     final engine = ref.read(engineAccountProvider);
-    final oldDomain = _storedDomain();
+    final storedDomains = _storedDomains();
+    final oldDomain = storedDomains.firstOrNull;
     final newDomain = _domain.text.trim().toLowerCase();
     setState(() {
       _busy = true;
@@ -156,14 +160,14 @@ class _CompanySignInScreenState extends ConsumerState<CompanySignInScreen> {
       ref.invalidate(workspaceSsoProvider(id));
       if (newDomain != (oldDomain ?? '')) {
         try {
+          if (newDomain.isNotEmpty && !storedDomains.contains(newDomain)) {
+            await engine.workspaceDomainAdd(workspaceId: id, domain: newDomain);
+          }
           if (oldDomain != null) {
             await engine.workspaceDomainRemove(
               workspaceId: id,
               domain: oldDomain,
             );
-          }
-          if (newDomain.isNotEmpty) {
-            await engine.workspaceDomainAdd(workspaceId: id, domain: newDomain);
           }
         } finally {
           ref.invalidate(workspaceDomainsProvider(id));
@@ -228,6 +232,33 @@ class _CompanySignInScreenState extends ConsumerState<CompanySignInScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _confirmRemove() async {
+    final remove = await showToneSheet<bool>(
+      context,
+      title: 'Remove company sign-in?',
+      subtitle: "People can't sign in with your provider any more.",
+      builder: (sheetContext) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ToneButton(
+            key: CompanySignInKeys.confirmRemove,
+            label: 'Remove company sign-in',
+            kind: ToneButtonKind.danger,
+            expand: true,
+            onPressed: () => Navigator.of(sheetContext).pop(true),
+          ),
+          ToneGateLink(
+            label: 'Not now',
+            alignEnd: false,
+            bottomGap: 0,
+            onTap: () => Navigator.of(sheetContext).pop(),
+          ),
+        ],
+      ),
+    );
+    if (remove == true && mounted) await _remove();
   }
 
   Future<void> _remove() async {
@@ -311,12 +342,8 @@ class _CompanySignInScreenState extends ConsumerState<CompanySignInScreen> {
     final id = widget.workspaceId;
     final workspaces = ref.watch(accountWorkspacesProvider);
     final workspace = _workspaceOf(workspaces, id);
-    final roles = ref.watch(workspaceRolesForProvider(id));
-    final canManage = holdsWorkspacePermission(
-      roles.asData?.value,
-      workspace,
-      'manage_policies',
-    );
+    // Only the owner changes who can sign in for the company.
+    final canManage = workspace?.role == 'owner';
     final sso = ref.watch(workspaceSsoProvider(id));
     final domains =
         ref.watch(workspaceDomainsProvider(id)).asData?.value ??
@@ -538,7 +565,7 @@ class _CompanySignInScreenState extends ConsumerState<CompanySignInScreen> {
           label: 'Remove company sign-in',
           kind: ToneButtonKind.secondary,
           expand: true,
-          onPressed: canManage && !_busy ? _remove : null,
+          onPressed: canManage && !_busy ? _confirmRemove : null,
         ),
         const SizedBox(height: 16),
         ToneCard(

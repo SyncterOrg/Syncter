@@ -30,6 +30,9 @@ class EngineVault {
 
   static const _phoneKeyName = 'syncter_vault_key';
 
+  /// A new phone key waits here until the engine has sealed the vault with it.
+  static const _nextPhoneKeyName = 'syncter_vault_key_next';
+
   final FlutterSecureStorage _storage;
   final bool _usesDeviceKey;
   final Future<Map<String, dynamic>> Function(
@@ -54,10 +57,7 @@ class EngineVault {
   /// Makes the vault silently and returns its recovery key, which is shown
   /// once.
   Future<String> createVault() async {
-    final input = <String, dynamic>{};
-    if (!usesDeviceKey) input['vaultKeyB64'] = await _newPhoneKey();
-    final result = await _call('VaultCreateLocal', input);
-    _check(result, 'VaultCreateLocal');
+    final result = await _sealWithNewKey('VaultCreateLocal', 'vaultKeyB64', {});
     return _recoveryKeyOf(result, 'VaultCreateLocal');
   }
 
@@ -70,32 +70,46 @@ class EngineVault {
       return;
     }
     final key = await _storage.read(key: _phoneKeyName);
-    if (key == null || key.isEmpty) {
-      throw const FfiException(
-        'The vault key is missing on this device.',
-        code: 'DEVICE_KEY_MISSING',
-      );
+    final next = await _storage.read(key: _nextPhoneKeyName);
+    FfiException? refused;
+    for (final candidate in [key, next]) {
+      if (candidate == null || candidate.isEmpty) continue;
+      final result = await _call('AccountOpenVault', {
+        'vaultKeyB64': candidate,
+      });
+      try {
+        _check(result, 'AccountOpenVault');
+      } on FfiException catch (error) {
+        refused ??= error;
+        continue;
+      }
+      // The app stopped between the new seal and the move: finish the move.
+      if (candidate != key) await _keepNextPhoneKey(candidate);
+      return;
     }
-    final result = await _call('AccountOpenVault', {'vaultKeyB64': key});
-    _check(result, 'AccountOpenVault');
+    throw refused ??
+        const FfiException(
+          'The vault key is missing on this device.',
+          code: 'DEVICE_KEY_MISSING',
+        );
   }
 
   /// Opens the vault with the recovery key on a device that lost its key, and
   /// stores a new key for this device.
   Future<void> reopenWithRecoveryKey(String recoveryKey) async {
-    final input = <String, dynamic>{'recoveryKey': recoveryKey};
-    if (!usesDeviceKey) input['newVaultKeyB64'] = await _newPhoneKey();
-    final result = await _call('VaultReopenWithRecoveryKey', input);
-    _check(result, 'VaultReopenWithRecoveryKey');
+    await _sealWithNewKey('VaultReopenWithRecoveryKey', 'newVaultKeyB64', {
+      'recoveryKey': recoveryKey,
+    });
   }
 
   /// Converts a vault that still opens with an account password, once. Returns
   /// the new recovery key, shown once.
   Future<String> convertPasswordVault(String password) async {
-    final input = <String, dynamic>{'accountPassword': password};
-    if (!usesDeviceKey) input['newVaultKeyB64'] = await _newPhoneKey();
-    final result = await _call('VaultConvertPasswordVault', input);
-    _check(result, 'VaultConvertPasswordVault');
+    final result = await _sealWithNewKey(
+      'VaultConvertPasswordVault',
+      'newVaultKeyB64',
+      {'accountPassword': password},
+    );
     return _recoveryKeyOf(result, 'VaultConvertPasswordVault');
   }
 
@@ -104,6 +118,35 @@ class EngineVault {
     final result = await _call('VaultRenewRecoveryKey', const {});
     _check(result, 'VaultRenewRecoveryKey');
     return _recoveryKeyOf(result, 'VaultRenewRecoveryKey');
+  }
+
+  /// Whether the local recovery key still opens this device's backups. It
+  /// stops when the account's recovery key takes over.
+  Future<bool> localRecoveryKeyWorks() async {
+    final result = await _call('KeyStoreLocalRecoveryKeyStatus', const {});
+    _check(result, 'KeyStoreLocalRecoveryKeyStatus');
+    final data = result['data'] as Map<String, dynamic>? ?? const {};
+    return data['working'] == true;
+  }
+
+  /// Renames a vault that does not open here, so a new one can be made. Nothing
+  /// is deleted: a phone keeps the old key next to it, under a dated name.
+  Future<void> setAside() async {
+    const names = [_phoneKeyName, _nextPhoneKeyName];
+    if (!usesDeviceKey) {
+      final stamp = DateTime.now().millisecondsSinceEpoch;
+      for (final name in names) {
+        final key = await _storage.read(key: name);
+        if (key == null || key.isEmpty) continue;
+        await _storage.write(key: '$name.$stamp.old', value: key);
+      }
+    }
+    final result = await _call('VaultSetAside', const {});
+    _check(result, 'VaultSetAside');
+    if (usesDeviceKey) return;
+    for (final name in names) {
+      await _storage.write(key: name, value: null);
+    }
   }
 
   /// Records that the person saved the recovery key they were shown.
@@ -120,13 +163,42 @@ class EngineVault {
     return (data['pendingRemovals'] as num?)?.toInt() ?? 0;
   }
 
-  /// Makes a new phone key and stores it before the engine gets it. The
-  /// engine never holds a key the app lost, so storage comes first.
-  Future<String> _newPhoneKey() async {
-    final bytes = List<int>.generate(32, (_) => _random.nextInt(256));
-    final key = base64.encode(bytes);
-    await _storage.write(key: _phoneKeyName, value: key);
-    return key;
+  /// Runs [export], which seals the vault with a new key. On a phone the new key
+  /// is stored first, beside the one in use: a refused call (a wrong recovery
+  /// key, a vault that exists) must not cost the phone the key that still opens
+  /// the vault. It takes the main place only after the engine accepted it.
+  Future<Map<String, dynamic>> _sealWithNewKey(
+    String export,
+    String keyField,
+    Map<String, dynamic> input,
+  ) async {
+    if (usesDeviceKey) {
+      final result = await _call(export, input);
+      _check(result, export);
+      return result;
+    }
+    // A key already waiting may be the one the vault has now, so it is used
+    // again and never replaced.
+    var key = await _storage.read(key: _nextPhoneKeyName);
+    if (key == null || key.isEmpty) {
+      key = base64.encode(List<int>.generate(32, (_) => _random.nextInt(256)));
+      await _storage.write(key: _nextPhoneKeyName, value: key);
+    }
+    final result = await _call(export, {...input, keyField: key});
+    _check(result, export);
+    await _keepNextPhoneKey(key);
+    return result;
+  }
+
+  /// Moves the waiting phone key to the main place. A failure is not one for the
+  /// person: the vault is open, and [open] finds the key where it waits.
+  Future<void> _keepNextPhoneKey(String key) async {
+    try {
+      await _storage.write(key: _phoneKeyName, value: key);
+      await _storage.write(key: _nextPhoneKeyName, value: null);
+    } on Object catch (error) {
+      debugPrint('[EngineVault] new key not moved: ${error.runtimeType}');
+    }
   }
 
   static final Random _random = Random.secure();

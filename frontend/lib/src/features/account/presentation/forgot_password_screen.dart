@@ -15,7 +15,9 @@ import '../data/engine_account.dart';
 import 'account_flow.dart';
 import 'account_messages.dart';
 import 'add_device_screen.dart';
+import 'browser_sign_in_continue.dart';
 import 'gate_ui.dart';
+import 'second_step_screen.dart';
 
 abstract final class ForgotPasswordKeys {
   static const email = ValueKey('account.forgot.email');
@@ -26,11 +28,9 @@ abstract final class ForgotPasswordKeys {
   static const verify = ValueKey('account.forgot.verify');
 }
 
-enum _ForgotStage { form, mfa, waiting }
-
-/// Where the second factor is asked: before the reset, or when the new
-/// password signs this device in.
-enum _MfaFor { reset, signIn }
+/// `mfa` is the second factor the reset asks for. `secondStep` is the one of the
+/// sign-in that follows it.
+enum _ForgotStage { form, mfa, secondStep, waiting }
 
 /// Forgot password: an email code and a new password, then sign-in on this
 /// device. The other devices hand over the keys by themselves; when none does,
@@ -56,8 +56,12 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
   final _mfa = TextEditingController();
 
   _ForgotStage _stage = _ForgotStage.form;
-  _MfaFor _mfaFor = _MfaFor.reset;
   String _mfaMethod = 'totp';
+  List<String> _signInMethods = const [];
+
+  /// What the server has already accepted a reset for. Its code is used up, so
+  /// trying again only signs in.
+  (String, String)? _resetDone;
   String? _error;
   String? _notice;
   bool _busy = false;
@@ -128,85 +132,72 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
       _error = null;
     });
     try {
-      await _account.resetPassword(
-        email: email,
-        code: code,
-        password: password,
-      );
-      if (!mounted) return;
-      await _signIn();
+      await _resetAndSignIn();
     } on Object catch (error) {
       if (!mounted) return;
       if (error is FfiException && error.code == 'mfa_required') {
         setState(() {
-          _mfaFor = _MfaFor.reset;
+          _mfaMethod = 'totp';
           _stage = _ForgotStage.mfa;
           _mfa.clear();
         });
         return;
       }
       debugPrint('[ForgotPasswordScreen] reset failed: $error');
-      setState(() {
-        _error = accountErrorText(
-          error,
-          fallback: "Couldn't finish that. Try again.",
-        );
-      });
+      _showError(error, "Couldn't finish that. Try again.");
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  /// "Use email code instead". A reset sends itself again with the email as the
-  /// second step, so no second email goes out. A sign-in asks the engine for
-  /// its email code.
+  bool get _resetIsDone =>
+      _resetDone == (_email.text.trim(), _password.text) && _resetDone != null;
+
+  /// Sets the new password once, then signs this device in with it.
+  Future<void> _resetAndSignIn({String? mfaMethod, String? mfaCode}) async {
+    if (!_resetIsDone) {
+      final email = _email.text.trim();
+      final password = _password.text;
+      await _account.resetPassword(
+        email: email,
+        code: _code.text.trim(),
+        password: password,
+        mfaMethod: mfaMethod,
+        mfaCode: mfaCode,
+      );
+      _resetDone = (email, password);
+    }
+    if (!mounted) return;
+    await _signIn();
+  }
+
+  /// Shows a failure. Once the new password is set the form comes back and says
+  /// so, because only the sign-in is left to do.
+  void _showError(Object error, String fallback) {
+    final text = accountErrorText(error, fallback: fallback);
+    setState(() {
+      _error = _resetIsDone ? 'Your new password is set. $text' : text;
+      if (_resetIsDone) _stage = _ForgotStage.form;
+    });
+  }
+
+  /// "Use email code instead": the reset goes out again with the email as the
+  /// second step. The code already typed is that step, so no second email goes
+  /// out.
   Future<void> _useEmailCode() async {
     if (_busy) return;
     setState(() {
-      _mfaMethod = 'email';
       _error = null;
-      _mfa.clear();
       _busy = true;
     });
     try {
-      if (_mfaFor == _MfaFor.reset) {
-        await _account.resetPassword(
-          email: _email.text.trim(),
-          code: _code.text.trim(),
-          password: _password.text,
-          mfaMethod: 'email',
-        );
-        if (!mounted) return;
-        await _signIn();
-      } else {
-        await _sendSignInEmailCode();
-      }
+      await _resetAndSignIn(mfaMethod: 'email');
     } on Object catch (error) {
       debugPrint('[ForgotPasswordScreen] email second step failed: $error');
       if (!mounted) return;
-      setState(() {
-        _error = accountErrorText(
-          error,
-          fallback: "Couldn't finish that. Try again.",
-        );
-      });
+      _showError(error, "Couldn't finish that. Try again.");
     } finally {
       if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _sendSignInEmailCode() async {
-    try {
-      await _account.signInEmailCode();
-    } on Object catch (error) {
-      debugPrint('[ForgotPasswordScreen] email code failed: $error');
-      if (!mounted) return;
-      setState(() {
-        _error = accountErrorText(
-          error,
-          fallback: "Couldn't send the code. Try again.",
-        );
-      });
     }
   }
 
@@ -222,30 +213,11 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
       _error = null;
     });
     try {
-      if (_mfaFor == _MfaFor.reset) {
-        await _account.resetPassword(
-          email: _email.text.trim(),
-          code: _code.text.trim(),
-          password: _password.text,
-          mfaMethod: _mfaMethod,
-          mfaCode: code,
-        );
-        if (!mounted) return;
-        await _signIn();
-      } else {
-        final step = await _account.signInMfa(code: code, method: _mfaMethod);
-        if (!mounted) return;
-        await _afterSignIn(step.bundleOpen);
-      }
+      await _resetAndSignIn(mfaMethod: _mfaMethod, mfaCode: code);
     } on Object catch (error) {
       debugPrint('[ForgotPasswordScreen] code failed: $error');
       if (!mounted) return;
-      setState(() {
-        _error = accountErrorText(
-          error,
-          fallback: "Couldn't verify the code. Try again.",
-        );
-      });
+      _showError(error, "Couldn't verify the code. Try again.");
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -262,26 +234,23 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
       password: _password.text,
       deviceName: accountDeviceName(account.platform),
     );
-    _password.clear();
     if (step.mfaRequired) {
       if (!mounted) return;
       setState(() {
-        _mfaFor = _MfaFor.signIn;
-        _mfaMethod = step.methods.contains('totp') || step.methods.isEmpty
-            ? 'totp'
-            : step.methods.first;
-        _stage = _ForgotStage.mfa;
-        _mfa.clear();
+        _signInMethods = step.methods;
+        _stage = _ForgotStage.secondStep;
       });
-      if (_mfaMethod == 'email') await _sendSignInEmailCode();
       return;
     }
-    await _afterSignIn(step.bundleOpen);
+    await _afterSignIn(step);
   }
 
-  Future<void> _afterSignIn(bool bundleOpen) async {
+  Future<void> _afterSignIn(AccountSignInStep step) async {
     if (!mounted) return;
-    if (bundleOpen) {
+    _password.clear();
+    if (step.bundleOpen || step.recoveryKey != null) {
+      final opened = await openKeysAfterSignIn(context, ref, step);
+      if (opened != true || !mounted) return;
       await completeAccountFlow(ref, Navigator.of(context));
       return;
     }
@@ -327,7 +296,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
   }
 
   void _back() {
-    if (_stage == _ForgotStage.mfa) {
+    if (_stage == _ForgotStage.mfa || _stage == _ForgotStage.secondStep) {
       setState(() {
         _stage = _ForgotStage.form;
         _error = null;
@@ -345,6 +314,11 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
     return switch (_stage) {
       _ForgotStage.form => _buildForm(),
       _ForgotStage.mfa => _buildMfa(),
+      _ForgotStage.secondStep => SecondStepScreen(
+        methods: _signInMethods,
+        onSignedIn: _afterSignIn,
+        onBack: _back,
+      ),
       _ForgotStage.waiting => _buildWaiting(),
     };
   }
@@ -398,7 +372,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
           const SizedBox(height: 24),
           ToneButton(
             key: ForgotPasswordKeys.reset,
-            label: 'Reset password',
+            label: _resetIsDone ? 'Sign in' : 'Reset password',
             expand: true,
             loading: _busy,
             onPressed: _busy ? null : _reset,
@@ -416,23 +390,28 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
   }
 
   Widget _buildMfa() {
-    final byEmail = _mfaMethod == 'email';
+    final backupCode = _mfaMethod == 'recovery_code';
     return ToneGateScaffold(
       title: 'Two-step verification',
-      subtitle: byEmail
-          ? 'Enter the code we emailed you.'
+      subtitle: backupCode
+          ? 'Enter one of your backup codes.'
           : 'Enter the 6-digit code from your authenticator app.',
       onBack: _back,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           ToneField(
+            key: ValueKey('account.forgot.mfa.$_mfaMethod'),
             fieldKey: ForgotPasswordKeys.mfaCode,
             controller: _mfa,
             label: 'Code',
-            keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            maxLength: 6,
+            keyboardType: backupCode
+                ? TextInputType.text
+                : TextInputType.number,
+            inputFormatters: backupCode
+                ? null
+                : [FilteringTextInputFormatter.digitsOnly],
+            maxLength: secondStepCodeLength(_mfaMethod),
             autofocus: true,
             errorText: _error,
             onFieldSubmitted: (_) => _verifyMfa(),
@@ -446,13 +425,26 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
             onPressed: _busy ? null : _verifyMfa,
           ),
           const SizedBox(height: 16),
-          if (!byEmail)
-            ToneGateLink(
-              label: 'Use email code instead',
-              alignEnd: true,
-              bottomGap: 0,
-              onTap: () => unawaited(_useEmailCode()),
-            ),
+          ToneGateLink(
+            label: 'Use email code instead',
+            alignEnd: true,
+            bottomGap: 6,
+            onTap: _busy ? null : () => unawaited(_useEmailCode()),
+          ),
+          ToneGateLink(
+            label: backupCode
+                ? 'Use your authenticator app'
+                : 'Use a backup code',
+            alignEnd: true,
+            bottomGap: 0,
+            onTap: _busy
+                ? null
+                : () => setState(() {
+                    _mfaMethod = backupCode ? 'totp' : 'recovery_code';
+                    _error = null;
+                    _mfa.clear();
+                  }),
+          ),
         ],
       ),
     );

@@ -173,7 +173,11 @@ class _HandOverScreenState extends ConsumerState<HandOverScreen> {
         children: [
           if (members == null && _error == null)
             const Center(child: CircularProgressIndicator())
-          else if (members != null) ...[
+          else if (members == null)
+            ToneGateRetry(message: _error!, onRetry: _loadMembers)
+          else if (members.isEmpty)
+            const ToneNote('Nobody can take over yet. Invite somebody first.')
+          else ...[
             if (admins.isNotEmpty) ...[
               const ToneSectionHeader('Admins'),
               _memberGroup(admins),
@@ -185,7 +189,7 @@ class _HandOverScreenState extends ConsumerState<HandOverScreen> {
               const SizedBox(height: 16),
             ],
           ],
-          if (_error != null) ...[
+          if (members != null && _error != null) ...[
             const SizedBox(height: 12),
             ToneErrorNote(_error!, size: 13),
           ],

@@ -8,9 +8,13 @@ part of 'account_session_ended.dart';
 
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
-/// Routes the app to first run once when the engine drops this device's keys
-/// and session. Its value is true while the first-run screen owes the person
-/// the "This session ended" notice.
+/// Follows the engine's word that this device's session is over.
+///
+/// With the keys still here ([EngineAccountStatus.sessionExpired]) the app
+/// stays open: the account status is read again, and the app asks the person to
+/// sign in. When the keys are gone as well, the app goes to first run once, and
+/// the value is true while that screen owes the person the "This session ended"
+/// notice.
 ///
 /// Once the app is on first run, later answers of the same kind do nothing,
 /// so a pass and a screen that fail together show the notice once.
@@ -18,17 +22,25 @@ part of 'account_session_ended.dart';
 @ProviderFor(AccountSessionEnded)
 final accountSessionEndedProvider = AccountSessionEndedProvider._();
 
-/// Routes the app to first run once when the engine drops this device's keys
-/// and session. Its value is true while the first-run screen owes the person
-/// the "This session ended" notice.
+/// Follows the engine's word that this device's session is over.
+///
+/// With the keys still here ([EngineAccountStatus.sessionExpired]) the app
+/// stays open: the account status is read again, and the app asks the person to
+/// sign in. When the keys are gone as well, the app goes to first run once, and
+/// the value is true while that screen owes the person the "This session ended"
+/// notice.
 ///
 /// Once the app is on first run, later answers of the same kind do nothing,
 /// so a pass and a screen that fail together show the notice once.
 final class AccountSessionEndedProvider
     extends $NotifierProvider<AccountSessionEnded, bool> {
-  /// Routes the app to first run once when the engine drops this device's keys
-  /// and session. Its value is true while the first-run screen owes the person
-  /// the "This session ended" notice.
+  /// Follows the engine's word that this device's session is over.
+  ///
+  /// With the keys still here ([EngineAccountStatus.sessionExpired]) the app
+  /// stays open: the account status is read again, and the app asks the person to
+  /// sign in. When the keys are gone as well, the app goes to first run once, and
+  /// the value is true while that screen owes the person the "This session ended"
+  /// notice.
   ///
   /// Once the app is on first run, later answers of the same kind do nothing,
   /// so a pass and a screen that fail together show the notice once.
@@ -60,11 +72,15 @@ final class AccountSessionEndedProvider
 }
 
 String _$accountSessionEndedHash() =>
-    r'2f76bd803ed28f1183caa0d71781efaf8f60143b';
+    r'bd0ab942592f4812656b38657d8e526a087014c7';
 
-/// Routes the app to first run once when the engine drops this device's keys
-/// and session. Its value is true while the first-run screen owes the person
-/// the "This session ended" notice.
+/// Follows the engine's word that this device's session is over.
+///
+/// With the keys still here ([EngineAccountStatus.sessionExpired]) the app
+/// stays open: the account status is read again, and the app asks the person to
+/// sign in. When the keys are gone as well, the app goes to first run once, and
+/// the value is true while that screen owes the person the "This session ended"
+/// notice.
 ///
 /// Once the app is on first run, later answers of the same kind do nothing,
 /// so a pass and a screen that fail together show the notice once.

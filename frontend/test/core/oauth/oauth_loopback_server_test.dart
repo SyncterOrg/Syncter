@@ -72,6 +72,38 @@ void main() {
       },
     );
 
+    test('a request without a code or an error is no answer', () async {
+      final answer = Completer<Uri>();
+      final server = await startOAuthLoopbackServer(
+        callbackPath: OAuthConstants.localhostCallbackPath,
+        onCallback: (uri) async => answer.complete(uri),
+      );
+      addTearDown(server.close);
+
+      expect(await _get(server, ''), HttpStatus.notFound);
+      expect(answer.isCompleted, isFalse);
+      expect(await _get(server, '?code=abc'), HttpStatus.ok);
+      final uri = await answer.future.timeout(const Duration(seconds: 5));
+      expect(uri.queryParameters['code'], 'abc');
+    });
+
+    test('a sign-in that can be tried again gets the second answer', () async {
+      final answers = <Uri>[];
+      final server = await startOAuthLoopbackServer(
+        callbackPath: OAuthConstants.localhostCallbackPath,
+        keepListening: true,
+        onCallback: (uri) async => answers.add(uri),
+      );
+      addTearDown(server.close);
+
+      expect(await _get(server, '?error=network_error'), HttpStatus.ok);
+      expect(await _get(server, '?code=abc'), HttpStatus.ok);
+      expect(answers, hasLength(2));
+
+      await server.close();
+      await expectLater(_get(server, '?code=late'), throwsA(anything));
+    });
+
     test('serves the callback over IPv6 loopback when available', () async {
       final completer = Completer<Uri>();
       final server = await startOAuthLoopbackServer(
@@ -136,6 +168,24 @@ void main() {
       );
     });
   });
+}
+
+/// Calls the callback path with [query] and returns the answer's status.
+Future<int> _get(OAuthLoopbackServer server, String query) async {
+  final client = HttpClient();
+  try {
+    final request = await client.getUrl(
+      Uri.parse(
+        'http://127.0.0.1:${server.port}'
+        '${OAuthConstants.localhostCallbackPath}$query',
+      ),
+    );
+    final response = await request.close();
+    await response.drain<void>();
+    return response.statusCode;
+  } finally {
+    client.close(force: true);
+  }
 }
 
 Future<int> _freePort() async {

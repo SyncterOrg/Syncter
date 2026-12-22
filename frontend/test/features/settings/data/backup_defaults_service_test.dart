@@ -7,7 +7,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:syncter/src/core/database/app_database.dart';
 import 'package:syncter/src/core/vault/secure_storage.dart';
-import 'package:syncter/src/features/auth/data/sync_client_service.dart';
 import 'package:syncter/src/features/settings/data/backup_defaults_service.dart';
 
 /// A keyring that answers every call the way a locked Secret Service does.
@@ -78,7 +77,6 @@ void main() {
   BackupDefaultsService makeService() => BackupDefaultsService(
     database,
     _LockedSecureStorage(),
-    SyncClientService(database: database),
   );
 
   test('a locked keyring skips the legacy migration like a missing value', () async {
@@ -106,7 +104,6 @@ void main() {
         keyring: _FailsIfCalled(),
         file: () async => file,
       ),
-      SyncClientService(database: database),
     );
 
     final defaults = await service.getGlobalDefaults();
@@ -131,7 +128,6 @@ void main() {
         keyring: keyring,
         file: () async => file,
       ),
-      SyncClientService(database: database),
     );
 
     final defaults = await service.getGlobalDefaults();

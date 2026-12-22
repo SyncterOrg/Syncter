@@ -433,7 +433,7 @@ class RestoreRequestsScreen extends ConsumerWidget {
                       key: ValueKey('account.restore.request.${r.id}'),
                       title: '${r.requesterEmail} wants to restore',
                       subtitle: r.details == null
-                          ? null
+                          ? "What they want can't be shown here"
                           : '${r.details!.backupName} · ${scopeLabel(r.details!.scope)}',
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
@@ -525,7 +525,7 @@ class _RestoreRequestScreenState extends ConsumerState<RestoreRequestScreen> {
             child: ToneListRow(
               title: '${r.requesterEmail} wants to restore',
               subtitle: details == null
-                  ? null
+                  ? "This device couldn't open what they want to restore. Ask them before you approve."
                   : '${details.backupName} · ${scopeLabel(details.scope)}',
               trailingChevron: false,
             ),

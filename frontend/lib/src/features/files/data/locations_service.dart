@@ -72,6 +72,12 @@ class LocationsService {
     return FileLocation.fromJson(data);
   }
 
+  /// Removes the names this device remembers from backups and connections, and
+  /// the copies of opened files. Items kept on this device stay.
+  Future<void> forgetAll() async {
+    await _call('forget', jsonEncode({'all': true}));
+  }
+
   /// Adds a folder on this device as a place. The folder itself is not
   /// changed.
   Future<FileLocation> addLocal(String path) async {

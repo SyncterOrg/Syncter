@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/ffi/repository.dart' show FfiException;
 import 'package:syncter/src/core/oauth/oauth_constants.dart';
@@ -164,6 +162,48 @@ void main() {
         expect(controller.phase, BrowserSignInPhase.idle);
       },
     );
+
+    test('a second try works after a cancelled and a failed one', () async {
+      final engine = _Engine();
+      final transport = _Transport();
+      final controller = _controller(engine, transport);
+
+      final cancelled = controller.start(method: 'google');
+      await Future<void>.delayed(Duration.zero);
+      await controller.cancel();
+      expect(await cancelled, isNull);
+
+      engine.finish = {
+        'success': false,
+        'code': 'sso_expired',
+        'error': 'This sign-in expired. Start again.',
+      };
+      final failed = controller.start(method: 'google');
+      final failure = expectLater(failed, throwsA(isA<FfiException>()));
+      await Future<void>.delayed(Duration.zero);
+      transport.send('error=sso_expired');
+      await failure;
+
+      engine.finish = null;
+      final again = controller.start(method: 'github');
+      await Future<void>.delayed(Duration.zero);
+      transport.send('code=one-time-code');
+      expect((await again)!.step.bundleOpen, isTrue);
+    });
+
+    test('a newer try ends the one that still waits', () async {
+      final engine = _Engine();
+      final transport = _Transport();
+      final controller = _controller(engine, transport);
+
+      final first = controller.start(method: 'google');
+      await Future<void>.delayed(Duration.zero);
+      final second = controller.start(method: 'github');
+      expect(await first, isNull);
+      await Future<void>.delayed(Duration.zero);
+      transport.send('code=one-time-code');
+      expect((await second)!.step.bundleOpen, isTrue);
+    });
 
     test('a late answer after cancel is ignored', () async {
       final engine = _Engine();

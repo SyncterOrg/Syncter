@@ -9,8 +9,11 @@ import '../../../core/widgets/quiet_ui.dart';
 import '../../../core/widgets/tone/tone_icon.dart';
 import '../../../core/widgets/tone/tone_illustration.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
+import '../../account/presentation/account_flow.dart';
 import '../../account/presentation/gate_ui.dart';
+import '../../account/presentation/sign_in_screen.dart';
 import '../../connections/presentation/connect_screen.dart';
+import '../../settings/presentation/settings_screen.dart';
 import '../../setup/presentation/setup_screen.dart';
 
 /// First run: one decision, two doors. Local-first, cloud second.
@@ -73,6 +76,31 @@ class WelcomeScreen extends ConsumerWidget {
       onTap: openCloud,
     );
 
+    final links = [
+      ToneGateLink(
+        label: 'Connect an existing backup',
+        chevron: true,
+        onTap: openCloud,
+      ),
+      ToneGateLink(
+        label: 'Sign in to your account',
+        chevron: true,
+        onTap: () =>
+            Navigator.of(context)
+                .push(accountFlowRoute((_) => const SignInScreen())),
+      ),
+      ToneGateLink(
+        label: 'Settings',
+        chevron: true,
+        bottomGap: 0,
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const SettingsScreen(pushed: true),
+          ),
+        ),
+      ),
+    ];
+
     return ToneGateScaffold(
       title: 'Set up your first backup',
       subtitle: 'Step 1 of 3 · Choose where your backups are kept.',
@@ -96,11 +124,7 @@ class WelcomeScreen extends ConsumerWidget {
                   ],
                 ),
                 const SizedBox(height: 36),
-                ToneGateLink(
-                  label: 'Connect an existing backup',
-                  chevron: true,
-                  onTap: openCloud,
-                ),
+                ...links,
               ],
             );
           }
@@ -118,11 +142,7 @@ class WelcomeScreen extends ConsumerWidget {
                 cloudDoor,
               ],
               const SizedBox(height: 36),
-              ToneGateLink(
-                label: 'Connect an existing backup',
-                chevron: true,
-                onTap: openCloud,
-              ),
+              ...links,
             ],
           );
         },

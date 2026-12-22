@@ -446,15 +446,21 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                         padding: const EdgeInsets.only(top: 128),
                         child: Align(
                           alignment: Alignment.topLeft,
-                          child: ToneEmptyState(
-                            subject: ToneIllustrationSubject.first,
-                            title: 'No backups yet',
-                            body: 'Create your first backup to protect your files.',
-                            actionLabel: addBackupAction == null
-                                ? null
-                                : 'New backup',
-                            actionIcon: 'plus',
-                            onAction: addBackupAction,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              ToneEmptyState(
+                                subject: ToneIllustrationSubject.first,
+                                title: 'No backups yet',
+                                body: 'Create your first backup to protect your files.',
+                                actionLabel: addBackupAction == null
+                                    ? null
+                                    : 'New backup',
+                                actionIcon: 'plus',
+                                onAction: addBackupAction,
+                              ),
+                              const OtherDeviceBackupsSection(),
+                            ],
                           ),
                         ),
                       ),
@@ -476,15 +482,21 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   padding: const EdgeInsets.only(top: 22),
                   child: Align(
                     alignment: Alignment.topLeft,
-                    child: ToneEmptyState(
-                      subject: ToneIllustrationSubject.first,
-                      title: 'No backups yet',
-                      body: 'Create your first backup to protect your files.',
-                      actionLabel: addBackupAction == null
-                          ? null
-                          : 'New backup',
-                      actionIcon: 'plus',
-                      onAction: addBackupAction,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        ToneEmptyState(
+                          subject: ToneIllustrationSubject.first,
+                          title: 'No backups yet',
+                          body: 'Create your first backup to protect your files.',
+                          actionLabel: addBackupAction == null
+                              ? null
+                              : 'New backup',
+                          actionIcon: 'plus',
+                          onAction: addBackupAction,
+                        ),
+                        const OtherDeviceBackupsSection(),
+                      ],
                     ),
                   ),
                 ))

@@ -6,13 +6,16 @@ import 'package:syncter/src/core/theme/app_theme.dart';
 import 'package:syncter/src/core/vault/engine_vault.dart';
 import 'package:syncter/src/core/vault/vault_providers.dart';
 import 'package:syncter/src/features/account/data/engine_account.dart';
+import 'package:syncter/src/features/account/presentation/account_flow.dart';
 import 'package:syncter/src/features/account/presentation/add_device_screen.dart';
 import 'package:syncter/src/features/account/presentation/gate_ui.dart';
 import 'package:syncter/src/features/account/presentation/first_run_screen.dart';
 import 'package:syncter/src/features/account/presentation/recovery_key_screen.dart';
+import 'package:syncter/src/features/account/presentation/second_step_screen.dart';
 import 'package:syncter/src/features/account/presentation/sign_in_screen.dart';
 import 'package:syncter/src/features/account/presentation/sign_up_screen.dart';
 import 'package:syncter/src/features/account/presentation/vault_gate.dart';
+import 'package:syncter/src/features/auth/data/sync_client_service.dart';
 
 const _password = 'right-password-for-test';
 const _badPassword = 'wrong-password-for-test';
@@ -29,6 +32,7 @@ class _FakeEngine {
     this.mfa = false,
     this.bundleOpenAfterSignIn = true,
     this.backupsMoved = 0,
+    this.newKeyAfterSignIn = false,
     this.approvalStates = const ['pending'],
     this.tapStates = const ['waiting'],
   });
@@ -41,13 +45,20 @@ class _FakeEngine {
   final bool bundleOpenAfterSignIn;
   final int backupsMoved;
 
+  /// The account had no keys yet, so the sign-in makes them.
+  final bool newKeyAfterSignIn;
+
   /// Approval statuses returned in order; the last one repeats.
   final List<String> approvalStates;
+
+  /// How many requests to another device fail before one works.
+  int approvalFailures = 0;
 
   bool vaultExists;
   bool vaultOpen = false;
   bool signedIn = false;
   bool bundleOpen = false;
+  bool emailVerified = true;
   int _approvalPolls = 0;
   final List<(String, Map<String, dynamic>)> calls = [];
 
@@ -91,6 +102,7 @@ class _FakeEngine {
         return _ok({
           'vaultOpen': vaultOpen,
           'signedIn': signedIn,
+          'emailVerified': emailVerified,
           'bundleOpen': bundleOpen,
         });
       case 'AccountSignUp':
@@ -139,6 +151,10 @@ class _FakeEngine {
         if (input['code'] != _mfaCode) return _fail('invalid_code');
         return _signedInStep();
       case 'AccountRequestApproval':
+        if (approvalFailures > 0) {
+          approvalFailures--;
+          return _fail('NETWORK', 'Your devices could not be reached.');
+        }
         _approvalPolls = 0;
         return _ok({
           'approvalId': 'approval-1',
@@ -181,6 +197,7 @@ class _FakeEngine {
       'status': 'signed_in',
       'bundleOpen': bundleOpenAfterSignIn,
       if (backupsMoved > 0) 'backupsMoved': backupsMoved,
+      if (newKeyAfterSignIn) 'recoveryKey': _accountKey,
     });
   }
 }
@@ -317,12 +334,19 @@ void main() {
       tester.view.physicalSize = const Size(1440, 900);
       addTearDown(tester.view.reset);
       await tester.pumpWidget(
-        MaterialApp(
-          theme: AppThemeBuilder.build(
-            preset: AppThemeCatalog.presets.first,
-            brightness: Brightness.dark,
+        ProviderScope(
+          overrides: [
+            syncServerUrlProvider.overrideWith(
+              (ref) async => SyncClientService.defaultServerAddress,
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppThemeBuilder.build(
+              preset: AppThemeCatalog.presets.first,
+              brightness: Brightness.dark,
+            ),
+            home: const FirstRunScreen(allowNoAccount: false),
           ),
-          home: const FirstRunScreen(allowNoAccount: false),
         ),
       );
       await tester.pump();
@@ -398,8 +422,8 @@ void main() {
       expect(find.text('Two-step verification'), findsOneWidget);
       expect(find.text('Use email code instead'), findsOneWidget);
 
-      await _enter(tester, SignInKeys.code, _mfaCode);
-      await _tapKey(tester, SignInKeys.verify);
+      await _enter(tester, SecondStepKeys.code, _mfaCode);
+      await _tapKey(tester, SecondStepKeys.verify);
 
       expect(engine.called('AccountSignInMFA'), isTrue);
       expect(find.text('app content'), findsOneWidget);
@@ -452,7 +476,7 @@ void main() {
         findsOneWidget,
       );
       expect(engine.called('AccountSignInMFA'), isFalse);
-      expect(find.byKey(SignInKeys.verify), findsOneWidget);
+      expect(find.byKey(SecondStepKeys.verify), findsOneWidget);
     });
 
     testWidgets('a device without keys goes to add a device and then opens', (
@@ -508,6 +532,73 @@ void main() {
     });
   });
 
+  testWidgets('a sign-in goes back to the page that opened it', (tester) async {
+    final engine = _FakeEngine(vaultExists: true);
+    final container = _container(engine);
+    addTearDown(container.dispose);
+    await _pumpApp(tester, container);
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator))
+      ..push<void>(
+        MaterialPageRoute<void>(builder: (_) => const Text('invite page')),
+      )
+      ..push<void>(accountFlowRoute((_) => const SignInScreen()));
+    await tester.pumpAndSettle();
+
+    await _enter(tester, SignInKeys.email, _email);
+    await _enter(tester, SignInKeys.password, _password);
+    await _tapKey(tester, SignInKeys.continueButton);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SignInScreen), findsNothing);
+    expect(find.text('invite page'), findsOneWidget);
+    expect(navigator.canPop(), isTrue);
+  });
+
+  group('a sign-in that makes the first keys', () {
+    for (final mfa in [false, true]) {
+      testWidgets(
+        'shows the recovery key before the app opens${mfa ? ' (two-step)' : ''}',
+        (tester) async {
+          final engine = _FakeEngine(
+            mfa: mfa,
+            newKeyAfterSignIn: true,
+            backupsMoved: 1,
+          );
+          final container = _container(engine);
+          addTearDown(container.dispose);
+          await _pumpApp(tester, container);
+          await _tapLabel(tester, 'Sign in');
+          await _enter(tester, SignInKeys.email, _email);
+          await _enter(tester, SignInKeys.password, _password);
+          await _tapKey(tester, SignInKeys.continueButton);
+          if (mfa) {
+            await _enter(tester, SecondStepKeys.code, _mfaCode);
+            await _tapKey(tester, SecondStepKeys.verify);
+          }
+          await tester.pumpAndSettle();
+
+          expect(find.text(formatRecoveryKey(_accountKey)), findsOneWidget);
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+          expect(find.text(formatRecoveryKey(_accountKey)), findsOneWidget);
+
+          await _tapKey(tester, const ValueKey('recovery-key-saved'));
+          await _tapKey(tester, const ValueKey('recovery-key-continue'));
+          await tester.pumpAndSettle();
+          expect(engine.called('AccountConfirmRecoveryKeySaved'), isTrue);
+          expect(
+            find.text('Moved 1 backup into your account.'),
+            findsOneWidget,
+          );
+
+          await _tapKey(tester, SignInKeys.movedContinue);
+          await tester.pumpAndSettle();
+          expect(find.text('app content'), findsOneWidget);
+        },
+      );
+    }
+  });
+
   group('add a device', () {
     testWidgets('recovery key opens the keys on the new device', (
       tester,
@@ -555,6 +646,99 @@ void main() {
 
       expect(find.text('This request expired'), findsOneWidget);
       expect(find.byKey(AddDeviceKeys.requestAgain), findsOneWidget);
+    });
+
+    testWidgets('a request that fails can be sent again on a small phone', (
+      tester,
+    ) async {
+      final engine = _FakeEngine(
+        bundleOpenAfterSignIn: false,
+        approvalStates: const ['approved'],
+      )..approvalFailures = 1;
+      final container = _container(engine);
+      addTearDown(container.dispose);
+      await _pumpApp(tester, container);
+      tester.view.physicalSize = const Size(320, 640);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await _tapLabel(tester, 'Sign in');
+      await _enter(tester, SignInKeys.email, _email);
+      await _enter(tester, SignInKeys.password, _password);
+      await _tapKey(tester, SignInKeys.continueButton);
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text("Couldn't add this device"), findsOneWidget);
+      expect(find.text('Your devices could not be reached.'), findsOneWidget);
+
+      await _tapKey(tester, AddDeviceKeys.requestAgain);
+      expect(find.byKey(AddDeviceKeys.number), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+
+      expect(find.text('app content'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the wait goes on after a look at the other ways', (
+      tester,
+    ) async {
+      final engine = _FakeEngine(
+        bundleOpenAfterSignIn: false,
+        approvalStates: const ['pending', 'approved'],
+      );
+      final container = _container(engine);
+      addTearDown(container.dispose);
+      await _pumpApp(tester, container);
+      await _tapLabel(tester, 'Sign in');
+      await _enter(tester, SignInKeys.email, _email);
+      await _enter(tester, SignInKeys.password, _password);
+      await _tapKey(tester, SignInKeys.continueButton);
+
+      await _tapLabel(tester, 'Use another way');
+      // Nothing changes the screen while the person is on another way.
+      await tester.pump(const Duration(seconds: 10));
+      expect(find.text('Open your backups'), findsOneWidget);
+      expect(engine.called('AccountApprovalStatus'), isFalse);
+
+      tester
+          .widget<ToneGateBackButton>(
+            find.descendant(
+              of: find.byType(AddDeviceScreen),
+              matching: find.byType(ToneGateBackButton),
+            ),
+          )
+          .onBack();
+      await tester.pump();
+      expect(find.byKey(AddDeviceKeys.number), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+
+      expect(find.text('app content'), findsOneWidget);
+      expect(engine.called('AccountSignOutThisDevice'), isFalse);
+    });
+
+    testWidgets('leaving keeps the session of a device already signed in', (
+      tester,
+    ) async {
+      final engine = _FakeEngine(vaultExists: true)..signedIn = true;
+      final container = _container(engine);
+      addTearDown(container.dispose);
+      await _pumpApp(tester, container);
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      final left = navigator.push<Object?>(
+        MaterialPageRoute<Object?>(
+          builder: (_) => const AddDeviceScreen(signedInBefore: true),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      await navigator.maybePop();
+      await tester.pumpAndSettle();
+
+      expect(await left, isFalse);
+      expect(engine.called('AccountSignOutThisDevice'), isFalse);
+      expect(find.text('app content'), findsOneWidget);
     });
 
     testWidgets('cancel signs this device out and goes back', (tester) async {
@@ -654,8 +838,8 @@ void main() {
         await _tapKey(tester, SignInKeys.continueButton);
         await _enter(tester, SignInKeys.password, _password);
         await _tapKey(tester, SignInKeys.continueButton);
-        await _enter(tester, SignInKeys.code, _mfaCode);
-        await _tapKey(tester, SignInKeys.verify);
+        await _enter(tester, SecondStepKeys.code, _mfaCode);
+        await _tapKey(tester, SecondStepKeys.verify);
       } finally {
         debugPrint = original;
       }

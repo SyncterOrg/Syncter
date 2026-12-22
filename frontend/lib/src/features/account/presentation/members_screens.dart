@@ -460,7 +460,7 @@ Future<void> _removeMember({
   required AccountMember member,
 }) async {
   try {
-    await container
+    final removal = await container
         .read(engineAccountProvider)
         .workspaceRemoveMember(workspaceId: workspaceId, userId: member.userId);
     container.invalidate(workspaceMembersProvider(workspaceId));
@@ -469,7 +469,9 @@ Future<void> _removeMember({
     showToneToast(
       host,
       message: '${member.email} was removed',
-      sub: 'Their devices are wiped when they connect.',
+      sub: removal.inviteLinksTurnedOff > 0
+          ? 'Their devices are wiped when they connect. Invite links are off now.'
+          : 'Their devices are wiped when they connect.',
       type: ToneToastType.success,
     );
   } on Object catch (error) {
@@ -578,6 +580,8 @@ class _InviteEmailBodyState extends ConsumerState<_InviteEmailBody> {
 
   @override
   Widget build(BuildContext context) {
+    final custom =
+        ref.watch(workspaceRolesForProvider(widget.workspaceId)).value?.custom;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -595,7 +599,11 @@ class _InviteEmailBodyState extends ConsumerState<_InviteEmailBody> {
         ToneSelectField<String>(
           label: 'Role',
           value: _role,
-          options: inviteRoleOptions,
+          options: [
+            ...inviteRoleOptions,
+            for (final role in custom ?? const <WorkspaceRole>[])
+              ToneSelectOption(value: role.id, label: role.name),
+          ],
           onChanged: _busy
               ? null
               : (value) => setState(() => _role = value ?? _role),
@@ -633,7 +641,8 @@ class _InviteEmailBodyState extends ConsumerState<_InviteEmailBody> {
 
 /// The invite link: on or off, its expiry, and copy. The token is shown once
 /// by the engine, so the link is built and copied from this sheet only; the
-/// secret part stays hidden on screen.
+/// secret part stays hidden on screen. While the app runs, copying again gives
+/// the same link.
 Future<void> showInviteLinkSheet(
   BuildContext context, {
   required String workspaceId,
@@ -657,19 +666,28 @@ class _InviteLinkBody extends ConsumerStatefulWidget {
 }
 
 class _InviteLinkBodyState extends ConsumerState<_InviteLinkBody> {
-  /// The link's secret part, held only while this sheet is open.
-  String? _token;
   String? _error;
   bool _busy = false;
 
-  Future<void> _turnOn() async {
-    await _run(() async {
-      final token = await ref
-          .read(engineAccountProvider)
-          .workspaceInviteLink(workspaceId: widget.workspaceId, role: 'member');
-      _token = token;
-    });
+  Future<void> _turnOn() => _run(_newLink);
+
+  Future<String> _newLink() async {
+    final engine = ref.read(engineAccountProvider);
+    final tokens = ref.read(inviteLinkTokensProvider.notifier);
+    final token = await engine.workspaceInviteLink(
+      workspaceId: widget.workspaceId,
+      role: 'member',
+    );
+    final links = _links(await engine.workspaceInvites(widget.workspaceId));
+    if (links.isNotEmpty) tokens.keep(links.last.id, token);
+    return token;
   }
+
+  /// The working links, the newest last.
+  List<WorkspaceInvite> _links(List<WorkspaceInvite> invites) => [
+    for (final invite in invites)
+      if (invite.kind == 'link' && !invite.expired) invite,
+  ]..sort((a, b) => a.expiresAt.compareTo(b.expiresAt));
 
   Future<void> _turnOff() async {
     await _run(() async {
@@ -681,21 +699,12 @@ class _InviteLinkBodyState extends ConsumerState<_InviteLinkBody> {
           inviteId: invite.id,
         );
       }
-      _token = null;
     });
   }
 
-  Future<void> _copy(String base) async {
+  Future<void> _copy(String base, String? known) async {
     await _run(() async {
-      final token =
-          _token ??
-          await ref
-              .read(engineAccountProvider)
-              .workspaceInviteLink(
-                workspaceId: widget.workspaceId,
-                role: 'member',
-              );
-      _token = token;
+      final token = known ?? await _newLink();
       await Clipboard.setData(ClipboardData(text: '$base/invite/$token'));
       if (!mounted) return;
       showToneToast(context, message: 'Invite link copied');
@@ -729,15 +738,17 @@ class _InviteLinkBodyState extends ConsumerState<_InviteLinkBody> {
   @override
   Widget build(BuildContext context) {
     final invites = ref.watch(workspaceInvitesProvider(widget.workspaceId));
-    final links = (invites.asData?.value ?? const <WorkspaceInvite>[])
-        .where((i) => i.kind == 'link' && !i.expired)
-        .toList(growable: false);
-    final on = _token != null || links.isNotEmpty;
+    final links = _links(invites.value ?? const []);
+    final tokens = ref.watch(inviteLinkTokensProvider);
+    final known = links.reversed
+        .where((link) => tokens.containsKey(link.id))
+        .firstOrNull;
+    final on = links.isNotEmpty;
     final base = (ref.watch(syncServerUrlProvider).asData?.value ?? '')
         .replaceAll(RegExp(r'/+$'), '');
     final expiresIn = links.isEmpty
         ? 7
-        : links.first.expiresAt.difference(DateTime.now()).inDays + 1;
+        : (known ?? links.last).expiresAt.difference(DateTime.now()).inDays + 1;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -778,7 +789,9 @@ class _InviteLinkBodyState extends ConsumerState<_InviteLinkBody> {
           label: 'Copy link',
           expand: true,
           loading: _busy,
-          onPressed: !on || _busy || base.isEmpty ? null : () => _copy(base),
+          onPressed: !on || _busy || base.isEmpty
+              ? null
+              : () => _copy(base, tokens[known?.id]),
         ),
       ],
     );

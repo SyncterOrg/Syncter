@@ -8,16 +8,26 @@ import 'package:syncter/src/core/vault/engine_vault.dart';
 import 'package:syncter/src/core/vault/vault_providers.dart';
 import 'package:syncter/src/features/account/application/account_pass_runner.dart';
 import 'package:syncter/src/features/account/application/account_session_ended.dart';
+import 'package:syncter/src/features/account/application/account_status_provider.dart';
 import 'package:syncter/src/features/account/data/engine_account.dart';
 import 'package:syncter/src/features/account/presentation/vault_gate.dart';
+import 'package:syncter/src/features/files/application/files_providers.dart';
+import 'package:syncter/src/features/files/data/locations_service.dart';
 
 /// A fake engine whose [failing] exports answer with [code]. The vault is open,
 /// so the gate starts unlocked.
 class _Engine {
-  _Engine({this.failing = const {}, this.code = 'session_ended'});
+  _Engine({
+    this.failing = const {},
+    this.code = 'session_ended',
+    this.data = const {},
+  });
 
   final Set<String> failing;
   final String code;
+
+  /// Answers of the exports that need more than an empty one.
+  final Map<String, Map<String, dynamic>> data;
 
   Future<Map<String, dynamic>> call(
     String export,
@@ -47,7 +57,7 @@ class _Engine {
         },
       };
     }
-    return {'success': true, 'data': <String, dynamic>{}};
+    return {'success': true, 'data': data[export] ?? <String, dynamic>{}};
   }
 
   final List<String> calls = [];
@@ -86,7 +96,7 @@ class _MemorySecureStorage extends FlutterSecureStorage {
   }
 }
 
-ProviderContainer _container(_Engine engine) {
+ProviderContainer _container(_Engine engine, {List<String>? filesCalls}) {
   final container = ProviderContainer(
     retry: (_, _) => null,
     overrides: [
@@ -103,6 +113,12 @@ ProviderContainer _container(_Engine engine) {
           platform: 'macos',
           call: engine.call,
         ),
+      ),
+      locationsServiceProvider.overrideWithValue(
+        LocationsService((method, payload) async {
+          filesCalls?.add(method);
+          return {'success': true, 'data': <String, dynamic>{}};
+        }),
       ),
     ],
   );
@@ -159,13 +175,15 @@ void main() {
         failing: {'AccountPass'},
         code: 'device_wipe_required',
       );
-      final container = _container(engine);
+      final filesCalls = <String>[];
+      final container = _container(engine, filesCalls: filesCalls);
       await container.read(vaultGateControllerProvider.notifier).start();
 
       final ran = await container.read(accountPassRunnerProvider).run();
       await _flush();
 
       expect(ran, isTrue);
+      expect(filesCalls, ['forget']);
       expect(
         container.read(vaultGateControllerProvider),
         VaultGateState.uninitialized,
@@ -199,6 +217,94 @@ void main() {
       container.read(vaultGateControllerProvider),
       VaultGateState.recoveryKey,
     );
+  });
+
+  test(
+    'an expired session with the keys still here keeps the app open',
+    () async {
+      final engine = _Engine(
+        failing: {'AccountTwoStepStatus'},
+        data: {
+          'AccountStatus': {
+            'vaultOpen': true,
+            'signedIn': true,
+            'sessionExpired': true,
+          },
+        },
+      );
+      final container = _container(engine);
+      await container.read(vaultGateControllerProvider.notifier).start();
+
+      await expectLater(
+        container.read(engineAccountProvider).twoStepStatus(),
+        throwsA(isA<FfiException>()),
+      );
+      await _flush();
+
+      expect(
+        container.read(vaultGateControllerProvider),
+        VaultGateState.unlocked,
+      );
+      expect(container.read(accountSessionEndedProvider), isFalse);
+      final status = await container.read(engineAccountStatusProvider.future);
+      expect(status.sessionExpired, isTrue);
+    },
+  );
+
+  group('the account pass', () {
+    test('reports the backups of workspaces the account left', () async {
+      final gone = <String>[];
+      final engine = _Engine(
+        data: {
+          'AccountPass': {
+            'removedWorkspaceIds': ['ws-1'],
+            'removedBackupIds': ['b-1', 'b-2'],
+          },
+        },
+      );
+      final account = _container(engine).read(engineAccountProvider);
+
+      await AccountPassRunner(
+        account,
+        onBackupsGone: (ids) async => gone.addAll(ids),
+      ).run();
+
+      expect(gone, ['b-1', 'b-2']);
+    });
+
+    test('reports a device without the keys, until a pass works', () async {
+      final container = _container(
+        _Engine(failing: {'AccountPass'}, code: 'device_copy_missing'),
+      );
+      final missing = <bool>[];
+      final failing = AccountPassRunner(
+        container.read(engineAccountProvider),
+        onKeysMissing: missing.add,
+      );
+      await failing.run();
+
+      final working = AccountPassRunner(
+        _container(_Engine()).read(engineAccountProvider),
+        onKeysMissing: missing.add,
+      );
+      await working.run();
+
+      expect(missing, [true, false]);
+    });
+
+    test('a network error says nothing about the keys', () async {
+      final container = _container(
+        _Engine(failing: {'AccountPass'}, code: 'NETWORK'),
+      );
+      final missing = <bool>[];
+
+      await AccountPassRunner(
+        container.read(engineAccountProvider),
+        onKeysMissing: missing.add,
+      ).run();
+
+      expect(missing, isEmpty);
+    });
   });
 
   test('other refusals do not route to first run', () async {

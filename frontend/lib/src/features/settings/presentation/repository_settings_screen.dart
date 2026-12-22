@@ -30,6 +30,7 @@ import '../../../core/widgets/tone/tone_sheet.dart';
 import '../../../core/widgets/tone/tone_toast.dart';
 import '../../../core/widgets/tone/tone_toggle_row.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
+import '../../backup/data/backup_settings_writer.dart';
 import '../../connections/data/connection_service.dart';
 import '../../connections/domain/connection.dart';
 import '../../dashboard/application/repository_browser_controller.dart';
@@ -44,6 +45,7 @@ import '../../sync/data/sync_policy_service.dart';
 import '../../sync/presentation/sync_policy_screen.dart';
 import '../../sync/presentation/sync_settings_screen.dart';
 import '../application/pending_repository_removal_provider.dart';
+import '../application/webdav_server_provider.dart';
 import '../data/backup_defaults_service.dart';
 import '../../activity/application/activity_jobs.dart';
 import 'never_back_up_section.dart';
@@ -119,9 +121,7 @@ class _RepositorySettingsScreenState
   bool _copyPolling = false;
   Future<void> Function()? _cancelCopyAction;
 
-  String? _webDavUrl;
   String? _webDavResult;
-  FFIRepository? _webDavFfi;
   bool _startingWebDav = false;
 
   int _sectionIndex = 0;
@@ -528,7 +528,8 @@ class _RepositorySettingsScreenState
 
   Widget _maintenanceSection() {
     final rows = _maintenanceRows();
-    if (_webDavUrl != null) {
+    final webDav = ref.watch(webDavServerProvider);
+    if (webDav != null && webDav.backupId == _repository.id) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -540,8 +541,8 @@ class _RepositorySettingsScreenState
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _DavExpandedBlock(
-                  url: _webDavUrl!,
-                  onOpen: _openWebDav,
+                  url: webDav.url,
+                  onOpen: () => _openWebDav(webDav.url),
                   onStop: _stopWebDav,
                 ),
                 for (final row in rows) ...[
@@ -896,11 +897,38 @@ class _RepositorySettingsScreenState
     );
     if (!mounted || name == null || name == _repository.name) return;
 
-    final updated = _repository.copyWith(name: name);
-    await ref.read(repositoryConfigServiceProvider).addRepository(updated);
-    ref.invalidate(repositoriesProvider);
-    if (!mounted) return;
-    setState(() => _repository = updated);
+    await _saveChange(
+      (current) => current.copyWith(name: name),
+      failed: 'Could not rename the backup',
+    );
+  }
+
+  /// Saves one changed field. [change] starts from the stored backup, not
+  /// from this screen's copy, which misses what other sections saved.
+  Future<void> _saveChange(
+    RepositoryConfig Function(RepositoryConfig current) change, {
+    required String failed,
+  }) async {
+    final settings = ref.read(backupSettingsWriterProvider);
+    try {
+      final updated = await ref
+          .read(repositoryConfigServiceProvider)
+          .updateRepository(_repository.id, change);
+      unawaited(settings.writeSaved(updated.id));
+      if (!mounted) return;
+      ref.invalidate(repositoriesProvider);
+      setState(() => _repository = updated);
+    } on Object catch (error) {
+      debugPrint('[RepositorySettings] change not saved: $error');
+      if (!mounted) return;
+      showToneToast(
+        context,
+        message: failed,
+        sub: 'Try again.',
+        type: ToneToastType.error,
+        icon: 'triangle-alert',
+      );
+    }
   }
 
   void _cancelCheck() {
@@ -989,24 +1017,8 @@ class _RepositorySettingsScreenState
     if (_startingWebDav) return;
     setState(() => _startingWebDav = true);
     try {
-      final session = await ref
-          .read(selectedRepositorySessionFacadeProvider)
-          .connectRepository(_repository);
-      final result = await session.ffiRepository.startWebDav(
-        session.repository.id,
-      );
-      final baseUrl = (result['url'] ?? '').toString();
-      final token = (result['token'] ?? '').toString();
-      if (baseUrl.isEmpty || token.isEmpty) {
-        throw const FormatException('WebDAV server returned no URL.');
-      }
-      final authenticated = '$baseUrl?token=${Uri.encodeQueryComponent(token)}';
-      if (!mounted) return;
-      setState(() {
-        _webDavUrl = authenticated;
-        _webDavResult = null;
-        _webDavFfi = session.ffiRepository;
-      });
+      await ref.read(webDavServerProvider.notifier).start(_repository);
+      if (mounted) setState(() => _webDavResult = null);
     } on Object catch (error) {
       if (!mounted) return;
       const fallback = 'Could not start WebDAV';
@@ -1023,27 +1035,26 @@ class _RepositorySettingsScreenState
     }
   }
 
-  Future<void> _openWebDav() async {
-    final url = _webDavUrl;
-    if (url == null) return;
+  Future<void> _openWebDav(String url) async {
     await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
   }
 
   Future<void> _stopWebDav() async {
-    final ffi = _webDavFfi;
-    if (ffi == null) return;
     try {
-      await ffi.stopWebDav();
+      await ref.read(webDavServerProvider.notifier).stop();
     } on Object catch (error) {
       debugPrint('[RepositorySettings] stop WebDAV failed: $error');
+      if (!mounted) return;
+      showToneToast(
+        context,
+        message: 'Could not stop WebDAV',
+        sub: 'Try again.',
+        type: ToneToastType.error,
+        icon: 'triangle-alert',
+      );
       return;
     }
-    if (!mounted) return;
-    setState(() {
-      _webDavUrl = null;
-      _webDavFfi = null;
-      _webDavResult = 'Server stopped.';
-    });
+    if (mounted) setState(() => _webDavResult = 'Server stopped.');
   }
 
   Future<void> _repairSnapshots() async {
@@ -1544,8 +1555,19 @@ class _RepositorySettingsScreenState
       );
       if (!mounted) return;
       await _loadKeys();
-    } on Object {
-      if (!mounted) return;
+    } on Object catch (error) {
+      debugPrint('[RepositorySettings] key removal failed: $error');
+      if (!mounted) {
+        await container
+            .read(jobResultsProvider.notifier)
+            .report(
+              message: 'Could not remove the key',
+              sub: 'It still opens ${_repository.name}. Try again.',
+              type: ToneToastType.error,
+              icon: 'triangle-alert',
+            );
+        return;
+      }
       if (!_keys.any((entry) => entry.id == key.id)) {
         setState(() {
           final next = [..._keys];
@@ -1573,11 +1595,10 @@ class _RepositorySettingsScreenState
       ),
     );
     if (!mounted || selected == null) return;
-    final updated = _repository.copyWith(defaultCompression: selected);
-    await ref.read(repositoryConfigServiceProvider).addRepository(updated);
-    ref.invalidate(repositoriesProvider);
-    if (!mounted) return;
-    setState(() => _repository = updated);
+    await _saveChange(
+      (current) => current.copyWith(defaultCompression: selected),
+      failed: 'Could not save the compression',
+    );
   }
 
   Future<void> _showPruneSheet() async {
@@ -1734,6 +1755,14 @@ class _RepositorySettingsScreenState
       container.invalidate(repositoriesProvider);
     } on Object catch (error) {
       debugPrint('[RepositorySettings] remove backup failed: $error');
+      await container
+          .read(jobResultsProvider.notifier)
+          .report(
+            message: 'Could not remove ${repository.name}',
+            sub: 'Try again.',
+            type: ToneToastType.error,
+            icon: 'triangle-alert',
+          );
     } finally {
       pendingRemoval.clear(repository.id);
     }

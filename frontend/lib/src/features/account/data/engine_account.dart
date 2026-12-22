@@ -74,9 +74,9 @@ class EngineAccount {
   /// `ios` or `web`.
   final String platform;
 
-  /// Fires for each answer that says the engine dropped this device's keys
-  /// and session (`session_ended`, `device_wipe_required`). The answer's
-  /// caller still gets the error.
+  /// Fires for each answer that says this device's session is over
+  /// (`session_ended`, `device_wipe_required`). [status] tells whether the keys
+  /// are still here. The answer's caller still gets the error.
   Stream<void> get sessionEnds => _sessionEnds.stream;
 
   void dispose() {
@@ -281,8 +281,10 @@ class EngineAccount {
     );
   }
 
-  Future<void> passkeyRemove(String id) async {
-    await _run('AccountPasskeyRemove', {'id': id});
+  /// Removes a passkey. The server may ask for a second step first
+  /// (`mfa_required`); [code] is then any two-step code of the account.
+  Future<void> passkeyRemove(String id, {String? code}) async {
+    await _run('AccountPasskeyRemove', {'id': id, 'code': ?code});
   }
 
   /// Starts opening the account keys with a passkey that has a key copy.
@@ -349,6 +351,31 @@ class EngineAccount {
     return data['bundleOpen'] == true;
   }
 
+  /// Whether [password] is the account's password, for a check while the keys
+  /// are in use. Throws the engine's refusal, `password_wrong` for a wrong one.
+  Future<bool> provePassword(String password) =>
+      _prove(() => unlockWithPassword(password));
+
+  /// The same check with the recovery key.
+  Future<bool> proveRecoveryKey(String recoveryKey) =>
+      _prove(() => unlockWithRecoveryKey(recoveryKey));
+
+  /// The engine says yes without a look while the keys are open, so they close
+  /// for the check. Backups go on: they read this device's copy.
+  Future<bool> _prove(Future<bool> Function() open) async {
+    await _run('AccountLock', const {});
+    try {
+      return await open();
+    } on Object {
+      try {
+        await _run('AccountUnlock', const {});
+      } on Object catch (error) {
+        debugPrint('[EngineAccount] keys stay closed: ${error.runtimeType}');
+      }
+      rethrow;
+    }
+  }
+
   /// A new device asks a signed-in device to approve it. The number shown here
   /// is the one the approving device must pick.
   Future<AccountApproval> requestApproval() async {
@@ -368,6 +395,13 @@ class EngineAccount {
       status: data['status'] as String? ?? 'pending',
       bundleOpen: data['bundleOpen'] == true,
     );
+  }
+
+  /// Replaces the account's recovery key. Returns the new one, shown once; the
+  /// old one stops working.
+  Future<String> renewRecoveryKey() async {
+    final data = await _run('AccountRenewRecoveryKey', const {});
+    return data['recoveryKey'] as String? ?? '';
   }
 
   /// Records that the person saved the recovery key they were shown.
@@ -461,7 +495,7 @@ class EngineAccount {
     final data = await _run('AccountSignOutCheck', const {});
     return SignOutCheck(
       backupsStopping: (data['backupsStopping'] as num?)?.toInt() ?? 0,
-      keysNotMoved: data['keysNotMoved'] == true,
+      keysNotMoved: (data['keysNotMoved'] as num?)?.toInt() ?? 0,
     );
   }
 
@@ -519,9 +553,10 @@ class EngineAccount {
   }
 
   /// Runs the account pass: receives keys, sends handovers and runs the team
-  /// work. The engine skips the call when another pass is running.
-  Future<void> pass() async {
-    await _run('AccountPass', const {});
+  /// work. The engine skips the call when another pass is running. Returns the
+  /// backups of workspaces this device no longer belongs to.
+  Future<AccountPassResult> pass() async {
+    return AccountPassResult.fromJson(await _run('AccountPass', const {}));
   }
 
   /// Drops the decrypted keys from engine memory. The keys open again with
@@ -726,6 +761,13 @@ class EngineAccount {
     );
   }
 
+  Future<void> workspaceRename(String workspaceId, String name) async {
+    await _run('AccountWorkspaceRename', {
+      'workspaceId': workspaceId,
+      'name': name,
+    });
+  }
+
   Future<void> workspaceLeave(String workspaceId) async {
     await _run('AccountWorkspaceLeave', {'workspaceId': workspaceId});
   }
@@ -743,9 +785,11 @@ class EngineAccount {
     return WorkspaceRoles.fromJson(data);
   }
 
-  /// Takes a member out. Returns true when the team key must change next;
-  /// the team pass does that.
-  Future<bool> workspaceRemoveMember({
+  /// Takes a member out. The team pass changes the team key next when that is
+  /// needed. Open invite links are turned off, so the person cannot come back
+  /// with one; the count says how many.
+  Future<({bool keyChangeNeeded, int inviteLinksTurnedOff})>
+  workspaceRemoveMember({
     required String workspaceId,
     required String userId,
   }) async {
@@ -753,7 +797,11 @@ class EngineAccount {
       'workspaceId': workspaceId,
       'userId': userId,
     });
-    return data['keyChangeNeeded'] == true;
+    return (
+      keyChangeNeeded: data['keyChangeNeeded'] == true,
+      inviteLinksTurnedOff:
+          (data['inviteLinksTurnedOff'] as num?)?.toInt() ?? 0,
+    );
   }
 
   Future<void> workspaceApproveMember({
@@ -822,15 +870,6 @@ class EngineAccount {
       name: ws['name'] as String? ?? '',
       status: ws['status'] as String? ?? '',
     );
-  }
-
-  /// One team pass. Returns the ids of workspaces this device no longer belongs
-  /// to, so the app drops their local data.
-  Future<List<String>> workspaceSync() async {
-    final data = await _run('AccountWorkspaceSync', const {});
-    return (data['removed'] as List<dynamic>? ?? const [])
-        .whereType<String>()
-        .toList(growable: false);
   }
 
   /// The policy object of a workspace. Needs `manage_policies`.
@@ -1108,7 +1147,8 @@ class EngineAccount {
     final raw = (result['error'] as String?)?.trim();
     final code = result['code'] as String?;
     debugPrint('[EngineAccount] $export failed: $code');
-    if (code == 'session_ended' || code == 'device_wipe_required') {
+    if ((code == 'session_ended' || code == 'device_wipe_required') &&
+        !_sessionEnds.isClosed) {
       _sessionEnds.add(null);
     }
     throw FfiException(
@@ -1132,6 +1172,9 @@ class EngineAccountStatus {
     this.waitingForDevices = false,
     this.waitingUntil = 0,
     this.hasPassword = false,
+    this.sessionExpired = false,
+    this.serverUrl = '',
+    this.insecureTransport = false,
   });
 
   factory EngineAccountStatus.fromJson(Map<String, dynamic> json) {
@@ -1147,6 +1190,9 @@ class EngineAccountStatus {
       waitingForDevices: json['waitingForDevices'] == true,
       waitingUntil: (json['waitingUntil'] as num?)?.toInt() ?? 0,
       hasPassword: json['hasPassword'] == true,
+      sessionExpired: json['sessionExpired'] == true,
+      serverUrl: json['serverUrl'] as String? ?? '',
+      insecureTransport: json['insecureTransport'] == true,
     );
   }
 
@@ -1168,6 +1214,38 @@ class EngineAccountStatus {
   /// False for a signed-out device and for an account made by a company or
   /// social sign-in, which has no password to change.
   final bool hasPassword;
+
+  /// The session is over but the keys are still here: backups go on, and a new
+  /// sign-in to the same account carries on from them.
+  final bool sessionExpired;
+
+  /// The server this account is signed in to. Empty when signed out.
+  final String serverUrl;
+
+  /// The server's address is plain http.
+  final bool insecureTransport;
+}
+
+/// What one account pass did for the app: the workspaces this device left the
+/// pass with, and the backups that were in them.
+class AccountPassResult {
+  const AccountPassResult({
+    this.removedWorkspaceIds = const [],
+    this.removedBackupIds = const [],
+  });
+
+  factory AccountPassResult.fromJson(Map<String, dynamic> json) {
+    List<String> ids(String key) => (json[key] as List<dynamic>? ?? const [])
+        .whereType<String>()
+        .toList(growable: false);
+    return AccountPassResult(
+      removedWorkspaceIds: ids('removedWorkspaceIds'),
+      removedBackupIds: ids('removedBackupIds'),
+    );
+  }
+
+  final List<String> removedWorkspaceIds;
+  final List<String> removedBackupIds;
 }
 
 /// A workspace member, for the hand-over picker. [role] is the role's name.
@@ -1213,6 +1291,7 @@ class AccountWorkspace {
     required this.keyGeneration,
     required this.keyChangeNeeded,
     required this.waitingForTeam,
+    this.twoFactorRequired = false,
   });
 
   factory AccountWorkspace.fromJson(Map<String, dynamic> json) {
@@ -1225,6 +1304,7 @@ class AccountWorkspace {
       keyGeneration: (json['keyGeneration'] as num?)?.toInt() ?? 0,
       keyChangeNeeded: json['keyChangeNeeded'] == true,
       waitingForTeam: json['waitingForTeam'] == true,
+      twoFactorRequired: json['twoFactorRequired'] == true,
     );
   }
 
@@ -1240,6 +1320,10 @@ class AccountWorkspace {
   final int keyGeneration;
   final bool keyChangeNeeded;
   final bool waitingForTeam;
+
+  /// The workspace asks for two-step verification and this account has none, so
+  /// its backups stay closed.
+  final bool twoFactorRequired;
 
   bool get pendingApproval => status == 'pending_approval';
 }
@@ -1433,8 +1517,9 @@ class SignOutCheck {
   /// Backups on this device whose keys stop here when it signs out.
   final int backupsStopping;
 
-  /// Keys still on this device that the account does not hold yet.
-  final bool keysNotMoved;
+  /// Keys, logins and settings on this device that the account does not hold
+  /// yet. The engine moves them first, and refuses the sign-out when it can't.
+  final int keysNotMoved;
 }
 
 class AccountAlert {
@@ -1655,7 +1740,10 @@ class AccountApprovalStatus {
 
 /// The engine account wrapper. The server address comes from the app's saved
 /// settings.
-@riverpod
+///
+/// Kept for the app's life: an ended session is reported once, on the wrapper
+/// that made the call, so every caller must share one.
+@Riverpod(keepAlive: true)
 EngineAccount engineAccount(Ref ref) {
   final account = EngineAccount(
     serverUrl: () => ref.read(syncServerUrlProvider.future),

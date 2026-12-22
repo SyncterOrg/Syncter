@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/features/settings/presentation/passkeys_screen.dart';
+import 'package:syncter/src/features/settings/presentation/two_step_screen.dart';
 
 import '../../account/application/passkey_fakes.dart';
 
@@ -220,44 +221,105 @@ void main() {
       expect(find.text('Work phone'), findsOneWidget);
     });
 
-    testWidgets('remove then Undo makes no remove call', (tester) async {
+    testWidgets('removing a key asks for a code, at 320 px and larger text', (
+      tester,
+    ) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       final engine = PasskeyEngine(
         passkeys: [passkeyJson(id: 'p1', name: 'Synced passkey')],
       );
-      await _pumpScreen(tester, engine, FakePasskeyPlatform());
+      await _pumpScreen(
+        tester,
+        engine,
+        FakePasskeyPlatform(),
+        size: const Size(320, 640),
+      );
 
       await tester.tap(find.byKey(PasskeysKeys.remove('p1')));
       await settle(tester);
-      expect(find.text('Removed Synced passkey'), findsOneWidget);
-      expect(find.text('Synced passkey'), findsNothing);
+      expect(find.text('Remove Synced passkey?'), findsOneWidget);
+      expect(engine.count('AccountPasskeyRemove'), 0);
 
-      await tester.tap(find.text('UNDO'));
+      await tester.ensureVisible(find.byKey(TwoStepKeys.sendCode));
+      await tester.tap(find.byKey(TwoStepKeys.sendCode));
       await settle(tester);
-      expect(find.text('Synced passkey'), findsOneWidget);
+      expect(engine.count('AccountTwoStepEmailSend'), 1);
+      expect(tester.takeException(), isNull);
 
+      await tester.enterText(find.byKey(TwoStepKeys.code), '12345678');
+      await tester.pump();
+      await tester.ensureVisible(find.byKey(TwoStepKeys.submit));
+      await tester.tap(find.byKey(TwoStepKeys.submit));
+      await settle(tester);
+      expect(engine.input('AccountPasskeyRemove'), {
+        'id': 'p1',
+        'code': '12345678',
+      });
+      expect(find.text('Removed Synced passkey'), findsOneWidget);
       await tester.pump(const Duration(seconds: 8));
       await settle(tester);
-      expect(engine.count('AccountPasskeyRemove'), 0);
+    });
+
+    testWidgets('a refused removal says why and keeps the key', (tester) async {
+      final engine = PasskeyEngine(
+        passkeys: [passkeyJson(id: 'p1', name: 'Synced passkey')],
+        failures: const {'AccountPasskeyRemove': 'invalid_code'},
+      );
+      await _pumpScreen(tester, engine, FakePasskeyPlatform());
+      await tester.tap(find.byKey(PasskeysKeys.remove('p1')));
+      await settle(tester);
+      await tester.enterText(find.byKey(TwoStepKeys.code), '000000');
+      await tester.pump();
+      await tester.tap(find.byKey(TwoStepKeys.submit));
+      await settle(tester);
+      expect(
+        find.text('The code could not be verified. Check it and try again.'),
+        findsOneWidget,
+      );
       expect(find.text('Synced passkey'), findsOneWidget);
     });
 
-    testWidgets('remove without Undo calls remove once after the toast', (
+    testWidgets('a name that was not saved does not hide the added key', (
       tester,
     ) async {
       final engine = PasskeyEngine(
-        passkeys: [passkeyJson(id: 'p1', name: 'Synced passkey')],
+        failures: const {'AccountPasskeyRename': 'network_error'},
       );
       await _pumpScreen(tester, engine, FakePasskeyPlatform());
-
-      await tester.tap(find.byKey(PasskeysKeys.remove('p1')));
+      await tester.tap(find.byKey(PasskeysKeys.addPasskey));
       await settle(tester);
-      await tester.pump(const Duration(seconds: 2));
-      expect(engine.count('AccountPasskeyRemove'), 0);
-
+      await tester.enterText(find.byKey(PasskeysKeys.nameField), 'Pixel 9');
+      await tester.tap(find.byKey(PasskeysKeys.nameSave));
+      await settle(tester);
+      expect(
+        find.text(
+          "Added, but the name wasn't saved. Tap the key to rename it.",
+        ),
+        findsOneWidget,
+      );
+      expect(find.text("Couldn't add the passkey. Try again."), findsNothing);
       await tester.pump(const Duration(seconds: 8));
       await settle(tester);
-      expect(engine.count('AccountPasskeyRemove'), 1);
-      expect(engine.input('AccountPasskeyRemove'), {'id': 'p1'});
+    });
+
+    testWidgets('the system back stops a waiting security key prompt', (
+      tester,
+    ) async {
+      final platform = FakePasskeyPlatform(
+        onPrompt: (abort) {
+          final answer = Completer<Map<String, dynamic>?>();
+          abort.onAbort(() => answer.complete(null));
+          return answer.future;
+        },
+      );
+      await _pumpScreen(tester, PasskeyEngine(), platform);
+      await tester.tap(find.byKey(PasskeysKeys.addSecurityKey));
+      await settle(tester);
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      expect(platform.aborts, 1);
+      expect(find.text('Insert your security key'), findsNothing);
     });
 
     testWidgets('phone and desktop hide Add and say adding needs the web app', (

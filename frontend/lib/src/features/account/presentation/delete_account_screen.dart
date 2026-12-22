@@ -15,8 +15,9 @@ import '../../../core/widgets/tone/tone_row.dart';
 import '../../../core/widgets/tone/tone_sheet.dart';
 import '../../../core/widgets/tone/tone_text.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
-import '../../dashboard/application/repository_browser_controller.dart';
-import '../../dashboard/data/repository_config_service.dart';
+import '../../files/application/files_providers.dart';
+import '../application/account_sign_out.dart';
+import '../application/backup_list_cleaner.dart';
 import '../data/engine_account.dart';
 import 'account_flow.dart';
 import 'account_messages.dart';
@@ -162,11 +163,16 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
       _progress = null;
     });
     _startProgressPolling();
+    // The person may go back while this runs; the list is cleaned all the same.
+    final cleaner = ref.read(backupListCleanerProvider);
+    final files = ref.read(locationsServiceProvider);
     try {
-      await _account.deleteAccount(deleteBackups: _deleteBackups);
+      final deleted = await _account.deleteAccount(
+        deleteBackups: _deleteBackups,
+      );
       _stopProgressPolling();
-      if (!mounted) return;
-      await _forgetDeleted(const []);
+      await _forget(cleaner, deleted);
+      unawaited(forgetFilesOfAccount(files));
       if (!mounted) return;
       await completeAccountFlow(ref, Navigator.of(context));
     } on BackupsNotDeletedException catch (error) {
@@ -175,9 +181,9 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
         '[DeleteAccountScreen] stopped: ${error.names.length} left, '
         'cancelled ${error.cancelled}',
       );
+      await _forget(cleaner, error.deletedIds);
       if (!mounted) return;
       setState(() => _deleting = false);
-      await _forgetDeleted(error.deletedIds);
       // The reload clears errors, so the message is set after it.
       await _load();
       if (!mounted) return;
@@ -206,12 +212,12 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
 
   /// Backups the engine deleted leave the app's own list at once, also when
   /// the deletion stopped half way. Files are not touched here.
-  Future<void> _forgetDeleted(List<String> ids) async {
-    if (ids.isEmpty) return;
-    await ref
-        .read(repositoryConfigServiceProvider)
-        .forgetRepositories(ids.toSet());
-    ref.invalidate(repositoriesProvider);
+  Future<void> _forget(BackupListCleaner cleaner, List<String> ids) async {
+    try {
+      await cleaner.forget(ids);
+    } on Object catch (error) {
+      debugPrint('[DeleteAccountScreen] list not cleaned: ${error.runtimeType}');
+    }
   }
 
   void _startProgressPolling() {

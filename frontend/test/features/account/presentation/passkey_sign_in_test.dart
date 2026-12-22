@@ -1,22 +1,20 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/features/account/presentation/add_device_screen.dart';
-import 'package:syncter/src/features/account/presentation/browser_sign_in_continue.dart';
+import 'package:syncter/src/features/account/presentation/second_step_screen.dart';
 
 import '../application/passkey_fakes.dart';
+
+SecondStepScreen _step(List<String> methods) =>
+    SecondStepScreen(methods: methods, onSignedIn: (_) async {}, onBack: () {});
 
 void main() {
   group('passkey as a second sign-in step', () {
     testWidgets('a passkey prompt finishes the sign-in step', (tester) async {
       final engine = PasskeyEngine();
       final platform = FakePasskeyPlatform();
-      await pumpPasskeys(
-        tester,
-        engine,
-        platform,
-        const BrowserTwoStepScreen(methods: ['totp', 'passkey']),
-      );
+      await pumpPasskeys(tester, engine, platform, _step(['totp', 'passkey']));
 
-      await tester.tap(find.byKey(BrowserContinueKeys.passkey));
+      await tester.tap(find.byKey(SecondStepKeys.passkey));
       await settle(tester);
 
       expect(platform.prompts, 1);
@@ -30,14 +28,9 @@ void main() {
     testWidgets('a cancelled prompt returns to the choices', (tester) async {
       final engine = PasskeyEngine();
       final platform = FakePasskeyPlatform(onPrompt: (abort) async => null);
-      await pumpPasskeys(
-        tester,
-        engine,
-        platform,
-        const BrowserTwoStepScreen(methods: ['totp', 'passkey']),
-      );
+      await pumpPasskeys(tester, engine, platform, _step(['totp', 'passkey']));
 
-      await tester.tap(find.byKey(BrowserContinueKeys.passkey));
+      await tester.tap(find.byKey(SecondStepKeys.passkey));
       await settle(tester);
 
       expect(engine.input('AccountSignInPasskeyBegin'), isNotNull);
@@ -45,8 +38,8 @@ void main() {
       expect(engine.input('AccountSignInPasskeyFinish'), {'cancelled': true});
       expect(engine.count('AccountSignInPasskeyFinish'), 1);
       // The choices are still there: the code field and the passkey link.
-      expect(find.byKey(BrowserContinueKeys.code), findsOneWidget);
-      expect(find.byKey(BrowserContinueKeys.passkey), findsOneWidget);
+      expect(find.byKey(SecondStepKeys.code), findsOneWidget);
+      expect(find.byKey(SecondStepKeys.passkey), findsOneWidget);
     });
 
     testWidgets('the passkey link is hidden when the step does not offer it', (
@@ -56,9 +49,9 @@ void main() {
         tester,
         PasskeyEngine(),
         FakePasskeyPlatform(),
-        const BrowserTwoStepScreen(methods: ['totp']),
+        _step(['totp']),
       );
-      expect(find.byKey(BrowserContinueKeys.passkey), findsNothing);
+      expect(find.byKey(SecondStepKeys.passkey), findsNothing);
     });
   });
 
