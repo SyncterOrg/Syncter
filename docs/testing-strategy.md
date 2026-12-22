@@ -133,9 +133,11 @@ WebDriver for Android, macOS, and web (Chromium lane). Verified results:
 (labels `self-hosted, Linux, X64, syncter-linux`).
 It regenerates FFI/codegen, runs analyze, unit/widget tests, Go tests, the Linux
 desktop smoke journey, Android emulator journeys, and builds split release APKs
-on every push/PR. macOS, iOS, Windows, and web are **not** part of that workflow:
-they need their own self-hosted runners (or manual local runs). See
-[self-hosted-runner.md](./self-hosted-runner.md) for setup and operation.
+on every push to `main`, never for a pull request. macOS, iOS, Windows, and web
+are **not** part of that workflow: run them locally.
+
+Pull requests run on GitHub's own machines, without secrets
+(`.github/workflows/pull-request.yml`).
 
 `DarwinInitializationSettings` turns off all notification permission requests at
 launch; the app asks when the first backup is queued.

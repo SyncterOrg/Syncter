@@ -4,6 +4,7 @@ name: Pull request
 # secrets and with a read-only token.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited]
 
 concurrency:
   group: pull-request-${{ github.ref }}
@@ -13,8 +14,68 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    name: Title, secrets and changed parts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      app: ${{ steps.parts.outputs.app }}
+      engine: ${{ steps.parts.outputs.engine }}
+      site: ${{ steps.parts.outputs.site }}
+
+    steps:
+      # The title becomes the commit on main. See CONTRIBUTING.md.
+      - name: Title says type(area) and what changed
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          types='feat|fix|docs|design|test|refactor|perf|build|ci|chore|revert'
+          if ! grep -qE "^($types)(\([^()]+\))?!?: [^ ]" <<< "$TITLE"; then
+            echo "::error::Write the title like 'fix(app): pause a restore'. Types: ${types//|/, }"
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: No secrets in the new commits
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/gitleaks.tar.gz" \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git --redact --verbose --log-opts="$BASE..HEAD" .
+
+      - name: Find the changed parts
+        id: parts
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          files="$(git diff --name-only "$BASE...HEAD")"
+          part() {
+            if grep -qE "$2" <<< "$files"; then echo "$1=true"; else echo "$1=false"; fi
+          }
+          {
+            part app '^(frontend/|\.flutter-version$|\.github/workflows/pull-request\.yml$)'
+            part engine '^(go/|restic-fork$|\.gitmodules$|\.github/workflows/pull-request\.yml$)'
+            part site '^(site/|\.github/workflows/(site|pull-request)\.yml$)'
+          } | tee -a "$GITHUB_OUTPUT"
+
+  site:
+    name: Website
+    needs: changes
+    if: needs.changes.outputs.site == 'true'
+    uses: ./.github/workflows/site.yml
+
   app:
     name: Analyze and test the app
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -50,6 +111,8 @@ jobs:
 
   engine:
     name: Test the engine, CLI and server
+    needs: changes
+    if: needs.changes.outputs.engine == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
 

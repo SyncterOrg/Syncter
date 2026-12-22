@@ -3,7 +3,6 @@ name: Self-hosted CI
 # Runs on the dedicated Linux machine, which can also deploy production. So it
 # only runs code that is already in this repository: never add `pull_request`
 # here. Pull requests are checked on GitHub's machines (pull-request.yml).
-# See docs/self-hosted-runner.md for host setup, labels, and platform gaps.
 on:
   push:
     branches: [main]
