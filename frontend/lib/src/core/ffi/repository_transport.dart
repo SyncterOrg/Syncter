@@ -622,7 +622,7 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
   Future<Map<String, dynamic>> copySnapshots(
     SnapshotCopyRequest request,
   ) async {
-    return _onRepository(() async {
+    Future<Map<String, dynamic>> copy() async {
       final result = await FFIBridge.copySnapshots(
         sourceRemote: request.sourceRemote,
         sourcePath: request.sourcePath,
@@ -637,7 +637,11 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
       );
       _require(result, 'copySnapshots');
       return _resultDataMap(result);
-    });
+    }
+
+    // The request names both repositories, so a copy, which can take hours,
+    // does not hold the shared connection. The Wasm build has only that one.
+    return kIsWeb ? _onRepository(copy) : copy();
   }
 
   @override

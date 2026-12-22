@@ -971,6 +971,13 @@ class FFIBridge {
   ) async {
     final stopwatch = Stopwatch()..start();
     _ffiLogCall('RcloneConnect', {'remote': remote, 'path': path});
+    final override = debugSyncCallOverride;
+    if (override != null) {
+      return override(
+        'RcloneConnect',
+        jsonEncode({'remote': remote, 'path': path}),
+      );
+    }
     try {
       // Creating a backend can mean an SSH handshake or cloud API lookups.
       final result = await compute(_runStringFunctionInBackground, [
@@ -1386,7 +1393,9 @@ class FFIBridge {
   static Future<Map<String, dynamic>> _callJsonFunctionAsync(
     String functionName,
     Map<String, dynamic> request,
-  ) {
+  ) async {
+    final override = debugSyncCallOverride;
+    if (override != null) return override(functionName, _targetedJson(request));
     return compute(_runJsonFunctionInBackground, {
       'function': functionName,
       'input': _targetedJson(request),

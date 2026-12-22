@@ -628,6 +628,16 @@ UiErrorCopy? _copyForCode(
       return _withDetails(lockedFileCopy(subject), code, details);
     case 'PATH_TOO_LONG':
       return _withDetails(pathTooLongCopy(), code, details);
+    case 'UPLOAD_SESSION_EXPIRED':
+      return UiErrorCopy(
+        code: code,
+        title: 'Choose the files again',
+        message:
+            'The browser no longer has these files. Choose them again, then '
+            'start the backup.',
+        tone: UiErrorTone.error,
+        details: details,
+      );
     case 'DISK_FULL':
       return UiErrorCopy(
         code: code,

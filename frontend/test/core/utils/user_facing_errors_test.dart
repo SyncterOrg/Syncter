@@ -97,6 +97,15 @@ void main() {
       }
     });
 
+    test('UPLOAD_SESSION_EXPIRED asks for the files again', () {
+      expect(
+        uiErrorMessage(
+          const FfiException('gone', code: 'UPLOAD_SESSION_EXPIRED'),
+        ),
+        contains('Choose them again, then start the backup.'),
+      );
+    });
+
     test('DISK_FULL maps by code without message text', () {
       const error = FfiException('arbitrary', code: 'DISK_FULL');
       final copy = uiErrorCopy(error);

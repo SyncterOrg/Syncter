@@ -828,17 +828,15 @@ class FFIRepository {
     String normalizedPath, {
     String? serializedRemoteConfig,
   }) async {
-    final reusesCurrentConnection = isConnectedTo(
-      normalizedRemote,
-      normalizedPath,
-    );
+    // Taken before the wait: another connect may replace the field meanwhile.
+    final current = isConnectedTo(normalizedRemote, normalizedPath)
+        ? _transport
+        : null;
     final transport = _createTransport(normalizedRemote, normalizedPath);
 
     await transport.connect(serializedRemoteConfig: serializedRemoteConfig);
 
-    if (reusesCurrentConnection && _transport != null) {
-      return _transport!;
-    }
+    if (current != null) return current;
 
     _setConnectedTransport(transport);
     return transport;
