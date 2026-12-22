@@ -180,11 +180,15 @@ func AccountWorkspaceRemoveMember(inputJSON string) string {
 	if err := accountInput(inputJSON, &in); err != nil {
 		return accountFail(err)
 	}
-	changed, err := accountService().RemoveMember(in.WorkspaceID, in.UserID)
+	removal, err := accountService().RemoveMember(in.WorkspaceID, in.UserID)
 	if err != nil {
 		return accountFail(err)
 	}
-	return accountOK(map[string]any{"success": true, "keyChangeNeeded": changed})
+	return accountOK(map[string]any{
+		"success":              true,
+		"keyChangeNeeded":      removal.KeyChangeNeeded,
+		"inviteLinksTurnedOff": removal.InviteLinksTurnedOff,
+	})
 }
 
 // AccountWorkspaceRoles lists the presets and custom roles of a workspace.

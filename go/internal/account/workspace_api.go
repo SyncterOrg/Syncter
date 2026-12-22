@@ -272,22 +272,26 @@ func (s *Service) ApproveMember(id, userID string) error {
 	})
 }
 
-// RemoveMember takes a member out. The server reports whether the team key
-// must change; the next eligible device makes the change.
-func (s *Service) RemoveMember(id, userID string) (keyChangeNeeded bool, err error) {
-	err = s.withSession(func(st *state) error {
-		var resp struct {
-			KeyChangeNeeded bool `json:"keyChangeNeeded"`
-		}
+// MemberRemoval is what the server changed besides the membership.
+type MemberRemoval struct {
+	// KeyChangeNeeded: the team key must change; the next eligible device does it.
+	KeyChangeNeeded bool `json:"keyChangeNeeded"`
+	// InviteLinksTurnedOff counts the open invite links that stopped working.
+	InviteLinksTurnedOff int `json:"inviteLinksTurnedOff"`
+}
+
+// RemoveMember takes a member out.
+func (s *Service) RemoveMember(id, userID string) (MemberRemoval, error) {
+	var resp MemberRemoval
+	err := s.withSession(func(st *state) error {
 		target := s.memberTarget(st, id, userID, "")
 		if err := s.authedWith(st, "DELETE", wsPath(id, "/members/"+escape(userID)), nil, &resp); err != nil {
 			return err
 		}
-		keyChangeNeeded = resp.KeyChangeNeeded
 		s.recordAuditLocked(st, id, auditEntry{Kind: auditMember, Action: actMemberRemoved, Target: target})
 		return nil
 	})
-	return keyChangeNeeded, err
+	return resp, err
 }
 
 // ListRoles returns the presets and the custom roles of a workspace.

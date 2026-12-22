@@ -871,7 +871,13 @@ void main() {
       final engine = _Engine(role: 'member', workspaces: [_acme]);
       final database = AppDatabase.test(NativeDatabase.memory());
       addTearDown(database.close);
-      final container = _container(engine, database: database);
+      final container = _container(
+        engine,
+        database: database,
+        extra: [
+          backupListCleanerProvider.overrideWithValue(_RecordingCleaner()),
+        ],
+      );
       addTearDown(container.dispose);
       await container.read(activeSpaceProvider.notifier).select('ws-1');
       await _pump(tester, container, const WorkspacePage(workspaceId: 'ws-1'));
@@ -918,10 +924,7 @@ void main() {
       await tester.enterText(find.byKey(SpaceKeys.name), 'Acme Studio');
       await tester.tap(find.byKey(SpaceKeys.create));
       await tester.pumpAndSettle();
-      expect(
-        find.text('Use 1 to 64 characters for the name.'),
-        findsOneWidget,
-      );
+      expect(find.text('Use 1 to 64 characters for the name.'), findsOneWidget);
 
       engine.renameError = null;
       await tester.tap(find.byKey(SpaceKeys.create));
@@ -965,7 +968,9 @@ void main() {
     testWidgets('a team key that did not change yet is named', (tester) async {
       final changed = {..._acme, 'keyChangeNeeded': true};
       for (final (role, shown) in [('admin', true), ('member', false)]) {
-        final container = _container(_Engine(role: role, workspaces: [changed]));
+        final container = _container(
+          _Engine(role: role, workspaces: [changed]),
+        );
         addTearDown(container.dispose);
         await _pump(
           tester,
@@ -983,7 +988,12 @@ void main() {
     testWidgets('an owner alone can delete the workspace', (tester) async {
       final solo = {..._acme, 'id': 'ws-solo', 'name': 'Solo'};
       final engine = _Engine(role: 'owner', workspaces: [solo]);
-      final container = _container(engine);
+      final container = _container(
+        engine,
+        extra: [
+          backupListCleanerProvider.overrideWithValue(_RecordingCleaner()),
+        ],
+      );
       addTearDown(container.dispose);
       await _pump(
         tester,

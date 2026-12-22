@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -24,7 +25,7 @@ type workspaceClient interface {
 	ListMembers(id string) ([]account.Member, error)
 	SetMemberRole(id, userID, role string) error
 	ApproveMember(id, userID string) error
-	RemoveMember(id, userID string) (bool, error)
+	RemoveMember(id, userID string) (account.MemberRemoval, error)
 	ListRoles(id string) (account.RoleList, error)
 	SaveRole(id, roleID, name string, permissions []string) (account.Role, error)
 	DeleteRole(id, roleID string) error
@@ -389,12 +390,18 @@ func init() {
 		return writeAccountResult(out, map[string]any{"success": true}, [][2]string{{"approved", "yes"}})
 	})
 	remove := simpleWS("remove <id> <user-id>", "Remove a member; the team key changes", 2, func(c workspaceClient, a []string, out io.Writer) error {
-		keyChange, err := c.RemoveMember(a[0], a[1])
+		removal, err := c.RemoveMember(a[0], a[1])
 		if err != nil {
 			return err
 		}
-		return writeAccountResult(out, map[string]any{"success": true, "keyChangeNeeded": keyChange}, [][2]string{
-			{"removed", "yes"}, {"team key change needed", yesNo(keyChange)},
+		return writeAccountResult(out, map[string]any{
+			"success":              true,
+			"keyChangeNeeded":      removal.KeyChangeNeeded,
+			"inviteLinksTurnedOff": removal.InviteLinksTurnedOff,
+		}, [][2]string{
+			{"removed", "yes"},
+			{"team key change needed", yesNo(removal.KeyChangeNeeded)},
+			{"invite links turned off", strconv.Itoa(removal.InviteLinksTurnedOff)},
 		})
 	})
 	roles := simpleWS("roles <id>", "List the presets and custom roles of a workspace", 1, func(c workspaceClient, a []string, out io.Writer) error {

@@ -61,9 +61,9 @@ func (f *fakeWorkspaces) ApproveMember(id, user string) error {
 	f.note("approve " + id + " " + user)
 	return nil
 }
-func (f *fakeWorkspaces) RemoveMember(id, user string) (bool, error) {
+func (f *fakeWorkspaces) RemoveMember(id, user string) (account.MemberRemoval, error) {
 	f.note("remove " + id + " " + user)
-	return f.removeKey, nil
+	return account.MemberRemoval{KeyChangeNeeded: f.removeKey, InviteLinksTurnedOff: 1}, nil
 }
 func (f *fakeWorkspaces) ListRoles(id string) (account.RoleList, error) {
 	f.note("roles " + id)

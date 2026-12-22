@@ -159,10 +159,13 @@ func TestWorkspaceFlowAgainstRealServer(t *testing.T) {
 	// change; the remaining member opens the new key; the removed device loses
 	// the workspace on its next pass.
 	memberID := userIDFor(t, owner.svc, wsID, "ws-member@example.test")
-	changed, err := owner.svc.RemoveMember(wsID, memberID)
+	removal, err := owner.svc.RemoveMember(wsID, memberID)
 	must(t, err)
-	if !changed {
+	if !removal.KeyChangeNeeded {
 		t.Fatal("removing a member did not set keyChangeNeeded")
+	}
+	if removal.InviteLinksTurnedOff != 2 {
+		t.Fatalf("invite links turned off = %d, want the two open ones", removal.InviteLinksTurnedOff)
 	}
 	if res := syncOnce(t, owner.svc); !containsID(res.Rotated, wsID) {
 		t.Fatalf("owner pass = %+v, want the team key changed", res)

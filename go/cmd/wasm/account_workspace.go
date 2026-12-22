@@ -114,8 +114,12 @@ func workspaceAccountMethod(method, payload string) (out string, ok bool) {
 		if err := accountInputJSON(payload, &in); err != nil {
 			return accountBadJSON(err), true
 		}
-		changed, err := svc.RemoveMember(in.WorkspaceID, in.UserID)
-		return accountOKJSON(map[string]any{"success": true, "keyChangeNeeded": changed}, err), true
+		removal, err := svc.RemoveMember(in.WorkspaceID, in.UserID)
+		return accountOKJSON(map[string]any{
+			"success":              true,
+			"keyChangeNeeded":      removal.KeyChangeNeeded,
+			"inviteLinksTurnedOff": removal.InviteLinksTurnedOff,
+		}, err), true
 	case "accountWorkspaceRoles":
 		var in struct {
 			WorkspaceID string `json:"workspaceId"`

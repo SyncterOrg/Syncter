@@ -181,9 +181,9 @@ func TestRemovedMemberReplacesWorkspaceKeysOnceAgainstRealServer(t *testing.T) {
 	// The owner removes the member. The owner's pass changes the team key but
 	// has no storage hook yet, so the access key waits.
 	memberID := userIDFor(t, owner.svc, wsID, "removal-gone@example.test")
-	changed, err := owner.svc.RemoveMember(wsID, memberID)
+	removal, err := owner.svc.RemoveMember(wsID, memberID)
 	must(t, err)
-	if !changed {
+	if !removal.KeyChangeNeeded {
 		t.Fatal("removing a member did not set keyChangeNeeded")
 	}
 	owner.svc.SetBackupStorage(nil)
