@@ -634,7 +634,11 @@ func TestExcludedFilesAreNotFilterRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !filter.GetConfig(ctx).InActive() {
+	plain, err := buildSyncFilter(&syncStartRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filter.GetConfig(ctx).DumpFilters() != plain.DumpFilters() {
 		t.Fatal("the run's filter carries rules for excluded paths")
 	}
 	var listed []string
