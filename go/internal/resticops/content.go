@@ -77,6 +77,29 @@ func ReadFileContent(ctx context.Context, repo *client_adapter.Repository, conte
 // errNotInIndex means the loaded index does not list the data.
 var errNotInIndex = errors.New("not found in index")
 
+// indexReloadMu serialises index reloads of kept-open repositories.
+var indexReloadMu sync.Mutex
+
+// WithIndexReload runs fn. A kept-open repository has the index it read when
+// it opened, so a backup made since then can leave a tree or blob missing from
+// it. Such a miss reloads the index once and runs fn again; it never loops.
+func WithIndexReload(ctx context.Context, repo *client_adapter.Repository, fn func() error) error {
+	err := fn()
+	if !IndexOutdated(err) {
+		return err
+	}
+	if reloadIndex(ctx, repo) != nil {
+		return err
+	}
+	return fn()
+}
+
+func reloadIndex(ctx context.Context, repo *client_adapter.Repository) error {
+	indexReloadMu.Lock()
+	defer indexReloadMu.Unlock()
+	return repo.LoadIndex(ctx, nil)
+}
+
 // IndexOutdated reports whether err can come from an index that is older than
 // the version being read: another device or connection added the version, or
 // cleaned up, since the index was loaded. Reading the index again then helps.

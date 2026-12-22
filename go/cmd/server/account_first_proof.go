@@ -58,6 +58,13 @@ func proveAddressTx(tx *gorm.DB, userID string, keepTwoStep bool, now time.Time)
 		Count(&on).Error; err != nil {
 		return false, err
 	}
+	passkeys := tx.Delete(&PasskeyCredential{}, "user_id = ?", userID)
+	if passkeys.Error != nil {
+		return false, passkeys.Error
+	}
+	if err := tx.Delete(&PasskeyCeremony{}, "user_id = ?", userID).Error; err != nil {
+		return false, err
+	}
 	// The emailed code stays on: only the person who reads this mailbox can answer it.
 	if err := tx.Model(&MFAFactor{}).Where("user_id = ?", userID).Updates(map[string]any{
 		"totp_enabled":          false,
@@ -66,7 +73,7 @@ func proveAddressTx(tx *gorm.DB, userID string, keepTwoStep bool, now time.Time)
 	}).Error; err != nil {
 		return false, err
 	}
-	return on > 0, tx.Delete(&MFARecoveryCode{}, "user_id = ?", userID).Error
+	return on > 0 || passkeys.RowsAffected > 0, tx.Delete(&MFARecoveryCode{}, "user_id = ?", userID).Error
 }
 
 // accountAddressProven tells the account that its address is now proven and that

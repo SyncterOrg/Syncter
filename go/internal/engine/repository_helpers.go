@@ -441,26 +441,6 @@ func getOrLoadSnapshot(
 	return sn, err
 }
 
-// indexReloadMu serialises index reloads of kept-open repositories.
-var indexReloadMu sync.Mutex
-
-// withIndexReload runs fn. A kept-open repository has the index it read when
-// it opened, so a backup made since then can leave a tree or blob missing from
-// it. Such a miss reloads the index once and runs fn again; it never loops.
-func withIndexReload(ctx context.Context, repo *client_adapter.Repository, fn func() error) error {
-	err := fn()
-	if !resticops.IndexOutdated(err) {
-		return err
-	}
-	indexReloadMu.Lock()
-	loadErr := repo.LoadIndex(ctx, nil)
-	indexReloadMu.Unlock()
-	if loadErr != nil {
-		return err
-	}
-	return fn()
-}
-
 // cachedLoadTree loads a tree by ID, returning a cached copy if available.
 func cachedLoadTree(ctx context.Context, repo *client_adapter.Repository, id client_adapter.ID) (*client_adapter.Tree, error) {
 	generation := currentRepoGeneration()
@@ -486,7 +466,7 @@ func cachedLoadTree(ctx context.Context, repo *client_adapter.Repository, id cli
 		}
 		var t *client_adapter.Tree
 		treeRepositoryReads.Add(1)
-		err := withIndexReload(ctx, repo, func() (err error) {
+		err := resticops.WithIndexReload(ctx, repo, func() (err error) {
 			t, err = client_adapter.LoadTree(ctx, repo, id)
 			return err
 		})

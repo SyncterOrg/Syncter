@@ -193,7 +193,11 @@ func cachedLoadTree(ctx context.Context, repo *client_adapter.Repository, id cli
 		}
 		treeCacheMu.RUnlock()
 
-		tree, err := client_adapter.LoadTree(ctx, repo, id)
+		var tree *client_adapter.Tree
+		err := resticops.WithIndexReload(ctx, repo, func() (err error) {
+			tree, err = client_adapter.LoadTree(ctx, repo, id)
+			return err
+		})
 		if err != nil {
 			return nil, err
 		}

@@ -82,6 +82,25 @@ func TestFirstProofEndsAnEarlierTwoStep(t *testing.T) {
 	}
 }
 
+// A passkey from before the proof is a second step too, so it goes as well.
+func TestFirstProofRemovesAnEarlierPasskey(t *testing.T) {
+	s := newPasskeyTestServer(t)
+	const email = "early-passkey@example.com"
+	session := s.signUpForTest(t, email, newSessionTestDevice(t, "Early"), sessionTestSignInKey(t))
+	s.registerPasskeyForTest(t, sessionString(t, session, "accessToken"), "passkey", "Early", "", newPasskeyTestKey())
+
+	key := s.resetForTest(t, email, map[string]any{"mfaMethod": "email"})
+
+	signedIn := s.loginForTest(t, email, newSessionTestDevice(t, "Owner"), key)
+	list := accountTestMap(t, accountTestDo(t, s.mux, http.MethodGet, "/api/v1/accounts/passkeys", nil, sessionString(t, signedIn, "accessToken")))
+	if rows, ok := list["passkeys"].([]any); !ok || len(rows) != 0 {
+		t.Fatalf("the earlier passkey is still there: %v", list)
+	}
+	if s.mailer.LastAlert(alertTwoFactorChanged) == nil {
+		t.Fatal("nobody was told that the second step is off")
+	}
+}
+
 // An account whose person proved two-step during the reset keeps it.
 func TestFirstProofKeepsATwoStepThatWasPassed(t *testing.T) {
 	s := newAccountTestServer(t)

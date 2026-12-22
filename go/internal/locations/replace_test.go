@@ -279,6 +279,69 @@ func TestDeleteFolderOnObjectStoreDeletesOneByOne(t *testing.T) {
 	}
 }
 
+// A folder at the top of an object store is a bucket: it is found, also when it
+// is empty, and takes files.
+func TestBucketIsAFolder(t *testing.T) {
+	fake, src, bucket := s3Bucket(t, "syncter-bucket")
+	fake.objects["bkt/a.txt"] = []byte("x")
+	fake.fail = func(r *http.Request) int {
+		if strings.HasPrefix(r.URL.Path, "/missing") {
+			return http.StatusNotFound
+		}
+		return 0
+	}
+	ctx := context.Background()
+	for name, want := range map[string]bool{"bkt": true, "empty": true, "missing": false} {
+		if info, ok, err := Stat(ctx, bucket.At(name)); err != nil || ok != want || info.IsDir != want {
+			t.Errorf("%s: folder %v, exists %v, %v", name, info.IsDir, ok, err)
+		}
+	}
+	src.places = map[string]string{"a": t.TempDir()}
+	if err := os.WriteFile(filepath.Join(src.places["a"], "new.txt"), []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckTransfer(ctx, src, "copy", localRes(src, "new.txt"), bucket); err != nil {
+		t.Errorf("a file cannot be copied into the bucket: %v", err)
+	}
+}
+
+// A bucket can be made, and one that is deleted is gone, not left behind empty.
+func TestMakeAndDeleteBucket(t *testing.T) {
+	fake, src, bucket := s3Bucket(t, "syncter-make-bucket")
+	fsconfig.FileSetValue("syncter-make-bucket", "no_check_bucket", "false")
+	for _, key := range []string{"bkt/a.txt", "bkt/sub/", "bkt/sub/b.txt", "other/c.txt"} {
+		fake.objects[key] = []byte("x")
+	}
+	var asked []string // what was asked of the bucket itself, and what it held then
+	fake.fail = func(r *http.Request) int {
+		name := strings.Trim(r.URL.Path, "/")
+		if (r.Method == http.MethodDelete || r.Method == http.MethodPut) && !strings.Contains(name, "/") {
+			asked = append(asked, r.Method+" "+name+" "+strings.Join(fake.keys(name), ","))
+		}
+		if r.Method == http.MethodGet && name == "new" && len(asked) == 0 {
+			return http.StatusNotFound
+		}
+		return 0
+	}
+	ctx := context.Background()
+	if err := Delete(ctx, src, bucket); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"DELETE bkt "}; !slices.Equal(asked, want) {
+		t.Fatalf("delete asked %q, want %q", asked, want)
+	}
+	asked = nil
+	if err := CreateFolder(ctx, bucket.At("new")); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"PUT new "}; !slices.Equal(asked, want) {
+		t.Fatalf("a new folder asked %q, want %q", asked, want)
+	}
+	if keys := fake.keys("other"); len(keys) != 1 {
+		t.Fatalf("the other bucket holds %v", keys)
+	}
+}
+
 // Looking up a name that is not there does not list the folder it would be in.
 func TestStatOfMissingNameOnObjectStoreDoesNotListTheFolder(t *testing.T) {
 	fake, _, bucket := s3Bucket(t, "syncter-stat-missing")
