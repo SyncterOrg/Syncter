@@ -25,11 +25,15 @@ import (
 // password: repo password.
 // Returns JSON array of {name, type ("file"|"dir"), size, mtime} under data.
 func RcloneListDir(snapshotID string, browseDir string, password string) string {
+	return rcloneListDir(context.Background(), snapshotID, browseDir, password)
+}
+
+// rcloneListDir is RcloneListDir on the repository ctx names (see repoTarget).
+func rcloneListDir(ctx context.Context, snapshotID string, browseDir string, password string) string {
 	startedAt := time.Now()
 	sID := snapshotID
 	dir := browseDir
 	pwd := password
-	ctx := context.Background()
 
 	repo, err := initRepo(ctx, pwd)
 	if err != nil {
@@ -270,8 +274,11 @@ func RcloneExtractSelection(inputJSON string) (out string) {
 	resetExtractProgress()
 	prog := client_adapter.NewRestoreProgress(&extractProgressPrinter{}, 250*time.Millisecond)
 
+	// OverwriteIfChanged skips files already extracted with the same content,
+	// so a paused download resumes with the files not written yet.
 	res := client_adapter.NewRestorer(repo, sn, client_adapter.RestoreOptions{
-		Progress: prog,
+		Progress:  prog,
+		Overwrite: 1,
 	})
 	res.SelectFilter = resticops.SelectionFilter(req.Paths)
 	res.Error = func(_ string, err error) error { return err }
@@ -280,17 +287,27 @@ func RcloneExtractSelection(inputJSON string) (out string) {
 	if destPath == "" {
 		destPath, err = os.MkdirTemp("", "restic-selection-*")
 		if err != nil {
-			return encodeResponse(false, nil, fmt.Sprintf("mktemp: %v", err), "IO_ERROR")
+			return encodeResponse(false, map[string]interface{}{"files_written": uint64(0)},
+				fmt.Sprintf("mktemp: %v", err), resticops.WriteErrorCode(err, "IO_ERROR", "RESTORE_PERMISSION_DENIED"))
 		}
 	}
 
-	fileCount, err := res.RestoreTo(ctx, destPath)
+	restoreCompletedFiles.Store(0)
+	var fileCount uint64
+	err = withIndexReload(ctx, repo, func() (e error) {
+		fileCount, e = res.RestoreTo(ctx, destPath)
+		return e
+	})
 	if err != nil {
-		return encodeResponse(false, nil, fmt.Sprintf("restore: %v", err), "RESTORE_ERROR")
+		return encodeResponse(false, map[string]interface{}{
+			"files_written": restoreCompletedFiles.Load(),
+			"dest_path":     destPath,
+		}, fmt.Sprintf("restore: %v", err), resticops.WriteErrorCode(err, "RESTORE_ERROR", "RESTORE_PERMISSION_DENIED"))
 	}
 
 	return encodeResponse(true, map[string]interface{}{
-		"dest_path":  destPath,
-		"file_count": fileCount,
+		"dest_path":     destPath,
+		"file_count":    fileCount,
+		"files_written": fileCount,
 	}, "", "")
 }

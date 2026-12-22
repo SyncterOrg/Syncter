@@ -2,7 +2,6 @@ package integration
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -15,15 +14,9 @@ func extractSFTPKey(t *testing.T, keyPath string) string {
 	tmpDir := helpers.TempDir(t)
 	localKey := filepath.Join(tmpDir, "test_sftp_key")
 
-	cmd := exec.Command("docker", "compose",
-		"-f", "../../tests/integration/docker-compose.yml",
-		"exec", "-T", "sftp",
-		"cat", keyPath,
-	)
-
-	output, err := cmd.Output()
+	output, err := helpers.ExecInService(t, "sftp", "cat", keyPath)
 	if err != nil {
-		t.Fatalf("failed to extract SFTP key %q from container: %v (stderr: %s)",
+		t.Fatalf("failed to extract SFTP key %q from container: %v (output: %s)",
 			keyPath, err, string(output))
 	}
 

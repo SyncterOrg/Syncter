@@ -32,17 +32,12 @@ func (t repoTarget) context(ctx context.Context) context.Context {
 	return context.WithValue(ctx, repoTargetKey{}, t)
 }
 
-// otherTarget returns the repository ctx names when it is not the current
-// connection.
+// otherTarget returns the repository ctx names. Every named request runs on
+// its own parked connection, even when the current connection happens to be
+// the same repository: the UI's connection is never reused or replaced.
 func otherTarget(ctx context.Context) (repoTarget, bool) {
 	t, ok := ctx.Value(repoTargetKey{}).(repoTarget)
-	if !ok {
-		return repoTarget{}, false
-	}
-	repoStateMu.RLock()
-	defer repoStateMu.RUnlock()
-	current := currentRcloneBackend != nil && currentBackendRemote == t.Remote && currentBackendPath == t.Path
-	return t, !current
+	return t, ok
 }
 
 var targetOpenGroup singleflight.Group
@@ -83,14 +78,7 @@ func openTargetRepo(ctx context.Context, t repoTarget, pwd string, opts client_a
 			keyHint:     client_adapter.RepositoryKeyID(repo).String(),
 		}
 		repoStateMu.Lock()
-		if currentBackendRemote == t.Remote && currentBackendPath == t.Path {
-			// Connected meanwhile: let the current connection use it too.
-			if cachedRepo == nil {
-				cachedRepo, cachedRepoPwd, cachedRepoCompression, cachedKeyHint = repo, pwd, compression, opened.keyHint
-			}
-		} else {
-			storeParkedLocked(key, opened)
-		}
+		storeParkedLocked(key, opened)
 		repoStateMu.Unlock()
 		return repo, nil
 	})

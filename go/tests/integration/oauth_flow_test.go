@@ -2,6 +2,8 @@ package integration
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -18,13 +20,23 @@ func TestServerManagedOAuthAgainstRealHTTPMock(t *testing.T) {
 
 	baseURL := "http://localhost:18080/api/v1"
 	email := fmt.Sprintf("%s@syncter.invalid", helpers.RandomName("oauth"))
-	auth := postTargetJSON(t, baseURL+"/auth/signup", "", map[string]any{
-		"email":    email,
-		"password": "target-password-123",
+	auth := postTargetJSON(t, baseURL+"/accounts/signup", "", map[string]any{
+		"email":     email,
+		"signInKey": randomBase64(t, 32),
+		"kdf": map[string]any{
+			"algorithm": "argon2id", "salt": randomBase64(t, 16),
+			"memoryKiB": 19456, "iterations": 2, "parallelism": 1,
+		},
+		"device": map[string]any{
+			"name": "integration", "platform": "macos",
+			"signingPublicKey":  randomBase64(t, 32),
+			"wrappingPublicKey": randomBase64(t, 32),
+		},
 	}, http.StatusCreated)
-	jwt, _ := auth["token"].(string)
+	session, _ := auth["session"].(map[string]any)
+	jwt, _ := session["accessToken"].(string)
 	if jwt == "" {
-		t.Fatal("signup did not return a JWT")
+		t.Fatal("signup did not return an access token")
 	}
 
 	started := postTargetJSON(t, baseURL+"/oauth/start", jwt, map[string]any{
@@ -227,6 +239,16 @@ func assertMockFolderAPIs(t *testing.T, provider, accessToken string) {
 			}
 		})
 	}
+}
+
+// randomBase64 returns n random bytes, base64 encoded, for sign-up fields.
+func randomBase64(t *testing.T, n int) string {
+	t.Helper()
+	raw := make([]byte, n)
+	if _, err := rand.Read(raw); err != nil {
+		t.Fatal(err)
+	}
+	return base64.StdEncoding.EncodeToString(raw)
 }
 
 func postTargetJSON(

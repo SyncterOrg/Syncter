@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	stdsync "sync"
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/appdirs"
@@ -53,6 +54,9 @@ type Options struct {
 	Trigger    string // "": "manual"
 	Resync     bool
 	ResyncMode string // "": "newer"
+	// AllowEmptySide runs once past the engine's empty-side guard, whatever
+	// it deletes, without the re-check tries (CLI --allow-empty-side).
+	AllowEmptySide bool
 }
 
 // Runner starts folder sync pairs and persists their lifecycle, the way the
@@ -65,6 +69,17 @@ type Runner struct {
 	WorkDir        string                                         // "": filepath.Join(appdirs.DataDir(), "folder_sync", "bisync")
 	PollInterval   time.Duration                                  // max poll delay; 0: 500ms
 	OnProgress     func(run store.SyncRun, data map[string]any)   // optional, after each poll
+	// Optional service hooks for scheduler state and job-scoped cancel.
+	OnRunStart  func(pair store.SyncPair, run store.SyncRun)
+	OnPairStart func(pair store.SyncPair, cancel context.CancelCauseFunc)
+	OnPairEnd   func(pair store.SyncPair)
+	// Allowed, when set, gates each due pair. It is checked last, as cheap
+	// due checks come first.
+	Allowed func(pair store.SyncPair) bool
+
+	// bg counts the runs that stepped aside into the empty-side wait and
+	// keep polling in the background.
+	bg stdsync.WaitGroup
 }
 
 // engine returns the configured Engine, or the real engine.
@@ -93,46 +108,91 @@ func (r *Runner) workDir() string {
 
 // Run starts pairID and blocks until the run ends or ctx is cancelled.
 func (r *Runner) Run(ctx context.Context, pairID string, opts Options) (store.SyncRun, error) {
+	run, _, err := r.run(ctx, pairID, opts, nil)
+	return run, err
+}
+
+// RunBackground runs pairID for background work: the scheduler's rounds and
+// the file triggers. It behaves like Run, but a run that reaches the
+// empty-side wait hands itself to a background poller and returns at once
+// with steppedAside true and a run that is still "running",
+// so the caller goes on with its other due pairs instead of sleeping inline.
+// end is called when such a stepped-aside run finally finishes; a run that
+// does not step aside behaves exactly like Run and end is not called.
+func (r *Runner) RunBackground(ctx context.Context, pair store.SyncPair, opts Options, end func()) (steppedAside bool, run store.SyncRun, err error) {
+	run, steppedAside, err = r.run(ctx, pair.ID, opts, func(waitingPair store.SyncPair, waitingRun store.SyncRun) {
+		r.startBackground(ctx, waitingPair, waitingRun, end)
+	})
+	return steppedAside, run, err
+}
+
+// startBackground finishes a stepped-aside run on its own goroutine: it keeps
+// polling, so the stored run keeps its heartbeat and reaches its final state,
+// and it runs done when it does.
+func (r *Runner) startBackground(ctx context.Context, pair store.SyncPair, run store.SyncRun, done func()) {
+	r.bg.Add(1)
+	go func() {
+		defer r.bg.Done()
+		if _, _, err := r.poll(ctx, pair, run, nil); err != nil {
+			session.Warnf("folder sync %s: %v", pair.Name, err)
+		}
+		if done != nil {
+			done()
+		}
+	}()
+}
+
+// WaitBackground waits for the runs that stepped aside into the empty-side
+// wait to finish, so a caller that owns the store can close it after them.
+func (r *Runner) WaitBackground() {
+	r.bg.Wait()
+}
+
+// run is Run with a step-aside hook: stepAside, when set, is called once with
+// the pair and the still-running run as soon as the run reaches the
+// empty-side wait, and run returns with steppedAside true instead of waiting
+// inline.
+func (r *Runner) run(ctx context.Context, pairID string, opts Options, stepAside func(store.SyncPair, store.SyncRun)) (store.SyncRun, bool, error) {
 	pair, err := r.Store.SyncPair(pairID)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			return store.SyncRun{}, &Error{
+			return store.SyncRun{}, false, &Error{
 				Code:    "PAIR_NOT_FOUND",
 				Message: "Sync pair not found.",
 			}
 		}
-		return store.SyncRun{}, err
+		return store.SyncRun{}, false, err
 	}
 	sources, err := decodeEndpoints(pair.Sources)
 	if err != nil {
-		return store.SyncRun{}, err
+		return store.SyncRun{}, false, err
 	}
 	destinations, err := decodeEndpoints(pair.Destinations)
 	if err != nil {
-		return store.SyncRun{}, err
+		return store.SyncRun{}, false, err
 	}
 	mode := normalizeMode(pair.Mode)
 
 	if !pair.Enabled {
-		return store.SyncRun{}, &Error{
+		return store.SyncRun{}, false, &Error{
 			Code:    "PAIR_DISABLED",
 			Message: "This sync pair is disabled.",
 		}
 	}
 	if mode == "twoWay" && (len(sources) != 1 || len(destinations) != 1) {
-		return store.SyncRun{}, &Error{
+		return store.SyncRun{}, false, &Error{
 			Code:    "TWO_WAY_ENDPOINTS",
 			Message: "Two-way requires exactly one source and one destination.",
 		}
 	}
 	if mode != "copy" && !pair.TrashEnabled {
-		return store.SyncRun{}, &Error{
+		return store.SyncRun{}, false, &Error{
 			Code:    "TRASH_REQUIRED",
 			Message: "Mirror/Move/Two-way can replace files. Enable trash before running.",
 		}
 	}
 	if len(sources) == 0 || len(destinations) == 0 {
-		return store.SyncRun{}, &Error{
+		return store.SyncRun{}, false, &Error{
 			Code:    "NO_ENDPOINTS",
 			Message: "The pair needs at least one source and one destination.",
 		}
@@ -140,9 +200,9 @@ func (r *Runner) Run(ctx context.Context, pairID string, opts Options) (store.Sy
 	// The CLI or daemon may be running this pair; its runs write a heartbeat
 	// every poll. A stale 'running' row is a crashed run.
 	if _, active, err := r.Store.ActiveSyncRun(pair.ID, 30*time.Second); err != nil {
-		return store.SyncRun{}, err
+		return store.SyncRun{}, false, err
 	} else if active {
-		return store.SyncRun{}, &Error{
+		return store.SyncRun{}, false, &Error{
 			Code:    "ALREADY_RUNNING",
 			Message: "A sync run is already active for this pair.",
 		}
@@ -153,7 +213,7 @@ func (r *Runner) Run(ctx context.Context, pairID string, opts Options) (store.Sy
 	if err != nil {
 		// Request-building failures happen before any database write, as in
 		// the app.
-		return store.SyncRun{}, err
+		return store.SyncRun{}, false, err
 	}
 	trigger := opts.Trigger
 	if trigger == "" {
@@ -169,10 +229,13 @@ func (r *Runner) Run(ctx context.Context, pairID string, opts Options) (store.Sy
 		StartedAt:   time.Now().UnixMilli(),
 	}
 	if err := r.Store.SaveSyncRun(run); err != nil {
-		return store.SyncRun{}, err
+		return store.SyncRun{}, false, err
 	}
 	if err := r.Store.UpdateSyncPairRunState(pair.ID, "syncing", "", nil); err != nil {
-		return store.SyncRun{}, err
+		return store.SyncRun{}, false, err
+	}
+	if r.OnRunStart != nil {
+		r.OnRunStart(pair, run)
 	}
 
 	if err := r.engine().Start(request); err != nil {
@@ -185,9 +248,10 @@ func (r *Runner) Run(ctx context.Context, pairID string, opts Options) (store.Sy
 				code = engineErr.Code
 			}
 		}
-		return r.failStart(pair, run, message, code)
+		run, err := r.failStart(pair, run, message, code)
+		return run, false, err
 	}
-	return r.poll(ctx, pair, run)
+	return r.poll(ctx, pair, run, stepAside)
 }
 
 // failStart records a run that could not start: the run row fails and the
@@ -203,7 +267,11 @@ func (r *Runner) failStart(pair store.SyncPair, run store.SyncRun, message, code
 }
 
 // poll waits for the run to reach a terminal status, persisting every poll.
-func (r *Runner) poll(ctx context.Context, pair store.SyncPair, run store.SyncRun) (store.SyncRun, error) {
+// stepAside, when set, is called once with the pair and the still-running
+// run as soon as the run reaches the empty-side wait, and
+// poll returns with steppedAside true instead of waiting inline; the caller
+// then owns the run (startBackground finishes it).
+func (r *Runner) poll(ctx context.Context, pair store.SyncPair, run store.SyncRun, stepAside func(store.SyncPair, store.SyncRun)) (store.SyncRun, bool, error) {
 	pollInterval := r.PollInterval
 	if pollInterval <= 0 {
 		pollInterval = 500 * time.Millisecond
@@ -219,7 +287,9 @@ func (r *Runner) poll(ctx context.Context, pair store.SyncPair, run store.SyncRu
 			cancelErr := eng.Cancel(run.ID)
 			pairStatus := "paused"
 			run.Status = "cancelled"
-			if errors.Is(context.Cause(ctx), ErrShutdown) {
+			cause := context.Cause(ctx)
+			// A worker deadline is an interruption too, not a user cancel.
+			if errors.Is(cause, ErrShutdown) || errors.Is(cause, context.DeadlineExceeded) {
 				run.Status, pairStatus = "interrupted", "idle"
 			}
 			run.FinishedAt = time.Now().UnixMilli()
@@ -227,7 +297,7 @@ func (r *Runner) poll(ctx context.Context, pair store.SyncPair, run store.SyncRu
 			// best effort and never skipped.
 			_ = r.Store.SaveSyncRun(run)
 			_ = r.Store.UpdateSyncPairRunState(pair.ID, pairStatus, run.ID, nil)
-			return run, cancelErr
+			return run, false, cancelErr
 		case <-time.After(delay):
 		}
 		delay = nextPollDelay(delay, pollInterval)
@@ -239,8 +309,9 @@ func (r *Runner) poll(ctx context.Context, pair store.SyncPair, run store.SyncRu
 			run.ErrorMessage = err.Error()
 			_ = r.Store.SaveSyncRun(run)
 			_ = r.Store.UpdateSyncPairRunState(pair.ID, "error", run.ID, nil)
-			return run, err
+			return run, false, err
 		}
+		keepRefusedFiles(data)
 		status := parseRunStatus(data["status"])
 		run.Status = status
 		run.HeartbeatAt = time.Now().UnixMilli()
@@ -259,11 +330,20 @@ func (r *Runner) poll(ctx context.Context, pair store.SyncPair, run store.SyncRu
 			r.OnProgress(run, data)
 		}
 		if !isTerminalStatus(status) {
+			// A pair in its empty-side tries steps aside for the background
+			// path: the run keeps waiting on its own
+			// goroutine, its row keeps its heartbeat, and this caller goes
+			// on with its other due pairs. Manual runs pass no stepAside and
+			// wait inline, as built.
+			if stepAside != nil && waitingEmptySide(data) {
+				stepAside(pair, run)
+				return run, true, nil
+			}
 			continue
 		}
 
 		if err := r.recordConflicts(pair, run.ID, data); err != nil {
-			return run, err
+			return run, false, err
 		}
 		needsResync := strings.Contains(strings.ToUpper(run.ErrorMessage), "NEEDS_RESYNC")
 		pairStatus := "error"
@@ -282,10 +362,20 @@ func (r *Runner) poll(ctx context.Context, pair store.SyncPair, run store.SyncRu
 			needsResyncFlag = false
 		}
 		if err := r.Store.UpdateSyncPairRunState(pair.ID, pairStatus, run.ID, &needsResyncFlag); err != nil {
-			return run, err
+			return run, false, err
 		}
-		return run, nil
+		return run, false, nil
 	}
+}
+
+// waitingEmptySide reports whether a poll is an empty-side re-check wait: phase waiting_empty_side with its waiting block.
+func waitingEmptySide(data map[string]any) bool {
+	phase, _ := data["phase"].(string)
+	if phase != "waiting_empty_side" {
+		return false
+	}
+	_, ok := data["waiting"].(map[string]any)
+	return ok
 }
 
 // recordConflicts saves every conflict the run reported, like the app's
@@ -327,9 +417,71 @@ func (r *Runner) recordConflicts(pair store.SyncPair, runID string, data map[str
 	return nil
 }
 
+// maxRefusedReported bounds the refused list one run stores; refused_count stays exact.
+const maxRefusedReported = 200
+
+// RefusedFile is one file the storage refused in a run. Reason is an error
+// class word; the storage address and any secret never reach a run's stats.
+type RefusedFile struct {
+	Path   string `json:"path"`
+	Side   string `json:"side"`
+	Reason string `json:"reason"`
+}
+
+// keepRefusedFiles reduces the engine's refused list to RefusedFile fields and
+// stores the exact count beside it. A run without a refused list is left alone.
+func keepRefusedFiles(data map[string]any) {
+	raw, ok := data["refused"]
+	if !ok {
+		return
+	}
+	var list []RefusedFile
+	if b, err := json.Marshal(raw); err == nil {
+		_ = json.Unmarshal(b, &list)
+	}
+	kept := make([]RefusedFile, 0, len(list))
+	for _, f := range list {
+		f.Path = strings.TrimSpace(f.Path)
+		if f.Path == "" {
+			continue
+		}
+		f.Reason = errorClass(f.Reason)
+		kept = append(kept, f)
+	}
+	// The engine caps its list and sends the exact count beside it.
+	count := len(kept)
+	switch exact := data["refused_count"].(type) {
+	case float64: // a decoded JSON number
+		count = max(count, int(exact))
+	case int:
+		count = max(count, exact)
+	}
+	data["refused_count"] = count
+	if len(kept) > maxRefusedReported {
+		kept = kept[:maxRefusedReported]
+	}
+	data["refused"] = kept
+}
+
+// errorClass keeps a short lowercase class word such as "permission". Any other
+// text is replaced, so no message from the storage is stored.
+func errorClass(raw string) string {
+	if raw == "" || len(raw) > 32 {
+		return "unknown"
+	}
+	for _, c := range raw {
+		if (c < 'a' || c > 'z') && c != '_' {
+			return "unknown"
+		}
+	}
+	return raw
+}
+
 // RunDue runs every due pair one after another (port of
 // FolderSyncScheduler.runDue, without the file watchers: the daemon calls
-// this periodically, so "onChange" pairs run on each call).
+// this periodically, so "onChange" pairs run on each call). A pair that
+// reaches its empty-side tries steps aside: its run goes on
+// waiting in the background and RunDue goes on with the other due pairs.
 func (r *Runner) RunDue(ctx context.Context, now time.Time) (ran int, errs []error) {
 	pairs, err := r.Store.SyncPairs()
 	if err != nil {
@@ -397,7 +549,30 @@ func (r *Runner) RunDue(ctx context.Context, now time.Time) (ran int, errs []err
 		if _, blocked := rules.Blocked(); blocked {
 			continue
 		}
-		run, err := r.Run(ctx, pair.ID, Options{Trigger: "scheduled"})
+		if r.Allowed != nil && !r.Allowed(pair) {
+			continue
+		}
+		pairCtx, cancel := context.WithCancelCause(ctx)
+		if r.OnPairStart != nil {
+			r.OnPairStart(pair, cancel)
+		}
+		// end releases the pair's context and tells the scheduler the pair
+		// is done. A run that steps aside into the empty-side wait calls it
+		// from its own background poller when it finally finishes
+		// so this loop must not call it then.
+		end := func() {
+			cancel(nil)
+			if r.OnPairEnd != nil {
+				r.OnPairEnd(pair)
+			}
+		}
+		run, stepped, err := r.run(pairCtx, pair.ID, Options{Trigger: "scheduled"},
+			func(waitingPair store.SyncPair, waitingRun store.SyncRun) {
+				r.startBackground(pairCtx, waitingPair, waitingRun, end)
+			})
+		if !stepped {
+			end()
+		}
 		if run.ID != "" {
 			ran++
 		}

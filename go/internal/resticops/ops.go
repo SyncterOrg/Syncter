@@ -45,6 +45,12 @@ func LockForBackup(ctx context.Context, repo *client_adapter.Repository) (func()
 	return unlock, lockedCtx, nil
 }
 
+// LockForDelete takes the exclusive lock before the repository's files are
+// deleted, so a backup or restore that runs on any device stops the deletion.
+func LockForDelete(ctx context.Context, repo *client_adapter.Repository) (func(), context.Context, error) {
+	return lock(ctx, repo, true)
+}
+
 // ============================================================================
 // FORGET
 // ============================================================================

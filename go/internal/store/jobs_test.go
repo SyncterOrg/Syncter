@@ -314,6 +314,35 @@ func TestSyncJobPauseResumeInterrupt(t *testing.T) {
 	if err := s.MarkSyncJobFailed(id, "boom", true); err != nil || status(id) != "paused" {
 		t.Errorf("late failure: status %q, err %v, want paused", status(id), err)
 	}
+	if err := s.MarkSyncJobRetrying(id, "network"); err != nil || status(id) != "paused" {
+		t.Errorf("late transient failure: status %q, err %v, want paused", status(id), err)
+	}
+	// Pausing all and resuming all moves paused jobs back to queued.
+	if _, err := s.PauseAllSyncJobs(); err != nil {
+		t.Fatalf("PauseAllSyncJobs: %v", err)
+	}
+	if n, err := s.ResumeAllPausedSyncJobs(); err != nil || n != 1 || status(id) != "queued" {
+		t.Errorf("ResumeAllPausedSyncJobs = %d, %v, status %q", n, err, status(id))
+	}
+	if ok, err := s.CancelSyncJob(id); err != nil || !ok || status(id) != "cancelled" {
+		t.Errorf("CancelSyncJob = %v, %v, status %q", ok, err, status(id))
+	}
+	if err := s.MarkSyncJobRetrying(id, "network"); err != nil || status(id) != "cancelled" {
+		t.Errorf("late failure after cancel: status %q, err %v, want cancelled", status(id), err)
+	}
+	if ok, _ := s.ResumeSyncJob(id); ok || status(id) != "cancelled" {
+		t.Errorf("resuming a cancelled job = %v, status %q, want false/cancelled", ok, status(id))
+	}
+	if err := s.MarkSyncJobInterrupted(id); err != nil || status(id) != "cancelled" {
+		t.Errorf("interrupting cancelled job: status %q, err %v", status(id), err)
+	}
+	id, err = s.InsertSyncJob("repo-1", "backup", "scheduled")
+	if err != nil {
+		t.Fatalf("InsertSyncJob #2: %v", err)
+	}
+	if ok, err := s.PauseSyncJob(id); err != nil || !ok {
+		t.Fatalf("PauseSyncJob #2 = %v, %v", ok, err)
+	}
 	if ok, err := s.ResumeSyncJob(id); err != nil || !ok {
 		t.Fatalf("ResumeSyncJob = %v, %v", ok, err)
 	}
@@ -332,6 +361,54 @@ func TestSyncJobPauseResumeInterrupt(t *testing.T) {
 	}
 	if _, err := s.SyncJobStatus("missing"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("SyncJobStatus(missing) err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestMarkSyncJobDoneAfterPauseAndCancel(t *testing.T) {
+	s := newJobDB(t)
+
+	paused, err := s.InsertSyncJob("repo-1", "backup", "scheduled")
+	if err != nil {
+		t.Fatalf("InsertSyncJob: %v", err)
+	}
+	if ok, err := s.ClaimSyncJob(paused); err != nil || !ok {
+		t.Fatalf("ClaimSyncJob = %v, %v", ok, err)
+	}
+	if ok, err := s.PauseSyncJob(paused); err != nil || !ok {
+		t.Fatalf("PauseSyncJob = %v, %v", ok, err)
+	}
+	// Work that finished before the pause took effect is done, not paused.
+	if err := s.MarkSyncJobDone(paused, 3, 99, "snap-1"); err != nil {
+		t.Fatalf("MarkSyncJobDone after pause: %v", err)
+	}
+	job, ok, err := s.LastSyncJob("repo-1")
+	if err != nil || !ok {
+		t.Fatalf("LastSyncJob: ok %v err %v", ok, err)
+	}
+	if job.ID != paused || job.Status != "done" || job.SnapshotID != "snap-1" || job.Progress != 1.0 {
+		t.Errorf("job after done from paused = %+v, want done with stats", job)
+	}
+
+	cancelled, err := s.InsertSyncJob("repo-1", "backup", "scheduled")
+	if err != nil {
+		t.Fatalf("InsertSyncJob #2: %v", err)
+	}
+	if ok, err := s.ClaimSyncJob(cancelled); err != nil || !ok {
+		t.Fatalf("ClaimSyncJob #2 = %v, %v", ok, err)
+	}
+	if ok, err := s.CancelSyncJob(cancelled); err != nil || !ok {
+		t.Fatalf("CancelSyncJob = %v, %v", ok, err)
+	}
+	// Nothing turns a cancelled job back into done, and that is not an error.
+	if err := s.MarkSyncJobDone(cancelled, 4, 100, "snap-2"); err != nil {
+		t.Fatalf("MarkSyncJobDone after cancel: %v", err)
+	}
+	got, err := s.SyncJobStatus(cancelled)
+	if err != nil || got != "cancelled" {
+		t.Errorf("status after done from cancelled = %q, %v; want cancelled", got, err)
+	}
+	if err := s.MarkSyncJobDone("missing", 0, 0, ""); !errors.Is(err, ErrNotFound) {
+		t.Errorf("MarkSyncJobDone(missing) err = %v, want ErrNotFound", err)
 	}
 }
 
@@ -354,5 +431,41 @@ func TestMarkSyncJobRetryingKeepsTransientFailuresQueued(t *testing.T) {
 	}
 	if st, _ := s.SyncJobStatus(id); st != "dead" {
 		t.Errorf("after %d transient failures status = %q, want dead", SyncJobTransientAttempts, st)
+	}
+}
+
+// A late failure must not touch a job the user has just resumed: it stays
+// queued with no retry counted, no error message and no backoff window.
+func TestMarkSyncJobFailedSkipsResumedJob(t *testing.T) {
+	s := newJobDB(t)
+	id, err := s.InsertSyncJob("repo-1", "backup", "scheduled")
+	if err != nil {
+		t.Fatalf("InsertSyncJob: %v", err)
+	}
+	if ok, err := s.ClaimSyncJob(id); err != nil || !ok {
+		t.Fatalf("ClaimSyncJob = %v, %v", ok, err)
+	}
+	if ok, err := s.PauseSyncJob(id); err != nil || !ok {
+		t.Fatalf("PauseSyncJob = %v, %v", ok, err)
+	}
+	if ok, err := s.ResumeSyncJob(id); err != nil || !ok {
+		t.Fatalf("ResumeSyncJob = %v, %v", ok, err)
+	}
+
+	if err := s.MarkSyncJobRetrying(id, "context canceled"); err != nil {
+		t.Fatalf("MarkSyncJobRetrying after resume: %v", err)
+	}
+	if err := s.MarkSyncJobFailed(id, "context canceled", true); err != nil {
+		t.Fatalf("MarkSyncJobFailed after resume: %v", err)
+	}
+	job, ok, err := s.LastSyncJob("repo-1")
+	if err != nil || !ok {
+		t.Fatalf("LastSyncJob: ok %v err %v", ok, err)
+	}
+	if job.Status != "queued" || job.RetryCount != 0 || job.ErrorMessage != "" {
+		t.Errorf("resumed job = %+v, want a fresh queued job with no retry", job)
+	}
+	if _, ok, err := s.NextQueuedSyncJob(time.Now()); err != nil || !ok {
+		t.Errorf("resumed job is not runnable at once: ok %v, err %v", ok, err)
 	}
 }

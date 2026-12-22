@@ -27,6 +27,7 @@ func RcloneForgetSnapshots(inputJSON string) (out string) {
 		repoTarget
 		SnapshotIDs []string `json:"snapshot_ids"`
 		Password    string   `json:"password"`
+		JobID       string   `json:"job_id"`
 	}
 	if err := json.Unmarshal([]byte(inputJSON), &req); err != nil {
 		return encodeResponse(false, nil, fmt.Sprintf("invalid input: %v", err), "INVALID_INPUT")
@@ -35,7 +36,7 @@ func RcloneForgetSnapshots(inputJSON string) (out string) {
 		return encodeResponse(false, nil, "snapshot_ids is required", "INVALID_INPUT")
 	}
 
-	ctx, done := operation(opcancel.Forget)
+	ctx, done := operationOwned(opcancel.Forget, req.JobID)
 	defer func() { out = done(out) }()
 	ctx = req.repoTarget.context(ctx)
 	repo, err := initRepo(ctx, req.Password)
@@ -60,6 +61,7 @@ func RcloneForgetByPolicy(inputJSON string) (out string) {
 		repoTarget
 		Password string `json:"password"`
 		DryRun   bool   `json:"dry_run"`
+		JobID    string `json:"job_id"`
 		Policy   struct {
 			Last    int `json:"last"`
 			Hourly  int `json:"hourly"`
@@ -90,7 +92,7 @@ func RcloneForgetByPolicy(inputJSON string) (out string) {
 		return encodeResponse(false, nil, err.Error(), resticops.Code(err, "EMPTY_POLICY"))
 	}
 
-	ctx, done := operation(opcancel.Forget)
+	ctx, done := operationOwned(opcancel.Forget, req.JobID)
 	defer func() { out = done(out) }()
 	ctx = req.repoTarget.context(ctx)
 	repo, err := initRepo(ctx, req.Password)

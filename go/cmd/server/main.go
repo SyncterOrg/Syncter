@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v4"
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
 
@@ -21,45 +20,16 @@ import (
 type User struct {
 	ID              string     `gorm:"primaryKey" json:"id"`
 	Email           string     `gorm:"uniqueIndex" json:"email"`
-	Password        string     `json:"-"` // Never exposed
 	EmailVerified   bool       `gorm:"default:false" json:"email_verified"`
 	EmailVerifiedAt *time.Time `json:"email_verified_at,omitempty"`
 	CreatedAt       time.Time  `json:"created_at"`
 	UpdatedAt       time.Time  `json:"updated_at"`
 	LastSyncAt      *time.Time `json:"last_sync_at"`
-}
-
-type RepositoryData struct {
-	ID                 string    `gorm:"primaryKey" json:"id"`
-	UserID             string    `gorm:"index" json:"-"`
-	RepositoryID       string    `json:"repository_id"`
-	ProviderID         string    `json:"provider_id"`
-	Provider           string    `json:"provider"`      // Google, Dropbox, etc.
-	OAuthToken         string    `json:"-"`             // Encrypted
-	RefreshToken       string    `json:"-"`             // Encrypted
-	RcloneConfig       string    `json:"-"`             // Encrypted Rclone config
-	BackupConfig       string    `json:"backup_config"` // JSON
-	RepositoryMeta     string    `json:"-"`
-	Version            int       `gorm:"default:1" json:"version"`
-	LastWriterDeviceID string    `json:"last_writer_device_id"`
-	CreatedAt          time.Time `json:"created_at"`
-	UpdatedAt          time.Time `json:"updated_at"`
-	User               User      `gorm:"foreignKey:UserID"`
-}
-
-type UserSettings struct {
-	ID               string    `gorm:"primaryKey" json:"id"`
-	UserID           string    `gorm:"uniqueIndex" json:"-"`
-	Theme            string    `json:"theme"`    // light/dark
-	Language         string    `json:"language"` // en/es/etc
-	AutoBackup       bool      `json:"auto_backup"`
-	BackupInterval   int       `json:"backup_interval"` // minutes
-	CompressionLevel string    `json:"compression_level"`
-	NotificationsOn  bool      `json:"notifications_on"`
-	BiometricEnabled bool      `json:"biometric_enabled"`
-	CreatedAt        time.Time `json:"created_at"`
-	UpdatedAt        time.Time `json:"updated_at"`
-	User             User      `gorm:"foreignKey:UserID"`
+	// KDFSalt, KDFParams and SignInKeyHash belong to the device-derived sign-in
+	// key flow. Accounts created through the old password flow leave them empty.
+	KDFSalt       string `json:"-"`
+	KDFParams     string `json:"-"`
+	SignInKeyHash string `json:"-"`
 }
 
 type AccessLog struct {
@@ -79,41 +49,15 @@ type AccessLog struct {
 type Claims struct {
 	UserID string `json:"user_id"`
 	Email  string `json:"email"`
+	// DeviceID is set on every session's access token (15 minutes). A token
+	// without it is refused.
+	DeviceID string `json:"did,omitempty"`
 	jwt.RegisteredClaims
 }
 
 // ============================================================================
 // REQUEST/RESPONSE TYPES
 // ============================================================================
-
-type SignupRequest struct {
-	Email    string `json:"email"`
-	Password string `json:"password"`
-}
-
-type LoginRequest struct {
-	Email    string `json:"email"`
-	Password string `json:"password"`
-}
-
-type AuthResponse struct {
-	Token     string `json:"token"`
-	UserID    string `json:"user_id"`
-	Email     string `json:"email"`
-	ExpiresAt int64  `json:"expires_at"`
-}
-
-type SyncRequest struct {
-	Repositories []RepositoryData `json:"repositories"`
-	Settings     UserSettings     `json:"settings"`
-	Timestamp    int64            `json:"timestamp"`
-}
-
-type SyncResponse struct {
-	Success bool        `json:"success"`
-	Message string      `json:"message"`
-	Data    interface{} `json:"data,omitempty"`
-}
 
 // ============================================================================
 // SERVER
@@ -125,11 +69,14 @@ type SyncServer struct {
 	dataEncryptionKey []byte
 	rateLimiter       map[string]*RateLimiter
 	oauthSessions     map[string]oauthPendingSession
-	mfaChallenges     map[string]*mfaLoginChallenge
 	otpCooldowns      map[string]time.Time
-	socialStates      map[string]*socialLoginState
 	mailer            accountOTPMailer
-	mu                sync.RWMutex
+	// keyWriteMax is SYNC_SERVER_KEY_WRITE_LIMIT; 0 means the default.
+	keyWriteMax int
+	cities      cityResolver
+	// txtResolver checks email domain verification records; nil uses DNS.
+	txtResolver workspaceDNSResolver
+	mu          sync.RWMutex
 }
 
 type RateLimiter struct {
@@ -146,18 +93,16 @@ func main() {
 		os.Exit(runHealthcheck())
 	}
 
-	// Initialize database
-	dbPath := strings.TrimSpace(os.Getenv("DB_PATH"))
-	if dbPath == "" {
-		dbPath = "sync.db"
-	}
-	db, err := gorm.Open(sqlite.Open(dbPath), &gorm.Config{})
+	// Initialize database (PostgreSQL when DATABASE_URL is set, otherwise SQLite)
+	db, err := openDatabase()
 	if err != nil {
 		log.Fatalf("Failed to connect to database: %v", err)
 	}
 
 	// Auto-migrate tables
-	db.AutoMigrate(&User{}, &RepositoryData{}, &UserSettings{}, &AccessLog{}, &OAuthProviderCredential{}, &SyncDocument{}, &Share{}, &UserShareKey{})
+	if err := autoMigrateCore(db); err != nil {
+		log.Fatalf("Failed to migrate tables: %v", err)
+	}
 	if err := migrateAccountModels(db); err != nil {
 		log.Fatalf("Failed to migrate account tables: %v", err)
 	}
@@ -168,6 +113,7 @@ func main() {
 		jwtSecret:     os.Getenv("JWT_SECRET"),
 		rateLimiter:   make(map[string]*RateLimiter),
 		oauthSessions: make(map[string]oauthPendingSession),
+		cities:        openCityResolver(),
 	}
 
 	if strings.TrimSpace(server.jwtSecret) == "" {
@@ -181,55 +127,23 @@ func main() {
 		server.jwtSecret = "your-secret-key-change-in-production"
 	}
 	server.initDataEncryptionKey(os.Getenv("DATA_ENCRYPTION_KEY"))
-	if err := server.autoMigrateRecovery(); err != nil {
-		log.Fatalf("Failed to migrate recovery tables: %v", err)
+	if err := validateAccountPublicBaseURL(os.Getenv("SYNC_SERVER_PUBLIC_URL")); err != nil {
+		log.Fatalf("%v", err)
 	}
+	keyWriteMax, err := accountKeyWriteLimitFromEnv()
+	if err != nil {
+		log.Fatalf("%v", err)
+	}
+	server.keyWriteMax = keyWriteMax
+	if _, err := accountPublicBaseURL(); err != nil {
+		log.Printf("WARNING: %v; invite links and company sign-in stay off until it is set", err)
+	}
+	server.startWorkspaceDomainRechecks(context.Background())
 
 	// Setup routes
 	mux := http.NewServeMux()
-
-	// Auth endpoints
-	mux.HandleFunc("POST /api/v1/auth/signup", server.corsMiddleware(server.handleSignup))
-	mux.HandleFunc("POST /api/v1/auth/login", server.corsMiddleware(server.handleLogin))
-	mux.HandleFunc("POST /api/v1/auth/refresh", server.corsMiddleware(server.requireAuth(server.handleRefresh)))
-	mux.HandleFunc("POST /api/v1/oauth/start", server.corsMiddleware(server.optionalAuth(server.handleStartOAuth)))
-	mux.HandleFunc("POST /api/v1/oauth/exchange", server.corsMiddleware(server.optionalAuth(server.handleExchangeOAuth)))
-	mux.HandleFunc("POST /api/v1/oauth/refresh", server.corsMiddleware(server.optionalAuth(server.handleRefreshOAuth)))
-	mux.HandleFunc("GET /api/v1/oauth/providers/{provider}/custom-app", server.corsMiddleware(server.requireAuth(server.handleGetCustomOAuthApp)))
-	mux.HandleFunc("PUT /api/v1/oauth/providers/{provider}/custom-app", server.corsMiddleware(server.requireAuth(server.handlePutCustomOAuthApp)))
-	mux.HandleFunc("DELETE /api/v1/oauth/providers/{provider}/custom-app", server.corsMiddleware(server.requireAuth(server.handleDeleteCustomOAuthApp)))
-
-	// Account, vault, MFA, email verification/reset, and social sign-in.
-	server.registerAccountRoutes(mux)
-	server.registerRecoveryRoutes(mux)
-
-	// Sync endpoints
-	mux.HandleFunc("POST /api/v1/sync", server.corsMiddleware(server.requireAuth(server.handleSync)))
-	mux.HandleFunc("GET /api/v1/sync", server.corsMiddleware(server.requireAuth(server.handleGetSync)))
-	server.registerSyncDocumentRoutes(mux)
-	server.registerShareRoutes(mux)
+	server.registerRoutes(mux)
 	server.startShareCleanup()
-	server.registerEmbeddedLocalRepositoryRoutes(mux)
-
-	// Repository endpoints
-	mux.HandleFunc("GET /api/v1/repositories", server.corsMiddleware(server.requireAuth(server.handleGetRepositories)))
-	mux.HandleFunc("POST /api/v1/repositories", server.corsMiddleware(server.requireAuth(server.handleCreateRepository)))
-	mux.HandleFunc("PUT /api/v1/repositories/{id}", server.corsMiddleware(server.requireAuth(server.handleUpdateRepository)))
-	mux.HandleFunc("DELETE /api/v1/repositories/{id}", server.corsMiddleware(server.requireAuth(server.handleDeleteRepository)))
-
-	// Settings endpoints
-	mux.HandleFunc("GET /api/v1/settings", server.corsMiddleware(server.requireAuth(server.handleGetSettings)))
-	mux.HandleFunc("PUT /api/v1/settings", server.corsMiddleware(server.requireAuth(server.handleUpdateSettings)))
-
-	// OAuth credential mirror endpoints (device-to-device sync only)
-	// POST writes after local storage succeeds; GET is used only during new-device onboarding.
-	mux.HandleFunc("POST /api/v1/repositories/credentials", server.corsMiddleware(server.requireAuth(server.handleStoreOAuthCredentials)))
-	mux.HandleFunc("GET /api/v1/repositories/credentials", server.corsMiddleware(server.requireAuth(server.handleGetOAuthCredentials)))
-	mux.HandleFunc("DELETE /api/v1/repositories/credentials/{remoteName}", server.corsMiddleware(server.requireAuth(server.handleDeleteOAuthCredentials)))
-
-	// Health check
-	mux.HandleFunc("GET /api/v1/health", server.corsMiddleware(server.handleHealth))
-	server.registerEmbeddedWebHandlers(mux)
 
 	// Start server
 	port := os.Getenv("PORT")
@@ -253,6 +167,28 @@ func main() {
 	}
 }
 
+// registerRoutes wires every API route and the embedded web app. Tests build the
+// same router, so a removed route can be checked against the real table.
+func (s *SyncServer) registerRoutes(mux *http.ServeMux) {
+	// Auth endpoints
+	mux.HandleFunc("POST /api/v1/oauth/start", s.corsMiddleware(s.optionalAuth(s.handleStartOAuth)))
+	mux.HandleFunc("POST /api/v1/oauth/exchange", s.corsMiddleware(s.optionalAuth(s.handleExchangeOAuth)))
+	mux.HandleFunc("POST /api/v1/oauth/refresh", s.corsMiddleware(s.optionalAuth(s.handleRefreshOAuth)))
+	mux.HandleFunc("GET /api/v1/oauth/providers/{provider}/custom-app", s.corsMiddleware(s.requireAuth(s.handleGetCustomOAuthApp)))
+	mux.HandleFunc("PUT /api/v1/oauth/providers/{provider}/custom-app", s.corsMiddleware(s.requireAuth(s.handlePutCustomOAuthApp)))
+	mux.HandleFunc("DELETE /api/v1/oauth/providers/{provider}/custom-app", s.corsMiddleware(s.requireAuth(s.handleDeleteCustomOAuthApp)))
+
+	// Account, MFA, email verification/reset, and social sign-in.
+	s.registerAccountRoutes(mux)
+
+	s.registerShareRoutes(mux)
+	s.registerEmbeddedLocalRepositoryRoutes(mux)
+
+	// Health check
+	mux.HandleFunc("GET /api/v1/health", s.corsMiddleware(s.handleHealth))
+	s.registerEmbeddedWebHandlers(mux)
+}
+
 // ============================================================================
 // MIDDLEWARE
 // ============================================================================
@@ -262,7 +198,7 @@ func (s *SyncServer) corsMiddleware(next http.HandlerFunc) http.HandlerFunc {
 }
 
 // apiCORSMiddleware sits outside the method-aware ServeMux so browser OPTIONS
-// preflights are answered before patterns such as "POST /api/v1/auth/signup"
+// preflights are answered before patterns such as "POST /api/v1/accounts/signup"
 // can reject them. Non-API routes keep their own content types unchanged.
 func (s *SyncServer) apiCORSMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -283,8 +219,7 @@ func (s *SyncServer) apiCORSMiddleware(next http.Handler) http.Handler {
 
 		// Cap request bodies so a client cannot make a handler buffer
 		// unbounded JSON in memory. Share uploads stream to disk under their
-		// own (much larger) limit; vault and recovery handlers set stricter
-		// limits themselves.
+		// own (much larger) limit.
 		if r.Body != nil && r.Body != http.NoBody && !isShareContentUpload(r) {
 			r.Body = http.MaxBytesReader(w, r.Body, maxAPIRequestBodyBytes)
 		}
@@ -310,7 +245,7 @@ func (s *SyncServer) optionalAuth(next http.HandlerFunc) http.HandlerFunc {
 			claims := &Claims{}
 			if _, err := jwt.ParseWithClaims(token[7:], claims, func(token *jwt.Token) (interface{}, error) {
 				return []byte(s.jwtSecret), nil
-			}); err == nil {
+			}); err == nil && s.deviceClaimsAllowed(claims) {
 				ctx := context.WithValue(r.Context(), "userID", claims.UserID)
 				ctx = context.WithValue(ctx, "email", claims.Email)
 				r = r.WithContext(ctx)
@@ -337,14 +272,19 @@ func (s *SyncServer) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 			return []byte(s.jwtSecret), nil
 		})
 
-		if err != nil {
+		if err != nil || claims.DeviceID == "" {
 			http.Error(w, `{"error":"Invalid token"}`, http.StatusUnauthorized)
+			return
+		}
+		if status, code, message := s.checkDeviceClaims(claims); status != 0 {
+			accountWriteError(w, status, code, message)
 			return
 		}
 
 		// Add user info to context
 		ctx := context.WithValue(r.Context(), "userID", claims.UserID)
 		ctx = context.WithValue(ctx, "email", claims.Email)
+		ctx = context.WithValue(ctx, "deviceID", claims.DeviceID)
 
 		next(w, r.WithContext(ctx))
 	}

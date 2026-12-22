@@ -27,6 +27,7 @@ func cancelOnInterrupt() func() {
 		lipgloss.Fprintln(os.Stderr, dimStyle.Render("Stopping… press Ctrl-C again to quit now."))
 		select {
 		case <-sig:
+			engine.RunAtExit()
 			os.Exit(130)
 		case <-done:
 		}

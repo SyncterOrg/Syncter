@@ -49,3 +49,15 @@ func RcloneCancelBackup() string {
 func RcloneGetBackupProgress() string {
 	return encodeResponse(true, snapshotBackupProgress(), "", "")
 }
+
+// CancelBackupJob stops only the running backup registered under jobID. It
+// leaves any other backup operation untouched.
+func CancelBackupJob(jobID string) string {
+	if jobID == "" {
+		return encodeResponse(false, nil, "job_id is required", "INVALID_INPUT")
+	}
+	if opcancel.CancelOwner(opcancel.Backup, jobID) == 0 {
+		return encodeResponse(false, nil, "no backup is running for this job", "NOT_RUNNING")
+	}
+	return encodeResponse(true, map[string]bool{"cancelled": true}, "", "")
+}

@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -28,13 +29,17 @@ import (
 	"sort"
 	"strings"
 	stdsync "sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/ignore"
 	syncterrclone "github.com/SyncterOrg/Syncter/go/internal/rclone"
+	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/rclone/rclone/cmd/bisync"
 	"github.com/rclone/rclone/fs"
 	"github.com/rclone/rclone/fs/accounting"
 	"github.com/rclone/rclone/fs/filter"
+	"github.com/rclone/rclone/fs/hash"
 	"github.com/rclone/rclone/fs/operations"
 	"github.com/rclone/rclone/fs/rc"
 	rclonesync "github.com/rclone/rclone/fs/sync"
@@ -72,6 +77,11 @@ const (
 	syncCodeDestinationError     = "DEST_ERROR"
 	syncCodeSourceListError      = "SOURCE_LIST_ERROR"
 	syncCodeDestinationListError = "DEST_LIST_ERROR"
+	syncCodeSourceUnreadable     = "SOURCE_UNREADABLE"
+	syncCodeDestPermissionDenied = "DEST_PERMISSION_DENIED"
+	syncCodeSourceEmpty          = "SOURCE_EMPTY"
+	syncCodeReviewMismatch       = "REVIEW_MISMATCH"
+	syncCodeReviewNotFound       = "REVIEW_NOT_FOUND"
 	syncCodeSyncError            = "SYNC_ERROR"
 	syncCodeInternalError        = "INTERNAL_ERROR"
 )
@@ -79,8 +89,12 @@ const (
 const (
 	defaultSyncRetention = 5 * time.Minute
 	defaultSyncMaxRuns   = 128
-	syncStatsPollPeriod  = 250 * time.Millisecond
 )
+
+// syncStatsPollPeriod is how often the progress monitor reads rclone's
+// accounting. It is a variable so a test can shorten it and still observe
+// the transfers of a run that finishes quickly.
+var syncStatsPollPeriod = 250 * time.Millisecond
 
 type syncManagerError struct {
 	Code    string
@@ -144,30 +158,58 @@ type syncStartRequest struct {
 	// Zero disables automatic cleanup.
 	TrashRetentionDays int `json:"trashRetentionDays"`
 	// Two-way (bisync) options.
-	Resync          bool   `json:"resync"`
-	ResyncMode      string `json:"resyncMode"`
-	ConflictResolve string `json:"conflictResolve"`
-	ConflictLoser   string `json:"conflictLoser"`
-	Workdir         string `json:"workdir"`
-	CheckAccess     bool   `json:"checkAccess"`
-	Resilient       bool   `json:"resilient"`
-	Recover         bool   `json:"recover"`
-	MaxLockSeconds  int    `json:"maxLockSeconds"`
+	Resync          bool            `json:"resync"`
+	ResyncMode      string          `json:"resyncMode"`
+	ConflictResolve string          `json:"conflictResolve"`
+	ConflictLoser   string          `json:"conflictLoser"`
+	Workdir         string          `json:"workdir"`
+	StateDir        string          `json:"stateDir"`
+	CheckAccess     bool            `json:"checkAccess"`
+	Resilient       bool            `json:"resilient"`
+	Recover         bool            `json:"recover"`
+	MaxLockSeconds  int             `json:"maxLockSeconds"`
+	ExcludeRules    json.RawMessage `json:"exclude_rules"`
+	// ConfirmReviewID confirms the saved empty-side review:
+	// the run skips the re-check tries and passes the empty-side guard once,
+	// deleting only files that were on the list and are still there.
+	ConfirmReviewID string `json:"confirmReviewId"`
+	// AllowEmptySide runs once past the empty-side guard, whatever it
+	// deletes, without tries (CLI --allow-empty-side).
+	AllowEmptySide bool `json:"allowEmptySide"`
 }
 
 type syncPollData struct {
-	RunID       string             `json:"runId"`
-	Status      string             `json:"status"`
-	Phase       string             `json:"phase"`
-	FilesDone   uint64             `json:"filesDone"`
-	TotalFiles  uint64             `json:"totalFiles"`
-	BytesDone   uint64             `json:"bytesDone"`
-	TotalBytes  uint64             `json:"totalBytes"`
-	CurrentPath string             `json:"currentPath"`
-	Error       string             `json:"error"`
-	StartedAt   string             `json:"startedAt"`
-	FinishedAt  string             `json:"finishedAt"`
-	Conflicts   []syncConflictInfo `json:"conflicts,omitempty"`
+	RunID          string             `json:"runId"`
+	Status         string             `json:"status"`
+	Phase          string             `json:"phase"`
+	FilesDone      uint64             `json:"filesDone"`
+	TotalFiles     uint64             `json:"totalFiles"`
+	BytesDone      uint64             `json:"bytesDone"`
+	TotalBytes     uint64             `json:"totalBytes"`
+	CurrentPath    string             `json:"currentPath"`
+	Error          string             `json:"error"`
+	StartedAt      string             `json:"startedAt"`
+	FinishedAt     string             `json:"finishedAt"`
+	Conflicts      []syncConflictInfo `json:"conflicts,omitempty"`
+	Warnings       []string           `json:"warnings,omitempty"`
+	IgnoreProblems []ignore.Problem   `json:"ignore_problems,omitempty"`
+	// IgnoreProblemsCount is the exact total when the ignore-problems list
+	// was capped, like the backup response (contract section 5).
+	IgnoreProblemsCount int `json:"ignore_problems_count,omitempty"`
+	// Skipped lists the source files this run could not read; SkippedCount is
+	// exact even when the list is capped at syncSkippedCap, in the shape of a
+	// backup's skipped list.
+	Skipped      []resticops.SourceIssue `json:"skipped,omitempty"`
+	SkippedCount int                     `json:"skipped_count,omitempty"`
+	// Refused lists the files the storage refused when the run ended;
+	// RefusedCount is exact even when the list is capped at syncRefusedCap.
+	Refused      []syncRefusedFile `json:"refused,omitempty"`
+	RefusedCount int               `json:"refused_count,omitempty"`
+	// Waiting reports the empty-side re-check wait while the
+	// run waits; Review is the preview of a SOURCE_EMPTY stop,
+	// with its file list capped at syncReviewFilesCap.
+	Waiting *syncWaitingInfo `json:"waiting,omitempty"`
+	Review  *syncReview      `json:"review,omitempty"`
 }
 
 type syncConflictInfo struct {
@@ -186,6 +228,33 @@ type syncConflictReporter interface {
 	reportConflicts(conflicts []syncConflictInfo)
 }
 
+type syncWarningReporter interface {
+	reportWarnings(warnings []string)
+}
+
+type syncIgnoreProblemReporter interface {
+	// total is the exact number of distinct problems; the problems slice is
+	// capped at syncIgnoreProblemsCap.
+	reportIgnoreProblems(problems []ignore.Problem, total int)
+}
+
+// syncSkippedReporter receives the skipped source files of a run: the capped
+// list and the exact count.
+type syncSkippedReporter interface {
+	reportSkipped(skipped []resticops.SourceIssue, count int)
+}
+
+// syncWaitingReporter receives the empty-side re-check wait of a run; a nil
+// value ends it.
+type syncWaitingReporter interface {
+	reportWaiting(waiting *syncWaitingInfo)
+}
+
+// syncReviewReporter receives the review of a SOURCE_EMPTY stop.
+type syncReviewReporter interface {
+	reportReview(review *syncReview)
+}
+
 type syncRunner interface {
 	Run(ctx context.Context, req *syncStartRequest, reporter syncReporter) error
 }
@@ -202,9 +271,23 @@ type syncRun struct {
 	bytesDone  uint64
 	totalBytes uint64
 
-	currentPath string
-	errMsg      string
-	conflicts   []syncConflictInfo
+	currentPath    string
+	errMsg         string
+	conflicts      []syncConflictInfo
+	warnings       []string
+	ignoreProblems []ignore.Problem
+	// ignoreProblemsCount is set only when the ignore-problems list was
+	// capped, so the poll carries the exact total like a backup response.
+	ignoreProblemsCount int
+	skipped             []resticops.SourceIssue
+	skippedCount        int
+	refused             []syncRefusedFile
+	refusedCount        int
+	// waiting is set while the run waits before an empty-side re-check and
+	// cleared when the wait ends; review is the capped preview
+	// of a SOURCE_EMPTY stop.
+	waiting *syncWaitingInfo
+	review  *syncReview
 
 	startedAt  time.Time
 	finishedAt time.Time
@@ -275,6 +358,58 @@ func (r *syncRun) reportConflicts(conflicts []syncConflictInfo) {
 	r.conflicts = append([]syncConflictInfo(nil), conflicts...)
 }
 
+func (r *syncRun) reportWarnings(warnings []string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.warnings = append([]string(nil), warnings...)
+}
+
+func (r *syncRun) reportIgnoreProblems(problems []ignore.Problem, total int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.ignoreProblems = append([]ignore.Problem(nil), problems...)
+	// Like the backup response, the count travels only when the list was
+	// capped; an uncapped list already shows its own length.
+	r.ignoreProblemsCount = 0
+	if total > len(problems) {
+		r.ignoreProblemsCount = total
+	}
+}
+
+func (r *syncRun) reportSkipped(skipped []resticops.SourceIssue, count int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.skipped = append([]resticops.SourceIssue(nil), skipped...)
+	r.skippedCount = count
+}
+
+func (r *syncRun) reportRefused(files []syncRefusedFile) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.refusedCount = len(files)
+	if len(files) > syncRefusedCap {
+		files = files[:syncRefusedCap]
+	}
+	r.refused = append([]syncRefusedFile(nil), files...)
+}
+
+func (r *syncRun) reportWaiting(waiting *syncWaitingInfo) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if waiting == nil {
+		r.waiting = nil
+		return
+	}
+	copied := *waiting
+	r.waiting = &copied
+}
+
+func (r *syncRun) reportReview(review *syncReview) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.review = review
+}
+
 // finish records the terminal state. It is a no-op once a run is finished, so
 // a context cancellation that races with a runner return cannot overwrite the
 // cancellation status set by SyncCancel.
@@ -286,6 +421,7 @@ func (r *syncRun) finish(err error, cancelled bool) {
 	}
 	r.finishedAt = time.Now()
 	r.currentPath = ""
+	r.waiting = nil
 	switch {
 	case cancelled || errors.Is(err, context.Canceled):
 		r.status = syncStatusCancelled
@@ -320,6 +456,7 @@ func (r *syncRun) cancelRun() {
 	r.phase = "cancelled"
 	r.finishedAt = time.Now()
 	r.currentPath = ""
+	r.waiting = nil
 	cancel := r.cancel
 	r.mu.Unlock()
 	if cancel != nil {
@@ -331,18 +468,27 @@ func (r *syncRun) snapshot() syncPollData {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return syncPollData{
-		RunID:       r.id,
-		Status:      r.status,
-		Phase:       r.phase,
-		FilesDone:   r.filesDone,
-		TotalFiles:  r.totalFiles,
-		BytesDone:   r.bytesDone,
-		TotalBytes:  r.totalBytes,
-		CurrentPath: r.currentPath,
-		Error:       r.errMsg,
-		StartedAt:   formatSyncTime(r.startedAt),
-		FinishedAt:  formatSyncTime(r.finishedAt),
-		Conflicts:   append([]syncConflictInfo(nil), r.conflicts...),
+		RunID:               r.id,
+		Status:              r.status,
+		Phase:               r.phase,
+		FilesDone:           r.filesDone,
+		TotalFiles:          r.totalFiles,
+		BytesDone:           r.bytesDone,
+		TotalBytes:          r.totalBytes,
+		CurrentPath:         r.currentPath,
+		Error:               r.errMsg,
+		StartedAt:           formatSyncTime(r.startedAt),
+		FinishedAt:          formatSyncTime(r.finishedAt),
+		Conflicts:           append([]syncConflictInfo(nil), r.conflicts...),
+		Warnings:            append([]string(nil), r.warnings...),
+		IgnoreProblems:      append([]ignore.Problem(nil), r.ignoreProblems...),
+		IgnoreProblemsCount: r.ignoreProblemsCount,
+		Skipped:             append([]resticops.SourceIssue(nil), r.skipped...),
+		SkippedCount:        r.skippedCount,
+		Refused:             append([]syncRefusedFile(nil), r.refused...),
+		RefusedCount:        r.refusedCount,
+		Waiting:             r.waiting,
+		Review:              r.review,
 	}
 }
 
@@ -506,6 +652,10 @@ func (m *syncRunManager) pruneLocked(now time.Time) {
 func syncStatsGroupName(runID string) string {
 	return "syncter-sync-" + runID
 }
+
+// syncRunStatsSeq numbers the accounting groups runs get when the caller did
+// not assign one, so no run can land in another run's group.
+var syncRunStatsSeq atomic.Int64
 
 // deleteSyncStatsGroup releases rclone's process-global stats group. rclone
 // v1.72.1 has no typed delete API; core/stats-delete is its registered
@@ -738,6 +888,170 @@ type syncPairPlan struct {
 	destRemote string
 	srcFs      fs.Fs
 	dstFs      fs.Fs
+	// Files listed during preflight, when the mode can delete.
+	sourceFiles map[string]int64
+	destFiles   map[string]int64
+	// srcAbs is the local source root ("" for a remote source) and srcRels
+	// the source files the rules let through, both from preflight. The
+	// re-probe after a failed attempt uses srcRels to see what vanished and
+	// matchers/baseFilter to walk the source again, so a file created during
+	// the run is probed as well.
+	srcAbs  string
+	srcRels []string
+	// matchers is the union of both sides' ignore rules and baseFilter the
+	// pair's legacy rclone filters, exactly as preflight applied them.
+	matchers   *syncMatchers
+	baseFilter *filter.Filter
+	// excluded carries this pair's hidden paths: the ignore rules plus the
+	// files skipped because they could not be read. It builds filterCtx, so
+	// a newly skipped file only has to be added here.
+	excluded *excludedSet
+	// skipped counts the source files of this pair that could not be read;
+	// skipReason is the first of them. They turn an empty source from a
+	// "nothing to sync" stop into a "source cannot be read" stop.
+	skipped    int
+	skipReason string
+	// filterCtx carries this pair's per-plan filter (ignore rules first,
+	// then legacy filters and trash).
+	filterCtx context.Context
+	// listingSnap is the state of the bisync listings just before the current
+	// attempt, so the restore after a failed attempt can prove that rclone's
+	// "-err" file is the baseline the attempt started from.
+	listingSnap bisyncListingSnapshot
+}
+
+var (
+	syncGuardMu     stdsync.Mutex
+	syncGuardMemory = map[string]int64{}
+)
+
+func syncSideKey(remote, path string) string {
+	return normalizeSyncRemote(remote) + ":" + normalizeSyncPath(path)
+}
+
+func syncGuardFile(stateDir string) string {
+	return filepath.Join(stateDir, "delete-guard.json")
+}
+
+func loadSyncGuard(req *syncStartRequest) map[string]int64 {
+	out := map[string]int64{}
+	if dir := strings.TrimSpace(req.StateDir); dir != "" {
+		if raw, err := os.ReadFile(syncGuardFile(dir)); err == nil {
+			_ = json.Unmarshal(raw, &out)
+		}
+		return out
+	}
+	syncGuardMu.Lock()
+	defer syncGuardMu.Unlock()
+	for k, v := range syncGuardMemory {
+		out[k] = v
+	}
+	return out
+}
+
+func saveSyncGuard(req *syncStartRequest, updates map[string]int64) {
+	if len(updates) == 0 {
+		return
+	}
+	if dir := strings.TrimSpace(req.StateDir); dir != "" {
+		existing := loadSyncGuard(req)
+		for k, v := range updates {
+			existing[k] = v
+		}
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return
+		}
+		if raw, err := json.Marshal(existing); err == nil {
+			_ = os.WriteFile(syncGuardFile(dir), raw, 0o600)
+		}
+		return
+	}
+	syncGuardMu.Lock()
+	defer syncGuardMu.Unlock()
+	for k, v := range updates {
+		syncGuardMemory[k] = v
+	}
+}
+
+func localEndpointPath(ep syncEndpoint) (string, bool) {
+	if normalizeSyncRemote(ep.Remote) != "local" {
+		return "", false
+	}
+	return filepath.FromSlash(strings.TrimSpace(ep.Path)), true
+}
+
+// listLocalSyncFiles walks a local endpoint directly, so a permission error
+// on any subfolder is surfaced instead of being turned into an empty listing.
+func listLocalSyncFiles(ctx context.Context, root string) (map[string]int64, error) {
+	files := map[string]int64{}
+	filterCfg := filter.GetConfig(ctx)
+	var walk func(abs, rel string) error
+	walk = func(abs, rel string) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		info, err := os.Lstat(abs)
+		if err != nil {
+			return err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return nil
+		}
+		if !info.IsDir() {
+			if info.Mode().IsRegular() {
+				if filterCfg == nil || filterCfg.IncludeRemote(rel) {
+					files[rel] = info.Size()
+				}
+			}
+			return nil
+		}
+		f, err := os.Open(abs)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		for {
+			names, err := f.Readdirnames(1024)
+			for _, name := range names {
+				childAbs := filepath.Join(abs, name)
+				childRel := name
+				if rel != "" {
+					childRel = rel + "/" + name
+				}
+				if err := walk(childAbs, childRel); err != nil {
+					return err
+				}
+			}
+			if err == io.EOF && len(names) == 0 {
+				break
+			}
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := walk(root, ""); err != nil {
+		return nil, err
+	}
+	return files, nil
+}
+
+func classifySourceListError(path string, err error) error {
+	if resticops.IsPermissionError(err) || errors.Is(err, os.ErrNotExist) {
+		return newSyncError(syncCodeSourceUnreadable, "source folder cannot be read: %s (%s)", path, resticops.ClassifySourceError(err))
+	}
+	return newSyncError(syncCodeSourceListError, "list source %q: %v", path, err)
+}
+
+func classifyDestListError(path string, err error) error {
+	if resticops.IsPermissionError(err) {
+		return newSyncError(syncCodeDestPermissionDenied, "destination folder cannot be written: %s", path)
+	}
+	return newSyncError(syncCodeDestinationListError, "list destination %q: %v", path, err)
 }
 
 func (r *rcloneSyncRunner) Run(parent context.Context, req *syncStartRequest, reporter syncReporter) error {
@@ -745,24 +1059,371 @@ func (r *rcloneSyncRunner) Run(parent context.Context, req *syncStartRequest, re
 	if err != nil {
 		return err
 	}
-
-	plans, err := r.preflight(ctx, req, reporter)
+	// Every run needs its own accounting group: rclone keeps the delete
+	// counter behind --max-delete and the IO-error flag there, and a run
+	// without one shares the process-wide group with every other run. The
+	// run manager assigns one already; a direct caller gets one here, with
+	// a name no other run can reuse.
+	if _, grouped := accounting.StatsGroupFromContext(ctx); !grouped {
+		ctx = accounting.WithStatsGroup(ctx,
+			fmt.Sprintf("%s-%d", syncStatsGroupName(req.RunID), syncRunStatsSeq.Add(1)))
+	}
+	// Refusals are read from finished transfer records on each monitor tick.
+	// rclone's default cap (100) drops a record as each new one finishes, so
+	// a fast run of small files could drop a refusal between ticks; this cap
+	// keeps a bounded window (a few MB) that no tick can outrun.
+	accounting.Stats(ctx).SetMaxCompletedTransfers(syncCompletedTransfersKept)
+	skips := newSyncSkipList()
+	plans, confirm, err := r.preflightWithEmptySideWait(ctx, req, reporter, skips)
 	if err != nil {
 		return err
 	}
+	if syncAfterPreflightTest != nil {
+		syncAfterPreflightTest()
+	}
 
+	// The monitor reads finished transfers on each tick, so a refusal is kept
+	// before rclone prunes its record.
+	refusals := newSyncRefusalSweep(plans)
 	stopMonitor := make(chan struct{})
 	monitorDone := make(chan struct{})
 	go func() {
 		defer close(monitorDone)
-		r.monitorAccounting(ctx, reporter, stopMonitor)
+		r.monitorAccounting(ctx, reporter, stopMonitor, refusals)
 	}()
 
-	defer func() {
-		close(stopMonitor)
+	monitorStopped := false
+	stopMonitorLoop := func() {
+		if !monitorStopped {
+			monitorStopped = true
+			close(stopMonitor)
+		}
 		<-monitorDone
-	}()
-	return r.executePlans(ctx, req, plans, reporter)
+	}
+	defer stopMonitorLoop()
+	var executeErr error
+	if confirm != nil && confirm.confirmedDelete && req.Mode == syncModeTwoWay {
+		executeErr = r.executeConfirmedTwoWayDeletes(ctx, req, plans, reporter, confirm)
+	} else {
+		executeErr = r.executePlans(ctx, req, plans, reporter, skips)
+	}
+	// Read after the monitor stops, so the last finished transfers count too.
+	// Done before the error check: a run that ends on a refusal still names the
+	// refused files.
+	stopMonitorLoop()
+	refusals.collect(ctx)
+	if refusedReporter, ok := reporter.(syncRefusedReporter); ok && !req.DryRun {
+		refusedReporter.reportRefused(refusals.files())
+	}
+	if executeErr != nil {
+		return executeErr
+	}
+	// A confirmed delete leaves files the list did not name untouched; when
+	// any remain the run stops again with a new review of them, after the confirmed part has run.
+	if confirm != nil && len(confirm.kept) > 0 {
+		return stopEmptySideReview(req, reporter, confirm.trip, confirm.kept, confirm.keptMtimes)
+	}
+	return nil
+}
+
+// executeConfirmedTwoWayDeletes runs a confirmed two-way delete without
+// bisync. rclone refuses to bisync while one side's listing is empty
+// ("empty current Path1 listing"), and an empty side is exactly when the
+// guard stopped this run. The listed files are removed from the side that
+// has them, into the pair's trash when one is configured. The files the
+// list did not name are copied to the empty side, the way any two-way run
+// copies a file only one side has, the surviving directories are created
+// there too, and both bisync listings are then rewritten from that
+// surviving set: the two prior listings must hold the
+// same paths with the same attributes, and this way they match both
+// directories, so the next run needs no resync and the prior-listing safety
+// of skipped files stays as it is.
+func (r *rcloneSyncRunner) executeConfirmedTwoWayDeletes(ctx context.Context, req *syncStartRequest, plans []syncPairPlan, reporter syncReporter, confirm *syncConfirmState) error {
+	reporter.reportPhase("bisyncing")
+	for i := range plans {
+		plan := &plans[i]
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		// The files live on the side that still has them: the opposite of
+		// the empty side the trip names.
+		var side, emptySide fs.Fs
+		var sidePath, sideRemote string
+		if confirm.trip.side == syncSideSource {
+			side, emptySide = plan.dstFs, plan.srcFs
+			sidePath, sideRemote = plan.destPath, plan.destRemote
+		} else {
+			side, emptySide = plan.srcFs, plan.dstFs
+			sidePath, sideRemote = plan.source.Path, plan.source.Remote
+		}
+		// A dry run changes nothing: no copy, no delete, no listing write.
+		if req.DryRun {
+			continue
+		}
+		var backup fs.Fs
+		if strings.TrimSpace(req.TrashPath) != "" {
+			if trashDir, err := syncTrashDir(sidePath, req.TrashPath, sideRemote); err == nil {
+				remote, remotePath := splitRemotePath(trashDir)
+				if f, fsErr := syncterrclone.NewRcloneFS(ctx, remote, remotePath); fsErr == nil {
+					backup = f
+				}
+			}
+		}
+		// A kept file is copied to the empty side first, so a copy that
+		// fails stops the run before anything is deleted. Copying is what a
+		// two-way run does with a file only one side has, and it is what
+		// keeps the two listings identical for the next run.
+		for rel := range confirm.kept {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if err := operations.CopyFile(ctx, emptySide, side, rel, rel); err != nil {
+				return newSyncError(syncCodeSyncError, "keep %q: %v", rel, err)
+			}
+		}
+		for rel := range confirm.trip.files {
+			if _, kept := confirm.kept[rel]; kept {
+				continue
+			}
+			object, err := side.NewObject(ctx, rel)
+			if err != nil {
+				if errors.Is(err, fs.ErrorObjectNotFound) {
+					continue
+				}
+				return newSyncError(syncCodeSyncError, "confirmed delete %q: %v", rel, err)
+			}
+			if backup != nil {
+				err = operations.DeleteFileWithBackupDir(ctx, object, backup)
+			} else {
+				err = operations.DeleteFile(ctx, object)
+			}
+			if err != nil {
+				return newSyncError(syncCodeSyncError, "confirmed delete %q: %v", rel, err)
+			}
+		}
+		// The walk runs after the deletions, so the entries are the set that
+		// survives: it feeds both the directory creation below and the
+		// listings, which must describe that same set.
+		//
+		// The hash type is the one bisync's own listings carry: rclone only
+		// records hashes when checksum comparison is on
+		// (cmd/bisync/compare.go setCompareDefaults), and this engine never
+		// turns it on, so a listing it writes holds "-".
+		hashType := hash.None
+		if fs.GetConfig(ctx).CheckSum {
+			hashType = plan.srcFs.Hashes().Overlap(plan.dstFs.Hashes()).GetOne()
+		}
+		entries, err := collectSyncListingEntries(ctx, plan, side, hashType)
+		if err != nil {
+			return newSyncError(syncCodeSyncError, "list confirmed side: %v", err)
+		}
+		// The empty side gets the directory skeleton of the surviving set:
+		// a directory only one side has is what bisync copies over, and the
+		// listings written below claim both sides hold it. The entries are
+		// sorted, so a parent is always created before its children.
+		for _, entry := range entries {
+			if !entry.isDir {
+				continue
+			}
+			if err := emptySide.Mkdir(ctx, entry.rel); err != nil {
+				return newSyncError(syncCodeSyncError, "keep directory %q: %v", entry.rel, err)
+			}
+		}
+		// Rebuild both listings from the surviving set. An empty set writes
+		// nothing: bisync refuses an empty prior listing, and the guard
+		// stops a run whose side is still empty before bisync starts.
+		if err := writeSyncBisyncListings(ctx, plan, req.Workdir, entries, hashType); err != nil {
+			return newSyncError(syncCodeSyncError, "update bisync listing: %v", err)
+		}
+	}
+	if !req.DryRun {
+		saveSyncPairGuard(req, plans)
+	}
+	reporter.reportPhase("finalizing")
+	return nil
+}
+
+// syncBisyncTimeFormat is rclone's listing timestamp layout
+// (cmd/bisync/listing.go); the constant is not exported.
+const syncBisyncTimeFormat = "2006-01-02T15:04:05.000000000-0700"
+
+// syncListingEntry is one line of a bisync listing.
+type syncListingEntry struct {
+	rel   string
+	size  int64
+	time  time.Time
+	hash  string
+	isDir bool
+}
+
+// collectSyncListingEntries lists one side the way bisync's march does,
+// with the pair's rules and the files this run hides, so the listing it
+// builds is what the next run will see (the confirm's own excludes are per
+// run and are not part of it).
+func collectSyncListingEntries(ctx context.Context, plan *syncPairPlan, f fs.Fs, hashType hash.Type) ([]syncListingEntry, error) {
+	var entries []syncListingEntry
+	hidden := func(rel string) bool {
+		return plan.excluded != nil && plan.excluded.matches(rel)
+	}
+	var walk func(dir string) error
+	walk = func(dir string) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		list, err := f.List(ctx, dir)
+		if err != nil {
+			return err
+		}
+		for _, item := range list {
+			rel := strings.TrimLeft(filepath.ToSlash(item.Remote()), "/")
+			if rel == "" {
+				continue
+			}
+			if _, isDir := item.(fs.Directory); isDir {
+				if hidden(rel) {
+					continue
+				}
+				if err := walk(rel); err != nil {
+					return err
+				}
+				entries = append(entries, syncListingEntry{rel: rel, time: item.ModTime(ctx), isDir: true})
+				continue
+			}
+			object, ok := item.(fs.Object)
+			if !ok || hidden(rel) {
+				continue
+			}
+			if plan.baseFilter != nil && !plan.baseFilter.IncludeRemote(rel) {
+				continue
+			}
+			entry := syncListingEntry{rel: rel, time: object.ModTime(ctx)}
+			if size := object.Size(); size >= 0 {
+				entry.size = size
+			}
+			if hashType != hash.None {
+				if sum, err := object.Hash(ctx, hashType); err == nil {
+					entry.hash = sum
+				}
+			}
+			entries = append(entries, entry)
+		}
+		return nil
+	}
+	if err := walk(""); err != nil {
+		return nil, err
+	}
+	sort.Slice(entries, func(i, j int) bool {
+		return entries[i].rel < entries[j].rel
+	})
+	return entries, nil
+}
+
+// writeSyncBisyncListings replaces both of a pair's bisync listings with
+// the given entries, collected from the side that still has them. The two
+// prior listings must hold the same paths with the same attributes (bisync
+// checks them against each other before it runs), and after a confirmed
+// delete both directories hold the same surviving files, so one collection
+// written twice is exactly right. It writes nothing when the set is empty:
+// an empty prior listing stops the next run, and the empty-side guard stops
+// that run before bisync starts anyway.
+func writeSyncBisyncListings(ctx context.Context, plan *syncPairPlan, workdir string, entries []syncListingEntry, hashType hash.Type) error {
+	base := bisyncListingBase(ctx, plan, workdir)
+	if base == "" {
+		return nil
+	}
+	if len(entries) == 0 {
+		return nil
+	}
+	var buf strings.Builder
+	fmt.Fprintf(&buf, "%s %s\n", bisync.ListingHeader,
+		time.Now().In(bisync.TZ).Format(syncBisyncTimeFormat))
+	for _, entry := range entries {
+		flags, size := "-", entry.size
+		if entry.isDir {
+			flags, size = "d", -1
+		}
+		hashText := "-"
+		if entry.hash != "" {
+			hashText = hashType.String() + ":" + entry.hash
+		}
+		fmt.Fprintf(&buf, "%s %8d %s %s %s %q\n", flags, size, hashText, "-",
+			entry.time.In(bisync.TZ).Format(syncBisyncTimeFormat), entry.rel)
+	}
+	for _, suffix := range []string{".path1.lst", ".path2.lst"} {
+		path := base + suffix
+		// The name is unique per write: two confirms of one pair can run at
+		// once, and a shared temp name would let one rename swallow the
+		// other's file.
+		tmp := path + ".syncter-tmp-" + newSyncReviewID()
+		if err := os.WriteFile(tmp, []byte(buf.String()), 0o600); err != nil {
+			return err
+		}
+		if err := os.Rename(tmp, path); err != nil {
+			_ = os.Remove(tmp)
+			return err
+		}
+	}
+	return nil
+}
+
+// preflightWithEmptySideWait re-plans the pair after an empty-side guard
+// stop: it waits syncEmptySideWaitInterval before re-checking, up to
+// syncEmptySideTries re-checks, then stops with the
+// review. A dry run reports the review at once, and a run carrying
+// confirmReviewId has already passed the guard inside preflight.
+func (r *rcloneSyncRunner) preflightWithEmptySideWait(ctx context.Context, req *syncStartRequest, reporter syncReporter, skips *syncSkipList) ([]syncPairPlan, *syncConfirmState, error) {
+	for recheck := 1; ; recheck++ {
+		plans, confirm, err := r.preflight(ctx, req, reporter, skips)
+		if err == nil {
+			return plans, confirm, nil
+		}
+		var tripErr *syncEmptySideError
+		if !errors.As(err, &tripErr) {
+			return nil, nil, err
+		}
+		if req.DryRun || recheck > syncEmptySideTries {
+			return nil, nil, stopEmptySideReview(req, reporter, tripErr.trip, nil, nil)
+		}
+		if wr, ok := reporter.(syncWaitingReporter); ok {
+			wr.reportWaiting(&syncWaitingInfo{
+				Side:        tripErr.trip.side,
+				Path:        tripErr.trip.path,
+				Name:        tripErr.trip.name(),
+				Try:         recheck,
+				Tries:       syncEmptySideTries,
+				NextCheckAt: time.Now().Add(syncEmptySideWaitInterval).UTC().Format(time.RFC3339),
+			})
+		}
+		reporter.reportPhase("waiting_empty_side")
+		waitErr := syncEmptySideWait(ctx, syncEmptySideWaitInterval)
+		if wr, ok := reporter.(syncWaitingReporter); ok {
+			wr.reportWaiting(nil)
+		}
+		if waitErr != nil {
+			return nil, nil, waitErr
+		}
+	}
+}
+
+// stopEmptySideReview saves the review under the pair's state dir, reports
+// it in the poll data and returns the SOURCE_EMPTY stop (kept overrides the
+// trip's files: the files a confirmed run left untouched, with keptMtimes
+// their recorded modified times).
+func stopEmptySideReview(req *syncStartRequest, reporter syncReporter, trip syncEmptySideTrip, kept map[string]int64, keptMtimes map[string]int64) error {
+	files := trip.files
+	mtimes := trip.mtimes
+	if kept != nil {
+		files = kept
+		mtimes = keptMtimes
+	}
+	review := newSyncReviewFromFiles(trip.kind, trip.side, trip.path, files, mtimes)
+	if !req.DryRun {
+		_ = saveSyncReviewFile(req.StateDir, review)
+	}
+	if rr, ok := reporter.(syncReviewReporter); ok {
+		rr.reportReview(review.capped())
+	}
+	return newSyncEmptySideError(trip)
 }
 
 // syncTransfers returns how many files a sync moves and checks at once.
@@ -815,108 +1476,366 @@ func buildSyncRunContext(parent context.Context, req *syncStartRequest) (context
 	ci.Transfers, ci.Checkers = syncTransfers(req)
 	ci.DryRun = req.DryRun
 	// Copy is additive and must never overwrite an existing destination file
-	// (user decision Q19). Mirror is the only mode allowed to replace/delete.
+	// Mirror is the only mode allowed to replace/delete.
 	ci.IgnoreExisting = req.Mode == syncModeCopy
 	ci.DeleteMode = fs.DeleteModeAfter
 	ci.MaxDelete = -1
 	ci.MaxDeleteSize = fs.SizeSuffix(-1)
-	if req.Mode == syncModeMirror && req.MaxDelete > 0 {
+	// A confirmed empty-side delete passes the pair's maxDelete for this run
+	// only; preflight still enforces it for every other run,
+	// and it enforces it here too whenever the confirm does not apply.
+	if req.Mode == syncModeMirror && req.MaxDelete > 0 &&
+		strings.TrimSpace(req.ConfirmReviewID) == "" {
 		ci.MaxDelete = req.MaxDelete
 	}
 
-	parsedFilter, err := filter.NewFilter(nil)
+	parsedFilter, err := buildSyncFilter(req, nil)
 	if err != nil {
-		return nil, newSyncError(syncCodeInvalidFilter, "invalid filter configuration: %v", err)
-	}
-	for i, rule := range req.Filters {
-		rule = strings.TrimSpace(rule)
-		if rule == "" {
-			continue
-		}
-		if err := parsedFilter.AddRule(rule); err != nil {
-			return nil, newSyncError(syncCodeInvalidFilter, "filter[%d] %q is invalid: %v", i, rule, err)
-		}
-	}
-	if trash := strings.TrimSpace(req.TrashPath); trash != "" {
-		if strings.ContainsAny(trash, "\n\r") {
-			return nil, newSyncError(syncCodeInvalidInput, "trash path must be a single line")
-		}
-		// Keep the backup hierarchy out of the synced tree. This is required
-		// when the trash directory lives under the destination root (for
-		// example, an encrypted crypt remote whose root is the pair root).
-		if err := parsedFilter.AddRule("- /" + strings.Trim(trash, "/") + "/**"); err != nil {
-			return nil, newSyncError(syncCodeInvalidFilter, "trash filter is invalid: %v", err)
-		}
+		return nil, err
 	}
 	return filter.ReplaceConfig(ctx, parsedFilter), nil
 }
 
-func (r *rcloneSyncRunner) preflight(ctx context.Context, req *syncStartRequest, reporter syncReporter) ([]syncPairPlan, error) {
+func (r *rcloneSyncRunner) preflight(ctx context.Context, req *syncStartRequest, reporter syncReporter, skips *syncSkipList) ([]syncPairPlan, *syncConfirmState, error) {
 	reporter.reportPhase("scanning")
 
 	// Totals for the progress bar come from rclone's accounting while the
 	// sync runs (files and bytes that actually need transferring), so the
-	// trees are listed here only when the mirror delete guard needs it.
-	// Listing every source just to count it doubled the provider requests,
-	// and counting unchanged files kept incremental syncs far from 100%.
+	// trees are listed here only for the permission/empty-delete guards.
 	var plans []syncPairPlan
+	var confirmState *syncConfirmState
 	var plannedDeletes int64
+	needsTreeCounts := req.Mode == syncModeMirror || req.Mode == syncModeMove || req.Mode == syncModeTwoWay
+	guard := loadSyncGuard(req)
+	baseFilter := filter.GetConfig(ctx)
+	rules := ignore.ParseRules(req.ExcludeRules)
+	warnings := newWarningCollector()
 
 	for _, source := range req.Sources {
 		for _, destination := range req.Destinations {
 			if err := ctx.Err(); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			destPath := combineSyncDestinationPath(destination.Path, source.Path, req.IncludeSourceFolder)
 			reporter.reportCurrentPath(source.Path + " -> " + destPath)
 
+			srcLocalPath, srcIsLocal := localEndpointPath(source)
+			if srcIsLocal {
+				if issue := resticops.ProbeLocalReadable(srcLocalPath); issue != nil {
+					return nil, nil, newSyncError(syncCodeSourceUnreadable,
+						"source folder cannot be read: %s (%s)", source.Path, issue.Reason)
+				}
+			}
+			destEndpoint := syncEndpoint{Remote: destination.Remote, Path: destPath}
+			destLocalPath, destIsLocal := localEndpointPath(destEndpoint)
+			if destIsLocal {
+				if err := resticops.ProbeLocalWritable(destLocalPath); err != nil {
+					if resticops.IsPermissionError(err) {
+						return nil, nil, newSyncError(syncCodeDestPermissionDenied,
+							"destination folder cannot be written: %s", destPath)
+					}
+					return nil, nil, newSyncError(syncCodeDestinationError,
+						"destination %q: %v", destPath, err)
+				}
+			}
+
 			srcFs, err := syncterrclone.NewRcloneFS(ctx, source.Remote, source.Path)
 			if err != nil {
-				return nil, newSyncError(syncCodeSourceError, "source %q: %v", source.Path, err)
+				if resticops.IsPermissionError(err) || errors.Is(err, os.ErrNotExist) {
+					return nil, nil, newSyncError(syncCodeSourceUnreadable,
+						"source folder cannot be read: %s (%s)", source.Path, resticops.ClassifySourceError(err))
+				}
+				return nil, nil, newSyncError(syncCodeSourceError, "source %q: %v", source.Path, err)
 			}
 			dstFs, err := syncterrclone.NewRcloneFS(ctx, destination.Remote, destPath)
 			if err != nil {
-				return nil, newSyncError(syncCodeDestinationError, "destination %q: %v", destPath, err)
+				if resticops.IsPermissionError(err) {
+					return nil, nil, newSyncError(syncCodeDestPermissionDenied,
+						"destination folder cannot be written: %s", destPath)
+				}
+				return nil, nil, newSyncError(syncCodeDestinationError, "destination %q: %v", destPath, err)
 			}
+
+			srcFs.Fs = syncWrapFs(syncSideSource, srcFs.Fs)
+			dstFs.Fs = syncWrapFs(syncSideDestination, dstFs.Fs)
 
 			// One non-recursive listing fails fast (with a clear code) when
-			// the source is missing, without walking the whole tree.
+			// the source is missing or unreadable.
 			if _, err := srcFs.List(ctx, ""); err != nil {
-				return nil, newSyncError(syncCodeSourceListError, "list source %q: %v", source.Path, err)
+				return nil, nil, classifySourceListError(source.Path, err)
 			}
 
-			if req.Mode == syncModeMirror && req.MaxDelete > 0 {
+			srcAbs := ""
+			var srcTree ignore.Tree
+			if srcIsLocal {
+				srcAbs = filepath.Clean(srcLocalPath)
+				srcTree = newLocalSyncTree(srcAbs, warnings)
+			} else {
+				srcTree = newRemoteSyncTree(ctx, srcFs, source.Path, warnings)
+			}
+			destAbs := ""
+			var dstTree ignore.Tree
+			if req.Mode != syncModeCopy {
+				if destIsLocal {
+					destAbs = filepath.Clean(destLocalPath)
+					dstTree = newLocalSyncTree(destAbs, warnings)
+				} else {
+					dstTree = newRemoteSyncTree(ctx, dstFs, destPath, warnings)
+				}
+			}
+			// Picked paths relative to either local root apply on both sides by
+			// relative path for mirror/move/two-way.
+			pickedRel := ignore.PickedRelativePaths(rules, srcAbs)
+			if destAbs != "" {
+				pickedRel = append(pickedRel, ignore.PickedRelativePaths(rules, destAbs)...)
+			}
+			srcMatcher := ignore.NewMatcher(rules, srcTree, pickedRel)
+			var dstMatcher *ignore.Matcher
+			if req.Mode != syncModeCopy {
+				dstMatcher = ignore.NewMatcher(rules, dstTree, pickedRel)
+			}
+			matchers := &syncMatchers{list: []*ignore.Matcher{srcMatcher}}
+			if dstMatcher != nil {
+				matchers.list = append(matchers.list, dstMatcher)
+			}
+
+			var srcRes syncPrewalkResult
+			if srcIsLocal {
+				// Local source files are always collected: the re-probe after
+				// a failed attempt works from that list. The probe opens each
+				// file that passes the rules, so a file with no permission or
+				// open in another app is skipped here instead of failing the
+				// run.
+				srcRes, err = prewalkLocalSyncTree(ctx, srcAbs, matchers, baseFilter, true, false,
+					func(abs, rel string) string {
+						if reason := skips.reasonFor(abs); reason != "" {
+							return reason
+						}
+						reason := probeLocalSyncFile(abs)
+						if reason != "" {
+							skips.add(abs, reason)
+						}
+						return reason
+					})
+			} else {
+				srcRes, err = prewalkRemoteSyncTree(ctx, srcFs, matchers, baseFilter, needsTreeCounts, false)
+			}
+			if err != nil {
+				return nil, nil, classifySourceListError(source.Path, err)
+			}
+			var dstRes syncPrewalkResult
+			if req.Mode != syncModeCopy {
+				if destIsLocal {
+					dstRes, err = prewalkLocalSyncTree(ctx, destAbs, matchers, baseFilter, true, true, nil)
+				} else {
+					dstRes, err = prewalkRemoteSyncTree(ctx, dstFs, matchers, baseFilter, true, true)
+				}
+				if err != nil {
+					return nil, nil, classifyDestListError(destPath, err)
+				}
+			}
+			excluded := newExcludedSet()
+			excluded.addAll(srcRes.exclusions)
+			excluded.addAll(dstRes.exclusions)
+			sourceFiles := excluded.filterFiles(srcRes.files)
+			destFiles := excluded.filterFiles(dstRes.files)
+			// The re-probe after a failed attempt works from this list: only
+			// files the rules let through can be skipped, and a file skipped
+			// by the rules is not touched at all.
+			var srcRels []string
+			if srcIsLocal {
+				srcRels = make([]string, 0, len(sourceFiles))
+				for rel := range sourceFiles {
+					srcRels = append(srcRels, rel)
+				}
+				sort.Strings(srcRels)
+			}
+			planSkipped := len(srcRes.skipped)
+			planSkipReason := ""
+			if planSkipped > 0 {
+				planSkipReason = srcRes.skipped[0].Reason
+			}
+			if req.Mode == syncModeCopy {
+				sourceFiles = nil
+				destFiles = nil
+			}
+
+			// confirm is set when confirmReviewId passed this pair's
+			// empty-side guard; it carries the files the confirm keeps.
+			var confirm *syncConfirmState
+			if needsTreeCounts && !req.AllowEmptySide {
+				srcKey := syncSideKey(source.Remote, source.Path)
+				dstKey := syncSideKey(destination.Remote, destPath)
+				prevSrc, prevDst := guard[srcKey], guard[dstKey]
+				srcCount, dstCount := int64(len(sourceFiles)), int64(len(destFiles))
+				rawDst := dstRes.rawHasFiles
+				// A source whose files are all skipped is not an empty
+				// folder: nothing can be read, so the run stops before it
+				// changes anything, instead of reporting an
+				// empty source the user can see is not empty.
+				sourceUnreadable := func() error {
+					return newSyncError(syncCodeSourceUnreadable,
+						"source folder cannot be read: %s (%s)", source.Path, planSkipReason)
+				}
+				// A trip carries the review: side is the empty side, files
+				// are the files on the side that still has them (the ones a
+				// run would delete, or copy when only the destination is
+				// empty). The message stays the one the app already maps.
+				var trip *syncEmptySideTrip
+				sourceEmptyTrip := func() *syncEmptySideTrip {
+					return &syncEmptySideTrip{
+						side:    syncSideSource,
+						path:    source.Path,
+						kind:    syncReviewKindDelete,
+						message: "source folder is empty",
+						files:   destFiles,
+						mtimes:  dstRes.mtimes,
+					}
+				}
+				destEmptyTrip := func(kind string) *syncEmptySideTrip {
+					return &syncEmptySideTrip{
+						side:    syncSideDestination,
+						path:    syncDestinationSidePath(destination.Path, destPath),
+						kind:    kind,
+						message: "destination folder is empty",
+						files:   sourceFiles,
+						mtimes:  srcRes.mtimes,
+					}
+				}
+				switch req.Mode {
+				case syncModeMirror:
+					// Both sides empty (nothing to delete, nothing to copy)
+					// is a normal success; the run then rewrites the guard
+					// counts to zero.
+					if srcCount == 0 && dstCount > 0 {
+						if planSkipped > 0 {
+							return nil, nil, sourceUnreadable()
+						}
+						trip = sourceEmptyTrip()
+					}
+					if trip == nil && dstCount == 0 && srcCount > 0 && prevDst > 0 && !rawDst {
+						trip = destEmptyTrip(syncReviewKindCopy)
+					}
+				case syncModeMove:
+					// A move whose source is empty finishes as a normal
+					// run with nothing to move; the guard
+					// stays for an empty destination only.
+					if srcCount == 0 && dstCount > 0 && planSkipped > 0 {
+						return nil, nil, sourceUnreadable()
+					}
+					if trip == nil && dstCount == 0 && srcCount > 0 && prevDst > 0 && !rawDst {
+						trip = destEmptyTrip(syncReviewKindCopy)
+					}
+				case syncModeTwoWay:
+					if srcCount == 0 && dstCount > 0 {
+						if planSkipped > 0 {
+							return nil, nil, sourceUnreadable()
+						}
+						trip = sourceEmptyTrip()
+					}
+					// Bisync would propagate the destination's emptiness
+					// onto the source's files: they are the ones at risk.
+					// With no source files left nothing is at risk, so both
+					// sides empty is a normal success.
+					if trip == nil && dstCount == 0 && srcCount > 0 &&
+						(prevDst > 0 || prevSrc > 0) && !rawDst {
+						trip = destEmptyTrip(syncReviewKindDelete)
+					}
+				}
+				if trip != nil {
+					if strings.TrimSpace(req.ConfirmReviewID) != "" {
+						// The listed files live on the side that still has
+						// them; its rclone precision is the tolerance for the
+						// modified-time check.
+						precision := dstFs.Precision()
+						if trip.side == syncSideDestination {
+							precision = srcFs.Precision()
+						}
+						state, confirmErr := applySyncConfirm(req, *trip, excluded, precision)
+						if confirmErr != nil {
+							return nil, nil, confirmErr
+						}
+						confirm = state
+					} else {
+						return nil, nil, newSyncEmptySideError(*trip)
+					}
+				}
+			}
+
+			if req.Mode == syncModeMirror && req.MaxDelete > 0 &&
+				!(confirm != nil && confirm.confirmedDelete) {
 				// All-or-nothing guard: refuse before deleting anything,
-				// unlike rclone's --max-delete, which stops part way.
-				sourceFiles, _, err := listSyncFiles(ctx, srcFs, false)
-				if err != nil {
-					return nil, newSyncError(syncCodeSourceListError, "list source %q: %v", source.Path, err)
-				}
-				destinationFiles, _, err := listSyncFiles(ctx, dstFs, true)
-				if err != nil {
-					return nil, newSyncError(syncCodeDestinationListError, "list destination %q: %v", destPath, err)
-				}
-				plannedDeletes += int64(countDestinationOnly(sourceFiles, destinationFiles))
+				// unlike rclone's --max-delete, which stops part way. A
+				// confirmed delete of the listed files passes it for this
+				// run only.
+				plannedDeletes += int64(countDestinationOnly(sourceFiles, destFiles))
 				if err := checkMaxDeleteGuard(plannedDeletes, req.MaxDelete); err != nil {
-					return nil, err
+					return nil, nil, err
 				}
 			}
 
+			planFilter, err := buildSyncFilter(req, excluded.rcloneRules())
+			if err != nil {
+				return nil, nil, err
+			}
+			planCtx := filter.ReplaceConfig(ctx, planFilter)
+			if confirm != nil {
+				if confirmState == nil {
+					confirmState = confirm
+				} else {
+					if confirmState.kept == nil {
+						confirmState.kept = map[string]int64{}
+					}
+					if confirmState.keptMtimes == nil {
+						confirmState.keptMtimes = map[string]int64{}
+					}
+					for rel, size := range confirm.kept {
+						confirmState.kept[rel] = size
+						confirmState.keptMtimes[rel] = confirm.keptMtimes[rel]
+					}
+				}
+			}
 			plans = append(plans, syncPairPlan{
-				source:     source,
-				destPath:   destPath,
-				destRemote: destination.Remote,
-				srcFs:      srcFs,
-				dstFs:      dstFs,
+				source:      source,
+				destPath:    destPath,
+				destRemote:  destination.Remote,
+				srcFs:       srcFs,
+				dstFs:       dstFs,
+				sourceFiles: sourceFiles,
+				destFiles:   destFiles,
+				srcAbs:      srcAbs,
+				srcRels:     srcRels,
+				matchers:    matchers,
+				baseFilter:  baseFilter,
+				excluded:    excluded,
+				skipped:     planSkipped,
+				skipReason:  planSkipReason,
+				filterCtx:   planCtx,
 			})
 		}
 	}
 	reporter.reportCurrentPath("")
-	return plans, nil
+	if wr, ok := reporter.(syncWarningReporter); ok {
+		if list := warnings.list(); len(list) > 0 {
+			wr.reportWarnings(list)
+		}
+	}
+	if pr, ok := reporter.(syncIgnoreProblemReporter); ok {
+		if problems := warnings.problemList(); len(problems) > 0 {
+			pr.reportIgnoreProblems(problems, warnings.problemCount())
+		}
+	}
+	if sr, ok := reporter.(syncSkippedReporter); ok {
+		if list := skips.list(); len(list) > 0 {
+			sr.reportSkipped(list, skips.count())
+		}
+	}
+	return plans, confirmState, nil
 }
 
-func (r *rcloneSyncRunner) executePlans(ctx context.Context, req *syncStartRequest, plans []syncPairPlan, reporter syncReporter) error {
-	for _, plan := range plans {
+func (r *rcloneSyncRunner) executePlans(ctx context.Context, req *syncStartRequest, plans []syncPairPlan, reporter syncReporter, skips *syncSkipList) error {
+	for i := range plans {
+		plan := &plans[i]
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -926,35 +1845,82 @@ func (r *rcloneSyncRunner) executePlans(ctx context.Context, req *syncStartReque
 		}
 		reporter.reportPhase(phase)
 
-		planCtx := ctx
-		if req.Mode != syncModeTwoWay && strings.TrimSpace(req.TrashPath) != "" {
-			trashDir, trashErr := syncTrashDir(plan.destPath, req.TrashPath, plan.destRemote)
-			if trashErr != nil {
-				return newSyncError(syncCodeInvalidInput, "invalid trash path: %v", trashErr)
+		for attempt := 0; ; attempt++ {
+			planCtx := plan.filterCtx
+			if planCtx == nil {
+				planCtx = ctx
 			}
-			var ci *fs.ConfigInfo
-			planCtx, ci = fs.AddConfig(ctx)
-			ci.BackupDir = trashDir
-			ci.Suffix = time.Now().Format(".20060102-150405")
-		}
+			if req.Mode != syncModeTwoWay && strings.TrimSpace(req.TrashPath) != "" {
+				trashDir, trashErr := syncTrashDir(plan.destPath, req.TrashPath, plan.destRemote)
+				if trashErr != nil {
+					return newSyncError(syncCodeInvalidInput, "invalid trash path: %v", trashErr)
+				}
+				var ci *fs.ConfigInfo
+				planCtx, ci = fs.AddConfig(planCtx)
+				ci.BackupDir = trashDir
+				ci.Suffix = time.Now().Format(".20060102-150405")
+			}
 
-		var err error
-		switch req.Mode {
-		case syncModeMirror:
-			err = rclonesync.Sync(planCtx, plan.dstFs, plan.srcFs, false)
-		case syncModeMove:
-			err = rclonesync.MoveDir(planCtx, plan.dstFs, plan.srcFs, false, false)
-		case syncModeTwoWay:
-			err = r.runBisyncPlan(planCtx, req, plan, reporter)
-		default:
-			err = rclonesync.CopyDir(planCtx, plan.dstFs, plan.srcFs, false)
-		}
-		if err != nil {
+			err := r.runPlan(ctx, req, plan, planCtx, reporter)
+			if err == nil {
+				break
+			}
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			return newSyncError(syncCodeSyncError, "%s failed for %q -> %q: %v",
-				req.Mode, plan.source.Path, plan.destPath, err)
+			if syncAfterAttemptTest != nil {
+				syncAfterAttemptTest(attempt)
+			}
+			// Put a failed bisync's listings back before anything else: a
+			// failed attempt renames them, and every later run of the pair
+			// would stop until they are back. The restore proves they are the
+			// ones this attempt started from and refuses anything else.
+			if req.Mode == syncModeTwoWay {
+				if restoreErr := restoreBisyncListings(ctx, plan, req.Workdir, plan.listingSnap, err); restoreErr != nil {
+					return restoreErr
+				}
+			}
+			// Only a source file that cannot be read is skipped: it is hidden
+			// from this run's filter and the plan runs again, so the rest of
+			// the sync finishes. A failure with no newly
+			// unreadable source file is a real failure (network, quota,
+			// destination write) and keeps today's behaviour.
+			found := reprobeLocalSyncSource(ctx, plan)
+			if len(found) == 0 || attempt >= syncMaxSkipRetries {
+				// The run stops here; report what could not be read anyway,
+				// so a failure at the bound still names the files instead of
+				// only the error of the last attempt.
+				for _, file := range found {
+					skips.add(file.Abs, file.Reason)
+				}
+				if sr, ok := reporter.(syncSkippedReporter); ok && skips.count() > 0 {
+					sr.reportSkipped(skips.list(), skips.count())
+				}
+				return syncPlanFailure(err, req, plan)
+			}
+			for _, file := range found {
+				skips.add(file.Abs, file.Reason)
+				plan.excluded.addFile(file.Rel)
+				plan.skipped++
+				if plan.skipReason == "" {
+					plan.skipReason = file.Reason
+				}
+			}
+			// rclone decides from the run's error state whether it may delete
+			// ("not deleting files as there were IO errors") and whether a
+			// bisync may build its listings at all. The state of the failed
+			// attempt is cleared before the retry: the files that caused it
+			// are skipped now, so this attempt must run as a clean one or its
+			// deletions would be blocked forever.
+			accounting.Stats(ctx).ResetErrors()
+			planFilter, filterErr := buildSyncFilter(req, plan.excluded.rcloneRules())
+			if filterErr != nil {
+				return filterErr
+			}
+			plan.filterCtx = filter.ReplaceConfig(ctx, planFilter)
+			if sr, ok := reporter.(syncSkippedReporter); ok {
+				sr.reportSkipped(skips.list(), skips.count())
+			}
 		}
 		if strings.TrimSpace(req.TrashPath) != "" && req.TrashRetentionDays > 0 {
 			if req.Mode == syncModeTwoWay {
@@ -974,11 +1940,91 @@ func (r *rcloneSyncRunner) executePlans(ctx context.Context, req *syncStartReque
 			}
 		}
 	}
+	if !req.DryRun {
+		saveSyncPairGuard(req, plans)
+	}
 	reporter.reportPhase("finalizing")
 	return nil
 }
 
-func (r *rcloneSyncRunner) runBisyncPlan(ctx context.Context, req *syncStartRequest, plan syncPairPlan, reporter syncReporter) error {
+// saveSyncPairGuard records the post-run side counts that the empty-side
+// guard compares against on the next run.
+func saveSyncPairGuard(req *syncStartRequest, plans []syncPairPlan) {
+	updates := map[string]int64{}
+	for _, plan := range plans {
+		if plan.sourceFiles == nil || plan.destFiles == nil {
+			continue
+		}
+		srcKey := syncSideKey(plan.source.Remote, plan.source.Path)
+		dstKey := syncSideKey(plan.destRemote, plan.destPath)
+		srcCount, dstCount := int64(len(plan.sourceFiles)), int64(len(plan.destFiles))
+		bigger := func(a, b int64) int64 {
+			if a > b {
+				return a
+			}
+			return b
+		}
+		switch req.Mode {
+		case syncModeMove:
+			// Source files moved to the destination (or were already there).
+			dstCount = bigger(dstCount, srcCount)
+			srcCount = 0
+		case syncModeMirror:
+			dstCount = bigger(dstCount, srcCount)
+		case syncModeTwoWay:
+			srcCount = bigger(srcCount, dstCount)
+			dstCount = srcCount
+		}
+		updates[srcKey] = srcCount
+		updates[dstKey] = dstCount
+	}
+	saveSyncGuard(req, updates)
+}
+
+// runPlan runs one mode once for one plan.
+func (r *rcloneSyncRunner) runPlan(ctx context.Context, req *syncStartRequest, plan *syncPairPlan, planCtx context.Context, reporter syncReporter) error {
+	switch req.Mode {
+	case syncModeMirror:
+		return rclonesync.Sync(planCtx, plan.dstFs, plan.srcFs, false)
+	case syncModeMove:
+		return rclonesync.MoveDir(planCtx, plan.dstFs, plan.srcFs, false, false)
+	case syncModeTwoWay:
+		if len(plan.sourceFiles) == 0 && len(plan.destFiles) == 0 {
+			// Both sides are empty: nothing would be compared or
+			// transferred, and rclone refuses to bisync against an empty
+			// side, so the run is a normal success.
+			return nil
+		}
+		return r.runBisyncPlan(planCtx, req, plan, reporter)
+	default:
+		return rclonesync.CopyDir(planCtx, plan.dstFs, plan.srcFs, false)
+	}
+}
+
+// syncPlanFailure maps a failed plan to the typed error the app shows. A
+// permission error names the side it came from; anything else keeps the
+// generic sync error.
+func syncPlanFailure(err error, req *syncStartRequest, plan *syncPairPlan) error {
+	if resticops.IsPermissionError(err) || errors.Is(err, os.ErrPermission) {
+		text := strings.ToLower(err.Error())
+		if strings.Contains(text, strings.ToLower(filepath.ToSlash(plan.destPath))) ||
+			strings.Contains(text, "destination") {
+			return newSyncError(syncCodeDestPermissionDenied,
+				"destination folder cannot be written: %s", plan.destPath)
+		}
+		if strings.Contains(text, strings.ToLower(filepath.ToSlash(plan.source.Path))) ||
+			strings.Contains(text, "source") {
+			return newSyncError(syncCodeSourceUnreadable,
+				"source folder cannot be read: %s (permission)", plan.source.Path)
+		}
+		return newSyncError(syncCodeDestPermissionDenied,
+			"destination folder cannot be written: %s", plan.destPath)
+	}
+	return newSyncError(syncCodeSyncError, "%s failed for %q -> %q: %v",
+		req.Mode, plan.source.Path, plan.destPath, err)
+}
+
+func (r *rcloneSyncRunner) runBisyncPlan(ctx context.Context, req *syncStartRequest, plan *syncPairPlan, reporter syncReporter) error {
 	resyncMode := bisync.PreferNone
 	if req.Resync {
 		resyncMode = parseBisyncPrefer(req.ResyncMode, bisync.PreferNone)
@@ -1022,26 +2068,10 @@ func (r *rcloneSyncRunner) runBisyncPlan(ctx context.Context, req *syncStartRequ
 		}
 	}
 
-	if len(req.Filters) > 0 {
-		filterFile, err := os.CreateTemp("", "syncter-bisync-filters-*.txt")
-		if err != nil {
-			return newSyncError(syncCodeInvalidInput, "create filters file: %v", err)
-		}
-		filterPath := filterFile.Name()
-		defer os.Remove(filterPath)
-		for _, rule := range req.Filters {
-			if _, err := filterFile.WriteString(strings.TrimSpace(rule) + "\n"); err != nil {
-				filterFile.Close()
-				return newSyncError(syncCodeInvalidInput, "write filters file: %v", err)
-			}
-		}
-		if err := filterFile.Close(); err != nil {
-			return newSyncError(syncCodeInvalidInput, "close filters file: %v", err)
-		}
-		opts.FiltersFile = filterPath
-	}
-
 	reporter.reportPhase("bisyncing")
+	// Recorded before rclone runs: after a failure only a listing that still
+	// matches it may be put back (restoreBisyncListings).
+	plan.listingSnap = snapshotBisyncListings(ctx, plan, opts.Workdir)
 	if err := bisync.Bisync(ctx, plan.srcFs, plan.dstFs, opts); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -1049,7 +2079,10 @@ func (r *rcloneSyncRunner) runBisyncPlan(ctx context.Context, req *syncStartRequ
 		if errors.Is(err, bisync.ErrBisyncAborted) {
 			return newSyncError("BISYNC_ABORTED", "bisync aborted: %v", err)
 		}
-		if strings.Contains(strings.ToLower(err.Error()), "resync") {
+		lower := strings.ToLower(err.Error())
+		// rclone refuses to run without listings and tells the user to
+		// resync; the app shows its resync card for this code.
+		if strings.Contains(lower, "resync") || strings.Contains(lower, "cannot find prior") {
 			return newSyncError("NEEDS_RESYNC", "bisync needs a resync: %v", err)
 		}
 		return newSyncError(syncCodeSyncError, "bisync failed: %v", err)
@@ -1122,6 +2155,13 @@ func cleanTrashOlderThan(ctx context.Context, trashDir string, days int) {
 	remote, remotePath := splitRemotePath(trashDir)
 	f, err := syncterrclone.NewRcloneFS(ctx, remote, remotePath)
 	if err != nil {
+		return
+	}
+	// The trash folder only exists once a run has moved something into it.
+	// Listing it before that fails, and rclone logs every failed listing as
+	// "ERROR : error listing: directory not found", so check first and stay
+	// quiet when there is nothing to clean.
+	if _, err := f.List(ctx, ""); err != nil {
 		return
 	}
 	cutoff := time.Now().Add(-time.Duration(days) * 24 * time.Hour)
@@ -1219,7 +2259,7 @@ func listSyncFiles(ctx context.Context, f fs.Fs, allowMissing bool) (map[string]
 	return files, totalBytes, nil
 }
 
-func (r *rcloneSyncRunner) monitorAccounting(ctx context.Context, reporter syncReporter, stop <-chan struct{}) {
+func (r *rcloneSyncRunner) monitorAccounting(ctx context.Context, reporter syncReporter, stop <-chan struct{}, refusals *syncRefusalSweep) {
 	defer func() {
 		// Stats are advisory; a panic here must not take down the FFI process.
 		_ = recover()
@@ -1234,6 +2274,7 @@ func (r *rcloneSyncRunner) monitorAccounting(ctx context.Context, reporter syncR
 		case <-stop:
 			return
 		case <-ticker.C:
+			refusals.collect(ctx)
 			stats := accounting.Stats(ctx)
 			params, err := stats.RemoteStats(false)
 			if err != nil {

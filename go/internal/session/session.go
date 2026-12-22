@@ -81,19 +81,56 @@ func MustJSON(v any) string {
 
 var (
 	configureOnce sync.Once
+	configureMu   sync.Mutex
+	configureDone bool
 	configureErr  error
 )
 
-// Configure applies the process-wide engine settings exactly once.
+func applyConfigure(cacheDir, tempDir string) error {
+	if cacheDir == "" {
+		cacheDir = filepath.Join(appdirs.CacheDir(), "restic")
+	}
+	if tempDir == "" {
+		tempDir = filepath.Join(os.TempDir(), "syncter-restic")
+	}
+	_, err := ParseEnvelope(engine.SyncterConfigure(MustJSON(map[string]any{
+		"cache_dir":     cacheDir,
+		"temp_dir":      tempDir,
+		"debug_logging": false,
+	})))
+	return err
+}
+
+// ConfigurePaths applies explicit cache/temp engine directories. Passing
+// empty values uses the platform defaults. It is safe to call again when the
+// app supplies its own directories.
+func ConfigurePaths(cacheDir, tempDir string) error {
+	err := applyConfigure(cacheDir, tempDir)
+	if cacheDir != "" || tempDir != "" {
+		configureMu.Lock()
+		configureDone = true
+		configureErr = err
+		configureMu.Unlock()
+	}
+	return err
+}
+
+// Configure applies the process-wide engine settings exactly once with the
+// platform defaults, unless ConfigurePaths already supplied explicit dirs.
 func Configure() error {
 	configureOnce.Do(func() {
-		_, configureErr = ParseEnvelope(engine.SyncterConfigure(MustJSON(map[string]any{
-			"cache_dir":     filepath.Join(appdirs.CacheDir(), "restic"),
-			"temp_dir":      filepath.Join(os.TempDir(), "syncter-restic"),
-			"debug_logging": false,
-		})))
+		configureMu.Lock()
+		defer configureMu.Unlock()
+		if configureDone {
+			return
+		}
+		configureErr = applyConfigure("", "")
+		configureDone = true
 	})
-	return configureErr
+	configureMu.Lock()
+	err := configureErr
+	configureMu.Unlock()
+	return err
 }
 
 // EffectiveRemote mirrors the Dart app: an explicit remote name wins, local
@@ -227,10 +264,15 @@ func (r *Repo) Target() map[string]any {
 	}
 }
 
-// Connect connects the engine to repo with its key from v. An expiring cloud
-// sign-in is refreshed first and saved to the database; an expired one that
-// the engine rejects is refreshed once more and the connect retried.
-func Connect(ctx context.Context, st *store.Store, v *vault.Vault, repo store.Repository) (*Repo, error) {
+type preparedTarget struct {
+	repo    store.Repository
+	remote  string
+	key     string
+	cfg     map[string]string
+	persist func(raw string) error
+}
+
+func prepareTarget(ctx context.Context, st *store.Store, v *vault.Vault, repo store.Repository) (*preparedTarget, error) {
 	key, ok := v.BackupKey(repo.ID)
 	if !ok || key == "" {
 		return nil, fmt.Errorf("no key for repository %q in the vault", repo.ID)
@@ -246,30 +288,73 @@ func Connect(ctx context.Context, st *store.Store, v *vault.Vault, repo store.Re
 			return nil, err
 		}
 	}
-	persist := func(raw string) error {
+	p := &preparedTarget{repo: repo, remote: remote, key: key, cfg: cfg}
+	p.persist = func(raw string) error {
 		_, err := st.UpdateRepositoryRcloneConfig(remote, repo.Path, raw)
 		return err
 	}
-	connect := func(force bool) error {
-		if len(cfg) > 0 {
-			fresh, err := FreshConfig(ctx, st, cfg, force, persist)
-			if err != nil {
-				return err
-			}
-			cfg = fresh
-			if err := RegisterRemote(remote, cfg); err != nil {
-				return err
-			}
-		}
-		_, err := ParseEnvelope(engine.RcloneConnect(remote, repo.Path))
+	return p, nil
+}
+
+func (p *preparedTarget) register(ctx context.Context, st *store.Store, force bool) error {
+	if len(p.cfg) == 0 {
+		return nil
+	}
+	fresh, err := FreshConfig(ctx, st, p.cfg, force, p.persist)
+	if err != nil {
 		return err
 	}
-	err := connect(false)
-	if err != nil && len(cfg) > 0 && IsAuthExpired(err) && oauthrefresh.CanRefresh(cfg) {
+	p.cfg = fresh
+	return RegisterRemote(p.remote, p.cfg)
+}
+
+func (p *preparedTarget) target() *Repo {
+	return &Repo{Repo: p.repo, Remote: RemoteOrLocal(p.remote), Password: p.key}
+}
+
+// Target resolves repo's engine target without connecting or changing the
+// engine's current UI connection. Scheduler and maintenance requests use it
+// with the named remote/path in their JSON request.
+func Target(ctx context.Context, st *store.Store, v *vault.Vault, repo store.Repository) (*Repo, error) {
+	p, err := prepareTarget(ctx, st, v, repo)
+	if err != nil {
+		return nil, err
+	}
+	if err := p.register(ctx, st, false); err != nil {
+		return nil, err
+	}
+	return p.target(), nil
+}
+
+// Connection is a repository the engine is connected to. It holds no key: the
+// engine takes the key from the key store by the repository's ID.
+type Connection struct {
+	Repo   store.Repository
+	Remote string
+}
+
+// Connect connects the engine to repo, making it the current UI connection. The
+// key is read from v only to check that the repository has one. An expiring
+// cloud sign-in is refreshed first and saved to the database; an expired one
+// that the engine rejects is refreshed once more and the connect retried.
+func Connect(ctx context.Context, st *store.Store, v *vault.Vault, repo store.Repository) (*Connection, error) {
+	p, err := prepareTarget(ctx, st, v, repo)
+	if err != nil {
+		return nil, err
+	}
+	connect := func(force bool) error {
+		if err := p.register(ctx, st, force); err != nil {
+			return err
+		}
+		_, err := ParseEnvelope(engine.RcloneConnect(p.remote, repo.Path))
+		return err
+	}
+	err = connect(false)
+	if err != nil && len(p.cfg) > 0 && IsAuthExpired(err) && oauthrefresh.CanRefresh(p.cfg) {
 		err = connect(true)
 	}
 	if err != nil {
 		return nil, err
 	}
-	return &Repo{Repo: repo, Remote: RemoteOrLocal(remote), Password: key}, nil
+	return &Connection{Repo: repo, Remote: RemoteOrLocal(p.remote)}, nil
 }

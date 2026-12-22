@@ -405,3 +405,9 @@ func (f *fileReader) Read(p []byte) (int, error) {
 	}
 	return written, nil
 }
+
+// OpenNode returns the content of a file node of a snapshot tree. The reader
+// seeks, so ranged reads work.
+func OpenNode(ctx context.Context, repo *client_adapter.Repository, node *client_adapter.Node) io.ReadSeekCloser {
+	return newFileReader(ctx, repo, node)
+}

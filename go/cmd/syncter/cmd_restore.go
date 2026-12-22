@@ -47,6 +47,11 @@ var restoreCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		if !restoreDryRun {
+			if err := checkRestoreApproval(engineRestoreAccount{}, s.Repo.ID, scopeWholeBackup, approvalRequest); err != nil {
+				return err
+			}
+		}
 		snapshotID, err := s.resolveSnapshot(args[0])
 		if err != nil {
 			return err
@@ -59,7 +64,7 @@ var restoreCmd = &cobra.Command{
 		req["delete"] = restoreDelete
 		req["confirm_delete"] = restoreDelete && restoreYes
 		req["sparse"] = restoreSparse
-		data, err := parseEnvelope(engine.RcloneRestoreAdvanced(mustJSON(req)))
+		data, err := parseEnvelope(engine.RcloneRestoreAdvancedByBackup(mustJSON(req)))
 		if err != nil {
 			return err
 		}
@@ -78,4 +83,5 @@ func init() {
 	restoreCmd.Flags().BoolVar(&restoreDelete, "delete", false, "delete files in the target that are not in the snapshot")
 	restoreCmd.Flags().BoolVar(&restoreYes, "yes", false, "confirm destructive operations")
 	restoreCmd.Flags().BoolVar(&restoreSparse, "sparse", false, "restore sparse files efficiently")
+	restoreCmd.Flags().StringVar(&approvalRequest, "approval", "", "approved restore request ID, required for a workspace backup that needs approval")
 }

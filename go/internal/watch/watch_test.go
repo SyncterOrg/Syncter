@@ -173,3 +173,91 @@ func TestIgnoredTreeNeverTriggers(t *testing.T) {
 		t.Fatalf("callback key = %q, want backup", key)
 	}
 }
+
+// A timer that fired while its key was rescheduled must not deliver a second
+// empty change set; that would trigger a spurious run for the same edit.
+func TestRescheduleWhileCallbackPendingFiresOnce(t *testing.T) {
+	w, got := newTestWatcher(t)
+	root := t.TempDir()
+	if err := w.Set("sync", root, testDebounce); err != nil {
+		t.Fatalf("Set: %v", err)
+	}
+	w.mu.Lock()
+	st := w.keys["sync"]
+	w.scheduleLocked("sync", st, Change{Path: filepath.Join(root, "a.txt")})
+	// Let the timer fire and block on w.mu while the debounce is extended.
+	time.Sleep(testDebounce + 150*time.Millisecond)
+	w.scheduleLocked("sync", st, Change{Path: filepath.Join(root, "b.txt")})
+	w.mu.Unlock()
+	if key := waitCallback(t, got); key != "sync" {
+		t.Fatalf("callback key = %q, want sync", key)
+	}
+	expectNoCallback(t, got, testDebounce+250*time.Millisecond)
+}
+
+// Renaming the watched root drops the key; the path is no longer watched by a
+// dead directory handle, and Set watches a replacement folder again.
+func TestRenamedRootDropsKeyAndNewRootCanBeWatched(t *testing.T) {
+	w, _ := newTestWatcher(t)
+	parent := t.TempDir()
+	root := filepath.Join(parent, "root")
+	if err := os.Mkdir(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Set("sync", root, testDebounce); err != nil {
+		t.Fatalf("Set: %v", err)
+	}
+	moved := filepath.Join(parent, "moved")
+	if err := os.Rename(root, moved); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for len(w.Keys()) != 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if keys := w.Keys(); len(keys) != 0 {
+		t.Fatalf("keys after root rename = %v, want none (missing roots %v)", keys, w.MissingRoots())
+	}
+	if err := os.Mkdir(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Set("sync", root, testDebounce); err != nil {
+		t.Fatalf("Set replacement root: %v", err)
+	}
+	if missing := w.MissingRoots(); len(missing) != 0 {
+		t.Fatalf("MissingRoots after replacement = %v, want none", missing)
+	}
+}
+
+// A root path replaced by another directory at the same path is reported
+// missing so Reconcile re-adds it.
+func TestMissingRootsDetectsReplacedDirectory(t *testing.T) {
+	w, _ := newTestWatcher(t)
+	parent := t.TempDir()
+	root := filepath.Join(parent, "root")
+	if err := os.Mkdir(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Set("sync", root, testDebounce); err != nil {
+		t.Fatalf("Set: %v", err)
+	}
+	if missing := w.MissingRoots(); len(missing) != 0 {
+		t.Fatalf("MissingRoots with folder present = %v, want none", missing)
+	}
+	// Replace the directory in place. Quiet the remove event by checking the
+	// identity even if the event loop has not dropped the key yet.
+	if err := os.Rename(root, filepath.Join(parent, "old")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if len(w.Keys()) == 0 || len(w.MissingRoots()) > 0 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("replaced root not detected as missing")
+}

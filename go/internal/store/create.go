@@ -16,7 +16,7 @@ var freshSchema string
 // DefaultServerURL matches the app's RuntimeConfig.syncServerUrl default.
 const DefaultServerURL = "http://localhost:8080"
 
-// Create builds a fresh schema-11 database at path and records serverURL in
+// Create builds a fresh current-schema database at path and records serverURL in
 // sync_sessions (DefaultServerURL when serverURL is empty). It fails when a
 // file already exists at path. Any failure after the file was created removes
 // the database and its journal.

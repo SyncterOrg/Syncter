@@ -30,11 +30,16 @@ func enableTestTOTP(t *testing.T, ts *accountTestServer, token string) string {
 	return setupBody.Secret
 }
 
-func beginMFAChallenge(t *testing.T, ts *accountTestServer, email, password string) mfaChallengeResponse {
+// beginMFAChallenge signs the account in with its sign-in key on a new device and
+// returns the two-step challenge. The account's email is marked confirmed, because a
+// sign-in on a second device needs that.
+func beginMFAChallenge(t *testing.T, ts *accountTestServer, email string) mfaChallengeResponse {
 	t.Helper()
-	login := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/login", map[string]any{
-		"email":    email,
-		"password": password,
+	ts.markVerifiedForTest(t, email)
+	login := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/accounts/login", map[string]any{
+		"email":     email,
+		"signInKey": ts.keyFor(t, email),
+		"device":    newSessionTestDevice(t, "Laptop").reg,
 	}, "")
 	accountTestExpectStatus(t, login, http.StatusOK)
 	var challenge mfaChallengeResponse
@@ -49,11 +54,13 @@ func beginMFAChallenge(t *testing.T, ts *accountTestServer, email, password stri
 
 func TestMFAOffLoginResponseUnchanged(t *testing.T) {
 	ts := newAccountTestServer(t)
-	_, _ = ts.createUser(t, "plain@example.com", "correct horse battery")
+	_, _ = ts.createUser(t, "plain@example.com")
+	ts.markVerifiedForTest(t, "plain@example.com")
 
-	login := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/login", map[string]any{
-		"email":    "plain@example.com",
-		"password": "correct horse battery",
+	login := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/accounts/login", map[string]any{
+		"email":     "plain@example.com",
+		"signInKey": ts.keyFor(t, "plain@example.com"),
+		"device":    newSessionTestDevice(t, "Phone").reg,
 	}, "")
 	accountTestExpectStatus(t, login, http.StatusOK)
 
@@ -61,8 +68,8 @@ func TestMFAOffLoginResponseUnchanged(t *testing.T) {
 	if err := json.Unmarshal(login.Body.Bytes(), &response); err != nil {
 		t.Fatal(err)
 	}
-	if response["token"] == nil || response["token"] == "" {
-		t.Fatalf("expected normal login token, got %s", login.Body.String())
+	if session, ok := response["session"].(map[string]any); !ok || session["accessToken"] == "" {
+		t.Fatalf("expected normal login session, got %s", login.Body.String())
 	}
 	if _, ok := response["mfaRequired"]; ok {
 		t.Fatalf("normal login must not include mfaRequired: %s", login.Body.String())
@@ -71,7 +78,7 @@ func TestMFAOffLoginResponseUnchanged(t *testing.T) {
 
 func TestTOTPLifecycleAndLoginChallenge(t *testing.T) {
 	ts := newAccountTestServer(t)
-	user, token := ts.createUser(t, "totp@example.com", "correct horse battery")
+	user, token := ts.createUser(t, "totp@example.com")
 
 	status := accountTestDo(t, ts.mux, http.MethodGet, "/api/v1/auth/mfa", nil, token)
 	accountTestExpectStatus(t, status, http.StatusOK)
@@ -97,11 +104,11 @@ func TestTOTPLifecycleAndLoginChallenge(t *testing.T) {
 		t.Fatalf("TOTP secret did not round-trip: %v", err)
 	}
 
-	challenge := beginMFAChallenge(t, ts, user.Email, "correct horse battery")
+	challenge := beginMFAChallenge(t, ts, user.Email)
 	if !accountContainsString(challenge.Methods, "totp") {
 		t.Fatalf("methods = %#v, want totp", challenge.Methods)
 	}
-	body := accountTestMap(t, accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/login/mfa", map[string]any{
+	body := accountTestMap(t, accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/accounts/login/mfa", map[string]any{"device": newSessionTestDevice(t, "Phone").reg,
 		"challengeToken": challenge.ChallengeToken,
 		"code":           "000000",
 		"method":         "totp",
@@ -110,7 +117,7 @@ func TestTOTPLifecycleAndLoginChallenge(t *testing.T) {
 		t.Fatal("MFA challenge response must not include a token")
 	}
 
-	wrong := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/login/mfa", map[string]any{
+	wrong := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/accounts/login/mfa", map[string]any{"device": newSessionTestDevice(t, "Phone").reg,
 		"challengeToken": challenge.ChallengeToken,
 		"code":           "000000",
 		"method":         "totp",
@@ -121,22 +128,19 @@ func TestTOTPLifecycleAndLoginChallenge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	success := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/login/mfa", map[string]any{
+	success := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/accounts/login/mfa", map[string]any{"device": newSessionTestDevice(t, "Phone").reg,
 		"challengeToken": challenge.ChallengeToken,
 		"code":           code,
 		"method":         "totp",
 	}, "")
 	accountTestExpectStatus(t, success, http.StatusOK)
-	var auth AuthResponse
-	if err := json.Unmarshal(success.Body.Bytes(), &auth); err != nil {
-		t.Fatal(err)
-	}
-	if auth.Token == "" || auth.UserID != user.ID {
+	session, ok := accountTestMap(t, success)["session"].(map[string]any)
+	if !ok || sessionString(t, session, "accessToken") == "" || session["userId"] != user.ID {
 		t.Fatalf("unexpected MFA login response: %s", success.Body.String())
 	}
 
 	// Challenge is single-use.
-	replay := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/login/mfa", map[string]any{
+	replay := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/accounts/login/mfa", map[string]any{"device": newSessionTestDevice(t, "Phone").reg,
 		"challengeToken": challenge.ChallengeToken,
 		"code":           code,
 		"method":         "totp",
@@ -160,33 +164,34 @@ func TestTOTPLifecycleAndLoginChallenge(t *testing.T) {
 		t.Fatalf("TOTP should be disabled: %s", disable.Body.String())
 	}
 
-	normal := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/login", map[string]any{
-		"email":    user.Email,
-		"password": "correct horse battery",
+	normal := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/accounts/login", map[string]any{
+		"email":     user.Email,
+		"signInKey": ts.keyFor(t, user.Email),
+		"device":    newSessionTestDevice(t, "Laptop").reg,
 	}, "")
 	accountTestExpectStatus(t, normal, http.StatusOK)
 	var normalBody map[string]any
 	_ = json.Unmarshal(normal.Body.Bytes(), &normalBody)
-	if normalBody["token"] == nil || normalBody["mfaRequired"] != nil {
+	if normalBody["session"] == nil || normalBody["mfaRequired"] != nil {
 		t.Fatalf("expected normal login after disabling MFA: %s", normal.Body.String())
 	}
 }
 
 func TestMFAChallengeExpiryAndAttemptLimit(t *testing.T) {
 	ts := newAccountTestServer(t)
-	user, token := ts.createUser(t, "limits@example.com", "correct horse battery")
+	user, token := ts.createUser(t, "limits@example.com")
 	_ = enableTestTOTP(t, ts, token)
 
-	challenge := beginMFAChallenge(t, ts, user.Email, "correct horse battery")
+	challenge := beginMFAChallenge(t, ts, user.Email)
 	for i := 0; i < mfaChallengeMaxAttempts; i++ {
-		fail := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/login/mfa", map[string]any{
+		fail := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/accounts/login/mfa", map[string]any{"device": newSessionTestDevice(t, "Phone").reg,
 			"challengeToken": challenge.ChallengeToken,
 			"code":           "000000",
 			"method":         "totp",
 		}, "")
 		accountTestExpectStatus(t, fail, http.StatusUnauthorized)
 	}
-	exhausted := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/login/mfa", map[string]any{
+	exhausted := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/accounts/login/mfa", map[string]any{"device": newSessionTestDevice(t, "Phone").reg,
 		"challengeToken": challenge.ChallengeToken,
 		"code":           "000000",
 		"method":         "totp",
@@ -196,12 +201,13 @@ func TestMFAChallengeExpiryAndAttemptLimit(t *testing.T) {
 		t.Fatalf("exhausted challenge code = %#v", code)
 	}
 
-	expiring := beginMFAChallenge(t, ts, user.Email, "correct horse battery")
-	ts.mu.Lock()
-	ts.mfaChallenges[expiring.ChallengeToken].ExpiresAt = time.Now().Add(-time.Second)
-	ts.mu.Unlock()
+	expiring := beginMFAChallenge(t, ts, user.Email)
+	if err := ts.db.Model(&MFAChallenge{}).Where("id = ?", sessionHashToken(expiring.ChallengeToken)).
+		Update("expires_at", time.Now().Add(-time.Second)).Error; err != nil {
+		t.Fatalf("expire challenge: %v", err)
+	}
 
-	expired := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/login/mfa", map[string]any{
+	expired := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/accounts/login/mfa", map[string]any{"device": newSessionTestDevice(t, "Phone").reg,
 		"challengeToken": expiring.ChallengeToken,
 		"code":           "000000",
 		"method":         "totp",
@@ -214,7 +220,7 @@ func TestMFAChallengeExpiryAndAttemptLimit(t *testing.T) {
 
 func TestEmailMFALifecycleAndPurposeBinding(t *testing.T) {
 	ts := newAccountTestServer(t)
-	user, token := ts.createUser(t, "email-mfa@example.com", "correct horse battery")
+	user, token := ts.createUser(t, "email-mfa@example.com")
 
 	send := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/mfa/email/send", map[string]any{}, token)
 	accountTestExpectStatus(t, send, http.StatusOK)
@@ -249,7 +255,7 @@ func TestEmailMFALifecycleAndPurposeBinding(t *testing.T) {
 		t.Fatalf("email MFA should be enabled: %s", enable.Body.String())
 	}
 
-	challenge := beginMFAChallenge(t, ts, user.Email, "correct horse battery")
+	challenge := beginMFAChallenge(t, ts, user.Email)
 	if !accountContainsString(challenge.Methods, "email") {
 		t.Fatalf("methods = %#v, want email", challenge.Methods)
 	}
@@ -261,24 +267,26 @@ func TestEmailMFALifecycleAndPurposeBinding(t *testing.T) {
 	accountTestExpectStatus(t, sendForLogin, http.StatusOK)
 	loginCode := ts.mailer.LastCode(accountOTPPurposeMFAEmail)
 
-	success := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/login/mfa", map[string]any{
+	success := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/accounts/login/mfa", map[string]any{"device": newSessionTestDevice(t, "Phone").reg,
 		"challengeToken": challenge.ChallengeToken,
 		"code":           loginCode,
 		"method":         "email",
 	}, "")
 	accountTestExpectStatus(t, success, http.StatusOK)
-	if auth := accountTestDecode[AuthResponse](t, success); auth.Token == "" {
-		t.Fatal("expected token after email MFA")
+	if session, ok := accountTestMap(t, success)["session"].(map[string]any); !ok || sessionString(t, session, "accessToken") == "" {
+		t.Fatal("expected a session after email MFA")
 	}
 
 	// An email-verification code must not satisfy the mfa_email purpose.
 	ts.clearCooldowns()
-	verifySend := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/email/verify/send", map[string]any{}, token)
-	accountTestExpectStatus(t, verifySend, http.StatusOK)
-	verifyCode := ts.mailer.LastCode(accountOTPPurposeEmailVerify)
+	// A code of another purpose must not pass the MFA step.
+	verifyCode, err := ts.accountCreateOTP(user.ID, accountOTPPurposeEmailVerify)
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	secondChallenge := beginMFAChallenge(t, ts, user.Email, "correct horse battery")
-	purposeMismatch := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/login/mfa", map[string]any{
+	secondChallenge := beginMFAChallenge(t, ts, user.Email)
+	purposeMismatch := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/accounts/login/mfa", map[string]any{"device": newSessionTestDevice(t, "Phone").reg,
 		"challengeToken": secondChallenge.ChallengeToken,
 		"code":           verifyCode,
 		"method":         "email",
@@ -291,7 +299,7 @@ func TestEmailMFALifecycleAndPurposeBinding(t *testing.T) {
 
 func TestEmailMFAExpiredCode(t *testing.T) {
 	ts := newAccountTestServer(t)
-	user, token := ts.createUser(t, "expired-mfa@example.com", "correct horse battery")
+	user, token := ts.createUser(t, "expired-mfa@example.com")
 
 	send := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/mfa/email/send", map[string]any{}, token)
 	accountTestExpectStatus(t, send, http.StatusOK)
@@ -299,7 +307,7 @@ func TestEmailMFAExpiredCode(t *testing.T) {
 	enable := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/mfa/email/enable", map[string]any{"code": code}, token)
 	accountTestExpectStatus(t, enable, http.StatusOK)
 
-	challenge := beginMFAChallenge(t, ts, user.Email, "correct horse battery")
+	challenge := beginMFAChallenge(t, ts, user.Email)
 	ts.clearCooldowns()
 	sendForLogin := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/mfa/email/send", map[string]any{
 		"challengeToken": challenge.ChallengeToken,
@@ -311,7 +319,7 @@ func TestEmailMFAExpiredCode(t *testing.T) {
 		Where("user_id = ? AND purpose = ? AND consumed_at IS NULL", user.ID, accountOTPPurposeMFAEmail).
 		Update("expires_at", time.Now().Add(-time.Minute))
 
-	expired := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/login/mfa", map[string]any{
+	expired := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/accounts/login/mfa", map[string]any{"device": newSessionTestDevice(t, "Phone").reg,
 		"challengeToken": challenge.ChallengeToken,
 		"code":           loginCode,
 		"method":         "email",
@@ -324,7 +332,7 @@ func TestEmailMFAExpiredCode(t *testing.T) {
 
 func TestRecoveryCodesSingleUseAndRegeneration(t *testing.T) {
 	ts := newAccountTestServer(t)
-	user, token := ts.createUser(t, "recovery@example.com", "correct horse battery")
+	user, token := ts.createUser(t, "recovery@example.com")
 	_ = enableTestTOTP(t, ts, token)
 
 	regenerate := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/mfa/recovery-codes/regenerate", map[string]any{}, token)
@@ -362,19 +370,19 @@ func TestRecoveryCodesSingleUseAndRegeneration(t *testing.T) {
 		}
 	}
 
-	challenge := beginMFAChallenge(t, ts, user.Email, "correct horse battery")
+	challenge := beginMFAChallenge(t, ts, user.Email)
 	if !accountContainsString(challenge.Methods, "recovery_code") {
 		t.Fatalf("methods = %#v, want recovery_code", challenge.Methods)
 	}
-	use := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/login/mfa", map[string]any{
+	use := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/accounts/login/mfa", map[string]any{"device": newSessionTestDevice(t, "Phone").reg,
 		"challengeToken": challenge.ChallengeToken,
 		"code":           strings.ToLower(codes.RecoveryCodes[0]),
 		"method":         "recovery_code",
 	}, "")
 	accountTestExpectStatus(t, use, http.StatusOK)
 
-	reuseChallenge := beginMFAChallenge(t, ts, user.Email, "correct horse battery")
-	reuse := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/login/mfa", map[string]any{
+	reuseChallenge := beginMFAChallenge(t, ts, user.Email)
+	reuse := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/accounts/login/mfa", map[string]any{"device": newSessionTestDevice(t, "Phone").reg,
 		"challengeToken": reuseChallenge.ChallengeToken,
 		"code":           codes.RecoveryCodes[0],
 		"method":         "recovery_code",
@@ -399,16 +407,16 @@ func TestRecoveryCodesSingleUseAndRegeneration(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	oldChallenge := beginMFAChallenge(t, ts, user.Email, "correct horse battery")
-	oldCode := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/login/mfa", map[string]any{
+	oldChallenge := beginMFAChallenge(t, ts, user.Email)
+	oldCode := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/accounts/login/mfa", map[string]any{"device": newSessionTestDevice(t, "Phone").reg,
 		"challengeToken": oldChallenge.ChallengeToken,
 		"code":           codes.RecoveryCodes[1],
 		"method":         "recovery_code",
 	}, "")
 	accountTestExpectStatus(t, oldCode, http.StatusUnauthorized)
 
-	newChallenge := beginMFAChallenge(t, ts, user.Email, "correct horse battery")
-	newCode := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/login/mfa", map[string]any{
+	newChallenge := beginMFAChallenge(t, ts, user.Email)
+	newCode := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/accounts/login/mfa", map[string]any{"device": newSessionTestDevice(t, "Phone").reg,
 		"challengeToken": newChallenge.ChallengeToken,
 		"code":           codes2.RecoveryCodes[0],
 		"method":         "recovery_code",
@@ -418,7 +426,7 @@ func TestRecoveryCodesSingleUseAndRegeneration(t *testing.T) {
 
 func TestMFARequiresEnabledMethodForRecoveryRegeneration(t *testing.T) {
 	ts := newAccountTestServer(t)
-	_, token := ts.createUser(t, "no-mfa@example.com", "correct horse battery")
+	_, token := ts.createUser(t, "no-mfa@example.com")
 
 	rec := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/mfa/recovery-codes/regenerate", map[string]any{}, token)
 	accountTestExpectStatus(t, rec, http.StatusBadRequest)
@@ -429,7 +437,7 @@ func TestMFARequiresEnabledMethodForRecoveryRegeneration(t *testing.T) {
 
 func TestEmailMFAAttemptLimit(t *testing.T) {
 	ts := newAccountTestServer(t)
-	user, token := ts.createUser(t, "email-attempts@example.com", "correct horse battery")
+	user, token := ts.createUser(t, "email-attempts@example.com")
 
 	send := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/mfa/email/send", map[string]any{}, token)
 	accountTestExpectStatus(t, send, http.StatusOK)
@@ -438,7 +446,7 @@ func TestEmailMFAAttemptLimit(t *testing.T) {
 	}, token)
 	accountTestExpectStatus(t, enable, http.StatusOK)
 
-	challenge := beginMFAChallenge(t, ts, user.Email, "correct horse battery")
+	challenge := beginMFAChallenge(t, ts, user.Email)
 	ts.clearCooldowns()
 	sendForLogin := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/mfa/email/send", map[string]any{
 		"challengeToken": challenge.ChallengeToken,
@@ -446,7 +454,7 @@ func TestEmailMFAAttemptLimit(t *testing.T) {
 	accountTestExpectStatus(t, sendForLogin, http.StatusOK)
 
 	for i := 0; i < accountOTPMaxAttempts; i++ {
-		attempt := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/login/mfa", map[string]any{
+		attempt := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/accounts/login/mfa", map[string]any{"device": newSessionTestDevice(t, "Phone").reg,
 			"challengeToken": challenge.ChallengeToken,
 			"code":           "00000000",
 			"method":         "email",
@@ -458,7 +466,7 @@ func TestEmailMFAAttemptLimit(t *testing.T) {
 		}
 	}
 
-	exhausted := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/auth/login/mfa", map[string]any{
+	exhausted := accountTestDo(t, ts.mux, http.MethodPost, "/api/v1/accounts/login/mfa", map[string]any{"device": newSessionTestDevice(t, "Phone").reg,
 		"challengeToken": challenge.ChallengeToken,
 		"code":           "00000000",
 		"method":         "email",

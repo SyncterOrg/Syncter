@@ -25,7 +25,7 @@ var pruneCmd = &cobra.Command{
 		req["unused_percent"] = pruneMaxUnused
 		req["dry_run"] = pruneDryRun
 		req["repack_uncompressed"] = pruneRepackUncomp
-		data, err := parseEnvelope(engine.ResticPruneAdvanced(mustJSON(req)))
+		data, err := parseEnvelope(engine.ResticPruneAdvancedByBackup(mustJSON(req)))
 		if err != nil {
 			return err
 		}

@@ -10,14 +10,16 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/ignore"
 	_ "github.com/mattn/go-sqlite3"
 )
 
 // SupportedSchemaVersion is the newest database schema version this CLI
 // understands.
-const SupportedSchemaVersion = 11
+const SupportedSchemaVersion = 14
 
 // ErrNotFound is returned when a requested row does not exist. Test with
 // errors.Is.
@@ -31,6 +33,9 @@ const errSchemaNewer = "database schema is newer than this CLI; update Syncter"
 type Store struct {
 	db       *sql.DB
 	ReadOnly bool
+
+	filesOnce sync.Once
+	filesErr  error
 }
 
 // scanner is satisfied by *sql.Row and *sql.Rows.
@@ -85,24 +90,27 @@ func (s *Store) checkWritable() error {
 
 // --- repositories ---
 
-const repositoryColumns = `id, name, path, COALESCE(rclone_config, ''), type, remote_name, default_compression, COALESCE(connection_id, '')`
+const repositoryColumns = `id, name, path, COALESCE(rclone_config, ''), type, remote_name, default_compression, COALESCE(connection_id, ''), COALESCE(exclude_json, '{}')`
 
 // Repository is a backup repository row.
 type Repository struct {
-	ID                 string `json:"id"`
-	Name               string `json:"name"`
-	Path               string `json:"path"`
-	RcloneConfig       string `json:"rcloneConfig,omitempty"`
-	Type               string `json:"type"`
-	RemoteName         string `json:"remoteName"`
-	DefaultCompression string `json:"defaultCompression"`
-	ConnectionID       string `json:"connectionId,omitempty"`
+	ID                 string          `json:"id"`
+	Name               string          `json:"name"`
+	Path               string          `json:"path"`
+	RcloneConfig       string          `json:"rcloneConfig,omitempty"`
+	Type               string          `json:"type"`
+	RemoteName         string          `json:"remoteName"`
+	DefaultCompression string          `json:"defaultCompression"`
+	ConnectionID       string          `json:"connectionId,omitempty"`
+	ExcludeJSON        json.RawMessage `json:"excludeRules"`
 }
 
 func scanRepository(row scanner) (Repository, error) {
 	var r Repository
+	var excludeJSON []byte
 	err := row.Scan(&r.ID, &r.Name, &r.Path, &r.RcloneConfig, &r.Type,
-		&r.RemoteName, &r.DefaultCompression, &r.ConnectionID)
+		&r.RemoteName, &r.DefaultCompression, &r.ConnectionID, &excludeJSON)
+	r.ExcludeJSON = json.RawMessage(excludeJSON)
 	return r, err
 }
 
@@ -154,8 +162,8 @@ func (s *Store) UpsertRepository(r Repository) error {
 	}
 	_, err := s.db.Exec(`
 		INSERT INTO repositories
-			(id, name, path, password, rclone_config, type, remote_name, default_compression, connection_id)
-		VALUES (?, ?, ?, '', NULLIF(?, ''), ?, ?, ?, NULLIF(?, ''))
+			(id, name, path, password, rclone_config, type, remote_name, default_compression, connection_id, exclude_json)
+		VALUES (?, ?, ?, '', NULLIF(?, ''), ?, ?, ?, NULLIF(?, ''), ?)
 		ON CONFLICT(id) DO UPDATE SET
 			name = excluded.name,
 			path = excluded.path,
@@ -163,9 +171,10 @@ func (s *Store) UpsertRepository(r Repository) error {
 			type = excluded.type,
 			remote_name = excluded.remote_name,
 			default_compression = excluded.default_compression,
-			connection_id = excluded.connection_id`,
+			connection_id = excluded.connection_id,
+			exclude_json = excluded.exclude_json`,
 		r.ID, r.Name, r.Path, r.RcloneConfig, r.Type, r.RemoteName,
-		r.DefaultCompression, r.ConnectionID)
+		r.DefaultCompression, r.ConnectionID, pairJSONObject(r.ExcludeJSON))
 	return err
 }
 
@@ -380,6 +389,13 @@ func (s *Store) DeletePreference(key string) error {
 // JSON array.
 const activityLedgerKey = "activity_ledger_v1"
 
+// ActivitySkippedFile is one skipped file stored with a backup activity
+// entry, shaped like the app's BackupPathIssue.
+type ActivitySkippedFile struct {
+	Path   string `json:"path"`
+	Reason string `json:"reason"`
+}
+
 // ActivityEntry is one entry prepended to the activity ledger.
 type ActivityEntry struct {
 	RepositoryID string `json:"repositoryId"`
@@ -387,6 +403,17 @@ type ActivityEntry struct {
 	Status       string `json:"status"`
 	Title        string `json:"title"`
 	Detail       string `json:"detail"`
+	// RunComplete marks an entry that reports a finished backup run. Pause,
+	// cancel and interruption notices are activity entries too, but they must
+	// not count as a run that found no problem.
+	RunComplete    bool             `json:"-"`
+	IgnoreProblems []ignore.Problem `json:"-"`
+	// IgnoreProblemsCount is the exact total when the ignore-problems list
+	// was capped; the ledger key is ignoreProblemsCount.
+	IgnoreProblemsCount int                   `json:"-"`
+	SkippedCount        int                   `json:"-"`
+	Skipped             []ActivitySkippedFile `json:"-"`
+	EmptySources        []string              `json:"-"`
 }
 
 // RecordActivity prepends an entry to the activity ledger preference
@@ -432,6 +459,20 @@ func (s *Store) RecordActivity(e ActivityEntry) error {
 		"title":        e.Title,
 		"detail":       e.Detail,
 		"occurredAt":   now.Format("2006-01-02T15:04:05.000000"),
+	}
+	if e.RunComplete {
+		entry["runComplete"] = true
+	}
+	if len(e.IgnoreProblems) > 0 {
+		entry["ignoreProblems"] = e.IgnoreProblems
+		if e.IgnoreProblemsCount > 0 {
+			entry["ignoreProblemsCount"] = e.IgnoreProblemsCount
+		}
+	}
+	if e.SkippedCount > 0 || len(e.Skipped) > 0 || len(e.EmptySources) > 0 {
+		entry["skippedCount"] = e.SkippedCount
+		entry["skipped"] = e.Skipped
+		entry["emptySources"] = e.EmptySources
 	}
 	entries = append([]any{entry}, entries...)
 	if len(entries) > 200 {
@@ -479,7 +520,7 @@ func (s *Store) SyncPolicies() (map[string]json.RawMessage, error) {
 
 // --- sync pairs ---
 
-const syncPairColumns = `id, repository_id, name, mode, enabled, schedule_type, interval_minutes, status, sources_json, destinations_json, COALESCE(last_run_id, ''), updated_at, include_source_folder, COALESCE(destination_prefix, ''), filters_json, debounce_seconds, COALESCE(conflict_policy, ''), COALESCE(conflict_suffix, ''), max_delete_count, max_delete_percent, trash_enabled, COALESCE(trash_path, ''), trash_retention_days, COALESCE(encryption_mode, ''), COALESCE(crypt_key_id, ''), COALESCE(network_constraint, ''), battery_aware, charging_only, needs_resync, created_at`
+const syncPairColumns = `id, repository_id, name, mode, enabled, schedule_type, interval_minutes, status, sources_json, destinations_json, COALESCE(last_run_id, ''), updated_at, include_source_folder, COALESCE(destination_prefix, ''), filters_json, debounce_seconds, COALESCE(conflict_policy, ''), COALESCE(conflict_suffix, ''), max_delete_count, max_delete_percent, trash_enabled, COALESCE(trash_path, ''), trash_retention_days, COALESCE(encryption_mode, ''), COALESCE(crypt_key_id, ''), COALESCE(network_constraint, ''), battery_aware, charging_only, needs_resync, created_at, COALESCE(exclude_json, '{}')`
 
 // SyncPair is a scheduled sync configuration row.
 type SyncPair struct {
@@ -513,12 +554,13 @@ type SyncPair struct {
 	ChargingOnly        bool            `json:"chargingOnly"`
 	NeedsResync         bool            `json:"needsResync"`
 	CreatedAt           int64           `json:"createdAt"`
+	ExcludeJSON         json.RawMessage `json:"excludeRules"`
 }
 
 func scanSyncPair(row scanner) (SyncPair, error) {
 	var p SyncPair
 	var enabled, includeSourceFolder, trashEnabled, batteryAware, chargingOnly, needsResync int
-	var sources, destinations, filters []byte
+	var sources, destinations, filters, excludes []byte
 	err := row.Scan(&p.ID, &p.RepositoryID, &p.Name, &p.Mode, &enabled,
 		&p.ScheduleType, &p.IntervalMinutes, &p.Status, &sources, &destinations,
 		&p.LastRunID, &p.UpdatedAt, &includeSourceFolder, &p.DestinationPrefix,
@@ -526,7 +568,7 @@ func scanSyncPair(row scanner) (SyncPair, error) {
 		&p.MaxDeleteCount, &p.MaxDeletePercent, &trashEnabled, &p.TrashPath,
 		&p.TrashRetentionDays, &p.EncryptionMode, &p.CryptKeyID,
 		&p.NetworkConstraint, &batteryAware, &chargingOnly,
-		&needsResync, &p.CreatedAt)
+		&needsResync, &p.CreatedAt, &excludes)
 	p.Enabled = enabled != 0
 	p.IncludeSourceFolder = includeSourceFolder != 0
 	p.TrashEnabled = trashEnabled != 0
@@ -536,13 +578,21 @@ func scanSyncPair(row scanner) (SyncPair, error) {
 	p.Sources = json.RawMessage(sources)
 	p.Destinations = json.RawMessage(destinations)
 	p.Filters = json.RawMessage(filters)
+	p.ExcludeJSON = json.RawMessage(excludes)
 	return p, err
 }
 
-// SyncPairs lists all sync pairs ordered by name.
+// HiddenPairPrefix starts the IDs of the pairs the engine keeps for itself
+// (the one-way copy behind a pinned folder). The app's own pair IDs are UUIDs.
+// The app's pair lists skip the same prefix.
+const HiddenPairPrefix = "pin-"
+
+// SyncPairs lists the person's sync pairs ordered by name. Hidden pairs are
+// left out; SyncPair still finds one by its ID.
 func (s *Store) SyncPairs() ([]SyncPair, error) {
-	rows, err := s.db.Query(`SELECT ` + syncPairColumns +
-		` FROM sync_pairs ORDER BY name COLLATE NOCASE`)
+	rows, err := s.db.Query(`SELECT `+syncPairColumns+
+		` FROM sync_pairs WHERE substr(id, 1, ?) <> ? ORDER BY name COLLATE NOCASE`,
+		len(HiddenPairPrefix), HiddenPairPrefix)
 	if err != nil {
 		return nil, err
 	}
@@ -659,6 +709,16 @@ func pairJSONArray(raw json.RawMessage) string {
 	return string(raw)
 }
 
+// pairJSONObject returns the JSON for an exclude_rules column, defaulting to
+// an empty rules object when the caller left it empty.
+func pairJSONObject(raw json.RawMessage) string {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || trimmed == "null" {
+		return "{}"
+	}
+	return trimmed
+}
+
 // SaveSyncPair inserts a sync pair or updates every column except id and
 // created_at when the id already exists, mirroring the app's
 // SyncPairService.save. A tombstone whose deleted_at is not older than
@@ -746,8 +806,8 @@ func (s *Store) SaveSyncPair(p SyncPair) error {
 			 conflict_policy, conflict_suffix, max_delete_count, max_delete_percent,
 			 trash_enabled, trash_path, trash_retention_days, encryption_mode,
 			 crypt_key_id, network_constraint, battery_aware, charging_only,
-			 needs_resync, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			 needs_resync, created_at, exclude_json)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			repository_id = excluded.repository_id,
 			name = excluded.name,
@@ -776,7 +836,8 @@ func (s *Store) SaveSyncPair(p SyncPair) error {
 			network_constraint = excluded.network_constraint,
 			battery_aware = excluded.battery_aware,
 			charging_only = excluded.charging_only,
-			needs_resync = excluded.needs_resync`,
+			needs_resync = excluded.needs_resync,
+			exclude_json = excluded.exclude_json`,
 		p.ID, p.RepositoryID, p.Name, p.Mode, enabled, p.ScheduleType,
 		p.IntervalMinutes, p.Status, pairJSONArray(p.Sources),
 		pairJSONArray(p.Destinations), lastRunID, p.UpdatedAt, includeSourceFolder,
@@ -784,7 +845,7 @@ func (s *Store) SaveSyncPair(p SyncPair) error {
 		p.ConflictPolicy, p.ConflictSuffix, p.MaxDeleteCount, p.MaxDeletePercent,
 		trashEnabled, p.TrashPath, p.TrashRetentionDays, p.EncryptionMode,
 		cryptKeyID, p.NetworkConstraint, batteryAware, chargingOnly,
-		needsResync, p.CreatedAt)
+		needsResync, p.CreatedAt, pairJSONObject(p.ExcludeJSON))
 	if err != nil {
 		return rollback(err)
 	}

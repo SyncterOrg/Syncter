@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -27,6 +28,7 @@ func TestBackendMatrix(t *testing.T) {
 	}
 	defer func() { _ = fsconfig.SetConfigPath(oldConfig) }()
 
+	host := cmp.Or(os.Getenv("SYNCTER_MATRIX_HOST"), "127.0.0.1")
 	suffix := fmt.Sprintf("matrix-%d", time.Now().UnixNano())
 	cases := []struct {
 		name   string
@@ -39,7 +41,7 @@ func TestBackendMatrix(t *testing.T) {
 			remote: "matrix_s3",
 			path:   "syncter-test/" + suffix,
 			config: map[string]string{
-				"type": "s3", "provider": "Other", "endpoint": "http://192.0.2.17:9000",
+				"type": "s3", "provider": "Other", "endpoint": "http://" + host + ":9000",
 				"access_key_id": "test", "secret_access_key": "test", "region": "us-east-1",
 				"force_path_style": "true",
 			},
@@ -49,7 +51,7 @@ func TestBackendMatrix(t *testing.T) {
 			remote: "matrix_sftp",
 			path:   "files/" + suffix,
 			config: map[string]string{
-				"type": "sftp", "host": "192.0.2.17", "port": "2222",
+				"type": "sftp", "host": host, "port": "2222",
 				"user": "syncter", "pass": "syncter-test-password",
 			},
 		},
@@ -58,7 +60,7 @@ func TestBackendMatrix(t *testing.T) {
 			remote: "matrix_webdav",
 			path:   "files/" + suffix,
 			config: map[string]string{
-				"type": "webdav", "url": "http://192.0.2.17:8080",
+				"type": "webdav", "url": "http://" + host + ":8080",
 				"vendor": "other", "user": "syncter", "pass": "syncter-test-password",
 			},
 		},

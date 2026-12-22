@@ -1,0 +1,129 @@
+package accounts
+
+import (
+	"encoding/json"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/pquerna/otp/totp"
+)
+
+// accountOTPSendCooldown is the server's wait between two sign-in code sends
+// for one account.
+const accountOTPSendCooldown = 61 * time.Second
+
+// postJSON calls a server route with the device's session token and wants 200.
+func postJSON(t *testing.T, target, token string, in any) []byte {
+	t.Helper()
+	status, body := call(t, http.MethodPost, target, token, in)
+	if status != http.StatusOK {
+		t.Fatalf("POST %s: status %d: %s", target, status, body)
+	}
+	return body
+}
+
+// containsAll reports whether every want value is in got.
+func containsAll(got []string, want ...string) bool {
+	for _, w := range want {
+		found := false
+		for _, g := range got {
+			if g == w {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
+}
+
+// TestTwoStepSettingsApplyToAccountSignInAgainstRealServer turns on each second
+// factor through the existing /api/v1/auth/mfa routes with the account session
+// token from AccountAccessToken, then checks that account sign-in asks for it
+// and accepts the code.
+func TestTwoStepSettingsApplyToAccountSignInAgainstRealServer(t *testing.T) {
+	root, logs := startServer(t, buildServer(t))
+	const email = "two-step@example.com"
+	owner := signedUp(t, root, logs, email)
+	access, err := owner.svc.AccessToken()
+	must(t, err)
+	if access.AccessToken == "" {
+		t.Fatal("empty access token")
+	}
+	token := access.AccessToken
+
+	// Authenticator app.
+	var setup struct {
+		Secret string `json:"secret"`
+	}
+	must(t, json.Unmarshal(postJSON(t, root+"/api/v1/auth/mfa/totp/setup", token, nil), &setup))
+	if setup.Secret == "" {
+		t.Fatal("TOTP setup returned no secret")
+	}
+	postJSON(t, root+"/api/v1/auth/mfa/totp/enable", token, map[string]string{"code": totpNow(t, setup.Secret)})
+
+	b := newDevice(t)
+	res := signInOn(t, b, root, email, accountPassword)
+	if res.Status != "mfa_required" || !containsAll(res.Methods, "totp") {
+		t.Fatalf("sign-in after TOTP on = %+v, want mfa_required with totp", res)
+	}
+	done, err := b.svc.SignInMFA(totpNow(t, setup.Secret), "totp")
+	must(t, err)
+	if done.Status != "signed_in" || !opened(done) {
+		t.Fatalf("TOTP sign-in = %+v, want signed in with the keys open", done)
+	}
+
+	// Recovery codes: one works once, then it is refused.
+	var codes struct {
+		RecoveryCodes []string `json:"recoveryCodes"`
+	}
+	must(t, json.Unmarshal(postJSON(t, root+"/api/v1/auth/mfa/recovery-codes/regenerate", token, nil), &codes))
+	if len(codes.RecoveryCodes) == 0 {
+		t.Fatal("no recovery codes returned")
+	}
+	c := newDevice(t)
+	res = signInOn(t, c, root, email, accountPassword)
+	if res.Status != "mfa_required" || !containsAll(res.Methods, "totp", "recovery_code") {
+		t.Fatalf("sign-in after recovery codes = %+v, want mfa_required with recovery_code", res)
+	}
+	done, err = c.svc.SignInMFA(codes.RecoveryCodes[0], "recovery_code")
+	must(t, err)
+	if done.Status != "signed_in" {
+		t.Fatalf("recovery code sign-in = %+v", done)
+	}
+	d := newDevice(t)
+	signInOn(t, d, root, email, accountPassword)
+	_, err = d.svc.SignInMFA(codes.RecoveryCodes[0], "recovery_code")
+	wantCode(t, err, "invalid_code")
+
+	// Email: the code is sent with the session, then the sign-in sends its own.
+	postJSON(t, root+"/api/v1/auth/mfa/email/send", token, nil)
+	enableCode := waitCode(t, logs, email, "mfa_email")
+	postJSON(t, root+"/api/v1/auth/mfa/email/enable", token, map[string]string{"code": enableCode})
+
+	e := newDevice(t)
+	res = signInOn(t, e, root, email, accountPassword)
+	if res.Status != "mfa_required" || !containsAll(res.Methods, "email") {
+		t.Fatalf("sign-in after email on = %+v, want mfa_required with email", res)
+	}
+	// The server allows one sign-in code send per 60 seconds for each account.
+	time.Sleep(accountOTPSendCooldown)
+	_, err = e.svc.SignInSendEmailCode()
+	must(t, err)
+	done, err = e.svc.SignInMFA(waitCodeAfter(t, logs, email, "mfa_email", enableCode), "email")
+	must(t, err)
+	if done.Status != "signed_in" || !opened(done) {
+		t.Fatalf("email sign-in = %+v, want signed in with the keys open", done)
+	}
+}
+
+// totpNow returns the authenticator code for secret at the current time.
+func totpNow(t *testing.T, secret string) string {
+	t.Helper()
+	code, err := totp.GenerateCode(secret, time.Now())
+	must(t, err)
+	return code
+}

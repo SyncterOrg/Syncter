@@ -18,7 +18,8 @@ type registerRemoteInput struct {
 }
 
 // normalizeConfig obscures backend options marked as passwords before writing
-// them to rclone's config file. SetValueAndSave intentionally writes values
+// them to rclone's config, which stays in memory because the engine installs no
+// config file. SetValueAndSave intentionally writes values
 // verbatim, while rclone backends expect password options to contain values
 // produced by obscure.Obscure. Values already in rclone's obscured format are
 // preserved so callers can safely pass through persisted configurations.

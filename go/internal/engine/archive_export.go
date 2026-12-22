@@ -177,12 +177,14 @@ func RcloneExportSnapshotArchive(inputJSON string) (out string) {
 	}
 
 	if err := os.MkdirAll(filepath.Dir(req.OutputPath), 0o755); err != nil {
-		return encodeResponse(false, nil, fmt.Sprintf("mkdir: %v", err), "IO_ERROR")
+		return encodeResponse(false, map[string]interface{}{"files_written": uint64(0)},
+			fmt.Sprintf("mkdir: %v", err), resticops.WriteErrorCode(err, "IO_ERROR", "EXPORT_PERMISSION_DENIED"))
 	}
 
 	archiveFile, err := os.Create(req.OutputPath)
 	if err != nil {
-		return encodeResponse(false, nil, fmt.Sprintf("create archive: %v", err), "IO_ERROR")
+		return encodeResponse(false, map[string]interface{}{"files_written": uint64(0)},
+			fmt.Sprintf("create archive: %v", err), resticops.WriteErrorCode(err, "IO_ERROR", "EXPORT_PERMISSION_DENIED"))
 	}
 	complete := false
 	defer func() {
@@ -208,7 +210,8 @@ func RcloneExportSnapshotArchive(inputJSON string) (out string) {
 		entryWriter, err := archiveWriter.CreateHeader(header)
 		if err != nil {
 			setExtractProgressInactive()
-			return encodeResponse(false, nil, fmt.Sprintf("zip entry: %v", err), "IO_ERROR")
+			return encodeResponse(false, map[string]interface{}{"files_written": filesFinished},
+				fmt.Sprintf("zip entry: %v", err), resticops.WriteErrorCode(err, "IO_ERROR", "EXPORT_PERMISSION_DENIED"))
 		}
 		if selection.isDirectory {
 			continue
@@ -221,7 +224,8 @@ func RcloneExportSnapshotArchive(inputJSON string) (out string) {
 		})
 		if err != nil {
 			setExtractProgressInactive()
-			return encodeResponse(false, nil, err.Error(), "BLOB_ERROR")
+			return encodeResponse(false, map[string]interface{}{"files_written": filesFinished},
+				err.Error(), resticops.WriteErrorCode(err, "BLOB_ERROR", "EXPORT_PERMISSION_DENIED"))
 		}
 
 		filesFinished++
@@ -229,14 +233,16 @@ func RcloneExportSnapshotArchive(inputJSON string) (out string) {
 	}
 	if err := archiveWriter.Close(); err != nil {
 		setExtractProgressInactive()
-		return encodeResponse(false, nil, fmt.Sprintf("zip finalize: %v", err), "IO_ERROR")
+		return encodeResponse(false, map[string]interface{}{"files_written": filesFinished},
+			fmt.Sprintf("zip finalize: %v", err), resticops.WriteErrorCode(err, "IO_ERROR", "EXPORT_PERMISSION_DENIED"))
 	}
 	complete = true
 
 	setExtractProgressInactive()
 	return encodeResponse(true, map[string]interface{}{
-		"local_path":   req.OutputPath,
-		"file_count":   fileCount,
-		"archive_name": snapshotArchiveName(req.SnapshotID),
+		"local_path":    req.OutputPath,
+		"file_count":    fileCount,
+		"files_written": filesFinished,
+		"archive_name":  snapshotArchiveName(req.SnapshotID),
 	}, "", "")
 }

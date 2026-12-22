@@ -169,6 +169,7 @@ func (s *SyncServer) handleCreateShare(w http.ResponseWriter, r *http.Request) {
 		accountWriteError(w, http.StatusInternalServerError, "db_error", "Could not create share")
 		return
 	}
+	s.accountRecordAlert(share.OwnerID, alertNewShare, s.accountSourceForDevice(accountRequestDeviceID(r)))
 	accountWriteJSON(w, http.StatusCreated, map[string]any{
 		"id":         share.ID,
 		"kind":       share.Kind,
@@ -314,6 +315,7 @@ func (s *SyncServer) startShareCleanup() {
 		ticker := time.NewTicker(time.Hour)
 		defer ticker.Stop()
 		for range ticker.C {
+			s.sweepAppleRevocations()
 			cutoff := time.Now().Add(-24 * time.Hour)
 			var shares []Share
 			if err := s.db.Where("revoked_at IS NOT NULL OR (expires_at IS NOT NULL AND expires_at < ?)", time.Now()).

@@ -262,6 +262,10 @@ func TestResticCLICanOpenRepositories(t *testing.T) {
 	_, thisFile, _, _ := runtime.Caller(0)
 	forkDir := filepath.Join(filepath.Dir(thisFile), "..", "..", "..", "restic-fork")
 	resticBin := filepath.Join(t.TempDir(), "restic")
+	if runtime.GOOS == "windows" {
+		// exec.Command cannot launch an extension-less file on Windows.
+		resticBin += ".exe"
+	}
 	build := exec.Command(goTool, "build", "-o", resticBin, "./cmd/restic")
 	build.Dir = forkDir
 	if out, err := build.CombinedOutput(); err != nil {

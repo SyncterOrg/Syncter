@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -19,29 +20,51 @@ import (
 
 var errClosed = errors.New("watch: watcher closed")
 
+// Change is one path whose event started or extended a key's debounce.
+type Change struct {
+	Path  string
+	IsDir bool
+}
+
 type keyState struct {
 	root     string
+	rootInfo os.FileInfo
 	debounce time.Duration
 	timer    *time.Timer
+	seq      uint64
 	dirs     map[string]struct{} // directories this key accounts for
+	changes  map[string]Change   // paths changed since the timer started
 }
 
 // Watcher watches directory trees and calls OnChange(key) once changes under a
 // tree have been quiet for that tree's debounce.
 type Watcher struct {
 	mu       sync.Mutex
-	onChange func(key string)
+	onChange func(key string, changes []Change)
 	logf     func(format string, args ...any)
 	fsys     *fsnotify.Watcher
 	keys     map[string]*keyState
 	refs     map[string]int // per-directory reference count across keys
 	closed   bool
+	done     chan struct{}  // closed when the event loop exits
 	inflight sync.WaitGroup // callbacks past the closed check; Close waits
 	ignored  []string       // trees never watched and whose events never count
 }
 
 // New creates a Watcher. A nil logf discards log lines.
 func New(onChange func(key string), logf func(format string, args ...any)) (*Watcher, error) {
+	if onChange == nil {
+		onChange = func(string) {}
+	}
+	return NewWithChanges(func(key string, _ []Change) { onChange(key) }, logf)
+}
+
+// NewWithChanges creates a Watcher that also reports the changed paths that
+// were debounced for each key. A nil logf discards log lines.
+func NewWithChanges(onChange func(key string, changes []Change), logf func(format string, args ...any)) (*Watcher, error) {
+	if onChange == nil {
+		onChange = func(string, []Change) {}
+	}
 	if logf == nil {
 		logf = func(string, ...any) {}
 	}
@@ -55,8 +78,12 @@ func New(onChange func(key string), logf func(format string, args ...any)) (*Wat
 		fsys:     fsys,
 		keys:     make(map[string]*keyState),
 		refs:     make(map[string]int),
+		done:     make(chan struct{}),
 	}
 	go w.loop()
+	if runtime.GOOS == "windows" {
+		go w.watchRootsLoop()
+	}
 	return w, nil
 }
 
@@ -124,7 +151,7 @@ func (w *Watcher) Set(key, root string, debounce time.Duration) error {
 
 	w.dropKeyLocked(key)
 
-	st := &keyState{root: root, debounce: debounce, dirs: make(map[string]struct{}, len(dirs))}
+	st := &keyState{root: root, rootInfo: fi, debounce: debounce, dirs: make(map[string]struct{}, len(dirs))}
 	var added []string
 	for _, d := range dirs {
 		if w.refs[d] == 0 {
@@ -170,11 +197,65 @@ func (w *Watcher) Keys() []string {
 	return keys
 }
 
+// MissingRoots returns the watched keys whose root directory disappeared,
+// was renamed or was replaced by another directory. The caller removes and
+// re-adds those keys so a replaced folder is watched again.
+func (w *Watcher) MissingRoots() []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	missing := w.missingRootsLocked()
+	sort.Strings(missing)
+	return missing
+}
+
+// missingRootsLocked is MissingRoots without the lock. Callers hold w.mu.
+func (w *Watcher) missingRootsLocked() []string {
+	var missing []string
+	for key, st := range w.keys {
+		fi, err := os.Stat(st.root)
+		if err != nil || !fi.IsDir() || !os.SameFile(st.rootInfo, fi) {
+			missing = append(missing, key)
+		}
+	}
+	return missing
+}
+
+// watchRootsLoop drops keys whose root vanished, was renamed or was
+// replaced. Windows ReadDirectoryChangesW never reports the watched
+// directory's own rename or removal to that directory's own handle (unlike
+// inotify's IN_MOVE_SELF and the macOS vnode NOTE_RENAME event), so no event
+// arrives and the stale key would keep watching a dead path until something
+// else woke the watcher. Only Windows runs this check; the other platforms
+// get the event and behave exactly as before.
+func (w *Watcher) watchRootsLoop() {
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-w.done:
+			return
+		case <-ticker.C:
+		}
+		w.mu.Lock()
+		if w.closed {
+			w.mu.Unlock()
+			return
+		}
+		for _, key := range w.missingRootsLocked() {
+			w.dropKeyLocked(key)
+		}
+		w.mu.Unlock()
+	}
+}
+
 // Close stops everything. No callback runs after Close returns.
 func (w *Watcher) Close() error {
 	w.mu.Lock()
 	if w.closed {
 		w.mu.Unlock()
+		// Another Close is already closing; wait for the same completion.
+		w.inflight.Wait()
+		<-w.done
 		return nil
 	}
 	w.closed = true
@@ -186,6 +267,7 @@ func (w *Watcher) Close() error {
 	// Wait out callbacks already past the closed check. The callback itself
 	// must not call Close: it would wait for itself.
 	w.inflight.Wait()
+	<-w.done
 	return err
 }
 
@@ -198,7 +280,10 @@ func (w *Watcher) dropKeyLocked(key string) {
 	}
 	if st.timer != nil {
 		st.timer.Stop()
+		st.timer = nil
 	}
+	st.seq++
+	st.changes = nil
 	for d := range st.dirs {
 		w.refs[d]--
 		if w.refs[d] <= 0 {
@@ -212,6 +297,7 @@ func (w *Watcher) dropKeyLocked(key string) {
 }
 
 func (w *Watcher) loop() {
+	defer close(w.done)
 	for {
 		select {
 		case ev, ok := <-w.fsys.Events:
@@ -239,20 +325,35 @@ func (w *Watcher) handle(ev fsnotify.Event) {
 	if w.closed || inAny(w.ignored, ev.Name) {
 		return
 	}
-	if ev.Op&fsnotify.Create != 0 {
+	isDir := false
+	if fi, err := os.Stat(ev.Name); err == nil && fi.IsDir() {
+		isDir = true
+	} else if _, ok := w.refs[ev.Name]; ok {
+		// A removed or renamed directory no longer stats, but it was watched.
+		isDir = true
+	}
+	if ev.Op&fsnotify.Create != 0 && isDir {
 		// A new directory may already hold files created before we could
 		// watch it, so the walk itself also schedules the callback below.
-		if fi, err := os.Stat(ev.Name); err == nil && fi.IsDir() {
-			w.addTreeLocked(ev.Name)
-		}
+		w.addTreeLocked(ev.Name)
 	}
 	if ev.Op&(fsnotify.Remove|fsnotify.Rename) != 0 {
 		w.pruneLocked(ev.Name)
 	}
+	change := Change{Path: ev.Name, IsDir: isDir}
+	isRemoval := ev.Op&(fsnotify.Remove|fsnotify.Rename) != 0
 	for key, st := range w.keys {
-		if contains(st.root, ev.Name) {
-			w.scheduleLocked(key, st)
+		if !contains(st.root, ev.Name) {
+			continue
 		}
+		if isRemoval && filepath.Clean(ev.Name) == st.root {
+			// The root itself disappeared or moved: stop the key so Reconcile
+			// retries when the folder is back, instead of firing on a stale
+			// path from a dead directory handle.
+			w.dropKeyLocked(key)
+			continue
+		}
+		w.scheduleLocked(key, st, change)
 	}
 }
 
@@ -309,27 +410,48 @@ func (w *Watcher) pruneLocked(path string) {
 	}
 }
 
-// scheduleLocked (re)starts key's debounce timer. Callers hold w.mu.
-func (w *Watcher) scheduleLocked(key string, st *keyState) {
-	if st.timer == nil {
-		k, s := key, st
-		st.timer = time.AfterFunc(st.debounce, func() { w.fire(k, s) })
-		return
+// scheduleLocked records the changed paths and (re)starts key's debounce
+// timer. Callers hold w.mu.
+func (w *Watcher) scheduleLocked(key string, st *keyState, changes ...Change) {
+	if st.changes == nil {
+		st.changes = map[string]Change{}
 	}
-	st.timer.Reset(st.debounce)
+	for _, change := range changes {
+		if change.Path != "" {
+			st.changes[change.Path] = change
+		}
+	}
+	// A fresh timer per debounce window avoids Reset racing a timer that has
+	// already fired: Reset on a fired AfterFunc can schedule a second call,
+	// which would deliver an empty change set and trigger a spurious run.
+	if st.timer != nil {
+		st.timer.Stop()
+		st.timer = nil
+	}
+	st.seq++
+	seq := st.seq
+	k, s := key, st
+	st.timer = time.AfterFunc(st.debounce, func() { w.fire(k, s, seq) })
 }
 
-// fire runs the callback unless the key was removed, replaced or the watcher
-// closed while the timer was pending.
-func (w *Watcher) fire(key string, st *keyState) {
+// fire runs the callback unless the key was removed, replaced, rescheduled or
+// the watcher closed while the timer was pending.
+func (w *Watcher) fire(key string, st *keyState, seq uint64) {
 	w.mu.Lock()
-	if w.closed || w.keys[key] != st {
+	if w.closed || w.keys[key] != st || st.seq != seq {
 		w.mu.Unlock()
 		return
 	}
+	st.timer = nil
+	st.seq++
+	changes := make([]Change, 0, len(st.changes))
+	for _, change := range st.changes {
+		changes = append(changes, change)
+	}
+	st.changes = nil
 	w.inflight.Add(1)
 	w.mu.Unlock()
-	w.onChange(key)
+	w.onChange(key, changes)
 	w.inflight.Done()
 }
 

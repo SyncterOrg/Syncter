@@ -11,6 +11,7 @@ import (
 
 	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
 	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
+	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
@@ -20,14 +21,18 @@ import (
 
 type restoreRequest struct {
 	repoTarget
-	SnapshotID    string `json:"snapshot_id"`
-	Destination   string `json:"destination"`
-	Password      string `json:"password"`
-	Overwrite     string `json:"overwrite"` // always | if-changed | if-newer | never
-	DryRun        bool   `json:"dry_run"`
-	Delete        bool   `json:"delete"`
-	ConfirmDelete bool   `json:"confirm_delete"`
-	Sparse        bool   `json:"sparse"`
+	SnapshotID    string   `json:"snapshot_id"`
+	Destination   string   `json:"destination"`
+	Password      string   `json:"password"`
+	Overwrite     string   `json:"overwrite"` // always | if-changed | if-newer | never
+	DryRun        bool     `json:"dry_run"`
+	Delete        bool     `json:"delete"`
+	ConfirmDelete bool     `json:"confirm_delete"`
+	Sparse        bool     `json:"sparse"`
+	IncludePaths  []string `json:"include_paths"`
+	// ResumeFile is where a restore that can be paused keeps its plan. Pass
+	// the same path to resume it; see restorePlan. Optional.
+	ResumeFile string `json:"resume_file"`
 }
 
 func RcloneRestore(snapshotID string, destPath string, password string) string {
@@ -138,25 +143,60 @@ func runRestore(req restoreRequest) (out string) {
 		return encodeResponse(false, nil, fmt.Sprintf("invalid overwrite policy %q", req.Overwrite), "INVALID_OVERWRITE")
 	}
 
+	finishPlan := func(error) error { return nil }
+	if file := strings.TrimSpace(req.ResumeFile); file != "" && !req.DryRun && (overwrite == "if-newer" || overwrite == "never") {
+		if finishPlan, err = trackRestorePlan(&opts, file, dst); err != nil {
+			return encodeResponse(false, nil, fmt.Sprintf("read restore plan: %v", err), "RESTORE_ERROR")
+		}
+	}
+
 	resetExtractProgress()
+	restoreCompletedFiles.Store(0)
 	res := client_adapter.NewRestorer(repo, sn, opts)
+	if len(req.IncludePaths) > 0 {
+		paths := make([]string, 0, len(req.IncludePaths))
+		for _, p := range req.IncludePaths {
+			if p = strings.TrimSpace(p); p != "" {
+				paths = append(paths, p)
+			}
+		}
+		if len(paths) > 0 {
+			res.SelectFilter = resticops.SelectionFilter(paths)
+		}
+	}
 
 	debuglog.Printf("[DEBUG RcloneRestore] starting RestoreTo dest=%q overwrite=%s dry_run=%v delete=%v", dst, overwrite, req.DryRun, req.Delete)
-	if _, err := res.RestoreTo(ctx, dst); err != nil {
+	var restoredCount uint64
+	err = withIndexReload(ctx, repo, func() (e error) {
+		restoredCount, e = res.RestoreTo(ctx, dst)
+		return e
+	})
+	if planErr := finishPlan(err); planErr != nil {
+		debuglog.Printf("[RcloneRestore] restore plan not updated: %v", planErr)
+	}
+	if err != nil {
 		extractProgressMu.Lock()
+		if extractProgressState.FilesFinished > restoreCompletedFiles.Load() {
+			restoreCompletedFiles.Store(extractProgressState.FilesFinished)
+		}
 		extractProgressState.Active = false
 		extractProgressMu.Unlock()
-		return encodeResticError(err, fmt.Sprintf("restore failed: %v", err), "RESTORE_ERROR")
+		code := resticops.WriteErrorCode(err, "RESTORE_ERROR", "RESTORE_PERMISSION_DENIED")
+		return encodeResponse(false, map[string]interface{}{
+			"files_written": restoreCompletedFiles.Load(),
+			"destination":   dst,
+		}, fmt.Sprintf("restore failed: %v", err), code)
 	}
 	debuglog.Printf("[DEBUG RcloneRestore] RestoreTo OK: dest=%q", dst)
 
 	return encodeResponse(true, map[string]interface{}{
-		"status":      "restored",
-		"destination": dst,
-		"snapshot_id": sID,
-		"overwrite":   overwrite,
-		"dry_run":     req.DryRun,
-		"delete":      req.Delete,
-		"sparse":      req.Sparse,
+		"status":        "restored",
+		"destination":   dst,
+		"snapshot_id":   sID,
+		"overwrite":     overwrite,
+		"dry_run":       req.DryRun,
+		"delete":        req.Delete,
+		"sparse":        req.Sparse,
+		"files_written": restoredCount,
 	}, "", "")
 }

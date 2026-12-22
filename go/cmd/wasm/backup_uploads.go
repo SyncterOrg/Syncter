@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"syscall/js"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/ignore"
 	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
 	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/restic/restic/pkg/client_adapter"
@@ -50,20 +52,21 @@ type backupProgressState struct {
 }
 
 type backupRequest struct {
-	Sources                []string `json:"sources"`
-	Password               string   `json:"password"`
-	Tags                   []string `json:"tags"`
-	IncludePatterns        []string `json:"include_patterns"`
-	ExcludePatterns        []string `json:"exclude_patterns"`
-	ExcludePaths           []string `json:"exclude_paths"`
-	ExcludeIfPresent       []string `json:"exclude_if_present"`
-	SkipIfUnchanged        bool     `json:"skip_if_unchanged"`
-	DryRun                 bool     `json:"dry_run"`
-	OneFileSystem          bool     `json:"one_file_system"`
-	CaseInsensitiveMatch   bool     `json:"case_insensitive_match"`
-	ExcludeLargerThan      string   `json:"exclude_larger_than"`
-	Compression            string   `json:"compression"`
-	BrowserUploadSessionID string   `json:"browser_upload_session_id"`
+	Sources                []string        `json:"sources"`
+	Password               string          `json:"password"`
+	Tags                   []string        `json:"tags"`
+	IncludePatterns        []string        `json:"include_patterns"`
+	ExcludePatterns        []string        `json:"exclude_patterns"`
+	ExcludePaths           []string        `json:"exclude_paths"`
+	ExcludeIfPresent       []string        `json:"exclude_if_present"`
+	SkipIfUnchanged        bool            `json:"skip_if_unchanged"`
+	DryRun                 bool            `json:"dry_run"`
+	OneFileSystem          bool            `json:"one_file_system"`
+	CaseInsensitiveMatch   bool            `json:"case_insensitive_match"`
+	ExcludeLargerThan      string          `json:"exclude_larger_than"`
+	Compression            string          `json:"compression"`
+	BrowserUploadSessionID string          `json:"browser_upload_session_id"`
+	ExcludeRules           json.RawMessage `json:"exclude_rules"`
 }
 
 type browserUploadFileInput struct {
@@ -525,10 +528,32 @@ func runBrowserBackup(req backupRequest, session *browserUploadSession) (respons
 		},
 		Warnings: backupWarnings,
 	})
-	selectByName, selectByInfo, snapshotExcludes := filters.SelectByName, filters.Select, filters.SnapshotExcludes
+	selectByName, selectByInfo := filters.SelectByName, filters.Select
 	if err != nil {
 		finishBackupProgress("failed", nil)
 		return encodeResponseJSON(false, nil, fmt.Sprintf("invalid backup filters: %v", err), "INVALID_FILTERS")
+	}
+	preflight, inspectErr := resticops.InspectBackupSources(cancelCtx, fileSystem, sources, selectByName, selectByInfo)
+	if inspectErr != nil {
+		if cancelCtx.Err() != nil {
+			finishBackupProgress("cancelled", nil)
+			return encodeResponseJSON(false, nil, "backup cancelled", "CANCELLED")
+		}
+		finishBackupProgress("failed", nil)
+		return encodeResponseJSON(false, nil, fmt.Sprintf("inspect selected files: %v", inspectErr), "SOURCE_UNREADABLE")
+	}
+	if cancelCtx.Err() != nil {
+		finishBackupProgress("cancelled", nil)
+		return encodeResponseJSON(false, nil, "backup cancelled", "CANCELLED")
+	}
+	if len(preflight.Unreadable) > 0 {
+		finishBackupProgress("failed", nil)
+		return encodeResponseJSON(false, map[string]interface{}{"unreadable": preflight.Unreadable},
+			"cannot read selected files: "+resticops.DescribeUnreadable(preflight.Unreadable), "SOURCE_UNREADABLE")
+	}
+	if data, msg, stop := preflight.EmptyStop(sources); stop {
+		finishBackupProgress("failed", nil)
+		return encodeResponseJSON(false, data, msg, "SOURCE_EMPTY")
 	}
 
 	var repo *client_adapter.Repository
@@ -570,12 +595,13 @@ func runBrowserBackup(req backupRequest, session *browserUploadSession) (respons
 	archiver.SelectByName = selectByName
 	archiver.Select = selectByInfo
 
+	skipped := resticops.NewSkippedList()
+	var rootIssue *resticops.SourceIssue
 	archiver.Error = func(file string, err error) error {
-		warning := err.Error()
-		if file != "" {
-			warning = fmt.Sprintf("%s: %v", file, err)
+		if issue := resticops.HandleArchiverError(fileSystem, file, err, sources, skipped); issue != nil {
+			rootIssue = issue
+			return resticops.ErrSourceUnreadable
 		}
-		backupWarnings.Add(warning)
 		return nil
 	}
 	archiver.CompleteItem = func(item string, action client_adapter.ItemAction, stats client_adapter.ItemStats, d time.Duration) {
@@ -615,11 +641,20 @@ func runBrowserBackup(req backupRequest, session *browserUploadSession) (respons
 		Hostname:        hostname,
 		ProgramVersion:  "syncter wasm upload",
 		Tags:            trimUniqueStrings(req.Tags),
-		Excludes:        snapshotExcludes,
+		ExcludesFunc:    filters.Excludes,
 		ParentSnapshot:  parentSnapshot,
 		SkipIfUnchanged: req.SkipIfUnchanged,
 		Stop:            cancelCtx,
 	})
+	if rootIssue != nil || errors.Is(err, resticops.ErrSourceUnreadable) {
+		finishBackupProgress("failed", nil)
+		issues := []resticops.SourceIssue{}
+		if rootIssue != nil {
+			issues = append(issues, *rootIssue)
+		}
+		return encodeResponseJSON(false, map[string]interface{}{"unreadable": issues},
+			"cannot read selected files: "+resticops.DescribeUnreadable(issues), "SOURCE_UNREADABLE")
+	}
 	if err != nil {
 		finishBackupProgress("failed", nil)
 		return encodeResticErrorJSON(err, fmt.Sprintf("backup failed: %v", err), "BACKUP_ERROR")
@@ -633,16 +668,28 @@ func runBrowserBackup(req backupRequest, session *browserUploadSession) (respons
 		"skip_if_unchanged":  req.SkipIfUnchanged,
 		"tags":               trimUniqueStrings(req.Tags),
 		"sources":            sources,
-		"effective_excludes": snapshotExcludes,
+		"effective_excludes": filters.Excludes(),
 		"compression":        strings.TrimSpace(req.Compression),
+	}
+	if problems := backupWarnings.Problems(); len(problems) > 0 {
+		backupData["ignore_problems"] = problems
+		if count := backupWarnings.ProblemCount(); count > len(problems) {
+			backupData["ignore_problems_count"] = count
+		}
 	}
 
 	if snapshot == nil {
 		backupData["snapshot_id"] = ""
 		backupData["snapshot_skipped"] = true
 		backupData["message"] = "No changes detected, snapshot creation skipped."
+		resticops.AppendSourceReport(backupData, preflight, skipped)
 		percentDone := 1.0
 		finishBackupProgress("done", &percentDone)
+		if skipped.Count() > 0 {
+			return encodeResponseWithExitCodeJSON(true, backupData,
+				fmt.Sprintf("backup completed with files skipped: %d", skipped.Count()),
+				"INCOMPLETE_SOURCE_DATA", client_adapter.ResticExitIncompleteSourceData)
+		}
 		return encodeResponseJSON(true, backupData, "", "")
 	}
 
@@ -663,12 +710,25 @@ func runBrowserBackup(req backupRequest, session *browserUploadSession) (respons
 		invalidateConnectedRepositoryState()
 	}
 
+	resticops.AppendSourceReport(backupData, preflight, skipped)
 	warnings := backupWarnings.List()
-	hadWarnings := len(warnings) > 0
-	if hadWarnings {
+	if len(warnings) > 0 {
+		backupData["warnings"] = warnings
+	}
+	if skipped.Count() > 0 {
+		percentDone := 1.0
+		finishBackupProgress("done", &percentDone)
+		return encodeResponseWithExitCodeJSON(
+			true,
+			backupData,
+			fmt.Sprintf("backup completed with files skipped: %d", skipped.Count()),
+			"INCOMPLETE_SOURCE_DATA",
+			client_adapter.ResticExitIncompleteSourceData,
+		)
+	}
+	if len(warnings) > 0 {
 		percentDone := 1.0
 		finishBackupProgress("warning", &percentDone)
-		backupData["warnings"] = warnings
 		return encodeResponseWithExitCodeJSON(
 			false,
 			backupData,
@@ -1336,5 +1396,6 @@ func browserBackupFilterRequest(req backupRequest) resticops.BackupFilterRequest
 		CaseInsensitiveMatch: req.CaseInsensitiveMatch,
 		OneFileSystem:        req.OneFileSystem,
 		ExcludeLargerThan:    req.ExcludeLargerThan,
+		ExcludeRules:         ignore.ParseRules(req.ExcludeRules),
 	}
 }

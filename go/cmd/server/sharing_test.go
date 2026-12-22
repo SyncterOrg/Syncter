@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v4"
+	"github.com/google/uuid"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
@@ -21,7 +22,7 @@ func shareTestServer(t *testing.T) (*httptest.Server, *SyncServer) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&User{}, &Share{}, &UserShareKey{}); err != nil {
+	if err := db.AutoMigrate(&User{}, &Device{}, &Share{}, &UserShareKey{}); err != nil {
 		t.Fatal(err)
 	}
 	server := &SyncServer{db: db, jwtSecret: "share-test-secret"}
@@ -30,16 +31,23 @@ func shareTestServer(t *testing.T) (*httptest.Server, *SyncServer) {
 	return httptest.NewServer(mux), server
 }
 
-func shareToken(t *testing.T, secret, userID string) string {
+// shareToken signs an access token for a device session of the user. Every bearer
+// token carries a device id, so the test creates the device row it names.
+func shareToken(t *testing.T, server *SyncServer, userID string) string {
 	t.Helper()
+	device := Device{ID: uuid.NewString(), UserID: userID, Platform: "macos", RefreshTokenHash: "test-hash"}
+	if err := server.db.Create(&device).Error; err != nil {
+		t.Fatal(err)
+	}
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, Claims{
-		UserID: userID,
-		Email:  userID + "@example.test",
+		UserID:   userID,
+		Email:    userID + "@example.test",
+		DeviceID: device.ID,
 		RegisteredClaims: jwt.RegisteredClaims{
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
 		},
 	})
-	signed, err := token.SignedString([]byte(secret))
+	signed, err := token.SignedString([]byte(server.jwtSecret))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,9 +71,9 @@ func shareRequest(t *testing.T, method, url, token string, body []byte) *http.Re
 }
 
 func TestPublicShareCreateUploadDownload(t *testing.T) {
-	server, _ := shareTestServer(t)
+	server, syncServer := shareTestServer(t)
 	defer server.Close()
-	token := shareToken(t, "share-test-secret", "owner")
+	token := shareToken(t, syncServer, "owner")
 	payload, _ := json.Marshal(map[string]any{
 		"kind": "public", "snapshot_id": "snap", "file_path": "report.pdf",
 	})
@@ -91,10 +99,10 @@ func TestPublicShareCreateUploadDownload(t *testing.T) {
 }
 
 func TestAccountShareRequiresRecipient(t *testing.T) {
-	server, _ := shareTestServer(t)
+	server, syncServer := shareTestServer(t)
 	defer server.Close()
-	owner := shareToken(t, "share-test-secret", "owner")
-	other := shareToken(t, "share-test-secret", "other")
+	owner := shareToken(t, syncServer, "owner")
+	other := shareToken(t, syncServer, "other")
 	payload, _ := json.Marshal(map[string]any{
 		"kind": "account", "snapshot_id": "snap", "file_path": "report.pdf",
 		"recipient_email": "missing@example.test", "wrapped_key": "x",

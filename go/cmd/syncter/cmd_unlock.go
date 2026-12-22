@@ -19,6 +19,7 @@ var unlockCmd = &cobra.Command{
 	Short: "Remove stale locks from the repository",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		defer cancelOnInterrupt()()
 		if unlockRemoveAll {
 			if err := confirmFlag(unlockYes,
 				"--remove-all also removes locks held by running operations"); err != nil {
@@ -32,7 +33,7 @@ var unlockCmd = &cobra.Command{
 		req := s.target()
 		req["remove_all"] = unlockRemoveAll
 		req["confirm"] = unlockRemoveAll && unlockYes
-		data, err := parseEnvelope(engine.ResticUnlock(mustJSON(req)))
+		data, err := parseEnvelope(engine.ResticUnlockByBackup(mustJSON(req)))
 		if err != nil {
 			return err
 		}

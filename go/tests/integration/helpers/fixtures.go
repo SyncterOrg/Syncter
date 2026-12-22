@@ -11,10 +11,10 @@ import (
 
 // Fixture represents a test data directory structure.
 type Fixture struct {
-	Name   string
-	Root   string
-	Files  map[string][]byte
-	Dirs   []string
+	Name  string
+	Root  string
+	Files map[string][]byte
+	Dirs  []string
 }
 
 // CreateFixture writes the fixture contents to disk under a temp directory.
@@ -90,11 +90,11 @@ func UnicodeFixture() Fixture {
 	return Fixture{
 		Name: "unicode",
 		Files: map[string][]byte{
-			"\u4f60\u597d.txt":                    []byte("Chinese greeting"),
-			"\u3053\u3093\u306b\u3061\u306f.txt":  []byte("Japanese greeting"),
-			"\uc548\ub155\ud558\uc138\uc694.txt":   []byte("Korean greeting"),
-			"\U0001f600.txt":                       []byte("emoji filename"),
-			"r\u00e9sum\u00e9.pdf":                []byte("accented filename"),
+			"\u4f60\u597d.txt":                         []byte("Chinese greeting"),
+			"\u3053\u3093\u306b\u3061\u306f.txt":       []byte("Japanese greeting"),
+			"\uc548\ub155\ud558\uc138\uc694.txt":       []byte("Korean greeting"),
+			"\U0001f600.txt":                           []byte("emoji filename"),
+			"r\u00e9sum\u00e9.pdf":                     []byte("accented filename"),
 			"\u0627\u0644\u0633\u0644\u0627\u0645.txt": []byte("Arabic greeting"),
 		},
 		Dirs: []string{"unicode-dir"},

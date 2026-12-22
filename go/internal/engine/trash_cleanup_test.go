@@ -3,7 +3,9 @@
 package engine
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
@@ -51,5 +53,22 @@ func TestCleanTrashOlderThan(t *testing.T) {
 	}
 	if _, err := os.Stat(suffixedNew); err != nil {
 		t.Fatalf("new suffix trash file removed: %v", err)
+	}
+}
+
+// The first trash-enabled run has no trash folder yet. Cleanup must skip it
+// quietly instead of letting rclone log "error listing: directory not found".
+func TestCleanTrashOlderThanMissingTrashDirLogsNothing(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "_syncter-trash", "repo")
+
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelError})))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	cleanTrashOlderThan(context.Background(), ":local:"+missing, 1)
+
+	if got := logs.String(); got != "" {
+		t.Fatalf("cleanup of a missing trash folder logged: %s", got)
 	}
 }

@@ -67,7 +67,12 @@ type Record struct {
 	RecoveryEnvelope *Envelope `json:"recoveryEnvelope,omitempty"`
 	Passkey          *Passkey  `json:"passkey,omitempty"`
 	PasskeyOnly      bool      `json:"passkeyOnly,omitempty"`
-	UpdatedAt        string    `json:"updatedAt,omitempty"`
+	// Passwordless vaults have no password envelope: the vault key comes from
+	// the OS secure storage. DeviceRecovery wraps the same key under the
+	// recovery key, so the vault reopens on a new device.
+	Passwordless   bool      `json:"passwordless,omitempty"`
+	DeviceRecovery *Envelope `json:"deviceRecovery,omitempty"`
+	UpdatedAt      string    `json:"updatedAt,omitempty"`
 }
 
 // Data is the decrypted vault payload. It is never written to disk in
@@ -515,6 +520,62 @@ func (v *Vault) Unlock(password string) error {
 	return nil
 }
 
+// UnlockWithKey unlocks an already loaded record with the raw 32-byte vault
+// key. It never logs the key.
+func (v *Vault) UnlockWithKey(vaultKey []byte) error {
+	if v.Record == nil {
+		return errUninitialized()
+	}
+	if len(vaultKey) != 32 {
+		return errCorrupt()
+	}
+	data, err := decryptData(vaultKey, &v.Record.DataEnvelope)
+	if err != nil {
+		return err
+	}
+	keyCopy := append([]byte(nil), vaultKey...)
+	if v.key != nil {
+		for i := range v.key {
+			v.key[i] = 0
+		}
+	}
+	v.key = keyCopy
+	v.data = data
+	return nil
+}
+
+// UnlockWithKey loads the vault at path under the cross-process vault file
+// lock and unlocks it with the raw 32-byte vault key. The key and plaintext
+// live only in memory.
+func UnlockWithKey(path string, vaultKey []byte) (*Vault, error) {
+	if len(vaultKey) != 32 {
+		return nil, errCorrupt()
+	}
+	unlock, err := lockVault(path)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	rec, err := Load(path)
+	if err != nil {
+		return nil, err
+	}
+	v := &Vault{Path: path, Record: rec}
+	if err := v.UnlockWithKey(vaultKey); err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+// KeyCopy returns a copy of the in-memory vault key, or nil when locked.
+// Callers must not log it or persist it in plaintext.
+func (v *Vault) KeyCopy() []byte {
+	if v == nil || v.key == nil {
+		return nil
+	}
+	return append([]byte(nil), v.key...)
+}
+
 // UnlockWithRecovery unlocks the vault with the recovery code.
 func (v *Vault) UnlockWithRecovery(code string) error {
 	if v.Record == nil {
@@ -556,6 +617,9 @@ func (v *Vault) Unlocked() bool {
 
 // Lock drops the decrypted vault from memory.
 func (v *Vault) Lock() {
+	for i := range v.key {
+		v.key[i] = 0
+	}
 	v.key = nil
 	v.data = nil
 }
@@ -592,6 +656,15 @@ func (v *Vault) SetBackupKey(repositoryID, password string) error {
 func (v *Vault) RemoveBackupKey(repositoryID string) error {
 	return v.update(func(rec *Record, data *Data) (bool, error) {
 		delete(data.BackupKeys, repositoryID)
+		return true, nil
+	})
+}
+
+// EditData applies edit to the vault data and saves it in one write, so several
+// changes land together or not at all.
+func (v *Vault) EditData(edit func(d *Data)) error {
+	return v.update(func(rec *Record, data *Data) (bool, error) {
+		edit(data)
 		return true, nil
 	})
 }

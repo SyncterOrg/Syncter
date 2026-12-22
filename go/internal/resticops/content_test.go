@@ -38,6 +38,14 @@ func TestReadFileContentStreamsWholeFileInOrder(t *testing.T) {
 	treeID := *sn.Tree
 	var node *client_adapter.Node
 	for _, name := range strings.Split(strings.Trim(filepath.ToSlash(filepath.Join(src, "big.bin")), "/"), "/") {
+		// restic stores a Windows drive letter as a component without the
+		// colon (archiver/tree.go pathComponents: "C:" becomes "C"), so the
+		// walk must look the snapshot up the way the archiver wrote it.
+		if len(name) == 2 && name[1] == ':' {
+			if letter := name[0]; (letter >= 'A' && letter <= 'Z') || (letter >= 'a' && letter <= 'z') {
+				name = name[:1]
+			}
+		}
 		tree, err := client_adapter.LoadTree(ctx, repo, treeID)
 		if err != nil {
 			t.Fatal(err)

@@ -24,7 +24,7 @@ func newRootCmd() *cobra.Command {
 	root.PersistentFlags().BoolVar(&jsonFlag, "json", false, "print machine-readable JSON")
 	root.PersistentFlags().StringVar(&dataDirFlag, "data-dir", "", "Syncter data directory (default: the desktop app's)")
 	root.PersistentFlags().StringVarP(&repoFlag, "repo", "r", "", "repository name or id")
-	root.PersistentFlags().StringVar(&vaultPasswordFile, "vault-password-file", "", "read the vault password from this file")
+	root.PersistentFlags().StringVar(&vaultPasswordFile, "vault-password-file", "", "read the vault password from this file (used only to convert a vault made with a password)")
 	root.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
 		if dataDirFlag != "" {
 			return os.Setenv("SYNCTER_DATA_DIR", dataDirFlag)
@@ -37,6 +37,7 @@ func newRootCmd() *cobra.Command {
 		repoCmd,
 		snapshotsCmd,
 		backupCmd,
+		backupsCmd,
 		restoreCmd,
 		lsCmd,
 		callCmd,
@@ -55,7 +56,10 @@ func newRootCmd() *cobra.Command {
 		connectionCmd,
 		vaultCmd,
 		daemonCmd,
+		accountCmd,
+		workspaceCmd,
 		jobsCmd,
+		filesCmd,
 		installCmd,
 	)
 	return root

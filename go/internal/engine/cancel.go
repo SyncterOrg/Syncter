@@ -10,9 +10,13 @@ import (
 // operation starts a cancellable export of kind (an opcancel constant). done
 // releases it and reports a failure CancelOperation caused as CANCELLED.
 func operation(kind string) (context.Context, func(response string) string) {
-	return opcancel.Operation(context.Background(), kind, func() string {
+	ctx, done := opcancel.Operation(context.Background(), kind, func() string {
 		return encodeResponseWithExitCode(false, nil, kind+" cancelled", "CANCELLED", client_adapter.ResticExitInterrupted)
 	})
+	return ctx, func(response string) string {
+		persistLoginTokens()
+		return done(response)
+	}
 }
 
 // CancelOperation stops the running operations of one kind (see opcancel),

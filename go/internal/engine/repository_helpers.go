@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/backend"
@@ -101,6 +102,10 @@ func setExtractProgressCurrentPath(path string) {
 	extractProgressMu.Unlock()
 }
 
+// restoreCompletedFiles counts files whose contents were fully written by the
+// current restore, so a failed restore can report what it left on disk.
+var restoreCompletedFiles atomic.Uint64
+
 // extractProgressPrinter implements client_adapter.RestoreProgressPrinter
 // and feeds progress to the global extractProgressState for polling.
 type extractProgressPrinter struct{}
@@ -109,7 +114,10 @@ func (p *extractProgressPrinter) Update(state client_adapter.RestoreState, _ tim
 	updateExtractProgress(state.FilesFinished, state.FilesTotal, state.AllBytesWritten, state.AllBytesTotal)
 }
 func (p *extractProgressPrinter) Error(_ string, err error) error { return err }
-func (p *extractProgressPrinter) CompleteItem(_ client_adapter.RestoreItemAction, item string, _ uint64) {
+func (p *extractProgressPrinter) CompleteItem(action client_adapter.RestoreItemAction, item string, _ uint64) {
+	if string(action) == "file restored" || string(action) == "file updated" {
+		restoreCompletedFiles.Add(1)
+	}
 	setExtractProgressCurrentPath(item)
 }
 func (p *extractProgressPrinter) Finish(state client_adapter.RestoreState, _ time.Duration) {
@@ -318,14 +326,26 @@ func initDetachedRepoWithCompression(ctx context.Context, pwd, compression strin
 }
 
 func snapshotSummaryData(snapshotID string, sn *client_adapter.Snapshot) map[string]interface{} {
-	return map[string]interface{}{
+	excludes := sn.Excludes
+	if excludes == nil {
+		excludes = []string{}
+	}
+	data := map[string]interface{}{
 		"id":       snapshotID,
 		"time":     sn.Time.Format("2006-01-02T15:04:05Z07:00"),
 		"paths":    sn.Paths,
 		"hostname": sn.Hostname,
 		"username": sn.Username,
 		"tags":     sn.Tags,
+		"excludes": excludes,
 	}
+	// Older snapshots carry no summary; omit the keys so the app hides the
+	// file count and size instead of showing zero.
+	if sn.Summary != nil {
+		data["files"] = sn.Summary.TotalFilesProcessed
+		data["size"] = sn.Summary.TotalBytesProcessed
+	}
+	return data
 }
 
 func loadSnapshotSummaries(
@@ -462,6 +482,26 @@ func getOrLoadSnapshot(
 	return value.(*client_adapter.Snapshot), nil
 }
 
+// indexReloadMu serialises index reloads of kept-open repositories.
+var indexReloadMu sync.Mutex
+
+// withIndexReload runs fn. A kept-open repository has the index it read when
+// it opened, so a backup made since then can leave a tree or blob missing from
+// it. Such a miss reloads the index once and runs fn again; it never loops.
+func withIndexReload(ctx context.Context, repo *client_adapter.Repository, fn func() error) error {
+	err := fn()
+	if err == nil || !strings.Contains(err.Error(), "not found in repository") {
+		return err
+	}
+	indexReloadMu.Lock()
+	loadErr := repo.LoadIndex(ctx, nil)
+	indexReloadMu.Unlock()
+	if loadErr != nil {
+		return err
+	}
+	return fn()
+}
+
 // cachedLoadTree loads a tree by ID, returning a cached copy if available.
 func cachedLoadTree(ctx context.Context, repo *client_adapter.Repository, id client_adapter.ID) (*client_adapter.Tree, error) {
 	generation := currentRepoGeneration()
@@ -482,10 +522,19 @@ func cachedLoadTree(ctx context.Context, repo *client_adapter.Repository, id cli
 		}
 		treeCacheMu.RUnlock()
 
-		t, err := client_adapter.LoadTree(ctx, repo, id)
+		if t, ok := diskTree(id); ok {
+			return t, nil
+		}
+		var t *client_adapter.Tree
+		treeRepositoryReads.Add(1)
+		err := withIndexReload(ctx, repo, func() (err error) {
+			t, err = client_adapter.LoadTree(ctx, repo, id)
+			return err
+		})
 		if err != nil {
 			return nil, err
 		}
+		keepDiskTree(id, t)
 
 		if currentRepoGeneration() == generation {
 			treeCacheMu.Lock()

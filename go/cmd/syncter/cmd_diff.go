@@ -26,7 +26,7 @@ var diffCmd = &cobra.Command{
 		req := s.target()
 		req["snapshot_id_1"] = id1
 		req["snapshot_id_2"] = id2
-		data, err := parseEnvelope(engine.RcloneDiffSnapshots(mustJSON(req)))
+		data, err := parseEnvelope(engine.RcloneDiffSnapshotsByBackup(mustJSON(req)))
 		if err != nil {
 			return err
 		}

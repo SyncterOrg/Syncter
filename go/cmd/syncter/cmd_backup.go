@@ -2,16 +2,26 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"charm.land/lipgloss/v2"
 	"github.com/SyncterOrg/Syncter/go/internal/engine"
+	"github.com/SyncterOrg/Syncter/go/internal/ignore"
 	"github.com/spf13/cobra"
 )
+
+type silentExitError struct {
+	code    int
+	message string
+}
+
+func (e *silentExitError) Error() string { return e.message }
+func (e *silentExitError) ExitCode() int { return e.code }
+func (e *silentExitError) Silent() bool  { return true }
 
 var (
 	backupTags            []string
@@ -19,12 +29,19 @@ var (
 	backupDryRun          bool
 	backupSkipIfUnchanged bool
 	backupCompression     string
+	backupExcludePaths    []string
+	backupExcludePatterns []string
+	backupFollowGitignore string
+	backupFollowStignore  string
 )
 
 var backupCmd = &cobra.Command{
 	Use:   "backup [paths...]",
 	Short: "Create a snapshot of the given paths",
-	Args:  cobra.MinimumNArgs(1),
+	Long: "Create a snapshot of the given paths.\n\n" +
+		"Saved Never back up rules always apply; --exclude-path and --exclude-pattern add to this run only. " +
+		".syncterignore files are always followed. .gitignore and .stignore files are followed only when a saved answer or --follow-gitignore/--follow-stignore enables them.",
+	Args: cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		switch backupCompression {
 		case "", "auto", "off", "max":
@@ -43,14 +60,46 @@ var backupCmd = &cobra.Command{
 			}
 			sources = append(sources, abs)
 		}
+		var gitAnswer, stAnswer *bool
+		if backupFollowGitignore != "" {
+			answer, err := parseFollowFlag(backupFollowGitignore, "--follow-gitignore")
+			if err != nil {
+				return err
+			}
+			gitAnswer = answer
+		}
+		if backupFollowStignore != "" {
+			answer, err := parseFollowFlag(backupFollowStignore, "--follow-stignore")
+			if err != nil {
+				return err
+			}
+			stAnswer = answer
+		}
+		var flagPaths, flagPatterns []string
+		flagPaths = append(flagPaths, backupExcludePaths...)
+		flagPatterns = append(flagPatterns, backupExcludePatterns...)
+		if err := applyExcludeFlags(&ignore.Rules{}, flagPaths, flagPatterns); err != nil {
+			return err
+		}
 		s, err := openRepo(repoFlag)
 		if err != nil {
 			return err
+		}
+		rules := ignore.ParseRules([]byte(s.Repo.ExcludeJSON))
+		if err := applyExcludeFlags(&rules, flagPaths, flagPatterns); err != nil {
+			return err
+		}
+		if gitAnswer != nil {
+			rules.FollowGitignore = gitAnswer
+		}
+		if stAnswer != nil {
+			rules.FollowStignore = stAnswer
 		}
 		req := s.target()
 		req["sources"] = sources
 		req["tags"] = backupTags
 		req["exclude_patterns"] = backupExcludes
+		req["exclude_rules"] = rules
 		req["dry_run"] = backupDryRun
 		req["skip_if_unchanged"] = backupSkipIfUnchanged
 		compression := backupCompression
@@ -66,7 +115,7 @@ var backupCmd = &cobra.Command{
 		prog := newProgressLine()
 		rawCh := make(chan string, 1)
 		go func() {
-			rawCh <- engine.RcloneBackupAdvancedContext(cmd.Context(), mustJSON(req))
+			rawCh <- engine.RcloneBackupAdvancedByBackupContext(cmd.Context(), mustJSON(req))
 		}()
 		ticker := time.NewTicker(500 * time.Millisecond)
 		defer ticker.Stop()
@@ -82,29 +131,75 @@ var backupCmd = &cobra.Command{
 		}
 		prog.Done()
 
-		data, err := parseEnvelope(raw)
-		var ee *engineError
-		if errors.As(err, &ee) && ee.Code == "CANCELLED" && !jsonFlag {
-			lipgloss.Fprintln(os.Stderr, dimStyle.Render(
-				"Run the same command again to resume: data already uploaded is reused."))
+		var envelope struct {
+			Success  bool            `json:"success"`
+			ExitCode int             `json:"exit_code"`
+			Code     string          `json:"code"`
+			Error    string          `json:"error"`
+			Data     json.RawMessage `json:"data"`
 		}
-		if err != nil {
-			return err
+		if err := json.Unmarshal([]byte(raw), &envelope); err != nil {
+			return fmt.Errorf("invalid engine response: %w", err)
 		}
-		if jsonFlag {
-			return printJSON(data)
+		if !envelope.Success {
+			if jsonFlag && len(envelope.Data) > 0 && string(envelope.Data) != "null" {
+				if err := printJSON(envelope.Data); err != nil {
+					return err
+				}
+			}
+			exitCode := envelope.ExitCode
+			if exitCode <= 0 {
+				exitCode = 1
+			}
+			return &engineError{Code: envelope.Code, Message: envelope.Error, ExitCode: exitCode}
 		}
 		var result struct {
 			SnapshotID      string `json:"snapshot_id"`
 			SnapshotSkipped bool   `json:"snapshot_skipped"`
 			Message         string `json:"message"`
+			SkippedCount    int    `json:"skipped_count"`
+			Skipped         []struct {
+				Path   string `json:"path"`
+				Reason string `json:"reason"`
+			} `json:"skipped"`
+			EmptySources   []string         `json:"empty_sources"`
+			AllExcluded    bool             `json:"all_excluded"`
+			IgnoreProblems []ignore.Problem `json:"ignore_problems"`
 		}
-		_ = json.Unmarshal(data, &result)
-		if result.SnapshotSkipped {
-			lipgloss.Println(result.Message)
+		_ = json.Unmarshal(envelope.Data, &result)
+		printIgnoreProblems := func() {
+			for _, problem := range result.IgnoreProblems {
+				fmt.Fprintln(os.Stderr, "warning: "+problem.Warning())
+			}
+		}
+		if jsonFlag {
+			printIgnoreProblems()
+			if err := printJSON(envelope.Data); err != nil {
+				return err
+			}
+			if envelope.ExitCode == 3 {
+				return &silentExitError{code: 3, message: "backup completed with files skipped"}
+			}
 			return nil
 		}
-		lipgloss.Println(okStyle.Render("snapshot " + shortID(result.SnapshotID) + " saved"))
+		printIgnoreProblems()
+		if result.SnapshotSkipped {
+			lipgloss.Println(result.Message)
+		} else {
+			lipgloss.Println(okStyle.Render("snapshot " + shortID(result.SnapshotID) + " saved"))
+		}
+		for _, item := range result.Skipped {
+			lipgloss.Println(dimStyle.Render(fmt.Sprintf("skipped %s (%s)", item.Path, item.Reason)))
+		}
+		if result.SkippedCount > len(result.Skipped) {
+			lipgloss.Println(dimStyle.Render(fmt.Sprintf("... and %d more skipped files", result.SkippedCount-len(result.Skipped))))
+		}
+		if len(result.EmptySources) > 0 && !result.SnapshotSkipped {
+			lipgloss.Println(dimStyle.Render("empty folders kept: " + strings.Join(result.EmptySources, ", ")))
+		}
+		if result.SkippedCount > 0 || envelope.ExitCode == 3 {
+			return &silentExitError{code: 3, message: fmt.Sprintf("%d file(s) skipped", result.SkippedCount)}
+		}
 		return nil
 	},
 }
@@ -137,4 +232,8 @@ func init() {
 	backupCmd.Flags().BoolVar(&backupDryRun, "dry-run", false, "show what would be backed up")
 	backupCmd.Flags().BoolVar(&backupSkipIfUnchanged, "skip-if-unchanged", false, "skip the snapshot when nothing changed")
 	backupCmd.Flags().StringVar(&backupCompression, "compression", "", "compression mode: auto, off or max")
+	backupCmd.Flags().StringArrayVar(&backupExcludePaths, "exclude-path", nil, "exclude a file or folder path (repeatable; adds to this run)")
+	backupCmd.Flags().StringArrayVar(&backupExcludePatterns, "exclude-pattern", nil, "exclude a gitignore-style pattern, e.g. \"*.tmp\" or \"build/**\" (repeatable; adds to this run)")
+	backupCmd.Flags().StringVar(&backupFollowGitignore, "follow-gitignore", "", "follow .gitignore rules in the chosen folders: follow or skip (default: saved answer; .syncterignore is always followed)")
+	backupCmd.Flags().StringVar(&backupFollowStignore, "follow-stignore", "", "follow .stignore rules in the chosen folders: follow or skip (default: saved answer; .syncterignore is always followed)")
 }

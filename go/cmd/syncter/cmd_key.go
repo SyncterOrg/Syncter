@@ -32,7 +32,7 @@ var keyListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		data, err := parseEnvelope(engine.ResticListKeys(mustJSON(s.target())))
+		data, err := parseEnvelope(engine.ResticListKeysByBackup(mustJSON(s.target())))
 		if err != nil {
 			return err
 		}
@@ -73,7 +73,7 @@ Adding a key adds a restic key; the app keeps using its own key.`,
 		req["new_password"] = newPassword
 		req["username"] = keyUser
 		req["hostname"] = keyHost
-		data, err := parseEnvelope(engine.ResticAddKey(mustJSON(req)))
+		data, err := parseEnvelope(engine.ResticAddKeyByBackup(mustJSON(req)))
 		if err != nil {
 			return err
 		}
@@ -95,7 +95,7 @@ var keyRemoveCmd = &cobra.Command{
 		}
 		req := s.target()
 		req["id"] = args[0]
-		data, err := parseEnvelope(engine.ResticRemoveKey(mustJSON(req)))
+		data, err := parseEnvelope(engine.ResticRemoveKeyByBackup(mustJSON(req)))
 		if err != nil {
 			return err
 		}

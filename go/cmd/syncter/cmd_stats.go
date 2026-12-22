@@ -15,7 +15,7 @@ var statsCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		data, err := parseEnvelope(engine.RcloneGetRepoStats(mustJSON(s.target())))
+		data, err := parseEnvelope(engine.RcloneGetRepoStatsByBackup(mustJSON(s.target())))
 		if err != nil {
 			return err
 		}

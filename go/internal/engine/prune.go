@@ -19,6 +19,7 @@ type pruneRequest struct {
 	RepackUncompressed  bool   `json:"repack_uncompressed"`
 	MaxRepackBytes      uint64 `json:"max_repack_bytes"`
 	SmallPackBytes      uint64 `json:"small_pack_bytes"`
+	JobID               string `json:"job_id"`
 }
 
 func (r pruneRequest) toOps() resticops.PruneRequest {
@@ -57,7 +58,7 @@ func runPrune(req pruneRequest) (out string) {
 		return encodeResponse(false, nil, err.Error(), resticops.Code(err, "INVALID_OPTIONS"))
 	}
 
-	ctx, done := operation(opcancel.Prune)
+	ctx, done := operationOwned(opcancel.Prune, req.JobID)
 	defer func() { out = done(out) }()
 	ctx = req.repoTarget.context(ctx)
 	repo, err := initRepo(ctx, req.Password)

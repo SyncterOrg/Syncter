@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -19,7 +20,7 @@ func validSyncRequestJSON(t *testing.T, mutate func(map[string]interface{})) str
 	request := map[string]interface{}{
 		"runId":               "run-1",
 		"mode":                "copy",
-		"sources":             []map[string]string{{"remote": "", "path": "/tmp/syncter-source"}},
+		"sources":             []map[string]string{{"remote": "", "path": syncFixturePath("syncter-source")}},
 		"destinations":        []map[string]string{{"remote": "syncter_conn_1", "path": "bucket/prefix"}},
 		"dryRun":              false,
 		"filters":             []string{"- .git/**"},
@@ -44,6 +45,17 @@ func mustParseSyncRequest(t *testing.T, raw string) *syncStartRequest {
 		t.Fatalf("parseSyncStartRequest() error = %v", err)
 	}
 	return request
+}
+
+// syncFixturePath builds an absolute local path for request fixtures on every
+// platform: POSIX paths start with "/", while Windows rejects a leading slash
+// as not absolute.
+func syncFixturePath(parts ...string) string {
+	root := "/"
+	if runtime.GOOS == "windows" {
+		root = `C:\`
+	}
+	return filepath.Join(append([]string{root}, parts...)...)
 }
 
 func TestValidateSyncRequest(t *testing.T) {
@@ -170,7 +182,7 @@ func TestValidateSyncRequestErrors(t *testing.T) {
 			name: "same local root",
 			mutate: func(request map[string]interface{}) {
 				request["includeSourceFolder"] = false
-				request["destinations"] = []map[string]string{{"remote": "local", "path": "/tmp/syncter-source"}}
+				request["destinations"] = []map[string]string{{"remote": "local", "path": syncFixturePath("syncter-source")}}
 			},
 			code: syncCodeSourceDestSame,
 		},
@@ -178,7 +190,7 @@ func TestValidateSyncRequestErrors(t *testing.T) {
 			name: "same root via include source folder",
 			mutate: func(request map[string]interface{}) {
 				request["includeSourceFolder"] = true
-				request["destinations"] = []map[string]string{{"remote": "local", "path": "/tmp"}}
+				request["destinations"] = []map[string]string{{"remote": "local", "path": syncFixturePath()}}
 			},
 			code: syncCodeSourceDestSame,
 		},
@@ -186,7 +198,7 @@ func TestValidateSyncRequestErrors(t *testing.T) {
 			name: "nested local root",
 			mutate: func(request map[string]interface{}) {
 				request["includeSourceFolder"] = false
-				request["destinations"] = []map[string]string{{"remote": "local", "path": "/tmp/syncter-source/child"}}
+				request["destinations"] = []map[string]string{{"remote": "local", "path": syncFixturePath("syncter-source", "child")}}
 			},
 			code: syncCodeSourceDestNested,
 		},
@@ -653,6 +665,14 @@ func TestRcloneSyncRunnerMirrorWritesTrash(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dst, "extra.txt"), []byte("extra"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// Linux stamps two quick writes with identical mtimes (coarse inode
+	// timestamps), and rclone treats same-size files with equal mtimes as
+	// unchanged. Age the destination copy so the source is unambiguously
+	// newer on every platform.
+	past := time.Now().Add(-2 * time.Second)
+	if err := os.Chtimes(filepath.Join(dst, "changed.txt"), past, past); err != nil {
+		t.Fatal(err)
+	}
 
 	req := &syncStartRequest{
 		RunID:        "mirror-trash",
@@ -812,8 +832,8 @@ func TestValidateTwoWayRequest(t *testing.T) {
 			request["mode"] = "twoWay"
 			request["workdir"] = t.TempDir()
 			request["sources"] = []map[string]string{
-				{"remote": "", "path": "/tmp/a"},
-				{"remote": "", "path": "/tmp/b"},
+				{"remote": "", "path": syncFixturePath("a")},
+				{"remote": "", "path": syncFixturePath("b")},
 			}
 		})
 		_, err := parseSyncStartRequest(raw)
@@ -865,11 +885,7 @@ func TestParseBisyncOptions(t *testing.T) {
 }
 
 func TestRcloneSyncRunnerTwoWayDeletionGoesToTrash(t *testing.T) {
-	root, err := os.MkdirTemp("/tmp", "syncter-bisync-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(root) })
+	root := syncTempDir(t, "syncter-bisync-")
 	left := filepath.Join(root, "left")
 	right := filepath.Join(root, "right")
 	workdir := filepath.Join(root, "bisync-work")
@@ -935,11 +951,7 @@ func (r *syncConflictTestReporter) reportConflicts(conflicts []syncConflictInfo)
 }
 
 func TestRcloneSyncRunnerTwoWayReportsConflicts(t *testing.T) {
-	root, err := os.MkdirTemp("/tmp", "syncter-conflict-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(root) })
+	root := syncTempDir(t, "syncter-conflict-")
 	left := filepath.Join(root, "left")
 	right := filepath.Join(root, "right")
 	workdir := filepath.Join(root, "work")
@@ -1014,11 +1026,7 @@ func TestRcloneSyncRunnerTwoWayReportsConflicts(t *testing.T) {
 }
 
 func TestResolveConflictKeepBoth(t *testing.T) {
-	root, err := os.MkdirTemp("/tmp", "syncter-keepboth-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(root) })
+	root := syncTempDir(t, "syncter-keepboth-")
 	left := filepath.Join(root, "left")
 	right := filepath.Join(root, "right")
 	workdir := filepath.Join(root, "work")

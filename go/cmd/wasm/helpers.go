@@ -125,14 +125,26 @@ func initDetachedRepoWithCompression(ctx context.Context, pwd, compression strin
 }
 
 func snapshotSummaryData(snapshotID string, sn *client_adapter.Snapshot) map[string]interface{} {
-	return map[string]interface{}{
+	excludes := sn.Excludes
+	if excludes == nil {
+		excludes = []string{}
+	}
+	data := map[string]interface{}{
 		"id":       snapshotID,
 		"time":     sn.Time.Format("2006-01-02T15:04:05Z07:00"),
 		"paths":    sn.Paths,
 		"hostname": sn.Hostname,
 		"username": sn.Username,
 		"tags":     sn.Tags,
+		"excludes": excludes,
 	}
+	// Older snapshots carry no summary; omit the keys so the app hides the
+	// file count and size instead of showing zero.
+	if sn.Summary != nil {
+		data["files"] = sn.Summary.TotalFilesProcessed
+		data["size"] = sn.Summary.TotalBytesProcessed
+	}
+	return data
 }
 
 func loadSnapshotSummaries(ctx context.Context, repo *client_adapter.Repository, snapshotIDs []string) ([]map[string]interface{}, error) {

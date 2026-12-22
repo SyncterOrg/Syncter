@@ -1,5 +1,6 @@
 // Package opcancel tracks running engine operations so a user can cancel
-// them by kind, and tells such a cancel apart from other cancellations.
+// them by kind (or by job owner), and tells such a cancel apart from other
+// cancellations.
 package opcancel
 
 import (
@@ -25,6 +26,7 @@ const (
 	Transfer = "transfer" // rclone sync, copy and bisync
 	Diff     = "diff"
 	Stats    = "stats"
+	Unlock   = "unlock" // removing repository locks; stops between removals
 )
 
 // errByUser is the cause of a context Cancel ended. Telling it apart from
@@ -34,6 +36,7 @@ var errByUser = errors.New("cancelled by the user")
 
 type running struct {
 	kind   string
+	owner  string
 	cancel context.CancelCauseFunc
 }
 
@@ -44,13 +47,19 @@ var (
 )
 
 // Start derives a context Cancel(kind) ends. Call release when the operation
-// is over.
+// is over. It is StartOwned with an empty owner.
 func Start(parent context.Context, kind string) (context.Context, func()) {
+	return StartOwned(parent, kind, "")
+}
+
+// StartOwned derives a context Cancel(kind) or CancelOwner(kind, owner) ends.
+// An empty owner is the anonymous/legacy operation.
+func StartOwned(parent context.Context, kind, owner string) (context.Context, func()) {
 	ctx, cancel := context.WithCancelCause(parent)
 	mu.Lock()
 	seq++
 	id := seq
-	runs[id] = running{kind: kind, cancel: cancel}
+	runs[id] = running{kind: kind, owner: owner, cancel: cancel}
 	mu.Unlock()
 	return ctx, func() {
 		mu.Lock()
@@ -61,13 +70,32 @@ func Start(parent context.Context, kind string) (context.Context, func()) {
 }
 
 // Cancel ends the running operations of kind, or all of them when kind is
-// empty, and returns how many it ended.
+// empty, and returns how many it ended. It is the legacy process-wide cancel.
 func Cancel(kind string) int {
 	mu.Lock()
 	defer mu.Unlock()
 	n := 0
 	for _, op := range runs {
 		if kind == "" || op.kind == kind {
+			op.cancel(errByUser)
+			n++
+		}
+	}
+	return n
+}
+
+// CancelOwner ends only running operations of kind whose owner equals owner.
+// An empty owner never matches, so a job-scoped cancel cannot fall back to
+// cancelling every operation.
+func CancelOwner(kind, owner string) int {
+	if owner == "" {
+		return 0
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	n := 0
+	for _, op := range runs {
+		if op.kind == kind && op.owner == owner {
 			op.cancel(errByUser)
 			n++
 		}
@@ -85,7 +113,12 @@ func ByUser(ctx context.Context) bool {
 // when Cancel stopped it and it did not succeed, returns cancelled() instead
 // of whatever error the cancel surfaced as.
 func Operation(parent context.Context, kind string, cancelled func() string) (context.Context, func(response string) string) {
-	ctx, release := Start(parent, kind)
+	return OperationOwned(parent, kind, "", cancelled)
+}
+
+// OperationOwned is Operation with a job owner for CancelOwner.
+func OperationOwned(parent context.Context, kind, owner string, cancelled func() string) (context.Context, func(response string) string) {
+	ctx, release := StartOwned(parent, kind, owner)
 	return ctx, func(response string) string {
 		byUser := ByUser(ctx)
 		release()

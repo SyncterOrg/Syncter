@@ -4,6 +4,7 @@ package helpers
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -96,6 +97,45 @@ func ComposeCmd(args ...string) *exec.Cmd {
 	composeArgs := []string{"compose", "-f", composeFile}
 	composeArgs = append(composeArgs, args...)
 	return exec.Command("docker", composeArgs...)
+}
+
+// ExecInService runs a command inside the running container of one compose
+// service. It finds the container by its compose labels instead of going
+// through `docker compose exec`, which needs the project the stack was started
+// with and fails when the test's working directory implies another one.
+// COMPOSE_PROJECT_NAME is honoured when it is set, so a stack started with an
+// explicit project name is found. The test fails when more than one such
+// container runs, because exec'ing into the wrong checkout's stack would mix
+// two test runs.
+func ExecInService(t testing.TB, service string, args ...string) ([]byte, error) {
+	t.Helper()
+	find := []string{"ps", "-q",
+		"--filter", "label=com.docker.compose.service=" + service,
+		"--filter", "status=running"}
+	if project := strings.TrimSpace(os.Getenv("COMPOSE_PROJECT_NAME")); project != "" {
+		find = append(find, "--filter", "label=com.docker.compose.project="+project)
+	}
+	ids, err := exec.Command("docker", find...).Output()
+	if err != nil {
+		return nil, fmt.Errorf("list containers of service %q: %w", service, err)
+	}
+	fields := strings.Fields(string(ids))
+	switch len(fields) {
+	case 1:
+	case 0:
+		return nil, fmt.Errorf("no running container for compose service %q (start the test stack, or set COMPOSE_PROJECT_NAME)", service)
+	default:
+		return nil, fmt.Errorf("%d running containers for compose service %q; set COMPOSE_PROJECT_NAME to pick the stack of this checkout", len(fields), service)
+	}
+	cmdArgs := append([]string{"exec", fields[0]}, args...)
+	out, err := exec.Command("docker", cmdArgs...).Output()
+	if err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) && len(exitErr.Stderr) > 0 {
+			return out, fmt.Errorf("%w: %s", err, strings.TrimSpace(string(exitErr.Stderr)))
+		}
+	}
+	return out, err
 }
 
 // StartServices runs docker compose up -d for the specified services.

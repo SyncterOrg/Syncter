@@ -1,18 +1,25 @@
 package resticops
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 
+	"github.com/SyncterOrg/Syncter/go/internal/ignore"
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
 // maxWarnings caps how many distinct warnings a backup reports. An invalid
 // pattern is reported for every path it is evaluated against.
-const maxWarnings = 200
+const (
+	maxWarnings     = 200
+	maxProblems     = 200
+	maxSnapshotRule = 200
+)
 
 // Warnings collects distinct backup warnings. It is safe for concurrent use:
 // restic reports pattern and archiver warnings from worker goroutines while
@@ -22,6 +29,10 @@ type Warnings struct {
 	list    []string
 	seen    map[string]struct{}
 	dropped int
+
+	problems     []ignore.Problem
+	problemSeen  map[ignore.Problem]struct{}
+	problemCount int
 }
 
 // Add records a warning once.
@@ -56,6 +67,45 @@ func (w *Warnings) List() []string {
 	return out
 }
 
+// AddProblem records a structured ignore-file problem once. Problems are
+// reported separately from generic warnings so an ignore-file problem does
+// not fail a backup that still saved its version.
+func (w *Warnings) AddProblem(p ignore.Problem) {
+	if p.File == "" {
+		return
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.problemSeen == nil {
+		w.problemSeen = make(map[ignore.Problem]struct{})
+	}
+	if _, dup := w.problemSeen[p]; dup {
+		return
+	}
+	w.problemSeen[p] = struct{}{}
+	w.problemCount++
+	if len(w.problems) >= maxProblems {
+		return
+	}
+	w.problems = append(w.problems, p)
+}
+
+// Problems returns the structured ignore-file problems recorded so far. At
+// most maxProblems entries are returned; ProblemCount keeps the exact total.
+func (w *Warnings) Problems() []ignore.Problem {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return append([]ignore.Problem(nil), w.problems...)
+}
+
+// ProblemCount returns the exact number of distinct ignore-file problems
+// recorded, including those past the reported-list cap.
+func (w *Warnings) ProblemCount() int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.problemCount
+}
+
 // TrimUniqueStrings trims values and drops empty and duplicate entries,
 // keeping the first occurrence order.
 func TrimUniqueStrings(values []string) []string {
@@ -84,6 +134,7 @@ type BackupFilterRequest struct {
 	CaseInsensitiveMatch bool
 	OneFileSystem        bool
 	ExcludeLargerThan    string
+	ExcludeRules         ignore.Rules
 }
 
 // BackupFilterEnv supplies the filesystem-specific pieces. The zero value
@@ -105,6 +156,10 @@ type BackupFilters struct {
 	SelectByName     client_adapter.SelectByNameFunc
 	Select           client_adapter.SelectFunc
 	SnapshotExcludes []string
+	// Excludes returns the full snapshot descriptor list including the
+	// ignore:<path> descriptors of ignore files actually read while the
+	// backup walked (lazily discovered, capped at 200 + "ignore:+N more").
+	Excludes func() []string
 }
 
 // NormalizeLocalPaths makes paths absolute and clean.
@@ -148,6 +203,55 @@ func CombineSelectByNames(selectors []client_adapter.SelectByNameFunc) client_ad
 		}
 		return true
 	}
+}
+
+func isMissingIgnoreFileError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		return true
+	}
+	return strings.Contains(strings.ToLower(err.Error()), "path not found")
+}
+
+// ignoreTree builds the ignore file reader for one chosen root through the
+// same filesystem the archiver uses.
+func ignoreTree(fsys client_adapter.FileSystem, root string, warnings *Warnings) ignore.Tree {
+	tree := ignore.Tree{
+		PathOf: func(rel string) string {
+			return fsys.Join(root, filepath.FromSlash(rel))
+		},
+		Warnf:    warnings.Addf,
+		Problemf: warnings.AddProblem,
+	}
+	if filepath.IsAbs(root) {
+		tree.RootAbs = filepath.Clean(root)
+	}
+	tree.ReadFile = func(rel string) ([]byte, bool, error) {
+		full := fsys.Join(root, filepath.FromSlash(rel))
+		info, err := fsys.Lstat(full)
+		if err != nil {
+			if isMissingIgnoreFileError(err) {
+				return nil, false, nil
+			}
+			return nil, false, err
+		}
+		if info.Mode.IsDir() {
+			return nil, false, nil
+		}
+		file, err := fsys.OpenFile(full, 0, false)
+		if err != nil {
+			return nil, false, err
+		}
+		content, readErr := io.ReadAll(file)
+		_ = file.Close()
+		if readErr != nil {
+			return nil, false, readErr
+		}
+		return content, true, nil
+	}
+	return tree
 }
 
 // BuildBackupFilters turns the user's selection into archiver selectors, the
@@ -195,10 +299,29 @@ func BuildBackupFilters(req BackupFilterRequest, targets []string, env BackupFil
 	if len(excludePaths) > 0 {
 		rejectByName = append(rejectByName, env.RejectPaths(excludePaths))
 	}
+
+	// Picked Never back up paths are exact absolute exclusions; reject them
+	// cheaply in SelectByName too. The ignore matcher still evaluates them
+	// alongside patterns and ignore files in Select.
+	if picked := ignore.PickedPathEntries(req.ExcludeRules); len(picked) > 0 {
+		if normalized, normErr := env.NormalizePaths(picked); normErr == nil && len(normalized) > 0 {
+			rejectByName = append(rejectByName, env.RejectPaths(normalized))
+		}
+	}
 	if len(rejectByName) > 0 {
 		selectByName = append(selectByName, client_adapter.CombineRejectByNames(rejectByName))
 	}
 
+	sourceMatcher := ignore.NewSourceMatcher(ignore.SourceMatcherOptions{
+		Targets:   targets,
+		Rules:     req.ExcludeRules,
+		Clean:     env.FS.Clean,
+		Separator: env.FS.Separator(),
+		TreeFor: func(target string) ignore.Tree {
+			return ignoreTree(env.FS, target, env.Warnings)
+		},
+		Warnf: warnf,
+	})
 	if req.OneFileSystem {
 		rejectByDevice, err := client_adapter.RejectByDevice(targets, env.FS)
 		if err != nil {
@@ -225,6 +348,12 @@ func BuildBackupFilters(req BackupFilterRequest, targets []string, env BackupFil
 		}
 		rejects = append(rejects, rejectIfPresent)
 	}
+	rejects = append(rejects, func(item string, fi *client_adapter.ExtendedFileInfo, _ client_adapter.FileSystem) bool {
+		if fi == nil {
+			return false
+		}
+		return sourceMatcher.Excluded(item, fi.Mode.IsDir())
+	})
 
 	// Record the effective selection in the snapshot, as restic does.
 	excludes := append([]string(nil), excludePatterns...)
@@ -243,10 +372,44 @@ func BuildBackupFilters(req BackupFilterRequest, targets []string, env BackupFil
 	if req.CaseInsensitiveMatch && len(req.ExcludePatterns) > 0 {
 		excludes = append(excludes, "exclude-patterns-case-insensitive")
 	}
+	for _, path := range req.ExcludeRules.PathEntries() {
+		excludes = append(excludes, "never:path:"+path)
+	}
+	for _, pattern := range req.ExcludeRules.PatternEntries() {
+		excludes = append(excludes, "never:pattern:"+pattern)
+	}
+	staticExcludes := TrimUniqueStrings(excludes)
+	fullExcludes := func() []string {
+		out := append([]string(nil), staticExcludes...)
+		seen := make(map[string]struct{}, len(out))
+		for _, value := range out {
+			seen[value] = struct{}{}
+		}
+		var dynamic []string
+		for _, path := range sourceMatcher.IgnoreDescriptors() {
+			descriptor := "ignore:" + path
+			if _, dup := seen[descriptor]; dup {
+				continue
+			}
+			seen[descriptor] = struct{}{}
+			dynamic = append(dynamic, descriptor)
+		}
+		remaining := maxSnapshotRule - len(out)
+		if remaining < 0 {
+			remaining = 0
+		}
+		if len(dynamic) <= remaining {
+			return append(out, dynamic...)
+		}
+		out = append(out, dynamic[:remaining]...)
+		out = append(out, fmt.Sprintf("ignore:+%d more", len(dynamic)-remaining))
+		return out
+	}
 
 	return BackupFilters{
 		SelectByName:     CombineSelectByNames(selectByName),
 		Select:           client_adapter.CombineRejects(rejects),
-		SnapshotExcludes: TrimUniqueStrings(excludes),
+		SnapshotExcludes: staticExcludes,
+		Excludes:         fullExcludes,
 	}, nil
 }

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -13,7 +14,7 @@ import (
 	"time"
 )
 
-// newTestDB builds a schema-11 database in a temp dir and returns its path.
+// newTestDB builds a current-schema database in a temp dir and returns its path.
 func newTestDB(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "syncter.sqlite")
@@ -37,7 +38,7 @@ func newTestDB(t *testing.T) string {
 			t.Fatalf("exec schema statement %q: %v", stmt, err)
 		}
 	}
-	if _, err := db.Exec(`PRAGMA user_version = 11`); err != nil {
+	if _, err := db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, SupportedSchemaVersion)); err != nil {
 		db.Close()
 		t.Fatalf("set user_version: %v", err)
 	}
@@ -78,6 +79,7 @@ func TestRepositoryRoundTrip(t *testing.T) {
 	in := Repository{
 		ID: "repo-1", Name: "Backup", Path: "/srv/backup",
 		Type: "restic", RemoteName: "b2", DefaultCompression: "max",
+		ExcludeJSON: json.RawMessage(`{"entries":[{"kind":"pattern","value":"*.tmp"}],"follow_gitignore":true,"follow_stignore":null}`),
 	}
 	if err := s.UpsertRepository(in); err != nil {
 		t.Fatalf("UpsertRepository: %v", err)
@@ -87,7 +89,7 @@ func TestRepositoryRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Repository by id: %v", err)
 	}
-	if byID != in {
+	if !reflect.DeepEqual(byID, in) {
 		t.Errorf("by id = %+v, want %+v", byID, in)
 	}
 	if byID.RcloneConfig != "" || byID.ConnectionID != "" {
@@ -98,7 +100,7 @@ func TestRepositoryRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Repository by cased name: %v", err)
 	}
-	if byName != byID {
+	if !reflect.DeepEqual(byName, byID) {
 		t.Errorf("by name = %+v, want %+v", byName, byID)
 	}
 
@@ -334,7 +336,7 @@ func TestSchemaVersionNewer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("raw open: %v", err)
 	}
-	if _, err := raw.Exec(`PRAGMA user_version = 12`); err != nil {
+	if _, err := raw.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, SupportedSchemaVersion+1)); err != nil {
 		raw.Close()
 		t.Fatalf("set user_version: %v", err)
 	}
@@ -368,7 +370,7 @@ func TestSchemaVersionOlder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("raw open: %v", err)
 	}
-	if _, err := raw.Exec(`PRAGMA user_version = 10`); err != nil {
+	if _, err := raw.Exec(`PRAGMA user_version = 11`); err != nil {
 		raw.Close()
 		t.Fatalf("set user_version: %v", err)
 	}
@@ -380,7 +382,7 @@ func TestSchemaVersionOlder(t *testing.T) {
 	if err == nil {
 		t.Fatal("Open succeeded on schema 10, want error")
 	}
-	want := "Syncter database schema 10 is older than 11; open the Syncter app once to upgrade it"
+	want := fmt.Sprintf("Syncter database schema 11 is older than %d; open the Syncter app once to upgrade it", SupportedSchemaVersion)
 	if !strings.Contains(err.Error(), want) {
 		t.Errorf("err = %q, want it to contain %q", err, want)
 	}
@@ -933,6 +935,7 @@ func TestSaveSyncPairRoundTrip(t *testing.T) {
 		EncryptionMode: "none", CryptKeyID: "ck-1",
 		NetworkConstraint: "lan", BatteryAware: false, ChargingOnly: true,
 		NeedsResync: true, CreatedAt: 1000,
+		ExcludeJSON: json.RawMessage(`{"entries":[{"kind":"path","value":"/a/secret"}],"follow_gitignore":false,"follow_stignore":true}`),
 	}
 	if err := s.SaveSyncPair(in); err != nil {
 		t.Fatalf("SaveSyncPair (insert): %v", err)
@@ -949,6 +952,7 @@ func TestSaveSyncPairRoundTrip(t *testing.T) {
 	empty := in
 	empty.ID = "pair-2"
 	empty.Sources, empty.Destinations, empty.Filters = nil, nil, nil
+	empty.ExcludeJSON = nil
 	empty.CryptKeyID, empty.LastRunID = "", ""
 	if err := s.SaveSyncPair(empty); err != nil {
 		t.Fatalf("SaveSyncPair (empty JSON): %v", err)
@@ -965,6 +969,9 @@ func TestSaveSyncPairRoundTrip(t *testing.T) {
 	if got.CryptKeyID != "" || got.LastRunID != "" {
 		t.Errorf("NULL columns = %q/%q, want empty strings",
 			got.CryptKeyID, got.LastRunID)
+	}
+	if string(got.ExcludeJSON) != "{}" {
+		t.Errorf("empty ExcludeJSON = %s, want {}", got.ExcludeJSON)
 	}
 
 	// A second save keeps the original created_at.
@@ -1214,7 +1221,7 @@ func TestResolveSyncConflict(t *testing.T) {
 	if err != nil {
 		t.Fatalf("raw open: %v", err)
 	}
-	if _, err := raw.Exec(`PRAGMA user_version = 12`); err != nil {
+	if _, err := raw.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, SupportedSchemaVersion+1)); err != nil {
 		raw.Close()
 		t.Fatalf("set user_version: %v", err)
 	}
@@ -1231,5 +1238,38 @@ func TestResolveSyncConflict(t *testing.T) {
 	}
 	if err := ro.ResolveSyncConflict("c-1", "local"); err == nil {
 		t.Error("ResolveSyncConflict on read-only store succeeded, want error")
+	}
+}
+
+func TestSyncPairsLeaveOutHiddenPairs(t *testing.T) {
+	path := newTestDB(t)
+
+	raw, err := sql.Open("sqlite3", path)
+	if err != nil {
+		t.Fatalf("raw open: %v", err)
+	}
+	for _, row := range [][2]string{{"pair-1", "Nightly"}, {HiddenPairPrefix + "p1", "Pin p1"}} {
+		if _, err := raw.Exec(
+			`INSERT INTO sync_pairs (id, repository_id, name, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?)`,
+			row[0], "", row[1], int64(1000), int64(1000)); err != nil {
+			raw.Close()
+			t.Fatalf("raw insert: %v", err)
+		}
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatalf("raw close: %v", err)
+	}
+
+	s := mustOpen(t, path)
+	pairs, err := s.SyncPairs()
+	if err != nil {
+		t.Fatalf("SyncPairs: %v", err)
+	}
+	if len(pairs) != 1 || pairs[0].ID != "pair-1" {
+		t.Fatalf("SyncPairs() = %+v, want only pair-1", pairs)
+	}
+	if p, err := s.SyncPair(HiddenPairPrefix + "p1"); err != nil || p.Name != "Pin p1" {
+		t.Fatalf("SyncPair(hidden) = %+v, %v", p, err)
 	}
 }

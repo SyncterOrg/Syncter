@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // Power is the machine's power state.
@@ -22,7 +23,47 @@ type Power struct {
 // ReadPower reads the current power state. Tests replace it.
 var ReadPower = readPower
 
-// LowBatteryPercent is the charge below which batteryAware skips a run.
+// Conditions are explicit mobile/worker device conditions supplied by the
+// app (battery, charger, network). When set they replace ReadPower for
+// automatic-run checks.
+type Conditions struct {
+	BatteryPercent int
+	Charging       bool
+	Network        string // wifi|cellular|ethernet|offline
+}
+
+var (
+	conditionsMu sync.RWMutex
+	override     *Conditions
+)
+
+// SetConditions installs explicit device conditions for automatic runs.
+func SetConditions(c Conditions) {
+	conditionsMu.Lock()
+	copy := c
+	override = &copy
+	conditionsMu.Unlock()
+}
+
+// ClearConditions removes the explicit conditions and falls back to the
+// platform power reader.
+func ClearConditions() {
+	conditionsMu.Lock()
+	override = nil
+	conditionsMu.Unlock()
+}
+
+func currentConditions() (Conditions, bool) {
+	conditionsMu.RLock()
+	defer conditionsMu.RUnlock()
+	if override == nil {
+		return Conditions{}, false
+	}
+	return *override, true
+}
+
+// LowBatteryPercent is the charge below which batteryAware and chargingOnly
+// skip a run. With more charge, a run goes ahead without a charger.
 const LowBatteryPercent = 20
 
 // Rules are the constraints an automatic run must satisfy.
@@ -65,6 +106,19 @@ func FromPolicy(raw json.RawMessage) Rules {
 // Ethernet (a phone hotspot also looks like Wi-Fi to the OS), the same as
 // the app on desktop, so there is nothing to detect.
 func (r Rules) Blocked() (reason string, blocked bool) {
+	explicit, hasExplicit := currentConditions()
+	if hasExplicit {
+		if (r.BatteryAware || r.ChargingOnly) && !explicit.Charging && explicit.BatteryPercent < LowBatteryPercent {
+			return "battery below 20%", true
+		}
+		// Offline is allowed: a local repository needs no network. A mobile
+		// connection on cellular alone waits for Wi-Fi when the policy asks
+		// for Wi-Fi or unmetered only.
+		if (r.Network == "wifiOnly" || r.Network == "unmeteredOnly") && explicit.Network == "cellular" {
+			return "waiting for Wi-Fi", true
+		}
+		return "", false
+	}
 	power, err := ReadPower()
 	if err != nil {
 		// An unreadable power state behaves as a machine with no battery:
@@ -74,10 +128,7 @@ func (r Rules) Blocked() (reason string, blocked bool) {
 	if !power.HasBattery {
 		return "", false
 	}
-	if r.ChargingOnly && !power.OnAC {
-		return "waiting for a charger", true
-	}
-	if r.BatteryAware && !power.OnAC && power.Percent < LowBatteryPercent {
+	if (r.BatteryAware || r.ChargingOnly) && !power.OnAC && power.Percent < LowBatteryPercent {
 		return "battery below 20%", true
 	}
 	return "", false
@@ -95,9 +146,11 @@ func parsePmset(out string) Power {
 		if !strings.Contains(line, "InternalBattery") {
 			continue
 		}
-		power.HasBattery = true
+		// A battery line without a readable percentage is treated as an
+		// unknown power state, like a machine with no battery: never block.
 		if match := batteryPercentRE.FindStringSubmatch(line); match != nil {
 			if n, err := strconv.Atoi(match[1]); err == nil {
+				power.HasBattery = true
 				power.Percent = n
 			}
 		}
@@ -129,12 +182,17 @@ func readSysfs(dir string) (Power, error) {
 		switch kind {
 		case "Battery":
 			if !power.HasBattery {
-				// The percent comes from the first battery found.
-				if raw, err := readTrimmedFile(filepath.Join(base, "capacity")); err == nil {
-					if n, err := strconv.Atoi(raw); err == nil {
-						power.Percent = n
-					}
+				// The percent comes from the first battery found. If it cannot
+				// be read, fail open: report an error so Blocked never runs.
+				raw, err := readTrimmedFile(filepath.Join(base, "capacity"))
+				if err != nil {
+					return Power{}, err
 				}
+				n, err := strconv.Atoi(raw)
+				if err != nil {
+					return Power{}, err
+				}
+				power.Percent = n
 			}
 			power.HasBattery = true
 			if status, err := readTrimmedFile(filepath.Join(base, "status")); err == nil {

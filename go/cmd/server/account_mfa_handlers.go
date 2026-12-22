@@ -32,6 +32,7 @@ type mfaStatusResponse struct {
 	Methods                []string `json:"methods"`
 	TOTPEnabled            bool     `json:"totpEnabled"`
 	EmailEnabled           bool     `json:"emailEnabled"`
+	DeviceEnabled          bool     `json:"deviceEnabled"`
 	RecoveryCodesRemaining int64    `json:"recoveryCodesRemaining"`
 }
 
@@ -40,12 +41,6 @@ type mfaChallengeResponse struct {
 	ChallengeToken string   `json:"challengeToken"`
 	Methods        []string `json:"methods"`
 	ExpiresIn      int      `json:"expiresIn"`
-}
-
-type mfaLoginRequest struct {
-	ChallengeToken string `json:"challengeToken"`
-	Code           string `json:"code"`
-	Method         string `json:"method"`
 }
 
 type mfaEmailSendRequest struct {
@@ -73,7 +68,8 @@ func (s *SyncServer) registerAccountMFARoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/auth/mfa/email/enable", s.corsMiddleware(s.requireAuth(s.handleMFAEmailEnable)))
 	mux.HandleFunc("POST /api/v1/auth/mfa/email/disable", s.corsMiddleware(s.requireAuth(s.handleMFAEmailDisable)))
 	mux.HandleFunc("POST /api/v1/auth/mfa/recovery-codes/regenerate", s.corsMiddleware(s.requireAuth(s.handleMFARecoveryCodesRegenerate)))
-	mux.HandleFunc("POST /api/v1/auth/login/mfa", s.corsMiddleware(s.handleLoginMFA))
+	mux.HandleFunc("POST /api/v1/auth/mfa/device/enable", s.corsMiddleware(s.requireAuth(s.handleMFADeviceEnable)))
+	mux.HandleFunc("POST /api/v1/auth/mfa/device/disable", s.corsMiddleware(s.requireAuth(s.handleMFADeviceDisable)))
 }
 
 func (s *SyncServer) accountLoadMFAFactor(userID string) (*MFAFactor, error) {
@@ -104,18 +100,65 @@ func (s *SyncServer) accountMFAMethods(userID string, factor *MFAFactor) []strin
 	if factor.EmailEnabled {
 		methods = append(methods, "email")
 	}
-	if factor.enabled() && s.accountCountRecoveryCodes(userID) > 0 {
+	if factor.DeviceEnabled {
+		methods = append(methods, "device")
+	}
+	if s.accountHasPasskeys(userID) {
+		methods = append(methods, "passkey")
+	}
+	if s.accountTwoStepOn(userID, factor) && s.accountCountRecoveryCodes(userID) > 0 {
 		methods = append(methods, "recovery_code")
 	}
 	return methods
 }
 
+// accountSignInMFAMethods lists the second steps a sign-in offers. The device step
+// is listed only when another device of the account could answer it. When it would
+// be the only step and no device can answer, the emailed code is offered instead
+// (decision 253).
+func (s *SyncServer) accountSignInMFAMethods(userID string, factor *MFAFactor) []string {
+	methods := s.accountMFAMethods(userID, factor)
+	if !factor.DeviceEnabled || s.accountDeviceCanAnswer(userID, "") {
+		return methods
+	}
+	kept := make([]string, 0, len(methods))
+	for _, method := range methods {
+		if method != "device" {
+			kept = append(kept, method)
+		}
+	}
+	if len(kept) == 0 {
+		return []string{"email"}
+	}
+	return kept
+}
+
+// accountDeviceCanAnswer reports whether a device of the account, other than
+// exceptDeviceID, is signed in and not a browser session, and is not waiting to be
+// wiped or revoked.
+func (s *SyncServer) accountDeviceCanAnswer(userID, exceptDeviceID string) bool {
+	var count int64
+	err := s.db.Model(&Device{}).
+		Where("user_id = ? AND id <> ? AND platform <> ? AND revoked = ? AND wipe_pending = ? AND refresh_token_hash <> ''",
+			userID, exceptDeviceID, "web", false, false).
+		Count(&count).Error
+	return err == nil && count > 0
+}
+
+// accountEmailFactorUsable reports whether the emailed code may be used as a second
+// step. It is the backup for a lost device or authenticator (decision 253), so the
+// device step also makes it usable.
+func accountEmailFactorUsable(factor *MFAFactor) bool {
+	return factor.EmailEnabled || factor.DeviceEnabled
+}
+
 func (s *SyncServer) accountMFAStatus(userID string, factor *MFAFactor) mfaStatusResponse {
 	return mfaStatusResponse{
-		Enabled:                factor.enabled(),
+		Enabled:                s.accountTwoStepOn(userID, factor),
 		Methods:                s.accountMFAMethods(userID, factor),
 		TOTPEnabled:            factor.TOTPEnabled,
 		EmailEnabled:           factor.EmailEnabled,
+		DeviceEnabled:          factor.DeviceEnabled,
 		RecoveryCodesRemaining: s.accountCountRecoveryCodes(userID),
 	}
 }
@@ -223,6 +266,7 @@ func (s *SyncServer) handleMFATOTPEnable(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	s.logAction(userID, accountClientIP(r), "mfa_totp_enabled", "TOTP MFA enabled")
+	s.accountRecordAlert(userID, alertTwoFactorChanged, accountAlertSourceWithState(s.accountSourceForDevice(accountRequestDeviceID(r)), "on"))
 	accountWriteJSON(w, http.StatusOK, s.accountMFAStatus(userID, factor))
 }
 
@@ -273,11 +317,12 @@ func (s *SyncServer) handleMFATOTPDisable(w http.ResponseWriter, r *http.Request
 		accountWriteError(w, http.StatusInternalServerError, "mfa_disable_failed", "Failed to disable TOTP")
 		return
 	}
-	if !factor.EmailEnabled {
+	if !s.accountTwoStepOn(userID, factor) {
 		// No MFA method remains, so recovery codes would be a backdoor.
 		s.db.Where("user_id = ?", userID).Delete(&MFARecoveryCode{})
 	}
 	s.logAction(userID, accountClientIP(r), "mfa_totp_disabled", "TOTP MFA disabled")
+	s.accountRecordAlert(userID, alertTwoFactorChanged, accountAlertSourceWithState(s.accountSourceForDevice(accountRequestDeviceID(r)), "off"))
 	accountWriteJSON(w, http.StatusOK, s.accountMFAStatus(userID, factor))
 }
 
@@ -312,7 +357,7 @@ func (s *SyncServer) handleMFAEmailSend(w http.ResponseWriter, r *http.Request) 
 
 	if challengeOnly {
 		factor, err := s.accountLoadMFAFactor(user.ID)
-		if err != nil || !factor.EmailEnabled {
+		if err != nil || !accountEmailFactorUsable(factor) {
 			accountWriteError(w, http.StatusBadRequest, "email_mfa_not_enabled", "Email MFA is not enabled")
 			return
 		}
@@ -382,6 +427,7 @@ func (s *SyncServer) handleMFAEmailEnable(w http.ResponseWriter, r *http.Request
 		return
 	}
 	s.logAction(userID, accountClientIP(r), "mfa_email_enabled", "Email OTP MFA enabled")
+	s.accountRecordAlert(userID, alertTwoFactorChanged, accountAlertSourceWithState(s.accountSourceForDevice(accountRequestDeviceID(r)), "on"))
 	accountWriteJSON(w, http.StatusOK, s.accountMFAStatus(userID, factor))
 }
 
@@ -437,10 +483,11 @@ func (s *SyncServer) handleMFAEmailDisable(w http.ResponseWriter, r *http.Reques
 		accountWriteError(w, http.StatusInternalServerError, "mfa_disable_failed", "Failed to disable email MFA")
 		return
 	}
-	if !factor.TOTPEnabled {
+	if !s.accountTwoStepOn(userID, factor) {
 		s.db.Where("user_id = ?", userID).Delete(&MFARecoveryCode{})
 	}
 	s.logAction(userID, accountClientIP(r), "mfa_email_disabled", "Email OTP MFA disabled")
+	s.accountRecordAlert(userID, alertTwoFactorChanged, accountAlertSourceWithState(s.accountSourceForDevice(accountRequestDeviceID(r)), "off"))
 	accountWriteJSON(w, http.StatusOK, s.accountMFAStatus(userID, factor))
 }
 
@@ -451,9 +498,29 @@ func (s *SyncServer) handleMFARecoveryCodesRegenerate(w http.ResponseWriter, r *
 		accountWriteError(w, http.StatusInternalServerError, "mfa_read_failed", "Failed to read MFA status")
 		return
 	}
-	if !factor.enabled() {
+	if !s.accountTwoStepOn(userID, factor) {
 		accountWriteError(w, http.StatusBadRequest, "mfa_not_enabled", "Enable an MFA method before generating recovery codes")
 		return
+	}
+	// The app sends no code. The settings screens send a current second-step code,
+	// and it is checked here before any new code is made.
+	var req accountCodeRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+		accountWriteError(w, http.StatusBadRequest, "invalid_request", "Invalid request")
+		return
+	}
+	if strings.TrimSpace(req.Code) != "" {
+		status, code, message := s.accountVerifyMFAMethod(userID, "totp", req.Code)
+		if status != http.StatusOK && factor.EmailEnabled {
+			status, code, message = s.accountVerifyMFAMethod(userID, "email", req.Code)
+		}
+		if status != http.StatusOK {
+			if status == http.StatusUnauthorized {
+				code, message = "invalid_code", "Invalid code"
+			}
+			accountWriteError(w, status, code, message)
+			return
+		}
 	}
 
 	codes, err := s.accountCreateRecoveryCodes(userID)
@@ -468,89 +535,8 @@ func (s *SyncServer) handleMFARecoveryCodesRegenerate(w http.ResponseWriter, r *
 	})
 }
 
-func (s *SyncServer) handleLoginMFA(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		accountWriteError(w, http.StatusMethodNotAllowed, "method_not_allowed", "Method not allowed")
-		return
-	}
-	if !s.accountCheckRateLimit("login-mfa:ip:"+accountClientIP(r), 20, time.Minute) {
-		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
-		return
-	}
-
-	var req mfaLoginRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		accountWriteError(w, http.StatusBadRequest, "invalid_request", "Invalid request")
-		return
-	}
-	token := strings.TrimSpace(req.ChallengeToken)
-	if token == "" || strings.TrimSpace(req.Code) == "" {
-		accountWriteError(w, http.StatusBadRequest, "invalid_request", "challengeToken and code are required")
-		return
-	}
-
-	challenge, ok := s.accountBeginMFAChallenge(token)
-	if !ok {
-		accountWriteError(w, http.StatusUnauthorized, "invalid_challenge", "Invalid or expired challenge")
-		return
-	}
-
-	method := strings.ToLower(strings.TrimSpace(req.Method))
-	if method == "recovery" {
-		method = "recovery_code"
-	}
-	if method == "" {
-		factor, err := s.accountLoadMFAFactor(challenge.UserID)
-		if err != nil {
-			s.accountFailMFAChallenge(token, challenge)
-			accountWriteError(w, http.StatusInternalServerError, "mfa_read_failed", "Failed to read MFA status")
-			return
-		}
-		switch {
-		case factor.TOTPEnabled:
-			method = "totp"
-		case factor.EmailEnabled:
-			method = "email"
-		default:
-			method = "recovery_code"
-		}
-	}
-
-	status, code, message := s.accountVerifyMFAChallengeCode(challenge, method, req.Code)
-	if status != http.StatusOK {
-		s.accountFailMFAChallenge(token, challenge)
-		accountWriteError(w, status, code, message)
-		return
-	}
-
-	user, err := s.accountLoadUserByID(challenge.UserID)
-	if err != nil {
-		s.accountFailMFAChallenge(token, challenge)
-		accountWriteError(w, http.StatusUnauthorized, "invalid_challenge", "Invalid or expired challenge")
-		return
-	}
-	authToken, err := s.generateToken(user)
-	if err != nil {
-		s.accountFailMFAChallenge(token, challenge)
-		accountWriteError(w, http.StatusInternalServerError, "token_failed", "Failed to generate token")
-		return
-	}
-
-	s.accountCompleteMFAChallenge(token)
-	now := time.Now()
-	s.db.Model(&User{}).Where("id = ?", user.ID).Update("last_sync_at", now)
-	s.logAction(user.ID, accountClientIP(r), "login_mfa", "User completed MFA login")
-
-	accountWriteJSON(w, http.StatusOK, AuthResponse{
-		Token:     authToken,
-		UserID:    user.ID,
-		Email:     user.Email,
-		ExpiresAt: time.Now().Add(24 * time.Hour).Unix(),
-	})
-}
-
-func (s *SyncServer) accountVerifyMFAChallengeCode(challenge *mfaLoginChallenge, method, code string) (int, string, string) {
-	factor, err := s.accountLoadMFAFactor(challenge.UserID)
+func (s *SyncServer) accountVerifyMFAMethod(userID, method, code string) (int, string, string) {
+	factor, err := s.accountLoadMFAFactor(userID)
 	if err != nil {
 		return http.StatusInternalServerError, "mfa_read_failed", "Failed to read MFA status"
 	}
@@ -569,10 +555,10 @@ func (s *SyncServer) accountVerifyMFAChallengeCode(challenge *mfaLoginChallenge,
 		}
 		return http.StatusOK, "", ""
 	case "email":
-		if !factor.EmailEnabled {
+		if !accountEmailFactorUsable(factor) {
 			return http.StatusBadRequest, "email_mfa_not_enabled", "Email MFA is not enabled"
 		}
-		result, err := s.accountVerifyOTP(challenge.UserID, accountOTPPurposeMFAEmail, code)
+		result, err := s.accountVerifyOTP(userID, accountOTPPurposeMFAEmail, code)
 		if err != nil {
 			return http.StatusInternalServerError, "otp_verify_failed", "Failed to verify code"
 		}
@@ -587,7 +573,7 @@ func (s *SyncServer) accountVerifyMFAChallengeCode(challenge *mfaLoginChallenge,
 			return http.StatusOK, "", ""
 		}
 	case "recovery_code":
-		used, err := s.accountConsumeRecoveryCode(challenge.UserID, code)
+		used, err := s.accountConsumeRecoveryCode(userID, code)
 		if err != nil {
 			return http.StatusInternalServerError, "recovery_code_failed", "Failed to verify recovery code"
 		}
@@ -608,94 +594,89 @@ func (s *SyncServer) accountLoadUserByID(userID string) (*User, error) {
 	return &user, nil
 }
 
+// accountCreateMFAChallenge stores a sign-in challenge in the database and returns
+// its token. Expired rows are removed here.
 func (s *SyncServer) accountCreateMFAChallenge(user *User, methods []string) (string, error) {
 	token, err := randomURLSafeToken(32)
 	if err != nil {
 		return "", err
 	}
 	now := time.Now()
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.mfaChallenges == nil {
-		s.mfaChallenges = make(map[string]*mfaLoginChallenge)
+	raw, err := json.Marshal(methods)
+	if err != nil {
+		return "", err
 	}
-	s.accountCleanupMFAChallengesLocked(now)
-	s.mfaChallenges[token] = &mfaLoginChallenge{
+	if err := s.db.Where("expires_at < ?", now).Delete(&MFAChallenge{}).Error; err != nil {
+		return "", err
+	}
+	row := MFAChallenge{
+		ID:        sessionHashToken(token),
 		UserID:    user.ID,
 		Email:     user.Email,
-		Methods:   append([]string(nil), methods...),
+		Methods:   string(raw),
 		ExpiresAt: now.Add(mfaChallengeTTL),
+		CreatedAt: now,
+	}
+	if err := s.db.Create(&row).Error; err != nil {
+		return "", err
 	}
 	return token, nil
 }
 
-func (s *SyncServer) accountPeekMFAChallenge(token string) (*mfaLoginChallenge, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.mfaChallenges == nil {
+// mfaChallengeRow loads an unexpired challenge by its token.
+func (s *SyncServer) mfaChallengeRow(token string) (*mfaLoginChallenge, bool) {
+	var row MFAChallenge
+	if err := s.db.First(&row, "id = ?", sessionHashToken(token)).Error; err != nil {
 		return nil, false
 	}
-	s.accountCleanupMFAChallengesLocked(time.Now())
-	challenge, ok := s.mfaChallenges[token]
-	if !ok || time.Now().After(challenge.ExpiresAt) {
+	if time.Now().After(row.ExpiresAt) {
 		return nil, false
 	}
-	copy := *challenge
-	copy.Methods = append([]string(nil), challenge.Methods...)
-	return &copy, true
+	var methods []string
+	if err := json.Unmarshal([]byte(row.Methods), &methods); err != nil {
+		return nil, false
+	}
+	return &mfaLoginChallenge{
+		UserID:    row.UserID,
+		Email:     row.Email,
+		Methods:   methods,
+		ExpiresAt: row.ExpiresAt,
+		Attempts:  row.Attempts,
+	}, true
 }
 
+func (s *SyncServer) accountPeekMFAChallenge(token string) (*mfaLoginChallenge, bool) {
+	return s.mfaChallengeRow(token)
+}
+
+// accountBeginMFAChallenge counts one attempt in a single UPDATE, so two requests
+// on different instances cannot both use the last attempt.
 func (s *SyncServer) accountBeginMFAChallenge(token string) (*mfaLoginChallenge, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.mfaChallenges == nil {
-		return nil, false
-	}
+	id := sessionHashToken(token)
 	now := time.Now()
-	s.accountCleanupMFAChallengesLocked(now)
-	challenge, ok := s.mfaChallenges[token]
-	if !ok || now.After(challenge.ExpiresAt) || challenge.Attempts >= mfaChallengeMaxAttempts {
-		delete(s.mfaChallenges, token)
+	result := s.db.Model(&MFAChallenge{}).
+		Where("id = ? AND expires_at > ? AND attempts < ?", id, now, mfaChallengeMaxAttempts).
+		Update("attempts", gorm.Expr("attempts + ?", 1))
+	if result.Error != nil || result.RowsAffected != 1 {
+		s.db.Delete(&MFAChallenge{}, "id = ? AND (expires_at <= ? OR attempts >= ?)", id, now, mfaChallengeMaxAttempts)
 		return nil, false
 	}
-	challenge.Attempts++
-	copy := *challenge
-	copy.Methods = append([]string(nil), challenge.Methods...)
-	return &copy, true
+	return s.mfaChallengeRow(token)
 }
 
 func (s *SyncServer) accountFailMFAChallenge(token string, challenge *mfaLoginChallenge) {
 	if challenge.Attempts < mfaChallengeMaxAttempts {
 		return
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	delete(s.mfaChallenges, token)
+	s.db.Delete(&MFAChallenge{}, "id = ?", sessionHashToken(token))
 }
 
 func (s *SyncServer) accountCompleteMFAChallenge(token string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	delete(s.mfaChallenges, token)
+	s.db.Delete(&MFAChallenge{}, "id = ?", sessionHashToken(token))
 }
 
 func (s *SyncServer) accountInvalidateMFAChallengesForUser(userID string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for token, challenge := range s.mfaChallenges {
-		if challenge.UserID == userID {
-			delete(s.mfaChallenges, token)
-		}
-	}
-}
-
-func (s *SyncServer) accountCleanupMFAChallengesLocked(now time.Time) {
-	for token, challenge := range s.mfaChallenges {
-		if now.After(challenge.ExpiresAt) {
-			delete(s.mfaChallenges, token)
-		}
-	}
+	s.db.Delete(&MFAChallenge{}, "user_id = ?", userID)
 }
 
 func accountContainsString(values []string, target string) bool {
@@ -705,4 +686,90 @@ func accountContainsString(values []string, target string) bool {
 		}
 	}
 	return false
+}
+
+// handleMFADeviceEnable turns on "Tap on another device". It needs a second device
+// that could answer, so the step is never on with nobody to tap.
+func (s *SyncServer) handleMFADeviceEnable(w http.ResponseWriter, r *http.Request) {
+	userID, _ := r.Context().Value("userID").(string)
+	deviceID := accountRequestDeviceID(r)
+	if !s.accountDeviceCanAnswer(userID, deviceID) {
+		accountWriteError(w, http.StatusConflict, "second_device_required", "Sign in on another device first.")
+		return
+	}
+	factor, err := s.accountLoadMFAFactor(userID)
+	if err != nil {
+		accountWriteError(w, http.StatusInternalServerError, "mfa_read_failed", "Failed to read MFA status")
+		return
+	}
+	factor.DeviceEnabled = true
+	if err := s.accountSaveMFAFactor(factor); err != nil {
+		accountWriteError(w, http.StatusInternalServerError, "mfa_enable_failed", "Failed to enable device approval")
+		return
+	}
+	s.logAction(userID, accountClientIP(r), "mfa_device_enabled", "Tap on another device enabled")
+	s.accountRecordAlert(userID, alertTwoFactorChanged, accountAlertSourceWithState(s.accountSourceForDevice(deviceID), "on"))
+	accountWriteJSON(w, http.StatusOK, s.accountMFAStatus(userID, factor))
+}
+
+// handleMFADeviceDisable turns off "Tap on another device". The change needs a code
+// from another second step, as turning off the other methods does.
+func (s *SyncServer) handleMFADeviceDisable(w http.ResponseWriter, r *http.Request) {
+	userID, _ := r.Context().Value("userID").(string)
+	var req accountCodeRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		accountWriteError(w, http.StatusBadRequest, "invalid_request", "Invalid request")
+		return
+	}
+	if strings.TrimSpace(req.Code) == "" {
+		accountWriteError(w, http.StatusBadRequest, "code_required", "code is required")
+		return
+	}
+	factor, err := s.accountLoadMFAFactor(userID)
+	if err != nil {
+		accountWriteError(w, http.StatusInternalServerError, "mfa_read_failed", "Failed to read MFA status")
+		return
+	}
+	if !factor.DeviceEnabled {
+		accountWriteError(w, http.StatusBadRequest, "device_not_enabled", "Tap on another device is not enabled")
+		return
+	}
+
+	valid := false
+	if factor.TOTPEnabled && factor.TOTPSecretEncrypted != "" {
+		if secret, decryptErr := s.decryptString(factor.TOTPSecretEncrypted); decryptErr == nil {
+			valid = totp.Validate(strings.TrimSpace(req.Code), secret)
+		}
+	}
+	if !valid {
+		valid, err = s.accountConsumeRecoveryCode(userID, req.Code)
+		if err != nil {
+			accountWriteError(w, http.StatusInternalServerError, "mfa_disable_failed", "Failed to verify code")
+			return
+		}
+	}
+	if !valid && accountEmailFactorUsable(factor) {
+		result, verifyErr := s.accountVerifyOTP(userID, accountOTPPurposeMFAEmail, req.Code)
+		if verifyErr != nil {
+			accountWriteError(w, http.StatusInternalServerError, "otp_verify_failed", "Failed to verify code")
+			return
+		}
+		valid = result == accountOTPValid
+	}
+	if !valid {
+		accountWriteError(w, http.StatusUnauthorized, "invalid_code", "Invalid code")
+		return
+	}
+
+	factor.DeviceEnabled = false
+	if err := s.accountSaveMFAFactor(factor); err != nil {
+		accountWriteError(w, http.StatusInternalServerError, "mfa_disable_failed", "Failed to disable device approval")
+		return
+	}
+	if !s.accountTwoStepOn(userID, factor) {
+		s.db.Where("user_id = ?", userID).Delete(&MFARecoveryCode{})
+	}
+	s.logAction(userID, accountClientIP(r), "mfa_device_disabled", "Tap on another device disabled")
+	s.accountRecordAlert(userID, alertTwoFactorChanged, accountAlertSourceWithState(s.accountSourceForDevice(accountRequestDeviceID(r)), "off"))
+	accountWriteJSON(w, http.StatusOK, s.accountMFAStatus(userID, factor))
 }

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/SyncterOrg/Syncter/go/internal/backend"
+	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
 	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 )
 
@@ -110,5 +111,37 @@ func TestBackupCancelThenResume(t *testing.T) {
 	}
 	if !result.Healthy || len(result.Hints) != 1 || !strings.Contains(result.Hints[0], "prune") {
 		t.Fatalf("check with an orphan pack = %+v, want healthy with a prune hint", result)
+	}
+}
+
+func TestCancelBackupJobStopsOnlyMatchingOwner(t *testing.T) {
+	ctxA, releaseA := opcancel.StartOwned(context.Background(), opcancel.Backup, "job-a")
+	ctxB, releaseB := opcancel.StartOwned(context.Background(), opcancel.Backup, "job-b")
+	defer releaseA()
+	defer releaseB()
+	if raw := CancelBackupJob("job-a"); !strings.Contains(raw, `"success":true`) {
+		t.Fatalf("CancelBackupJob(job-a) = %s, want success", raw)
+	}
+	if ctxA.Err() == nil || ctxB.Err() != nil {
+		t.Fatalf("job-a err=%v job-b err=%v, want only job-a cancelled", ctxA.Err(), ctxB.Err())
+	}
+	if raw := CancelBackupJob("missing"); !strings.Contains(raw, `"NOT_RUNNING"`) {
+		t.Fatalf("CancelBackupJob(missing) = %s, want NOT_RUNNING", raw)
+	}
+}
+
+func TestBackupProgressAlwaysIncludesJobID(t *testing.T) {
+	backupProgressMu.Lock()
+	old := backupProgress
+	backupProgress = newIdleBackupProgress()
+	backupProgressMu.Unlock()
+	t.Cleanup(func() {
+		backupProgressMu.Lock()
+		backupProgress = old
+		backupProgressMu.Unlock()
+	})
+	raw := RcloneGetBackupProgress()
+	if !strings.Contains(raw, `"job_id":""`) {
+		t.Fatalf("idle progress = %s, want job_id empty string", raw)
 	}
 }

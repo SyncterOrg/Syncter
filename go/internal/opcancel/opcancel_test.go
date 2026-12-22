@@ -34,3 +34,26 @@ func TestCancelStopsOnlyItsKind(t *testing.T) {
 		t.Error("a parent cancel must end the operation without counting as a user cancel")
 	}
 }
+
+func TestCancelOwnerStopsOnlyMatchingOperation(t *testing.T) {
+	first, releaseFirst := StartOwned(context.Background(), Backup, "job-1")
+	second, releaseSecond := StartOwned(context.Background(), Backup, "job-2")
+	defer releaseFirst()
+	defer releaseSecond()
+
+	if n := CancelOwner(Backup, "missing"); n != 0 {
+		t.Fatalf("CancelOwner(missing) ended %d operations", n)
+	}
+	if n := CancelOwner(Backup, ""); n != 0 {
+		t.Fatalf("CancelOwner(empty) ended %d operations", n)
+	}
+	if n := CancelOwner(Backup, "job-1"); n != 1 {
+		t.Fatalf("CancelOwner(job-1) ended %d operations, want 1", n)
+	}
+	if !ByUser(first) || second.Err() != nil {
+		t.Fatalf("after CancelOwner: first by user %v, second err %v", ByUser(first), second.Err())
+	}
+	if n := CancelOwner(Check, "job-2"); n != 0 {
+		t.Fatalf("CancelOwner(Check, job-2) ended %d operations", n)
+	}
+}

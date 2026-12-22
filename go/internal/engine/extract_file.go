@@ -5,6 +5,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sync"
@@ -147,12 +148,12 @@ func writeExtractedFile(
 
 	tmpDir, err := os.MkdirTemp("", tmpPrefix)
 	if err != nil {
-		return singleFileExtractResult{}, "IO_ERROR", fmt.Errorf("mktemp: %w", err)
+		return singleFileExtractResult{}, resticops.WriteErrorCode(err, "IO_ERROR", "RESTORE_PERMISSION_DENIED"), fmt.Errorf("mktemp: %w", err)
 	}
 	outPath := filepath.Join(tmpDir, node.Name)
 	f, err := os.Create(outPath)
 	if err != nil {
-		return singleFileExtractResult{}, "IO_ERROR", fmt.Errorf("create: %w", err)
+		return singleFileExtractResult{}, resticops.WriteErrorCode(err, "IO_ERROR", "RESTORE_PERMISSION_DENIED"), fmt.Errorf("create: %w", err)
 	}
 	defer f.Close()
 
@@ -163,20 +164,31 @@ func writeExtractedFile(
 	blobCount := len(node.Content)
 	bytesWritten := uint64(0)
 	var writeErr error
-	err = resticops.ReadFileContent(ctx, repo, node.Content, func(chunk []byte) error {
-		written, err := f.Write(chunk)
-		if err != nil {
-			writeErr = fmt.Errorf("write: %w", err)
-			return writeErr
+	// A retry after an index reload starts the file again from its first byte.
+	err = withIndexReload(ctx, repo, func() error {
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			return err
 		}
-		bytesWritten += uint64(written)
-		if trackProgress.Load() {
-			updateExtractProgress(0, 1, bytesWritten, node.Size)
+		if err := f.Truncate(0); err != nil {
+			return err
 		}
-		return nil
+		bytesWritten = 0
+		writeErr = nil
+		return resticops.ReadFileContent(ctx, repo, node.Content, func(chunk []byte) error {
+			written, err := f.Write(chunk)
+			if err != nil {
+				writeErr = fmt.Errorf("write: %w", err)
+				return writeErr
+			}
+			bytesWritten += uint64(written)
+			if trackProgress.Load() {
+				updateExtractProgress(0, 1, bytesWritten, node.Size)
+			}
+			return nil
+		})
 	})
 	if writeErr != nil {
-		return singleFileExtractResult{}, "IO_ERROR", writeErr
+		return singleFileExtractResult{}, resticops.WriteErrorCode(writeErr, "IO_ERROR", "RESTORE_PERMISSION_DENIED"), writeErr
 	}
 	if err != nil {
 		return singleFileExtractResult{}, "BLOB_ERROR", err

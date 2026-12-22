@@ -13,6 +13,8 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/SyncterOrg/Syncter/go/internal/foldersync"
+	"github.com/SyncterOrg/Syncter/go/internal/ignore"
+	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
 	"github.com/google/uuid"
 	"github.com/spf13/cobra"
@@ -75,6 +77,7 @@ var pairShowCmd = &cobra.Command{
 		if jsonFlag {
 			return printJSON(p)
 		}
+		rules := ignore.ParseRules(p.ExcludeJSON)
 		printKV([][2]string{
 			{"ID", p.ID},
 			{"Name", p.Name},
@@ -85,6 +88,9 @@ var pairShowCmd = &cobra.Command{
 			{"Status", p.Status},
 			{"Sources", compactJSON(p.Sources)},
 			{"Destinations", compactJSON(p.Destinations)},
+			{"Never sync", excludedEntriesText(rules)},
+			{"Follow .gitignore", followAnswerText(rules.FollowGitignore)},
+			{"Follow .stignore", followAnswerText(rules.FollowStignore)},
 			{"Last run", p.LastRunID},
 			{"Updated", time.UnixMilli(p.UpdatedAt).Format("2006-01-02 15:04")},
 		})
@@ -171,9 +177,10 @@ func setPairEnabled(enabled bool) func(*cobra.Command, []string) error {
 }
 
 var (
-	pairRunDryRun     bool
-	pairRunResync     bool
-	pairRunResyncMode string
+	pairRunDryRun         bool
+	pairRunResync         bool
+	pairRunResyncMode     string
+	pairRunAllowEmptySide bool
 )
 
 var pairRunCmd = &cobra.Command{
@@ -205,6 +212,7 @@ var pairRunCmd = &cobra.Command{
 			runner.Vault = v
 		}
 		prog := newProgressLine()
+		lastWaitTry := 0
 		runner.OnProgress = func(_ store.SyncRun, data map[string]any) {
 			done, _ := data["bytesDone"].(float64)
 			total, _ := data["totalBytes"].(float64)
@@ -214,16 +222,30 @@ var pairRunCmd = &cobra.Command{
 				fraction = done / total
 			}
 			prog.Update(fraction, phase)
+			// The empty-side re-check wait prints once per try: "waiting for <name>: try k of 3".
+			if phase == "waiting_empty_side" {
+				waiting, _ := data["waiting"].(map[string]any)
+				try, _ := waiting["try"].(float64)
+				if int(try) > 0 && int(try) != lastWaitTry {
+					lastWaitTry = int(try)
+					tries, _ := waiting["tries"].(float64)
+					name, _ := waiting["name"].(string)
+					fmt.Printf("waiting for %s: try %d of %d\n", name, int(try), int(tries))
+				}
+			}
 		}
 		run, err := runner.Run(ctx, p.ID, foldersync.Options{
-			DryRun:     pairRunDryRun,
-			Resync:     pairRunResync,
-			ResyncMode: pairRunResyncMode,
+			DryRun:         pairRunDryRun,
+			Resync:         pairRunResync,
+			ResyncMode:     pairRunResyncMode,
+			AllowEmptySide: pairRunAllowEmptySide,
 		})
 		prog.Done()
 		if err != nil {
 			return err
 		}
+		printPairRunIgnoreProblems(run.Stats)
+		skippedCount := printPairRunSkipped(run.Stats)
 		if jsonFlag {
 			if err := printJSON(run); err != nil {
 				return err
@@ -231,16 +253,103 @@ var pairRunCmd = &cobra.Command{
 		} else if run.Status == "success" {
 			lipgloss.Println(okStyle.Render("synced " + p.Name))
 		} else {
-			lipgloss.Println(errorStyle.Render(p.Name + ": " + run.Status))
-			if run.ErrorMessage != "" {
-				lipgloss.Println(run.ErrorMessage)
-			}
+			printPairRunStopReport(p.Name, run.Status, run.ErrorMessage, run.Stats)
 		}
 		if run.Status != "success" {
 			return &engineError{Code: "SYNC_" + strings.ToUpper(run.Status), Message: "sync " + run.Status, ExitCode: 1}
 		}
+		if skippedCount > 0 {
+			// Like `syncter backup`: skipped files are printed as warnings on
+			// stderr and the command exits 3.
+			return &silentExitError{code: 3, message: fmt.Sprintf("%d file(s) skipped", skippedCount)}
+		}
 		return nil
 	},
+}
+
+// printPairRunSkipped prints each skipped file of a finished folder-sync run
+// as a warning line on stderr and returns the exact skipped count.
+func printPairRunSkipped(stats json.RawMessage) int {
+	var report struct {
+		Skipped []resticops.SourceIssue `json:"skipped"`
+		// The engine sends the count whenever the list is present, so it is
+		// exact even when the list was capped.
+		SkippedCount int `json:"skipped_count"`
+	}
+	if err := json.Unmarshal(stats, &report); err != nil {
+		return 0
+	}
+	for _, item := range report.Skipped {
+		fmt.Fprintln(os.Stderr, "warning: skipped "+item.Path+" ("+item.Reason+")")
+	}
+	if report.SkippedCount > len(report.Skipped) {
+		return report.SkippedCount
+	}
+	return len(report.Skipped)
+}
+
+// printPairRunIgnoreProblems prints each ignore-file problem of a finished
+// folder-sync run as a warning line on stderr.
+func printPairRunIgnoreProblems(stats json.RawMessage) {
+	var report struct {
+		IgnoreProblems []ignore.Problem `json:"ignore_problems"`
+	}
+	if err := json.Unmarshal(stats, &report); err != nil {
+		return
+	}
+	for _, problem := range report.IgnoreProblems {
+		fmt.Fprintln(os.Stderr, "warning: "+problem.Warning())
+	}
+}
+
+// printPairRunEmptyReview prints what a stop with an empty-side review would
+// delete or copy: the first 20 paths, then "... and N more". It reports
+// whether the run carried a review.
+func printPairRunEmptyReview(stats json.RawMessage) bool {
+	var report struct {
+		Review *struct {
+			Kind  string `json:"kind"`
+			Files []struct {
+				Path string `json:"path"`
+			} `json:"files"`
+			Count int `json:"count"`
+		} `json:"review"`
+	}
+	if err := json.Unmarshal(stats, &report); err != nil || report.Review == nil {
+		return false
+	}
+	review := report.Review
+	verb := "delete"
+	if review.Kind == "copy" {
+		verb = "copy"
+	}
+	fmt.Printf("would %s %d file(s):\n", verb, review.Count)
+	shown := 0
+	for _, file := range review.Files {
+		if shown == 20 {
+			break
+		}
+		fmt.Printf("  %s\n", file.Path)
+		shown++
+	}
+	if review.Count > shown {
+		fmt.Printf("  ... and %d more\n", review.Count-shown)
+	}
+	return true
+}
+
+// printPairRunStopReport prints what a stopped `pair run` shows: the status
+// line, the engine's error, the empty-side review list and - when the stop
+// carried a review - the hint that names the flag.
+func printPairRunStopReport(name, status, errorMessage string, stats json.RawMessage) {
+	lipgloss.Println(errorStyle.Render(name + ": " + status))
+	if errorMessage != "" {
+		lipgloss.Println(errorMessage)
+	}
+	if printPairRunEmptyReview(stats) {
+		lipgloss.Println(errorStyle.Render(
+			"hint: run again with --allow-empty-side to do it anyway"))
+	}
 }
 
 // pairSchedule is the schedule column: the type, plus " every Nm" for an
@@ -266,21 +375,28 @@ const (
 var pairFlagNames = []string{
 	"name", "from", "to", "mode", "schedule", "interval", "debounce",
 	"filter", "no-source-folder", "max-delete", "no-trash",
+	"exclude-path", "exclude-pattern", "follow-gitignore", "follow-stignore",
+	"clear-excludes",
 }
 
 var (
-	pairFlagName      string
-	pairFlagFrom      string
-	pairFlagTo        string
-	pairFlagMode      string
-	pairFlagSchedule  string
-	pairFlagInterval  int
-	pairFlagDebounce  int
-	pairFlagFilters   []string
-	pairFlagNoSource  bool
-	pairFlagMaxDelete int
-	pairFlagNoTrash   bool
-	pairRemoveYes     bool
+	pairFlagName            string
+	pairFlagFrom            string
+	pairFlagTo              string
+	pairFlagMode            string
+	pairFlagSchedule        string
+	pairFlagInterval        int
+	pairFlagDebounce        int
+	pairFlagFilters         []string
+	pairFlagNoSource        bool
+	pairFlagMaxDelete       int
+	pairFlagNoTrash         bool
+	pairFlagExcludePaths    []string
+	pairFlagExcludePatterns []string
+	pairFlagFollowGitignore string
+	pairFlagFollowStignore  string
+	pairFlagClearExcludes   bool
+	pairRemoveYes           bool
 )
 
 // pairFlags is one command run's snapshot of the shared pair flags. given
@@ -290,6 +406,11 @@ type pairFlags struct {
 	interval, debounce, maxDelete  int
 	filters                        []string
 	noSourceFolder, noTrash        bool
+	excludePaths                   []string
+	excludePatterns                []string
+	followGitignore                string
+	followStignore                 string
+	clearExcludes                  bool
 	given                          map[string]bool
 }
 
@@ -304,7 +425,10 @@ func takePairFlags(cmd *cobra.Command) pairFlags {
 		interval: pairFlagInterval, debounce: pairFlagDebounce,
 		maxDelete: pairFlagMaxDelete, filters: pairFlagFilters,
 		noSourceFolder: pairFlagNoSource, noTrash: pairFlagNoTrash,
-		given: map[string]bool{},
+		excludePaths: pairFlagExcludePaths, excludePatterns: pairFlagExcludePatterns,
+		followGitignore: pairFlagFollowGitignore, followStignore: pairFlagFollowStignore,
+		clearExcludes: pairFlagClearExcludes,
+		given:         map[string]bool{},
 	}
 	for _, name := range pairFlagNames {
 		if fl := fs.Lookup(name); fl != nil {
@@ -318,6 +442,10 @@ func takePairFlags(cmd *cobra.Command) pairFlags {
 		defaultPairInterval, defaultPairDebounce, defaultPairMaxDelete
 	pairFlagFilters = nil
 	pairFlagNoSource, pairFlagNoTrash = false, false
+	pairFlagExcludePaths = nil
+	pairFlagExcludePatterns = nil
+	pairFlagFollowGitignore, pairFlagFollowStignore = "", ""
+	pairFlagClearExcludes = false
 	return f
 }
 
@@ -437,6 +565,20 @@ func validatePairFlags(f pairFlags) error {
 	if f.maxDelete < 0 {
 		return fmt.Errorf("--max-delete must not be negative (got %d)", f.maxDelete)
 	}
+	if f.followGitignore != "" {
+		if _, err := parseFollowFlag(f.followGitignore, "--follow-gitignore"); err != nil {
+			return err
+		}
+	}
+	if f.followStignore != "" {
+		if _, err := parseFollowFlag(f.followStignore, "--follow-stignore"); err != nil {
+			return err
+		}
+	}
+	rules := ignore.EmptyRules()
+	if err := applyExcludeFlags(&rules, f.excludePaths, f.excludePatterns); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -474,6 +616,21 @@ func resolvePairRepo(st *store.Store) (string, error) {
 // defaults.
 func newSyncPair(id, repoID, name string, f pairFlags,
 	sources, destinations json.RawMessage, now int64) store.SyncPair {
+	rules := ignore.EmptyRules()
+	if f.clearExcludes {
+		rules = ignore.EmptyRules()
+	}
+	_ = applyExcludeFlags(&rules, f.excludePaths, f.excludePatterns)
+	if f.followGitignore != "" {
+		if answer, err := parseFollowFlag(f.followGitignore, "--follow-gitignore"); err == nil {
+			rules.FollowGitignore = answer
+		}
+	}
+	if f.followStignore != "" {
+		if answer, err := parseFollowFlag(f.followStignore, "--follow-stignore"); err == nil {
+			rules.FollowStignore = answer
+		}
+	}
 	return store.SyncPair{
 		ID:                  id,
 		RepositoryID:        repoID,
@@ -502,6 +659,7 @@ func newSyncPair(id, repoID, name string, f pairFlags,
 		ChargingOnly:        false,
 		NeedsResync:         false,
 		CreatedAt:           now,
+		ExcludeJSON:         rulesJSON(rules),
 	}
 }
 
@@ -624,6 +782,34 @@ var pairEditCmd = &cobra.Command{
 		}
 		if f.given["no-trash"] {
 			p.TrashEnabled = !f.noTrash
+		}
+		if f.given["exclude-path"] || f.given["exclude-pattern"] ||
+			f.given["follow-gitignore"] || f.given["follow-stignore"] ||
+			f.given["clear-excludes"] {
+			rules := ignore.ParseRules(p.ExcludeJSON)
+			if f.clearExcludes {
+				rules = ignore.EmptyRules()
+			}
+			if f.given["exclude-path"] || f.given["exclude-pattern"] {
+				if err := applyExcludeFlags(&rules, f.excludePaths, f.excludePatterns); err != nil {
+					return err
+				}
+			}
+			if f.given["follow-gitignore"] {
+				answer, err := parseFollowFlag(f.followGitignore, "--follow-gitignore")
+				if err != nil {
+					return err
+				}
+				rules.FollowGitignore = answer
+			}
+			if f.given["follow-stignore"] {
+				answer, err := parseFollowFlag(f.followStignore, "--follow-stignore")
+				if err != nil {
+					return err
+				}
+				rules.FollowStignore = answer
+			}
+			p.ExcludeJSON = rulesJSON(rules)
 		}
 		p.UpdatedAt = time.Now().UnixMilli()
 		if err := st.SaveSyncPair(p); err != nil {
@@ -861,6 +1047,7 @@ func init() {
 	pairRunCmd.Flags().BoolVar(&pairRunDryRun, "dry-run", false, "show what would change without changing anything")
 	pairRunCmd.Flags().BoolVar(&pairRunResync, "resync", false, "two-way only: rebuild the sync state (needed for the first run)")
 	pairRunCmd.Flags().StringVar(&pairRunResyncMode, "resync-mode", "newer", "two-way resync: which side wins when both differ")
+	pairRunCmd.Flags().BoolVar(&pairRunAllowEmptySide, "allow-empty-side", false, "run once even when a folder is empty, deleting whatever the sync would delete")
 	pairRunsCmd.Flags().IntVar(&pairLimit, "limit", 10, "maximum number of runs to show")
 	for _, c := range []*cobra.Command{pairAddCmd, pairEditCmd} {
 		c.Flags().StringVar(&pairFlagFrom, "from", "", "source: a local folder or <connection>:<path>")
@@ -873,6 +1060,11 @@ func init() {
 		c.Flags().BoolVar(&pairFlagNoSource, "no-source-folder", false, "do not sync the source folder itself")
 		c.Flags().IntVar(&pairFlagMaxDelete, "max-delete", defaultPairMaxDelete, "maximum number of files one run may delete")
 		c.Flags().BoolVar(&pairFlagNoTrash, "no-trash", false, "delete files instead of moving them to trash")
+		c.Flags().StringArrayVar(&pairFlagExcludePaths, "exclude-path", nil, "exclude a file or folder path (repeatable)")
+		c.Flags().StringArrayVar(&pairFlagExcludePatterns, "exclude-pattern", nil, "exclude a gitignore-style pattern, e.g. \"*.tmp\" or \"build/**\" (repeatable)")
+		c.Flags().StringVar(&pairFlagFollowGitignore, "follow-gitignore", "", "follow .gitignore rules in the chosen folders: follow or skip (.syncterignore is always followed)")
+		c.Flags().StringVar(&pairFlagFollowStignore, "follow-stignore", "", "follow .stignore rules in the chosen folders: follow or skip (.syncterignore is always followed)")
+		c.Flags().BoolVar(&pairFlagClearExcludes, "clear-excludes", false, "clear Never sync entries and both follow answers before applying other flags")
 	}
 	pairEditCmd.Flags().StringVar(&pairFlagName, "name", "", "new name for the sync pair")
 	pairRemoveCmd.Flags().BoolVar(&pairRemoveYes, "yes", false, "confirm the removal")

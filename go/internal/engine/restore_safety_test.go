@@ -1,0 +1,168 @@
+//go:build !js
+
+package engine
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+type restoreTestResult struct {
+	Success  bool                   `json:"success"`
+	ExitCode int                    `json:"exit_code"`
+	Code     string                 `json:"code"`
+	Error    string                 `json:"error"`
+	Data     map[string]interface{} `json:"data"`
+}
+
+func decodeRestoreResult(t *testing.T, raw string) restoreTestResult {
+	t.Helper()
+	var env restoreTestResult
+	if err := json.Unmarshal([]byte(raw), &env); err != nil {
+		t.Fatalf("decode %s: %v", raw, err)
+	}
+	return env
+}
+
+func makeSnapshotForRestore(t *testing.T) string {
+	t.Helper()
+	src := sourceDir(t)
+	if err := os.WriteFile(filepath.Join(src, "a.txt"), []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res := runSafetyBackup(t, backupRequest{Sources: []string{src}, Password: "pw"})
+	if !res.Success {
+		t.Fatalf("backup failed: %+v", res)
+	}
+	id, _ := res.Data["snapshot_id"].(string)
+	if id == "" {
+		t.Fatal("backup returned no snapshot id")
+	}
+	return id
+}
+
+func TestRestoreToReadOnlyFolderIsRefused(t *testing.T) {
+	skipPermissionTest(t)
+	setupSafetyRepo(t)
+	snapshotID := makeSnapshotForRestore(t)
+	dst := t.TempDir()
+	chmodCleanup(t, dst, 0o555)
+	raw := RcloneRestoreAdvanced(mustJSON(map[string]interface{}{
+		"snapshot_id": snapshotID,
+		"destination": dst,
+		"password":    "pw",
+		"overwrite":   "always",
+	}))
+	res := decodeRestoreResult(t, raw)
+	if res.Success || res.Code != "RESTORE_PERMISSION_DENIED" {
+		t.Fatalf("restore = %+v, want RESTORE_PERMISSION_DENIED", res)
+	}
+	if got, ok := res.Data["files_written"]; !ok || got != float64(0) {
+		t.Fatalf("files_written = %#v, want 0", res.Data["files_written"])
+	}
+}
+
+func TestFailedRestoreReportsFilesWritten(t *testing.T) {
+	skipPermissionTest(t)
+	setupSafetyRepo(t)
+	snapshotID := makeSnapshotForRestore(t)
+	dst := t.TempDir()
+	locked := filepath.Join(dst, "locked")
+	if err := os.MkdirAll(locked, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(locked, "extra.txt"), []byte("extra"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	chmodCleanup(t, locked, 0o555)
+	raw := RcloneRestoreAdvanced(mustJSON(map[string]interface{}{
+		"snapshot_id":    snapshotID,
+		"destination":    dst,
+		"password":       "pw",
+		"overwrite":      "always",
+		"delete":         true,
+		"confirm_delete": true,
+	}))
+	res := decodeRestoreResult(t, raw)
+	if res.Success {
+		t.Fatalf("restore succeeded, want failure removing unexpected file in read-only folder: %+v", res)
+	}
+	if res.Code != "RESTORE_PERMISSION_DENIED" {
+		t.Fatalf("code = %q, want RESTORE_PERMISSION_DENIED (%+v)", res.Code, res)
+	}
+	if got := res.Data["files_written"]; got != float64(1) {
+		t.Fatalf("files_written = %#v, want 1", got)
+	}
+	if len(dirEntriesNamed(t, dst, "a.txt")) != 1 {
+		t.Fatalf("a.txt was not restored before the failure")
+	}
+}
+
+func TestExportArchiveToReadOnlyFolderIsRefused(t *testing.T) {
+	skipPermissionTest(t)
+	setupSafetyRepo(t)
+	snapshotID := makeSnapshotForRestore(t)
+	dir := t.TempDir()
+	chmodCleanup(t, dir, 0o555)
+	raw := RcloneExportSnapshotArchive(mustJSON(map[string]interface{}{
+		"snapshot_id": snapshotID,
+		"password":    "pw",
+		"output_path": filepath.Join(dir, "backup.zip"),
+	}))
+	res := decodeRestoreResult(t, raw)
+	if res.Success || res.Code != "EXPORT_PERMISSION_DENIED" {
+		t.Fatalf("export = %+v, want EXPORT_PERMISSION_DENIED", res)
+	}
+	if got := res.Data["files_written"]; got != float64(0) {
+		t.Fatalf("files_written = %#v, want 0", res.Data["files_written"])
+	}
+}
+
+func TestExtractSelectionToReadOnlyFolderIsRefused(t *testing.T) {
+	skipPermissionTest(t)
+	setupSafetyRepo(t)
+	snapshotID := makeSnapshotForRestore(t)
+	dir := t.TempDir()
+	chmodCleanup(t, dir, 0o555)
+	raw := RcloneExtractSelection(mustJSON(map[string]interface{}{
+		"snapshot_id": snapshotID,
+		"paths":       []string{"/"},
+		"dest_path":   dir,
+		"password":    "pw",
+	}))
+	res := decodeRestoreResult(t, raw)
+	if res.Success || res.Code != "RESTORE_PERMISSION_DENIED" {
+		t.Fatalf("extract = %+v, want RESTORE_PERMISSION_DENIED", res)
+	}
+	if got := res.Data["files_written"]; got != float64(0) {
+		t.Fatalf("files_written = %#v, want 0", res.Data["files_written"])
+	}
+}
+
+func mustJSON(v interface{}) string {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		panic(err)
+	}
+	return string(raw)
+}
+
+func dirEntriesNamed(t *testing.T, root, name string) []string {
+	t.Helper()
+	var out []string
+	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() && d.Name() == name {
+			out = append(out, path)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}

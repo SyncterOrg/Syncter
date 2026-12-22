@@ -18,6 +18,11 @@ const LockFile = "app.lock"
 // folder syncs, so the app and the daemon never both run them.
 const SchedulerLockFile = "scheduler.lock"
 
+// BackupLockFile is held by the process that owns the shared backup slot, so
+// manual backups in the app never overlap scheduled backups, maintenance or
+// folder sync in a headless daemon.
+const BackupLockFile = "backup.lock"
+
 // ErrHeld means another process already holds the app lock.
 var ErrHeld = errors.New("app lock is held by another process")
 

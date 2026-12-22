@@ -144,6 +144,9 @@ func RcloneInit(remoteName string, path string, password string) string {
 	repo, err := resticops.InitRepository(ctx, b, pwd)
 	if err != nil {
 		debuglog.Printf("[DEBUG RcloneInit] InitRepository ERROR: %v", err)
+		if resticops.IsRepositoryExists(err) {
+			return encodeResticError(err, fmt.Sprintf("init failed: %v", err), "REPOSITORY_EXISTS")
+		}
 		return encodeResticError(err, fmt.Sprintf("init failed: %v", err), "INIT_ERROR")
 	}
 	debuglog.Printf("[DEBUG RcloneInit] InitRepository OK: id=%s", repo.Config().ID)

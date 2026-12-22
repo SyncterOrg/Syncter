@@ -78,12 +78,12 @@ func promptVaultPassword() (string, error) {
 	return pw, nil
 }
 
-// repoSession is one connected repository: the resolved row, the remote the
-// engine connects with, and the repository password from the vault.
+// repoSession is one connected repository: the resolved row and the remote the
+// engine connects with. It holds no repository key; the engine reads the key
+// from the key store by the repository's ID.
 type repoSession struct {
-	Repo     store.Repository
-	Remote   string
-	Password string
+	Repo   store.Repository
+	Remote string
 }
 
 // openRepo resolves flagRepo (or the single repository), unlocks the vault,
@@ -139,15 +139,16 @@ func openRepo(flagRepo string) (*repoSession, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &repoSession{Repo: r.Repo, Remote: r.Remote, Password: r.Password}, nil
+	return &repoSession{Repo: r.Repo, Remote: r.Remote}, nil
 }
 
-// target is the repository identity every JSON engine request carries.
+// target is the repository identity every JSON engine request carries. The
+// backup ID names the key; the request carries no password.
 func (s *repoSession) target() map[string]any {
 	return map[string]any{
 		"remote":   s.Remote,
 		"path":     s.Repo.Path,
-		"password": s.Password,
+		"backupId": s.Repo.ID,
 	}
 }
 
@@ -188,7 +189,7 @@ func (s *repoSession) summaries(ids []string) ([]snapshotSummary, error) {
 		}
 		req := s.target()
 		req["snapshotIDs"] = ids[start:end]
-		data, err := parseEnvelope(engine.RcloneGetSnapshotSummariesBatch(mustJSON(req)))
+		data, err := parseEnvelope(engine.RcloneGetSnapshotSummariesBatchByBackup(mustJSON(req)))
 		if err != nil {
 			return nil, err
 		}

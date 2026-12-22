@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/backend"
+	"github.com/SyncterOrg/Syncter/go/internal/ignore"
 	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
 	"github.com/SyncterOrg/Syncter/go/internal/rclone"
 	"github.com/SyncterOrg/Syncter/go/internal/resticops"
@@ -48,19 +49,20 @@ type embeddedLocalBackupProgressState struct {
 }
 
 type embeddedLocalBackupRequest struct {
-	Sources              []string `json:"sources"`
-	Password             string   `json:"password"`
-	Tags                 []string `json:"tags"`
-	IncludePatterns      []string `json:"include_patterns"`
-	ExcludePatterns      []string `json:"exclude_patterns"`
-	ExcludePaths         []string `json:"exclude_paths"`
-	ExcludeIfPresent     []string `json:"exclude_if_present"`
-	SkipIfUnchanged      bool     `json:"skip_if_unchanged"`
-	DryRun               bool     `json:"dry_run"`
-	OneFileSystem        bool     `json:"one_file_system"`
-	CaseInsensitiveMatch bool     `json:"case_insensitive_match"`
-	ExcludeLargerThan    string   `json:"exclude_larger_than"`
-	Compression          string   `json:"compression"`
+	Sources              []string        `json:"sources"`
+	Password             string          `json:"password"`
+	Tags                 []string        `json:"tags"`
+	IncludePatterns      []string        `json:"include_patterns"`
+	ExcludePatterns      []string        `json:"exclude_patterns"`
+	ExcludePaths         []string        `json:"exclude_paths"`
+	ExcludeIfPresent     []string        `json:"exclude_if_present"`
+	SkipIfUnchanged      bool            `json:"skip_if_unchanged"`
+	DryRun               bool            `json:"dry_run"`
+	OneFileSystem        bool            `json:"one_file_system"`
+	CaseInsensitiveMatch bool            `json:"case_insensitive_match"`
+	ExcludeLargerThan    string          `json:"exclude_larger_than"`
+	Compression          string          `json:"compression"`
+	ExcludeRules         json.RawMessage `json:"exclude_rules"`
 }
 
 type embeddedLocalExtractProgressState struct {
@@ -79,6 +81,12 @@ type embeddedLocalSnapshotBrowserDirectoryData = resticops.BrowserDirectory
 type embeddedLocalRepoStatsResult = resticops.RepositoryStats
 
 type embeddedLocalExtractProgressPrinter struct{}
+
+var embeddedLocalRestoreCompletedFiles uint64
+
+// testEmbeddedLocalBackupFileDone, when set by a test, runs after each file is
+// backed up so a test can revoke access to a chosen root mid-run.
+var testEmbeddedLocalBackupFileDone func()
 
 func (s *SyncServer) registerEmbeddedLocalRepositoryRoutes(mux *http.ServeMux) {
 	mux.HandleFunc(
@@ -241,7 +249,11 @@ func (s *SyncServer) executeEmbeddedLocalRepositoryOperation(
 		}
 		repo, err := resticops.InitRepository(ctx, backendRef, strings.TrimSpace(req.Password))
 		if err != nil {
-			return embeddedLocalResticErrorResponse(err, fmt.Sprintf("init failed: %v", err), "INIT_ERROR"), http.StatusBadRequest
+			code := "INIT_ERROR"
+			if resticops.IsRepositoryExists(err) {
+				code = "REPOSITORY_EXISTS"
+			}
+			return embeddedLocalResticErrorResponse(err, fmt.Sprintf("init failed: %v", err), code), http.StatusBadRequest
 		}
 		return embeddedLocalResponseWithExitCode(true, map[string]string{
 			"message": "repository initialized",
@@ -331,6 +343,17 @@ func (s *SyncServer) executeEmbeddedLocalRepositoryOperation(
 		}
 		result := runEmbeddedLocalBackup(ctx, strings.TrimSpace(path), req)
 		return result, http.StatusOK
+
+	case "detectIgnoreFiles":
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			return embeddedLocalInvalidInput(err), http.StatusBadRequest
+		}
+		paths, recursive, err := ignore.ParseDetectLocalRequest(raw)
+		if err != nil {
+			return embeddedLocalResponseWithExitCode(false, nil, err.Error(), "INVALID_INPUT", client_adapter.ResticExitFailure), http.StatusBadRequest
+		}
+		return embeddedLocalResponseWithExitCode(true, ignore.DetectLocal(paths, recursive), "", "", client_adapter.ResticExitSuccess), http.StatusOK
 
 	case "getBackupProgress":
 		return embeddedLocalResponseWithExitCode(true, snapshotEmbeddedLocalBackupProgress(), "", "", client_adapter.ResticExitSuccess), http.StatusOK
@@ -640,6 +663,10 @@ func openEmbeddedLocalRepositoryWithOptions(ctx context.Context, path, password 
 }
 
 func embeddedLocalSnapshotSummaryData(snapshotID string, snapshot *client_adapter.Snapshot) map[string]interface{} {
+	excludes := snapshot.Excludes
+	if excludes == nil {
+		excludes = []string{}
+	}
 	return map[string]interface{}{
 		"id":       snapshotID,
 		"time":     snapshot.Time.Format("2006-01-02T15:04:05Z07:00"),
@@ -647,6 +674,7 @@ func embeddedLocalSnapshotSummaryData(snapshotID string, snapshot *client_adapte
 		"hostname": snapshot.Hostname,
 		"username": snapshot.Username,
 		"tags":     snapshot.Tags,
+		"excludes": excludes,
 	}
 }
 
@@ -790,7 +818,12 @@ func (printer *embeddedLocalExtractProgressPrinter) Error(_ string, err error) e
 	return err
 }
 
-func (printer *embeddedLocalExtractProgressPrinter) CompleteItem(_ client_adapter.RestoreItemAction, item string, _ uint64) {
+func (printer *embeddedLocalExtractProgressPrinter) CompleteItem(action client_adapter.RestoreItemAction, item string, _ uint64) {
+	if string(action) == "file restored" || string(action) == "file updated" {
+		embeddedLocalExtractProgressMu.Lock()
+		embeddedLocalRestoreCompletedFiles++
+		embeddedLocalExtractProgressMu.Unlock()
+	}
 	setEmbeddedLocalExtractProgressCurrentPath(item)
 }
 
@@ -893,16 +926,15 @@ func runEmbeddedLocalBackup(ctx context.Context, path string, req embeddedLocalB
 		return embeddedLocalResponseWithExitCode(false, nil, "at least one source path is required", "INVALID_INPUT", client_adapter.ResticExitFailure)
 	}
 
-	for _, target := range targets {
-		info, statErr := os.Stat(target)
-		if statErr != nil {
-			finishEmbeddedLocalBackupProgress("failed", nil)
-			if os.IsNotExist(statErr) {
-				return embeddedLocalResponseWithExitCode(false, nil, fmt.Sprintf("source path not found: %s", target), "INVALID_PATH", client_adapter.ResticExitFailure)
-			}
-			return embeddedLocalResponseWithExitCode(false, nil, fmt.Sprintf("cannot access source path %s: %v", target, statErr), "INVALID_PATH", client_adapter.ResticExitFailure)
+	preflightFS := client_adapter.NewLocalFS()
+	if issues := resticops.CheckSourcesReadable(cancelCtx, preflightFS, targets); len(issues) > 0 {
+		if cancelCtx.Err() != nil {
+			finishEmbeddedLocalBackupProgress("cancelled", nil)
+			return embeddedLocalResponseWithExitCode(false, nil, "backup cancelled", "CANCELLED", client_adapter.ResticExitInterrupted)
 		}
-		log.Printf("embedded local backup source path=%q isDir=%v size=%d", target, info.IsDir(), info.Size())
+		finishEmbeddedLocalBackupProgress("failed", nil)
+		return embeddedLocalResponseWithExitCode(false, map[string]interface{}{"unreadable": issues},
+			"cannot read selected sources: "+resticops.DescribeUnreadable(issues), "SOURCE_UNREADABLE", client_adapter.ResticExitFailure)
 	}
 
 	_, repo, err := openEmbeddedLocalRepositoryWithCompression(ctx, path, req.Password, req.Compression)
@@ -926,10 +958,32 @@ func runEmbeddedLocalBackup(ctx context.Context, path string, req embeddedLocalB
 
 	backupWarnings := &resticops.Warnings{}
 	filters, err := resticops.BuildBackupFilters(embeddedLocalBackupFilterRequest(req), targets, resticops.BackupFilterEnv{Warnings: backupWarnings})
-	selectByName, selectByInfo, snapshotExcludes := filters.SelectByName, filters.Select, filters.SnapshotExcludes
+	selectByName, selectByInfo := filters.SelectByName, filters.Select
 	if err != nil {
 		finishEmbeddedLocalBackupProgress("failed", nil)
 		return embeddedLocalResponseWithExitCode(false, nil, fmt.Sprintf("invalid backup filters: %v", err), "INVALID_FILTERS", client_adapter.ResticExitFailure)
+	}
+	preflight, inspectErr := resticops.InspectBackupSources(ctx, preflightFS, targets, selectByName, selectByInfo)
+	if inspectErr != nil {
+		if ctx.Err() != nil {
+			finishEmbeddedLocalBackupProgress("cancelled", nil)
+			return embeddedLocalResponseWithExitCode(false, nil, "backup cancelled", "CANCELLED", client_adapter.ResticExitInterrupted)
+		}
+		finishEmbeddedLocalBackupProgress("failed", nil)
+		return embeddedLocalResponseWithExitCode(false, nil, fmt.Sprintf("inspect selected sources: %v", inspectErr), "SOURCE_UNREADABLE", client_adapter.ResticExitFailure)
+	}
+	if ctx.Err() != nil {
+		finishEmbeddedLocalBackupProgress("cancelled", nil)
+		return embeddedLocalResponseWithExitCode(false, nil, "backup cancelled", "CANCELLED", client_adapter.ResticExitInterrupted)
+	}
+	if len(preflight.Unreadable) > 0 {
+		finishEmbeddedLocalBackupProgress("failed", nil)
+		return embeddedLocalResponseWithExitCode(false, map[string]interface{}{"unreadable": preflight.Unreadable},
+			"cannot read selected sources: "+resticops.DescribeUnreadable(preflight.Unreadable), "SOURCE_UNREADABLE", client_adapter.ResticExitFailure)
+	}
+	if data, msg, stop := preflight.EmptyStop(targets); stop {
+		finishEmbeddedLocalBackupProgress("failed", nil)
+		return embeddedLocalResponseWithExitCode(false, data, msg, "SOURCE_EMPTY", client_adapter.ResticExitFailure)
 	}
 
 	mutateEmbeddedLocalBackupProgress(func(progress *embeddedLocalBackupProgressState) {
@@ -946,12 +1000,66 @@ func runEmbeddedLocalBackup(ctx context.Context, path string, req embeddedLocalB
 	archiver.SelectByName = selectByName
 	archiver.Select = selectByInfo
 
-	archiver.Error = func(file string, err error) error {
-		warning := err.Error()
-		if file != "" {
-			warning = fmt.Sprintf("%s: %v", file, err)
+	skipped := resticops.NewSkippedList()
+	snapCtx, cancelSnap := context.WithCancel(ctx)
+	defer cancelSnap()
+	var rootMu sync.Mutex
+	var rootIssues []resticops.SourceIssue
+	seenRoot := map[string]bool{}
+	recordRoot := func(issues []resticops.SourceIssue) {
+		if len(issues) == 0 {
+			return
 		}
-		backupWarnings.Add(warning)
+		rootMu.Lock()
+		changed := false
+		for _, issue := range issues {
+			if issue.Path == "" || seenRoot[issue.Path] {
+				continue
+			}
+			seenRoot[issue.Path] = true
+			rootIssues = append(rootIssues, issue)
+			changed = true
+		}
+		rootMu.Unlock()
+		if changed {
+			cancelSnap()
+		}
+	}
+	var rootCheckMu sync.Mutex
+	lastRootCheck := time.Time{}
+	checkRoots := func(force bool) {
+		rootCheckMu.Lock()
+		if !force && time.Since(lastRootCheck) < 250*time.Millisecond {
+			rootCheckMu.Unlock()
+			return
+		}
+		lastRootCheck = time.Now()
+		rootCheckMu.Unlock()
+		recordRoot(resticops.CheckSourcesReadable(context.Background(), preflightFS, targets))
+	}
+	currentRootIssues := func() []resticops.SourceIssue {
+		rootMu.Lock()
+		defer rootMu.Unlock()
+		return append([]resticops.SourceIssue{}, rootIssues...)
+	}
+	reportRootIssues := func() map[string]interface{} {
+		finishEmbeddedLocalBackupProgress("failed", nil)
+		issues := resticops.MergeSourceIssues(
+			resticops.CheckSourcesReadable(context.Background(), preflightFS, targets),
+			currentRootIssues(),
+		)
+		return embeddedLocalResponseWithExitCode(false, map[string]interface{}{"unreadable": issues},
+			"cannot read selected sources: "+resticops.DescribeUnreadable(issues), "SOURCE_UNREADABLE", client_adapter.ResticExitFailure)
+	}
+	archiver.Error = func(file string, err error) error {
+		checkRoots(true)
+		if len(currentRootIssues()) > 0 {
+			return resticops.ErrSourceUnreadable
+		}
+		if issue := resticops.HandleArchiverError(preflightFS, file, err, targets, skipped); issue != nil {
+			recordRoot([]resticops.SourceIssue{*issue})
+			return resticops.ErrSourceUnreadable
+		}
 		return nil
 	}
 	archiver.CompleteItem = func(_ string, action client_adapter.ItemAction, s client_adapter.ItemStats, _ time.Duration) {
@@ -962,6 +1070,13 @@ func runEmbeddedLocalBackup(ctx context.Context, path string, req embeddedLocalB
 				progress.FilesDone++
 				progress.BytesDone += s.DataSize
 			})
+			if testEmbeddedLocalBackupFileDone != nil {
+				testEmbeddedLocalBackupFileDone()
+			}
+			checkRoots(testEmbeddedLocalBackupFileDone != nil)
+			if len(currentRootIssues()) > 0 {
+				checkRoots(true)
+			}
 		}
 	}
 
@@ -986,6 +1101,10 @@ func runEmbeddedLocalBackup(ctx context.Context, path string, req embeddedLocalB
 		return embeddedLocalResponseWithExitCode(false, nil, "backup cancelled", "CANCELLED", client_adapter.ResticExitInterrupted)
 	}
 
+	checkRoots(true)
+	if len(currentRootIssues()) > 0 {
+		return reportRootIssues()
+	}
 	snapshotDone := make(chan struct{})
 	go func() {
 		ticker := time.NewTicker(30 * time.Second)
@@ -1009,19 +1128,44 @@ func runEmbeddedLocalBackup(ctx context.Context, path string, req embeddedLocalB
 			}
 		}
 	}()
+	checkDone := make(chan struct{})
+	var checkWG sync.WaitGroup
+	checkWG.Add(1)
+	go func() {
+		defer checkWG.Done()
+		ticker := time.NewTicker(500 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-checkDone:
+				return
+			case <-ticker.C:
+				checkRoots(true)
+			}
+		}
+	}()
 
-	snapshot, snapshotID, _, err := archiver.Snapshot(ctx, targets, client_adapter.SnapshotOptions{
+	snapshot, snapshotID, _, err := archiver.Snapshot(snapCtx, targets, client_adapter.SnapshotOptions{
 		Time:            snapshotTime,
 		BackupStart:     snapshotTime,
 		Hostname:        hostname,
 		ProgramVersion:  "syncter embedded server",
 		Tags:            trimEmbeddedLocalStrings(req.Tags),
-		Excludes:        snapshotExcludes,
+		ExcludesFunc:    filters.Excludes,
 		ParentSnapshot:  parentSnapshot,
 		SkipIfUnchanged: req.SkipIfUnchanged,
 		Stop:            cancelCtx,
 	})
 	close(snapshotDone)
+	close(checkDone)
+	checkWG.Wait()
+	if cancelCtx.Err() != nil {
+		finishEmbeddedLocalBackupProgress("cancelled", nil)
+		return embeddedLocalResponseWithExitCode(false, nil, "backup cancelled", "CANCELLED", client_adapter.ResticExitInterrupted)
+	}
+	if len(currentRootIssues()) > 0 || errors.Is(err, resticops.ErrSourceUnreadable) {
+		return reportRootIssues()
+	}
 	if err != nil {
 		finishEmbeddedLocalBackupProgress("failed", nil)
 		return embeddedLocalResticErrorResponse(err, fmt.Sprintf("backup failed: %v", err), "BACKUP_ERROR")
@@ -1035,16 +1179,28 @@ func runEmbeddedLocalBackup(ctx context.Context, path string, req embeddedLocalB
 		"skip_if_unchanged":  req.SkipIfUnchanged,
 		"tags":               trimEmbeddedLocalStrings(req.Tags),
 		"sources":            targets,
-		"effective_excludes": snapshotExcludes,
+		"effective_excludes": filters.Excludes(),
 		"compression":        strings.TrimSpace(req.Compression),
+	}
+	if problems := backupWarnings.Problems(); len(problems) > 0 {
+		backupData["ignore_problems"] = problems
+		if count := backupWarnings.ProblemCount(); count > len(problems) {
+			backupData["ignore_problems_count"] = count
+		}
 	}
 
 	if snapshot == nil {
 		backupData["snapshot_id"] = ""
 		backupData["snapshot_skipped"] = true
 		backupData["message"] = "No changes detected, snapshot creation skipped."
+		resticops.AppendSourceReport(backupData, preflight, skipped)
 		percentDone := 1.0
 		finishEmbeddedLocalBackupProgress("done", &percentDone)
+		if skipped.Count() > 0 {
+			return embeddedLocalResponseWithExitCode(true, backupData,
+				fmt.Sprintf("backup completed with files skipped: %d", skipped.Count()),
+				"INCOMPLETE_SOURCE_DATA", client_adapter.ResticExitIncompleteSourceData)
+		}
 		return embeddedLocalResponseWithExitCode(true, backupData, "", "", client_adapter.ResticExitSuccess)
 	}
 
@@ -1067,12 +1223,21 @@ func runEmbeddedLocalBackup(ctx context.Context, path string, req embeddedLocalB
 		backupData["tree_by_path"] = treeByPath
 	}
 
+	resticops.AppendSourceReport(backupData, preflight, skipped)
 	warnings := backupWarnings.List()
-	hadWarnings := len(warnings) > 0
-	if hadWarnings {
+	if len(warnings) > 0 {
+		backupData["warnings"] = warnings
+	}
+	if skipped.Count() > 0 {
+		percentDone := 1.0
+		finishEmbeddedLocalBackupProgress("done", &percentDone)
+		return embeddedLocalResponseWithExitCode(true, backupData,
+			fmt.Sprintf("backup completed with files skipped: %d", skipped.Count()),
+			"INCOMPLETE_SOURCE_DATA", client_adapter.ResticExitIncompleteSourceData)
+	}
+	if len(warnings) > 0 {
 		percentDone := 1.0
 		finishEmbeddedLocalBackupProgress("warning", &percentDone)
-		backupData["warnings"] = warnings
 		return embeddedLocalResponseWithExitCode(false, backupData, fmt.Sprintf("backup completed with warnings: %s", warnings[0]), "INCOMPLETE_SOURCE_DATA", client_adapter.ResticExitIncompleteSourceData)
 	}
 
@@ -1104,16 +1269,28 @@ func restoreEmbeddedLocalSnapshot(ctx context.Context, path, snapshotID, destPat
 		Sparse:   false,
 		Progress: client_adapter.NewRestoreProgress(&embeddedLocalExtractProgressPrinter{}, 250*time.Millisecond),
 	}
+	embeddedLocalExtractProgressMu.Lock()
+	embeddedLocalRestoreCompletedFiles = 0
+	embeddedLocalExtractProgressMu.Unlock()
 	restorer := client_adapter.NewRestorer(repo, snapshot, options)
-	if _, err := restorer.RestoreTo(ctx, strings.TrimSpace(destPath)); err != nil {
+	restoredCount, err := restorer.RestoreTo(ctx, strings.TrimSpace(destPath))
+	if err != nil {
 		setEmbeddedLocalExtractProgressInactive()
-		return embeddedLocalResticErrorResponse(err, fmt.Sprintf("restore failed: %v", err), "RESTORE_ERROR")
+		embeddedLocalExtractProgressMu.Lock()
+		filesWritten := embeddedLocalRestoreCompletedFiles
+		embeddedLocalExtractProgressMu.Unlock()
+		code := resticops.WriteErrorCode(err, "RESTORE_ERROR", "RESTORE_PERMISSION_DENIED")
+		return embeddedLocalResponseWithExitCode(false, map[string]interface{}{
+			"files_written": filesWritten,
+			"destination":   strings.TrimSpace(destPath),
+		}, fmt.Sprintf("restore failed: %v", err), code, client_adapter.ResticExitFailure)
 	}
 	setEmbeddedLocalExtractProgressInactive()
-	return embeddedLocalResponseWithExitCode(true, map[string]string{
-		"status":      "restored",
-		"destination": strings.TrimSpace(destPath),
-		"snapshot_id": strings.TrimSpace(snapshotID),
+	return embeddedLocalResponseWithExitCode(true, map[string]interface{}{
+		"status":        "restored",
+		"destination":   strings.TrimSpace(destPath),
+		"snapshot_id":   strings.TrimSpace(snapshotID),
+		"files_written": restoredCount,
 	}, "", "", client_adapter.ResticExitSuccess)
 }
 
@@ -1313,12 +1490,13 @@ func extractEmbeddedLocalFile(ctx context.Context, path, snapshotID, filePath, p
 		return embeddedLocalResponseWithExitCode(false, nil, fmt.Sprintf("load snapshot: %v", err), "LOAD_ERROR", client_adapter.ResticExitFailure)
 	}
 
-	destPath, _, err := restoreEmbeddedLocalSelectionToDestination(ctx, repo, snapshot, []string{filePath}, "", trackProgress)
+	destPath, filesWritten, err := restoreEmbeddedLocalSelectionToDestination(ctx, repo, snapshot, []string{filePath}, "", trackProgress)
 	if err != nil {
 		if trackProgress {
 			setEmbeddedLocalExtractProgressInactive()
 		}
-		return embeddedLocalResponseWithExitCode(false, nil, fmt.Sprintf("restore: %v", err), "RESTORE_ERROR", client_adapter.ResticExitFailure)
+		code := resticops.WriteErrorCode(err, "RESTORE_ERROR", "RESTORE_PERMISSION_DENIED")
+		return embeddedLocalResponseWithExitCode(false, map[string]interface{}{"files_written": filesWritten}, fmt.Sprintf("restore: %v", err), code, client_adapter.ResticExitFailure)
 	}
 
 	restoredPath := filepath.Join(destPath, strings.TrimPrefix(filepath.Clean(filePath), string(os.PathSeparator)))
@@ -1330,7 +1508,10 @@ func extractEmbeddedLocalFile(ctx context.Context, path, snapshotID, filePath, p
 		return embeddedLocalResponseWithExitCode(false, nil, "requested path is a directory", "NOT_A_FILE", client_adapter.ResticExitFailure)
 	}
 
-	return embeddedLocalResponseWithExitCode(true, map[string]string{"local_path": restoredPath}, "", "", client_adapter.ResticExitSuccess)
+	return embeddedLocalResponseWithExitCode(true, map[string]interface{}{
+		"local_path":    restoredPath,
+		"files_written": uint64(1),
+	}, "", "", client_adapter.ResticExitSuccess)
 }
 
 func extractEmbeddedLocalSelection(ctx context.Context, path, snapshotID string, selection []string, password, destPath string) map[string]interface{} {
@@ -1350,11 +1531,13 @@ func extractEmbeddedLocalSelection(ctx context.Context, path, snapshotID string,
 
 	destination, fileCount, err := restoreEmbeddedLocalSelectionToDestination(ctx, repo, snapshot, selection, destPath, false)
 	if err != nil {
-		return embeddedLocalResponseWithExitCode(false, nil, fmt.Sprintf("restore: %v", err), "RESTORE_ERROR", client_adapter.ResticExitFailure)
+		code := resticops.WriteErrorCode(err, "RESTORE_ERROR", "RESTORE_PERMISSION_DENIED")
+		return embeddedLocalResponseWithExitCode(false, map[string]interface{}{"files_written": fileCount}, fmt.Sprintf("restore: %v", err), code, client_adapter.ResticExitFailure)
 	}
 	return embeddedLocalResponseWithExitCode(true, map[string]interface{}{
-		"dest_path":  destination,
-		"file_count": fileCount,
+		"dest_path":     destination,
+		"file_count":    fileCount,
+		"files_written": fileCount,
 	}, "", "", client_adapter.ResticExitSuccess)
 }
 
@@ -1520,5 +1703,6 @@ func embeddedLocalBackupFilterRequest(req embeddedLocalBackupRequest) resticops.
 		CaseInsensitiveMatch: req.CaseInsensitiveMatch,
 		OneFileSystem:        req.OneFileSystem,
 		ExcludeLargerThan:    req.ExcludeLargerThan,
+		ExcludeRules:         ignore.ParseRules(req.ExcludeRules),
 	}
 }

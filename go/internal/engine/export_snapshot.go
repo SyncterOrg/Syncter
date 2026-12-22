@@ -39,9 +39,13 @@ func RcloneListSnapshots() string {
 }
 
 func RclonePrepareRepository(password string) string {
+	return rclonePrepareRepository(context.Background(), password)
+}
+
+// rclonePrepareRepository is RclonePrepareRepository on the repository ctx names.
+func rclonePrepareRepository(ctx context.Context, password string) string {
 	startedAt := time.Now()
 	pwd := password
-	ctx := context.Background()
 
 	if _, err := initRepo(ctx, pwd); err != nil {
 		debuglog.Printf("[DEBUG RclonePrepareRepository] initRepo ERROR: %v", err)
@@ -53,17 +57,21 @@ func RclonePrepareRepository(password string) string {
 }
 
 func RcloneGetSnapshot(snapshotID string, password string) string {
-	startedAt := time.Now()
-	id := snapshotID
-	pwd := password
-	debuglog.Printf("[DEBUG RcloneGetSnapshot] id=%q has_backend=%v", id, currentRcloneBackend != nil)
+	debuglog.Printf("[DEBUG RcloneGetSnapshot] id=%q has_backend=%v", snapshotID, currentRcloneBackend != nil)
 	if currentRcloneBackend == nil {
 		debuglog.Printf("[DEBUG RcloneGetSnapshot] ERROR: no backend connected")
 		return encodeResponse(false, nil,
 			"no backend connected", "NOT_CONNECTED")
 	}
+	return rcloneGetSnapshot(context.Background(), snapshotID, password)
+}
 
-	ctx := context.Background()
+// rcloneGetSnapshot is RcloneGetSnapshot on the repository ctx names (see repoTarget).
+// A named repository needs no current connection, so the check stays in RcloneGetSnapshot.
+func rcloneGetSnapshot(ctx context.Context, snapshotID string, password string) string {
+	startedAt := time.Now()
+	id := snapshotID
+	pwd := password
 	initRepoStartedAt := time.Now()
 	repo, err := initRepo(ctx, pwd)
 	if err != nil {

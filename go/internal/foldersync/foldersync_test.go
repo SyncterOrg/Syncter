@@ -19,7 +19,7 @@ import (
 	_ "github.com/mattn/go-sqlite3"
 )
 
-// newTestStore builds a fresh schema-11 database in a temp dir and returns
+// newTestStore builds a fresh current-schema database in a temp dir and returns
 // the store plus a raw connection for fixture inserts.
 func newTestStore(t *testing.T) (*store.Store, *sql.DB) {
 	t.Helper()
@@ -812,7 +812,7 @@ func TestRunDue(t *testing.T) {
 }
 
 // TestRunDueSkipsBlockedPair covers the charging-only gate: a due interval
-// pair with charging_only=1 does not run on battery and runs on AC.
+// pair with charging_only=1 does not run on a low battery and runs on AC.
 func TestRunDueSkipsBlockedPair(t *testing.T) {
 	st, raw := newTestStore(t)
 	sources, destinations := localEndpoints()
@@ -832,7 +832,7 @@ func TestRunDueSkipsBlockedPair(t *testing.T) {
 	t.Cleanup(func() { constraints.ReadPower = original })
 
 	constraints.ReadPower = func() (constraints.Power, error) {
-		return constraints.Power{HasBattery: true, Percent: 80}, nil
+		return constraints.Power{HasBattery: true, Percent: 15}, nil
 	}
 	ran, errs := r.RunDue(context.Background(), time.Now())
 	if len(errs) != 0 {
@@ -847,7 +847,7 @@ func TestRunDueSkipsBlockedPair(t *testing.T) {
 	}
 
 	constraints.ReadPower = func() (constraints.Power, error) {
-		return constraints.Power{HasBattery: true, OnAC: true, Percent: 80}, nil
+		return constraints.Power{HasBattery: true, OnAC: true, Percent: 15}, nil
 	}
 	ran, errs = r.RunDue(context.Background(), time.Now())
 	if len(errs) != 0 {
@@ -859,5 +859,39 @@ func TestRunDueSkipsBlockedPair(t *testing.T) {
 	}
 	if n := countRuns(t, raw, "blocked"); n != 1 {
 		t.Errorf("runs for blocked pair on AC = %d, want 1", n)
+	}
+}
+
+// A worker deadline is an interruption, like shutdown, not a user cancel.
+func TestRunDeadlineRecordsInterrupted(t *testing.T) {
+	st, raw := newTestStore(t)
+	sources, destinations := localEndpoints()
+	insertPair(t, raw, "pair-deadline", map[string]any{
+		"sources_json":      sources,
+		"destinations_json": destinations,
+	})
+	eng := &fakeEngine{pollFn: func(string) (map[string]any, error) {
+		return map[string]any{"status": "running"}, nil
+	}}
+	r := newRunner(t, st, eng, &remoteRecorder{})
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	run, err := r.Run(ctx, "pair-deadline", Options{Trigger: "scheduled"})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if run.Status != "interrupted" {
+		t.Fatalf("run status = %q, want interrupted", run.Status)
+	}
+	status, _, _, _ := runState(t, raw, run.ID)
+	if status != "interrupted" {
+		t.Fatalf("stored run status = %q, want interrupted", status)
+	}
+	pairStatus, _, _ := pairState(t, raw, "pair-deadline")
+	if pairStatus != "idle" {
+		t.Fatalf("pair status = %q, want idle", pairStatus)
+	}
+	if len(eng.cancelled) != 1 || eng.cancelled[0] != run.ID {
+		t.Fatalf("engine cancels = %v, want [%s]", eng.cancelled, run.ID)
 	}
 }

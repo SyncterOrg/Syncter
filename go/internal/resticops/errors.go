@@ -55,6 +55,16 @@ func IsRemoteAuthExpired(err error) bool {
 // ErrorMetadata maps err to the response code and restic exit code. The
 // preferred code wins unless err is a well-known restic condition that the
 // client handles specially (wrong password, expired remote auth).
+// IsRepositoryExists reports whether init failed because the location already
+// holds a repository. restic has no sentinel for it: Init answers with these
+// plain messages (restic-fork internal/repository), so the text is matched.
+func IsRepositoryExists(err error) bool {
+	text := err.Error()
+	return strings.Contains(text, "master key and config already initialized") ||
+		strings.Contains(text, "repository already contains keys") ||
+		strings.Contains(text, "repository already contains snapshots")
+}
+
 func ErrorMetadata(err error, preferredCode string) (string, int) {
 	pick := func(fallback string) string {
 		if preferredCode == "" {
@@ -111,7 +121,9 @@ func Retryable(code, message string) bool {
 		// the retry budget bounds the cost when it really is gone.
 		return true
 	case "CANCELLED", "WRONG_PASSWORD", "AUTH_ERROR", "REMOTE_AUTH_EXPIRED",
-		"NOT_INITIALIZED", "INVALID_INPUT", "INVALID_FILTERS":
+		"NOT_INITIALIZED", "INVALID_INPUT", "INVALID_FILTERS",
+		"SOURCE_UNREADABLE", "SOURCE_EMPTY", "DEST_PERMISSION_DENIED",
+		"RESTORE_PERMISSION_DENIED", "EXPORT_PERMISSION_DENIED", "DISK_FULL":
 		return false
 	}
 	msg := strings.ToLower(message)

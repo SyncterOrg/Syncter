@@ -24,7 +24,7 @@ var lsCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		data, err := parseEnvelope(engine.RcloneListDir(snapshotID, dir, s.Password))
+		data, err := parseEnvelope(engine.RcloneListDirByBackup(snapshotID, dir, s.Repo.ID))
 		if err != nil {
 			return err
 		}

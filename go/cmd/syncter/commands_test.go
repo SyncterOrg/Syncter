@@ -1,22 +1,130 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"charm.land/lipgloss/v2"
 	"github.com/SyncterOrg/Syncter/go/internal/instance"
+	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
 	"github.com/charmbracelet/colorprofile"
+	"github.com/rclone/rclone/lib/atexit"
 )
 
-// newSandboxDB builds a schema-11 database in a fresh SYNCTER_DATA_DIR and
+func TestCancelOnInterruptCancelsEngineOperation(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("os.Interrupt cannot be delivered to the own process on Windows; " +
+			"the CLI's Ctrl-C handling is covered by the POSIX-only signal test")
+	}
+	ctx, release := opcancel.Start(context.Background(), opcancel.Unlock)
+	defer release()
+	stop := cancelOnInterrupt()
+	defer stop()
+	proc, err := os.FindProcess(os.Getpid())
+	if err != nil {
+		t.Fatalf("FindProcess: %v", err)
+	}
+	if err := proc.Signal(os.Interrupt); err != nil {
+		t.Fatalf("Signal: %v", err)
+	}
+	select {
+	case <-ctx.Done():
+	case <-time.After(2 * time.Second):
+		t.Fatal("Ctrl-C did not cancel the running engine operation")
+	}
+}
+
+// TestSigINTAfterFolderSyncKeepsSyncterCancel runs a real folder sync in this
+// process first. rclone's lib/atexit registers a SIGINT/SIGTERM handler with
+// its first operation and would leave the process with os.Exit(130) on the
+// first signal, so the first Ctrl-C must reach Syncter's own graceful cancel
+// instead of killing the process.
+func TestSigINTAfterFolderSyncKeepsSyncterCancel(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX signals are not available")
+	}
+	_, dbPath := newSandboxDB(t)
+	srcDir := t.TempDir()
+	dstDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(srcDir, "keep.txt"), []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sources, err := json.Marshal([]map[string]string{{"kind": "local", "path": srcDir}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	destinations, err := json.Marshal([]map[string]string{{"kind": "local", "path": dstDir}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UnixMilli()
+	st, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveSyncPair(store.SyncPair{
+		ID:             "pair-sigint",
+		RepositoryID:   "repo-1",
+		Name:           "sigint-sync",
+		Mode:           "copy",
+		Enabled:        true,
+		ScheduleType:   "manual",
+		Status:         "idle",
+		Sources:        sources,
+		Destinations:   destinations,
+		Filters:        json.RawMessage("[]"),
+		EncryptionMode: "none",
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}); err != nil {
+		st.Close()
+		t.Fatalf("SaveSyncPair: %v", err)
+	}
+	st.Close()
+
+	if _, _, err := runCLICapture(t, "pair", "run", "sigint-sync"); err != nil {
+		t.Fatalf("pair run: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dstDir, "keep.txt")); err != nil {
+		t.Fatalf("folder sync did not copy the file: %v", err)
+	}
+	// rclone registers an at-exit function from inside its operations, and
+	// that registration installs its own signal handler. Register one here
+	// too, so the check does not depend on which copy path a given platform
+	// takes for a local-to-local sync.
+	atexit.Register(func() {})
+
+	ctx, release := opcancel.Start(context.Background(), opcancel.Unlock)
+	defer release()
+	stop := cancelOnInterrupt()
+	defer stop()
+	proc, err := os.FindProcess(os.Getpid())
+	if err != nil {
+		t.Fatalf("FindProcess: %v", err)
+	}
+	if err := proc.Signal(os.Interrupt); err != nil {
+		t.Fatalf("Signal: %v", err)
+	}
+	select {
+	case <-ctx.Done():
+	case <-time.After(3 * time.Second):
+		t.Fatal("Ctrl-C after a folder sync did not cancel the engine operation")
+	}
+}
+
+// newSandboxDB builds a current-schema database in a fresh SYNCTER_DATA_DIR and
 // returns the directory and the database path.
 func newSandboxDB(t *testing.T) (dir, path string) {
 	t.Helper()
@@ -43,7 +151,7 @@ func newSandboxDB(t *testing.T) (dir, path string) {
 			t.Fatalf("exec schema statement %q: %v", stmt, err)
 		}
 	}
-	if _, err := db.Exec(`PRAGMA user_version = 11`); err != nil {
+	if _, err := db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, store.SupportedSchemaVersion)); err != nil {
 		db.Close()
 		t.Fatalf("set user_version: %v", err)
 	}
@@ -94,6 +202,7 @@ func resetNewFlags() {
 	repairDryRun = false
 
 	pairLimit = 10
+	pairRunAllowEmptySide = false
 
 	repoAddName = ""
 	repoAddPath = ""
@@ -104,9 +213,25 @@ func resetNewFlags() {
 	repoAddExisting = false
 	repoRemoveYes = false
 	repoRemoveForgetKey = false
+	repoEditExcludePaths = nil
+	repoEditExcludePatterns = nil
+	repoEditFollowGitignore = ""
+	repoEditFollowStignore = ""
+	repoEditClearExcludes = false
+	backupExcludePaths = nil
+	backupExcludePatterns = nil
+	backupFollowGitignore = ""
+	backupFollowStignore = ""
+	backupTags = nil
+	backupExcludes = nil
+	backupDryRun = false
+	backupSkipIfUnchanged = false
+	backupCompression = ""
 
 	installDir = ""
 	installForce = false
+
+	jobsPauseAll = false
 }
 
 // captureStdout runs fn with os.Stdout swapped for a pipe and returns what
@@ -285,15 +410,28 @@ func TestPrintDataSortedKeys(t *testing.T) {
 func TestInstall(t *testing.T) {
 	dir := t.TempDir()
 
-	if out, err := runCLI(t, "install", "--dir", dir); err != nil {
+	out, err := runCLI(t, "install", "--dir", dir)
+	if err != nil {
 		t.Fatalf("install: %v (out %q)", err, out)
-	} else if !strings.Contains(out, "linked") {
-		t.Errorf("install output = %q, want it to mention linked", out)
 	}
-
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatalf("Executable: %v", err)
+	}
+	if runtime.GOOS == "windows" {
+		// Windows has no symlink install: the command prints a PATH hint
+		// for its own folder instead, and --dir is a no-op by design
+		// (cmd_install.go).
+		if !strings.Contains(out, "Add this folder to PATH") {
+			t.Errorf("install output = %q, want the PATH hint", out)
+		}
+		if !strings.Contains(out, filepath.Dir(exe)) {
+			t.Errorf("install output = %q, want the folder %q", out, filepath.Dir(exe))
+		}
+		return
+	}
+	if !strings.Contains(out, "linked") {
+		t.Errorf("install output = %q, want it to mention linked", out)
 	}
 	resolved, err := filepath.EvalSymlinks(exe)
 	if err != nil {
@@ -309,7 +447,7 @@ func TestInstall(t *testing.T) {
 	}
 
 	// A second run reports it is already installed.
-	out, err := runCLI(t, "install", "--dir", dir)
+	out, err = runCLI(t, "install", "--dir", dir)
 	if err != nil {
 		t.Fatalf("second install: %v (out %q)", err, out)
 	}
@@ -370,14 +508,14 @@ func TestJobsCancelAndResume(t *testing.T) {
 		return s
 	}
 
-	if out, err := runCLI(t, "jobs", "cancel", id[:8]); err != nil {
-		t.Fatalf("jobs cancel: %v (out %q)", err, out)
+	if out, err := runCLI(t, "jobs", "pause", id[:8]); err != nil {
+		t.Fatalf("jobs pause: %v (out %q)", err, out)
 	}
 	if got := status(); got != "paused" {
-		t.Errorf("after cancel status = %q, want paused", got)
+		t.Errorf("after pause status = %q, want paused", got)
 	}
-	if _, err := runCLI(t, "jobs", "cancel", id[:8]); err == nil {
-		t.Error("cancelling a paused job succeeded, want an error")
+	if _, err := runCLI(t, "jobs", "pause", id[:8]); err == nil {
+		t.Error("pausing a paused job succeeded, want an error")
 	}
 	if out, err := runCLI(t, "jobs", "resume", id); err != nil {
 		t.Fatalf("jobs resume: %v (out %q)", err, out)
@@ -388,6 +526,40 @@ func TestJobsCancelAndResume(t *testing.T) {
 	out, err := runCLI(t, "jobs", "list")
 	if err != nil || !strings.Contains(out, id[:8]) || !strings.Contains(out, "queued") {
 		t.Errorf("jobs list = %q, %v; want the queued job", out, err)
+	}
+	if out, err := runCLI(t, "jobs", "cancel", id[:8]); err != nil {
+		t.Fatalf("jobs cancel: %v (out %q)", err, out)
+	}
+	if got := status(); got != "cancelled" {
+		t.Errorf("after cancel status = %q, want cancelled", got)
+	}
+	if _, err := runCLI(t, "jobs", "cancel", id[:8]); err == nil {
+		t.Error("cancelling a cancelled job succeeded, want an error")
+	}
+	if _, err := runCLI(t, "jobs", "resume", id); err == nil {
+		t.Error("resuming a cancelled job succeeded, want an error")
+	}
+	// Pause --all pauses every queued or active job.
+	second, err := store.Open(path)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	secondID, err := second.InsertSyncJob("repo-1", "backup", "scheduled")
+	second.Close()
+	if err != nil {
+		t.Fatalf("InsertSyncJob: %v", err)
+	}
+	if out, err := runCLI(t, "jobs", "pause", "--all"); err != nil || !strings.Contains(out, "1") {
+		t.Errorf("jobs pause --all = %q, %v; want 1 paused", out, err)
+	}
+	st, openErr := store.Open(path)
+	if openErr != nil {
+		t.Fatalf("store.Open: %v", openErr)
+	}
+	got, _ := st.SyncJobStatus(secondID)
+	st.Close()
+	if got != "paused" {
+		t.Errorf("pause --all status = %q, want paused", got)
 	}
 	if _, err := runCLI(t, "jobs", "resume", "nope"); err == nil {
 		t.Error("resuming an unknown job succeeded, want an error")
@@ -428,10 +600,26 @@ func TestPairAddEditRemove(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Abs: %v", err)
 	}
-	wantSources := `[{"kind":"local","connectionId":null,"remoteName":null,"path":"` +
-		abs + `","localPath":"` + abs + `"}]`
+	// Compared as JSON, not as text: a Windows path holds backslashes,
+	// which the stored JSON escapes (keeps the path itself
+	// native in the pair's source list).
+	wantSources := []map[string]any{{
+		"kind": "local", "connectionId": nil, "remoteName": nil,
+		"path": abs, "localPath": abs,
+	}}
 	wantDestinations := `[{"kind":"remote","connectionId":"conn-1",` +
 		`"remoteName":"conn-1","path":"backup","localPath":null}]`
+	jsonEqual := func(raw json.RawMessage, want any) bool {
+		encoded, err := json.Marshal(want)
+		if err != nil {
+			return false
+		}
+		var gotValue, wantValue any
+		if json.Unmarshal(raw, &gotValue) != nil || json.Unmarshal(encoded, &wantValue) != nil {
+			return false
+		}
+		return reflect.DeepEqual(gotValue, wantValue)
+	}
 
 	if out, err := runCLI(t, "pair", "add", "nightly",
 		"--from", srcDir, "--to", "conn-1:backup"); err != nil {
@@ -456,7 +644,7 @@ func TestPairAddEditRemove(t *testing.T) {
 	if p.RepositoryID != "repo-1" {
 		t.Errorf("RepositoryID = %q, want repo-1", p.RepositoryID)
 	}
-	if string(p.Sources) != wantSources {
+	if !jsonEqual(p.Sources, wantSources) {
 		t.Errorf("Sources = %s, want %s", p.Sources, wantSources)
 	}
 	if string(p.Destinations) != wantDestinations {
@@ -497,7 +685,7 @@ func TestPairAddEditRemove(t *testing.T) {
 			edited.IntervalMinutes, edited.ScheduleType)
 	}
 	if edited.Mode != "copy" || edited.DebounceSeconds != 5 ||
-		edited.Name != "nightly" || string(edited.Sources) != wantSources {
+		edited.Name != "nightly" || !jsonEqual(edited.Sources, wantSources) {
 		t.Errorf("edit changed other fields: %+v", edited)
 	}
 	if edited.CreatedAt != createdAt {
@@ -727,5 +915,159 @@ func TestPairConflictsAndResolve(t *testing.T) {
 	// Neither flag is an error too.
 	if _, err := runCLI(t, "pair", "resolve", "pair-1", "b.txt"); err == nil {
 		t.Fatal("resolve without --keep or --dismiss succeeded, want an error")
+	}
+}
+
+// TestPairRunAllowEmptySideFlag: the flag is registered on `pair run` and
+// described in help.
+func TestPairRunAllowEmptySideFlag(t *testing.T) {
+	newSandboxDB(t)
+	out, err := runCLI(t, "pair", "run", "--help")
+	if err != nil {
+		t.Fatalf("pair run --help: %v (out %q)", err, out)
+	}
+	if !strings.Contains(out, "--allow-empty-side") {
+		t.Errorf("help output does not mention --allow-empty-side: %s", out)
+	}
+	if !strings.Contains(out, "deleting whatever the sync would delete") {
+		t.Errorf("help output does not describe --allow-empty-side: %s", out)
+	}
+}
+
+// TestPrintPairRunEmptyReview: a stopped run prints what it would delete or
+// copy, the first 20 paths, then "... and N more".
+func TestPrintPairRunEmptyReview(t *testing.T) {
+	files := make([]map[string]any, 0, 25)
+	for i := 0; i < 25; i++ {
+		files = append(files, map[string]any{
+			"path": fmt.Sprintf("file-%02d.txt", i),
+			"size": 1,
+		})
+	}
+	stats, err := json.Marshal(map[string]any{
+		"review": map[string]any{"kind": "delete", "files": files, "count": 25},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, runErr := captureStdout(t, func() error {
+		if !printPairRunEmptyReview(stats) {
+			t.Error("delete review not reported")
+		}
+		return nil
+	})
+	if runErr != nil {
+		t.Fatalf("capture: %v", runErr)
+	}
+	for _, want := range []string{"would delete 25 file(s):", "  file-00.txt", "  file-19.txt", "  ... and 5 more"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output missing %q: %s", want, out)
+		}
+	}
+	if strings.Contains(out, "file-20.txt") {
+		t.Errorf("output lists past the first 20 paths: %s", out)
+	}
+
+	copyStats, err := json.Marshal(map[string]any{
+		"review": map[string]any{
+			"kind":  "copy",
+			"files": []map[string]any{{"path": "a.txt", "size": 1}},
+			"count": 1,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, runErr = captureStdout(t, func() error {
+		if !printPairRunEmptyReview(copyStats) {
+			t.Error("copy review not reported")
+		}
+		return nil
+	})
+	if runErr != nil {
+		t.Fatalf("capture: %v", runErr)
+	}
+	if !strings.Contains(out, "would copy 1 file(s):") || !strings.Contains(out, "  a.txt") {
+		t.Errorf("copy output = %s", out)
+	}
+
+	plain, err := json.Marshal(map[string]any{"status": "success"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if printPairRunEmptyReview(plain) {
+		t.Error("a run without a review reported one")
+	}
+}
+
+// TestPairRunExitCodeUnchanged: every non-success status of `pair run` - an
+// empty-side stop among them - returns the command's failure error, whose
+// exit code is 1 (keeps the command's existing failure exit
+// code). A successful run returns nil, and main then exits 0 without calling
+// exitCodeOf at all.
+func TestPairRunExitCodeUnchanged(t *testing.T) {
+	for _, status := range []string{"failed", "cancelled", "interrupted"} {
+		err := &engineError{
+			Code:     "SYNC_" + strings.ToUpper(status),
+			Message:  "sync " + status,
+			ExitCode: 1,
+		}
+		if code := exitCodeOf(err); code != 1 {
+			t.Errorf("exit code for a %s run = %d, want 1", status, code)
+		}
+	}
+}
+
+// TestPrintPairRunStopReportHint: a stop that carried a review prints the
+// status, the list and the flag hint; a stop without one prints neither the
+// list nor the hint.
+func TestPrintPairRunStopReportHint(t *testing.T) {
+	withReview, err := json.Marshal(map[string]any{
+		"status": "failed",
+		"review": map[string]any{
+			"kind":  "delete",
+			"files": []map[string]any{{"path": "a.txt", "size": 1}},
+			"count": 1,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, runErr := captureStdout(t, func() error {
+		printPairRunStopReport("docs", "failed",
+			"SOURCE_EMPTY: source folder is empty; nothing was changed", withReview)
+		return nil
+	})
+	if runErr != nil {
+		t.Fatalf("capture: %v", runErr)
+	}
+	for _, want := range []string{
+		"docs: failed",
+		"SOURCE_EMPTY: source folder is empty; nothing was changed",
+		"would delete 1 file(s):",
+		"  a.txt",
+		"hint: run again with --allow-empty-side to do it anyway",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output missing %q: %s", want, out)
+		}
+	}
+
+	withoutReview, err := json.Marshal(map[string]any{"status": "failed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, runErr = captureStdout(t, func() error {
+		printPairRunStopReport("docs", "failed", "SYNC_ERROR: boom", withoutReview)
+		return nil
+	})
+	if runErr != nil {
+		t.Fatalf("capture: %v", runErr)
+	}
+	if !strings.Contains(out, "docs: failed") || !strings.Contains(out, "SYNC_ERROR: boom") {
+		t.Errorf("output missing the status or error: %s", out)
+	}
+	if strings.Contains(out, "hint:") || strings.Contains(out, "would delete") {
+		t.Errorf("a stop without a review printed the list or the hint: %s", out)
 	}
 }

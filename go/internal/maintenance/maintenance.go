@@ -14,10 +14,19 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/store"
 )
+
+// WaitingCleanup is a repository whose due cleanup waits behind a backup or
+// sync of its storage, or behind the shared backup slot. The desktop Backup
+// queue shows it as "Cleanup · <name>".
+type WaitingCleanup struct {
+	RepositoryID string `json:"repositoryId"`
+	Name         string `json:"name"`
+}
 
 // Retention is the policy's retention object (app_preferences key
 // "sync_policy::<repositoryId>", JSON field "retention").
@@ -96,6 +105,41 @@ type Runner struct {
 	Allowed func(policy json.RawMessage) bool // nil: always allowed; the daemon will pass a battery/network check here
 	Now     func() time.Time                  // nil: time.Now
 	Logf    func(format string, args ...any)  // nil: discard
+
+	// Optional UI/service hooks. OnStart receives a per-repository cancel
+	// function so one maintenance run can be cancelled job-scoped.
+	OnStart func(repo store.Repository, cancel context.CancelCauseFunc)
+	OnStep  func(repo store.Repository, step string)
+	OnEnd   func(repo store.Repository)
+
+	// scanMu serialises scan, SkipCleanup and noteBlocked. A scan reads due
+	// times under it, so a Cancel cannot be undone by a read that came before
+	// it. It is held across store reads, so State never waits on it.
+	scanMu sync.Mutex
+	// waitMu guards waiting and stopCleanup. It is held for memory swaps, so
+	// State and the UI read the list without waiting for SQLite.
+	waitMu  sync.Mutex
+	waiting map[string]WaitingCleanup
+	// stopCleanup holds, per repository, the cancel of its cleanup step while
+	// that step runs. SkipCleanup calls it.
+	stopCleanup map[string]context.CancelCauseFunc
+}
+
+// cleanupOutcome is what one cleanup step did.
+type cleanupOutcome struct {
+	started bool  // forget ran (it may have failed)
+	skipped bool  // a SkipCleanup moved or stopped the step: its last-run time is not written here
+	removed int   // versions forget removed
+	err     error // forget or prune failure
+}
+
+// candidate is a repository whose due step may run now.
+type candidate struct {
+	repo       store.Repository
+	policy     json.RawMessage
+	ret        Retention
+	checkDue   bool
+	cleanupDue bool
 }
 
 func (r *Runner) now() time.Time {
@@ -116,13 +160,66 @@ func (r *Runner) logf(format string, args ...any) {
 // repository; a cancelled ctx stops everything with nothing written, so the
 // run happens again on the next evaluation.
 func (r *Runner) Evaluate(ctx context.Context) error {
-	policies, err := r.Store.SyncPolicies()
+	now := r.now()
+	ready, err := r.scan(now, false)
 	if err != nil {
 		return err
 	}
+	for _, c := range ready {
+		// A backup may have started for this storage since the scan.
+		busy, err := r.repositoryBusy(c.repo.ID)
+		if err != nil {
+			return err
+		}
+		if busy {
+			if err := r.noteBlocked(c.repo, c.ret, now); err != nil {
+				return err
+			}
+			continue
+		}
+		if r.Allowed != nil && !r.Allowed(c.policy) {
+			continue
+		}
+		repoCtx, cancel := context.WithCancelCause(ctx)
+		if r.OnStart != nil {
+			r.OnStart(c.repo, cancel)
+		}
+		err = r.run(repoCtx, c.repo, c.ret, c.checkDue, c.cleanupDue, now)
+		cancel(nil)
+		if r.OnEnd != nil {
+			r.OnEnd(c.repo)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// NoteSlotBusy records the due cleanups that wait while the shared backup slot
+// is owned by a backup. Maintenance runs nothing in that round.
+func (r *Runner) NoteSlotBusy() error {
+	_, err := r.scan(r.now(), true)
+	return err
+}
+
+// scan lists the repositories whose due step may run now, and replaces the
+// waiting list with the due cleanups that wait: behind a backup or sync of the
+// storage, or behind the shared backup slot when slotBusy is true. A cleanup
+// the backup rules hold back (battery, charging, Wi-Fi) is not waiting, so it
+// shows no row. A failed read returns its error and keeps the previous waiting
+// list.
+func (r *Runner) scan(now time.Time, slotBusy bool) ([]candidate, error) {
+	r.scanMu.Lock()
+	defer r.scanMu.Unlock()
+
+	policies, err := r.Store.SyncPolicies()
+	if err != nil {
+		return nil, err
+	}
 	repos, err := r.Store.Repositories()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	byID := make(map[string]store.Repository, len(repos))
 	for _, repo := range repos {
@@ -135,7 +232,8 @@ func (r *Runner) Evaluate(ctx context.Context) error {
 	}
 	sort.Strings(ids)
 
-	now := r.now()
+	waiting := make(map[string]WaitingCleanup)
+	var ready []candidate
 	for _, id := range ids {
 		var p policy
 		if err := json.Unmarshal(policies[id], &p); err != nil {
@@ -152,46 +250,179 @@ func (r *Runner) Evaluate(ctx context.Context) error {
 		if !ret.AutoCheck && !ret.AutoCleanup {
 			continue
 		}
-		// A backup holds the repository lock; maintenance must wait for it.
-		active, err := r.Store.SyncJobActiveForRepository(id)
-		if err != nil {
-			return err
-		}
-		if active {
-			continue
-		}
-		due, err := r.due(id, ret, now)
-		if err != nil {
-			return err
-		}
-		if !due {
-			continue
-		}
+		// Allowed reads the scheduler state: it must not run under waitMu.
 		if r.Allowed != nil && !r.Allowed(policies[id]) {
 			continue
 		}
-		if err := r.run(ctx, repo, ret, now); err != nil {
-			return err
+		// Each step has its own last run: a cancelled cleanup leaves the
+		// health check on its schedule.
+		checkDue, err := r.checkDue(id, ret, now)
+		if err != nil {
+			return nil, err
 		}
+		cleanupDue, err := r.cleanupDue(id, ret, now)
+		if err != nil {
+			return nil, err
+		}
+		if !checkDue && !cleanupDue {
+			continue
+		}
+		// A running backup holds the repository lock: the cleanup waits and runs
+		// after it. Queued and paused backups hold nothing.
+		busy, err := r.repositoryBusy(id)
+		if err != nil {
+			return nil, err
+		}
+		if busy || slotBusy {
+			if cleanupDue {
+				waiting[id] = WaitingCleanup{RepositoryID: id, Name: repo.Name}
+			}
+			continue
+		}
+		ready = append(ready, candidate{
+			repo: repo, policy: policies[id], ret: ret,
+			checkDue: checkDue, cleanupDue: cleanupDue,
+		})
 	}
+	r.waitMu.Lock()
+	r.waiting = waiting
+	r.waitMu.Unlock()
+	return ready, nil
+}
+
+// noteBlocked adds a repository whose backup started after the scan, or drops
+// it when its cleanup is no longer due. It reads the due time again under
+// scanMu, so the candidate's stale read cannot bring back a cancelled row.
+func (r *Runner) noteBlocked(repo store.Repository, ret Retention, now time.Time) error {
+	r.scanMu.Lock()
+	defer r.scanMu.Unlock()
+	due, err := r.cleanupDue(repo.ID, ret, now)
+	if err != nil {
+		return err
+	}
+	r.waitMu.Lock()
+	defer r.waitMu.Unlock()
+	if !due {
+		delete(r.waiting, repo.ID)
+		return nil
+	}
+	if r.waiting == nil {
+		r.waiting = make(map[string]WaitingCleanup)
+	}
+	r.waiting[repo.ID] = WaitingCleanup{RepositoryID: repo.ID, Name: repo.Name}
 	return nil
 }
 
-// lastCheckKey is where a repository's last maintenance run is stored, as a
-// Unix millisecond string.
+// Waiting returns the waiting cleanups sorted by repository id. It reads memory
+// only, so the UI can call it on every state poll.
+func (r *Runner) Waiting() []WaitingCleanup {
+	r.waitMu.Lock()
+	defer r.waitMu.Unlock()
+	out := make([]WaitingCleanup, 0, len(r.waiting))
+	for _, w := range r.waiting {
+		out = append(out, w)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].RepositoryID < out[j].RepositoryID })
+	return out
+}
+
+// ClearWaiting forgets the waiting list when the scheduler stops.
+func (r *Runner) ClearWaiting() {
+	r.waitMu.Lock()
+	defer r.waitMu.Unlock()
+	r.waiting = nil
+}
+
+// SkipCleanup is the × on a cleanup row. Only the
+// cleanup's last-run time moves to now, so it comes due one interval later;
+// the health check keeps its own time. A cleanup step that is running stops
+// (stopped true); a health check that is running finishes and skips the
+// cleanup step.
+func (r *Runner) SkipCleanup(repositoryID string) (stopped bool, err error) {
+	r.scanMu.Lock()
+	defer r.scanMu.Unlock()
+	stamp := strconv.FormatInt(r.now().UnixMilli(), 10)
+	if err := r.Store.SetPreference(lastCleanupKey(repositoryID), stamp); err != nil {
+		return false, err
+	}
+	r.waitMu.Lock()
+	defer r.waitMu.Unlock()
+	delete(r.waiting, repositoryID)
+	if stop := r.stopCleanup[repositoryID]; stop != nil {
+		stop(nil)
+		return true, nil
+	}
+	return false, nil
+}
+
+// beginCleanup registers the cleanup step of repositoryID so SkipCleanup can
+// stop it. The returned end removes the registration and cancels the step.
+func (r *Runner) beginCleanup(ctx context.Context, repositoryID string) (context.Context, func()) {
+	stepCtx, stop := context.WithCancelCause(ctx)
+	r.waitMu.Lock()
+	if r.stopCleanup == nil {
+		r.stopCleanup = make(map[string]context.CancelCauseFunc)
+	}
+	r.stopCleanup[repositoryID] = stop
+	r.waitMu.Unlock()
+	return stepCtx, func() {
+		r.waitMu.Lock()
+		delete(r.stopCleanup, repositoryID)
+		r.waitMu.Unlock()
+		stop(nil)
+	}
+}
+
+// repositoryBusy reports whether a sync job of the repository is running. A
+// queued or paused job does not count: the cleanup runs first,
+// or while the backup is paused. A running manual backup holds the shared slot
+// instead, which the caller checks.
+func (r *Runner) repositoryBusy(repositoryID string) (bool, error) {
+	jobs, err := r.Store.SyncJobsByStatus("active")
+	if err != nil {
+		return false, err
+	}
+	for _, job := range jobs {
+		if job.RepositoryID == repositoryID {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// lastCheckKey and lastCleanupKey are where each step's last run is stored, as
+// a Unix millisecond string. The app's MaintenanceRunner reads and writes the
+// same keys (checkLastRunKey and cleanupLastRunKey in maintenance_runner.dart),
+// so a Cancel in the app is honoured here too.
 func lastCheckKey(repositoryID string) string {
 	return "maintenance_last_check::" + repositoryID
 }
 
-// due reports whether the repository's check interval has elapsed. A missing
-// or unparseable timestamp counts as due, so every repository gets its first
-// run. An interval below one hour is treated as one hour.
-func (r *Runner) due(repositoryID string, ret Retention, now time.Time) (bool, error) {
+func lastCleanupKey(repositoryID string) string {
+	return "maintenance_last_cleanup::" + repositoryID
+}
+
+func (r *Runner) checkDue(repositoryID string, ret Retention, now time.Time) (bool, error) {
+	return r.due(lastCheckKey(repositoryID), ret, now, ret.AutoCheck)
+}
+
+func (r *Runner) cleanupDue(repositoryID string, ret Retention, now time.Time) (bool, error) {
+	return r.due(lastCleanupKey(repositoryID), ret, now, ret.AutoCleanup)
+}
+
+// due reports whether the step's interval has elapsed. A missing or
+// unparseable timestamp counts as due, so every repository gets its first
+// run. An interval below one hour is treated as one hour. A step the policy
+// does not enable is never due.
+func (r *Runner) due(key string, ret Retention, now time.Time, enabled bool) (bool, error) {
+	if !enabled {
+		return false, nil
+	}
 	hours := ret.CheckIntervalHours
 	if hours < 1 {
 		hours = 1
 	}
-	raw, err := r.Store.Preference(lastCheckKey(repositoryID))
+	raw, err := r.Store.Preference(key)
 	if errors.Is(err, store.ErrNotFound) {
 		return true, nil
 	}
@@ -205,18 +436,22 @@ func (r *Runner) due(repositoryID string, ret Retention, now time.Time) (bool, e
 	return now.Sub(time.UnixMilli(last)) >= time.Duration(hours)*time.Hour, nil
 }
 
-// run performs one repository's steps in order: Check when autoCheck, then
-// Forget and Prune when autoCleanup (Prune only after a successful Forget). A
+// run performs one repository's due steps in order: Check when checkDue, then
+// Forget and Prune when cleanupDue (Prune only after a successful Forget). A
 // failed Check does not stop the cleanup steps.
-func (r *Runner) run(ctx context.Context, repo store.Repository, ret Retention, now time.Time) error {
+func (r *Runner) run(ctx context.Context, repo store.Repository, ret Retention, checkDue, cleanupDue bool, now time.Time) error {
 	var (
-		stepErr  error
-		checkRan bool
-		healthy  bool
-		problems string
-		removed  int
+		stepErr    error
+		checkRan   bool
+		healthy    bool
+		problems   string
+		removed    int
+		cleanupRan bool
 	)
-	if ret.AutoCheck {
+	if checkDue {
+		if r.OnStep != nil {
+			r.OnStep(repo, "check")
+		}
 		h, summary, err := r.Ops.Check(ctx, repo)
 		checkRan, healthy, problems = true, h, summary
 		if err != nil {
@@ -228,34 +463,40 @@ func (r *Runner) run(ctx context.Context, repo store.Repository, ret Retention, 
 			return err
 		}
 	}
-	if ret.AutoCleanup {
-		n, forgetErr := r.Ops.Forget(ctx, repo, ret)
-		removed = n
-		if forgetErr != nil && stepErr == nil {
-			stepErr = forgetErr
-		}
-		if err := ctx.Err(); err != nil {
+	var cleanupStamp bool
+	if cleanupDue {
+		out, err := r.cleanupStep(ctx, repo, ret, now)
+		if err != nil {
 			return err
 		}
-		if forgetErr == nil {
-			if pruneErr := r.Ops.Prune(ctx, repo); pruneErr != nil && stepErr == nil {
-				stepErr = pruneErr
-			}
-			if err := ctx.Err(); err != nil {
-				return err
-			}
+		cleanupRan = out.started
+		// A skipped cleanup keeps the last-run time its SkipCleanup wrote.
+		cleanupStamp = out.started && !out.skipped
+		removed = out.removed
+		if out.err != nil && stepErr == nil {
+			stepErr = out.err
 		}
+	}
+	if !checkRan && !cleanupRan {
+		return nil
 	}
 
 	// Written on success and on failure alike: a failing repository is
 	// retried at the next interval, not every minute.
-	if err := r.Store.SetPreference(lastCheckKey(repo.ID),
-		strconv.FormatInt(now.UnixMilli(), 10)); err != nil {
-		return err
+	stamp := strconv.FormatInt(now.UnixMilli(), 10)
+	if checkRan {
+		if err := r.Store.SetPreference(lastCheckKey(repo.ID), stamp); err != nil {
+			return err
+		}
+	}
+	if cleanupStamp {
+		if err := r.Store.SetPreference(lastCleanupKey(repo.ID), stamp); err != nil {
+			return err
+		}
 	}
 
 	status, title, detail := "success", "Maintenance completed",
-		successDetail(checkRan, ret.AutoCleanup, removed)
+		successDetail(checkRan, cleanupRan, removed)
 	switch {
 	case stepErr != nil:
 		status, title, detail = "error", "Maintenance failed", stepErr.Error()
@@ -272,6 +513,50 @@ func (r *Runner) run(ctx context.Context, repo store.Repository, ret Retention, 
 		r.logf("record activity: %v", err)
 	}
 	return nil
+}
+
+// cleanupStep runs forget, then prune after a successful forget, under the
+// step's own context so SkipCleanup can stop it alone. The due
+// time is read again once the step is registered: a Skip that landed during
+// the health check has moved it, and then the step does not start. A cancelled
+// run returns its error and writes nothing.
+func (r *Runner) cleanupStep(ctx context.Context, repo store.Repository, ret Retention, now time.Time) (cleanupOutcome, error) {
+	stepCtx, end := r.beginCleanup(ctx, repo.ID)
+	defer end()
+	due, err := r.cleanupDue(repo.ID, ret, now)
+	if err != nil {
+		return cleanupOutcome{}, err
+	}
+	if !due {
+		return cleanupOutcome{skipped: true}, nil
+	}
+	if r.OnStep != nil {
+		r.OnStep(repo, "cleanup")
+	}
+	removed, forgetErr := r.Ops.Forget(stepCtx, repo, ret)
+	if err := ctx.Err(); err != nil {
+		return cleanupOutcome{}, err
+	}
+	if forgetErr != nil && stepCtx.Err() != nil {
+		return cleanupOutcome{skipped: true}, nil
+	}
+	out := cleanupOutcome{started: true, removed: removed, err: forgetErr}
+	if forgetErr != nil {
+		return out, nil
+	}
+	if r.OnStep != nil {
+		r.OnStep(repo, "prune")
+	}
+	pruneErr := r.Ops.Prune(stepCtx, repo)
+	if err := ctx.Err(); err != nil {
+		return cleanupOutcome{}, err
+	}
+	if pruneErr != nil && stepCtx.Err() != nil {
+		out.skipped = true
+		return out, nil
+	}
+	out.err = pruneErr
+	return out, nil
 }
 
 func successDetail(checkRan, cleanupRan bool, removed int) string {

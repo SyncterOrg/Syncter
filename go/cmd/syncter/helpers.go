@@ -10,6 +10,7 @@ import (
 
 	"charm.land/huh/v2"
 	"github.com/SyncterOrg/Syncter/go/internal/appdirs"
+	"github.com/SyncterOrg/Syncter/go/internal/engine"
 	"github.com/SyncterOrg/Syncter/go/internal/vault"
 )
 
@@ -130,19 +131,40 @@ func readNewSecret(title, envVar string) (string, error) {
 	return first, nil
 }
 
-// unlockVault opens and unlocks the vault with the configured password.
+// unlockVault opens the vault for a command. A password-free vault opens with
+// the device key. A vault that still has a password converts once: the
+// password comes from SYNCTER_VAULT_PASSWORD, --vault-password-file or a prompt.
 func unlockVault() (*vault.Vault, error) {
-	v, err := vault.Open(appdirs.VaultPath())
+	path := appdirs.VaultPath()
+	rec, err := vault.Load(path)
 	if err != nil {
 		return nil, err
+	}
+	if rec.Passwordless {
+		if passwordSet() {
+			fmt.Fprintln(os.Stderr, "note: this vault opens with the device key; the vault password is ignored.")
+		}
+		v, err := engine.OpenDeviceKeyVault(path)
+		if err != nil {
+			return nil, err
+		}
+		_, _ = engine.FinishRecoveryKeyRemovals(v)
+		return v, nil
 	}
 	pw, err := vaultPassword(vaultPasswordFile, os.Getenv,
 		stdinIsTTY() && stderrIsTTY(), promptVaultPassword)
 	if err != nil {
 		return nil, err
 	}
-	if err := v.Unlock(pw); err != nil {
+	recoveryKey, v, err := engine.ConvertPasswordVault(path, pw, nil)
+	if err != nil {
 		return nil, err
 	}
+	printNewRecoveryKey(recoveryKey, "This vault now opens with this device's key. Its password is no longer used.")
 	return v, nil
+}
+
+// passwordSet reports whether a vault password was given by environment or file.
+func passwordSet() bool {
+	return os.Getenv("SYNCTER_VAULT_PASSWORD") != "" || vaultPasswordFile != ""
 }

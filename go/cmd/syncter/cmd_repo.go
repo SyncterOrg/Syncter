@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/SyncterOrg/Syncter/go/internal/ignore"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
 	"github.com/spf13/cobra"
 )
@@ -73,6 +74,7 @@ var repoShowCmd = &cobra.Command{
 		if connection == "" {
 			connection = "-"
 		}
+		rules := ignore.ParseRules(repo.ExcludeJSON)
 		printKV([][2]string{
 			{"Name", repo.Name},
 			{"ID", repo.ID},
@@ -81,6 +83,9 @@ var repoShowCmd = &cobra.Command{
 			{"Path", repo.Path},
 			{"Compression", compression},
 			{"Connection", connection},
+			{"Never back up", excludedEntriesText(rules)},
+			{"Follow .gitignore", followAnswerText(rules.FollowGitignore)},
+			{"Follow .stignore", followAnswerText(rules.FollowStignore)},
 		})
 		return nil
 	},

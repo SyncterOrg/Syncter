@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"math/big"
 	"net"
 	"net/http"
@@ -32,19 +33,13 @@ const (
 	accountOTPPurposePasswordReset = "password_reset"
 	accountOTPPurposeMFAEmail      = "mfa_email"
 	accountOTPPurposeMFARecovery   = "mfa_recovery"
+	accountOTPPurposeSignupVerify  = "signup_verify"
+	accountOTPPurposeStartOver     = "start_over"
+	// The workspace invite is not an OTP: its email carries a token in a link.
+	accountOTPPurposeWorkspaceInvite = "workspace_invite"
 
 	accountRecoveryCodeCount = 10
 	accountMinPasswordLength = 8
-)
-
-var (
-	// errSocialAccountExists is returned when a verified social email matches an
-	// existing account. The caller must sign in and link explicitly; we never
-	// merge accounts by email.
-	errSocialAccountExists = errors.New("an account with this email already exists")
-	// errSocialEmailUnverified is returned when a provider does not supply a
-	// verified email address.
-	errSocialEmailUnverified = errors.New("provider did not return a verified email")
 )
 
 // accountWriteJSON writes a JSON response without leaking Content-Type state
@@ -78,11 +73,17 @@ func accountIsDevOrTest() bool {
 }
 
 func accountGenerateNumericOTP() (string, error) {
-	value, err := rand.Int(rand.Reader, big.NewInt(100_000_000))
+	return accountGenerateNumericCode(accountOTPLength)
+}
+
+// accountGenerateNumericCode returns a uniformly random decimal code of the given length.
+func accountGenerateNumericCode(digits int) (string, error) {
+	limit := new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(digits)), nil)
+	value, err := rand.Int(rand.Reader, limit)
 	if err != nil {
 		return "", fmt.Errorf("generate otp: %w", err)
 	}
-	return fmt.Sprintf("%08d", value.Int64()), nil
+	return fmt.Sprintf("%0*d", digits, value.Int64()), nil
 }
 
 func accountRandomSalt() (string, error) {
@@ -139,7 +140,12 @@ func accountMaxAttempts(row AccountOTP) int {
 // stores a fresh 8-digit code as an HMAC. It returns the plaintext code only to
 // the caller so it can be delivered by email.
 func (s *SyncServer) accountCreateOTP(userID, purpose string) (string, error) {
-	code, err := accountGenerateNumericOTP()
+	return s.accountCreateOTPDigits(userID, purpose, accountOTPLength)
+}
+
+// accountCreateOTPDigits is accountCreateOTP with a chosen code length.
+func (s *SyncServer) accountCreateOTPDigits(userID, purpose string, digits int) (string, error) {
+	code, err := accountGenerateNumericCode(digits)
 	if err != nil {
 		return "", err
 	}
@@ -223,10 +229,10 @@ func (s *SyncServer) accountVerifyOTP(userID, purpose, code string) (accountOTPR
 
 	now := time.Now()
 	result := s.db.Model(&AccountOTP{}).
-		Where("id = ? AND consumed_at IS NULL", row.ID).
+		Where("id = ? AND consumed_at IS NULL AND attempts < ?", row.ID, accountMaxAttempts(row)).
 		Updates(map[string]any{
 			"consumed_at": now,
-			"attempts":    row.Attempts + 1,
+			"attempts":    gorm.Expr("attempts + 1"),
 		})
 	if result.Error != nil {
 		return accountOTPInvalid, result.Error
@@ -235,6 +241,24 @@ func (s *SyncServer) accountVerifyOTP(userID, purpose, code string) (accountOTPR
 		return accountOTPInvalid, nil
 	}
 	return accountOTPValid, nil
+}
+
+// accountReleaseOTP makes the code accountVerifyOTP just accepted usable again,
+// because the request then failed on its second factor. The try stays counted,
+// so one emailed code allows at most accountOTPMaxAttempts second-factor tries.
+// A code that a newer one has replaced stays used.
+func (s *SyncServer) accountReleaseOTP(userID, purpose, code string) {
+	var row AccountOTP
+	err := s.db.Where("user_id = ? AND purpose = ?", userID, purpose).
+		Order("created_at DESC").
+		First(&row).Error
+	if err == nil && accountSecretsEqual(s.accountHashSecret(purpose, row.Salt, strings.TrimSpace(code)), row.CodeHash) {
+		err = s.db.Model(&AccountOTP{}).Where("id = ?", row.ID).Update("consumed_at", nil).Error
+	}
+	if err != nil {
+		// The person can still ask for a new code.
+		log.Printf("[otp] keep the %s code usable failed: %v", purpose, err)
+	}
 }
 
 func (s *SyncServer) accountCountRecoveryCodes(userID string) int64 {
@@ -383,6 +407,9 @@ func (s *SyncServer) accountUserFromRequest(r *http.Request) *User {
 		return nil
 	}
 
+	if !s.deviceClaimsAllowed(claims) {
+		return nil
+	}
 	var user User
 	if err := s.db.First(&user, "id = ?", claims.UserID).Error; err != nil {
 		return nil
@@ -425,6 +452,35 @@ func accountValidatePassword(password string) error {
 // accountOTPMailer is the seam tests use to capture OTPs without SMTP.
 type accountOTPMailer interface {
 	SendOTP(to, purpose, code string) error
+	// SendInvite mails a workspace invite whose link carries token.
+	SendInvite(to, inviter, workspace, token string) error
+	// SendAlert mails a security alert. kind names the event; subject and body are its text.
+	SendAlert(to, kind, subject, body string) error
+}
+
+// accountSendAlert delivers a security alert email.
+func (s *SyncServer) accountSendAlert(to, kind, subject, body string) error {
+	if s.mailer != nil {
+		return s.mailer.SendAlert(to, kind, subject, body)
+	}
+	if accountIsDevOrTest() {
+		fmt.Fprintf(os.Stderr, "[account-mail] to=%s purpose=alert:%s\n", to, kind)
+		return nil
+	}
+	return accountSendSMTPAlert(to, subject, body)
+}
+
+// accountSendInvite delivers a workspace invite email.
+func (s *SyncServer) accountSendInvite(to, inviter, workspace, token string) error {
+	if s.mailer != nil {
+		return s.mailer.SendInvite(to, inviter, workspace, token)
+	}
+	if accountIsDevOrTest() {
+		// The token is not logged, only the fact of the send.
+		fmt.Fprintf(os.Stderr, "[account-mail] to=%s purpose=%s\n", to, accountOTPPurposeWorkspaceInvite)
+		return nil
+	}
+	return accountSendSMTPInvite(to, inviter, workspace, token)
 }
 
 // accountSendOTP delivers an OTP. In dev/test the code is logged to stderr so

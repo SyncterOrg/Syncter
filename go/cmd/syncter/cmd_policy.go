@@ -374,6 +374,6 @@ func init() {
 	f.BoolVar(&policyAutoCleanup, "auto-cleanup", false, "delete versions outside the keep counts")
 	f.StringVar(&policyNetwork, "network", "", "network constraint: any|wifiOnly|unmeteredOnly")
 	f.BoolVar(&policyBatteryAware, "battery-aware", false, "skip backups on a low battery")
-	f.BoolVar(&policyChargingOnly, "charging-only", false, "back up only while charging")
+	f.BoolVar(&policyChargingOnly, "charging-only", false, "wait for a charger when the battery is low")
 	f.BoolVar(&policyYes, "yes", false, "skip the confirmation")
 }

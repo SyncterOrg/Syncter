@@ -135,6 +135,50 @@ func invoke(method, payload string) (result string) {
 			)
 		}
 	}()
+	// Write back a login token that rclone refreshed during this call.
+	defer persistWebLoginTokens()
+
+	switch method {
+	case "keyStoreConnectBackup":
+		return browserKeyConnect(payload)
+	case "vaultStatus":
+		return browserVaultStatus()
+	case "keyStoreLocalRecoveryKeyStatus":
+		return browserLocalRecoveryKeyStatus()
+	case "keyStoreBackupSettingsGet":
+		return browserBackupSettingsGet(payload)
+	case "keyStoreBackupSettingsPut":
+		return browserBackupSettingsPut(payload)
+	case "keyStoreForgetLogin":
+		return browserForgetLogin(payload)
+	case "keyStoreBackupSettingsDelete":
+		return browserBackupSettingsDelete(payload)
+	case "keyStoreBackupsList":
+		return browserBackupsList()
+	case "keyStoreLoginDisplay":
+		return browserLoginDisplay(payload)
+	case "keyStoreLoginUpdate":
+		return browserLoginUpdate(payload)
+	case "keyStoreOpenBackup":
+		return browserKeyOpenBackup(payload)
+	case "keyStoreRegisterLogin":
+		return browserLoginRegister(payload)
+	case "rcloneRegisterRemoteByLogin":
+		return browserRegisterRemoteByLogin(payload)
+	}
+	if out, ok := accountMethod(method, payload); ok {
+		return out
+	}
+	if out, ok := accountDeleteMethod(method, payload); ok {
+		return out
+	}
+	// An operation that names a backup by backupId gets its access key from
+	// the key store, so the app never sends the key on the web either.
+	filled, err := browserKeys.FillBackupPassword(payload, method == "initRepository")
+	if err != nil {
+		return browserKeyFail(err)
+	}
+	payload = filled
 
 	switch method {
 	case "connect":
@@ -157,6 +201,8 @@ func invoke(method, payload string) (result string) {
 		return stageBackupUploadSessionFromJSON(payload)
 	case "backup":
 		return backupFromJSON(payload)
+	case "detectIgnoreFiles":
+		return detectIgnoreFilesFromJSON(payload)
 	case "getBackupProgress":
 		return getBackupProgressJSON()
 	case "getSnapshotSummariesBatch":
@@ -205,7 +251,14 @@ func invoke(method, payload string) (result string) {
 		return getRepoStatsFromJSON(payload)
 	case "updateOptimizationSettings":
 		return updateOptimizationSettingsFromJSON(payload)
+	case "unlockRepository":
+		return unlockFromJSON(payload)
+	case "locationsReadFile":
+		return locationsReadFileFromJSON(payload)
 	default:
+		if filesB7Methods[method] {
+			return filesB7Unsupported()
+		}
 		return encodeResponseJSON(false, nil, fmt.Sprintf("unknown wasm method: %s", method), "UNKNOWN_METHOD")
 	}
 }
@@ -429,6 +482,9 @@ func initRepositoryFromJSON(payload string) string {
 
 	repo, err := resticops.InitRepository(ctx, b, req.Password)
 	if err != nil {
+		if resticops.IsRepositoryExists(err) {
+			return encodeResticErrorJSON(err, fmt.Sprintf("init failed: %v", err), "REPOSITORY_EXISTS")
+		}
 		return encodeResticErrorJSON(err, fmt.Sprintf("init failed: %v", err), "INIT_ERROR")
 	}
 

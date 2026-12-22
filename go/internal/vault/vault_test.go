@@ -388,3 +388,37 @@ func TestRefreshSeesOtherHandlesWrites(t *testing.T) {
 		t.Fatalf("after Refresh BackupKey = %q, %v", got, ok)
 	}
 }
+
+func TestUnlockWithKeyUnderFileLock(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "vault.json")
+	v, _, err := Create(path, testPassword, false, TestKDF)
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if err := v.SetBackupKey("repo-1", "secret-1"); err != nil {
+		t.Fatal(err)
+	}
+	key := v.KeyCopy()
+	if len(key) != 32 {
+		t.Fatalf("key length = %d, want 32", len(key))
+	}
+	unlocked, err := UnlockWithKey(path, key)
+	if err != nil {
+		t.Fatalf("UnlockWithKey: %v", err)
+	}
+	if got, ok := unlocked.BackupKey("repo-1"); !ok || got != "secret-1" {
+		t.Fatalf("BackupKey = %q, %v, want secret-1", got, ok)
+	}
+	wrong := append([]byte(nil), key...)
+	wrong[0] ^= 0xff
+	if _, err := UnlockWithKey(path, wrong); err == nil {
+		t.Fatal("wrong key unlocked the vault")
+	}
+	if _, err := UnlockWithKey(path, key[:16]); err == nil {
+		t.Fatal("short key unlocked the vault")
+	}
+	unlocked.Lock()
+	if unlocked.Unlocked() || unlocked.KeyCopy() != nil {
+		t.Fatal("Lock kept the key in memory")
+	}
+}

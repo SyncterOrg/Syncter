@@ -11,11 +11,11 @@ import (
 
 func TestAPICORSMiddlewareHandlesPreflightBeforeMethodRouter(t *testing.T) {
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /api/v1/auth/signup", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("POST /api/v1/accounts/signup", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusCreated)
 	})
 
-	request := httptest.NewRequest(http.MethodOptions, "/api/v1/auth/signup", nil)
+	request := httptest.NewRequest(http.MethodOptions, "/api/v1/accounts/signup", nil)
 	request.Header.Set("Origin", "http://localhost:12345")
 	request.Header.Set("Access-Control-Request-Method", http.MethodPost)
 	request.Header.Set("Access-Control-Request-Headers", "content-type")
@@ -59,7 +59,7 @@ func TestAPIRequestBodiesAreCapped(t *testing.T) {
 	}))
 
 	big := strings.NewReader(strings.Repeat("x", maxAPIRequestBodyBytes+1))
-	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/api/v1/sync", big))
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/api/v1/accounts/login", big))
 	var maxErr *http.MaxBytesError
 	if !errors.As(readErr, &maxErr) {
 		t.Fatalf("oversized API body: err = %v, want MaxBytesError", readErr)

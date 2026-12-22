@@ -1,0 +1,31 @@
+//go:build js && wasm
+
+package main
+
+// filesB7Methods are the Files exports the web build does not offer: backup
+// versions, pins, sync and restore jobs and the name index need a device or a
+// backup view the web does not have.
+var filesB7Methods = map[string]bool{
+	"filesVersions":         true,
+	"filesVersionsCancel":   true,
+	"filesVersionsProgress": true,
+	"filesPin":              true,
+	"filesUnpin":            true,
+	"filesPins":             true,
+	"filesSetPinLimit":      true,
+	"filesIndexOn":          true,
+	"filesIndexOff":         true,
+	"filesIndexRebuild":     true,
+	"filesIndexCancel":      true,
+	"filesIndexPlaces":      true,
+	"filesSearch":           true,
+	"transfersAddSync":      true,
+	"transfersAddRestore":   true,
+	"locationsBackupToken":  true,
+	"locationsLiveItem":     true,
+}
+
+// filesB7Unsupported answers a Files export the web build does not have.
+func filesB7Unsupported() string {
+	return encodeResponseJSON(false, nil, "This feature is not available in the web app.", "UNSUPPORTED_PLATFORM")
+}

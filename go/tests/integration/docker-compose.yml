@@ -2,7 +2,6 @@ services:
   minio:
     # Chainguard maintains a pullable MinIO image; upstream no longer publishes community images.
     image: cgr.dev/chainguard/minio:latest
-    container_name: syncter-test-minio
     command: server /data --console-address ":9001"
     environment:
       HOME: /tmp
@@ -25,7 +24,6 @@ services:
     build:
       context: ./docker/sftp
       dockerfile: Dockerfile
-    container_name: syncter-test-sftp
     ports:
       - "12222:22"
     healthcheck:
@@ -39,7 +37,6 @@ services:
     build:
       context: ./docker/webdav
       dockerfile: Dockerfile
-    container_name: syncter-test-webdav
     ports:
       - "18082:80"
     volumes:
@@ -55,7 +52,6 @@ services:
     build:
       context: ./docker/smb
       dockerfile: Dockerfile
-    container_name: syncter-test-smb
     ports:
       - "1445:445"
       - "1139:139"
@@ -67,7 +63,6 @@ services:
       start_period: 10s
   restserver:
     image: restic/rest-server:latest
-    container_name: syncter-test-restserver
     command: rest-server --no-auth --path /data --listen 0.0.0.0:8000
     ports:
       - "18083:8000"
@@ -83,7 +78,6 @@ services:
   oauthmock:
     build:
       context: ../oauthmock
-    container_name: syncter-test-oauthmock
     ports:
       - "18081:8081"
     healthcheck:
@@ -97,7 +91,6 @@ services:
     build:
       context: ../../..
       dockerfile: go/cmd/server/Dockerfile.e2e
-    container_name: syncter-test-syncserver
     environment:
       PORT: "8080"
       JWT_SECRET: syncter-e2e-jwt-secret-not-for-production

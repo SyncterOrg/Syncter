@@ -67,7 +67,7 @@ var forgetCmd = &cobra.Command{
 				"yearly":  forgetKeepYearly,
 			}
 			req["group_by"] = groupBy
-			data, err := parseEnvelope(engine.RcloneForgetByPolicy(mustJSON(req)))
+			data, err := parseEnvelope(engine.RcloneForgetByPolicyByBackup(mustJSON(req)))
 			if err != nil {
 				return err
 			}
@@ -82,7 +82,7 @@ var forgetCmd = &cobra.Command{
 			ids = append(ids, id)
 		}
 		req["snapshot_ids"] = ids
-		data, err := parseEnvelope(engine.RcloneForgetSnapshots(mustJSON(req)))
+		data, err := parseEnvelope(engine.RcloneForgetSnapshotsByBackup(mustJSON(req)))
 		if err != nil {
 			return err
 		}

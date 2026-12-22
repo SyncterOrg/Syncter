@@ -4,14 +4,18 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/backend"
 	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
+	"github.com/SyncterOrg/Syncter/go/internal/ignore"
 	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
 	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/restic/restic/pkg/client_adapter"
@@ -123,13 +127,18 @@ func runBackup(parent context.Context, req backupRequest) string {
 	}
 	defer backupMu.Unlock()
 
-	ctx, release := opcancel.Start(parent, opcancel.Backup)
+	ctx, release := opcancel.StartOwned(parent, opcancel.Backup, req.JobID)
 	defer release()
+	defer persistLoginTokens()
 	return runBackupWith(ctx, req)
 }
 
 // testBackupFileDone, when set by a test, runs after each file is backed up.
 var testBackupFileDone func()
+
+// testBackupAfterSnapshot, when set by a test, runs right after the archiver
+// returns, while the root-check goroutine has not stopped yet.
+var testBackupAfterSnapshot func()
 
 // backupCancelled reports a backup stopped by RcloneCancelBackup or its
 // caller's context, as distinct from a failure.
@@ -139,6 +148,9 @@ func backupCancelled() string {
 }
 
 func runBackupWith(ctx context.Context, req backupRequest) string {
+	// A named target runs on its own parked connection and never replaces the
+	// connection the app screens are using.
+	ctx = repoTarget{Remote: req.Remote, Path: req.Path}.context(ctx)
 	// Until the archiver starts, a cancel aborts at once. From then on it stops
 	// the archiver gracefully (SnapshotOptions.Stop): what is uploaded gets
 	// written and indexed, so running the backup again reuses all of it.
@@ -147,7 +159,7 @@ func runBackupWith(ctx context.Context, req backupRequest) string {
 	defer abort()
 	stopAborting := context.AfterFunc(cancelCtx, abort)
 	ctx = work // later the lock's context, which also ends on lock loss
-	beginBackupProgress("starting")
+	beginBackupProgress("starting", req.JobID)
 	snapshotTime := time.Now()
 	hostname, hostErr := os.Hostname()
 	if hostErr != nil {
@@ -164,16 +176,77 @@ func runBackupWith(ctx context.Context, req backupRequest) string {
 		return encodeResponse(false, nil, "at least one source path is required", "INVALID_INPUT")
 	}
 
-	for _, target := range targets {
-		fi, statErr := os.Stat(target)
-		if statErr != nil {
-			finishBackupProgress("failed", nil)
-			if os.IsNotExist(statErr) {
-				return encodeResponse(false, nil, fmt.Sprintf("source path not found: %s", target), "INVALID_PATH")
-			}
-			return encodeResponse(false, nil, fmt.Sprintf("cannot access source path %s: %v", target, statErr), "INVALID_PATH")
+	skipped := resticops.NewSkippedList()
+	var preSkippedPaths []string
+	var preSkippedRootIssues []resticops.SourceIssue
+	for _, issue := range req.PreSkipped {
+		path := strings.TrimSpace(issue.Path)
+		if path == "" {
+			continue
 		}
-		debuglog.Printf("[DEBUG RcloneBackup] source stat OK: path=%q isDir=%v size=%d", target, fi.IsDir(), fi.Size())
+		// Never trust a caller's reason string into the user-visible report.
+		reason := normalizePreSkippedReason(issue.Reason)
+		abs, err := filepath.Abs(path)
+		if err != nil {
+			continue
+		}
+		cleaned := filepath.Clean(abs)
+		isRoot := false
+		inside := false
+		for _, target := range targets {
+			cleanTarget := filepath.Clean(target)
+			if cleaned == cleanTarget {
+				isRoot = true
+				break
+			}
+			rel, relErr := filepath.Rel(cleanTarget, cleaned)
+			if relErr == nil && rel != "." && rel != ".." &&
+				!strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				inside = true
+			}
+		}
+		if isRoot {
+			// A pre-skipped entry equal to a chosen source means the caller
+			// could not read that folder at all.
+			preSkippedRootIssues = append(preSkippedRootIssues, resticops.SourceIssue{
+				Path:   cleaned,
+				Reason: reason,
+			})
+			continue
+		}
+		if !inside {
+			// Callers can only report skipped items inside the chosen sources.
+			continue
+		}
+		skipped.Add(path, reason)
+		preSkippedPaths = append(preSkippedPaths, cleaned)
+	}
+
+	preflightFS := client_adapter.NewLocalFS()
+	preflightIssues := resticops.CheckSourcesReadable(cancelCtx, preflightFS, targets)
+	for _, issue := range preSkippedRootIssues {
+		duplicate := false
+		for _, existing := range preflightIssues {
+			if existing.Path == issue.Path {
+				duplicate = true
+				break
+			}
+		}
+		if !duplicate {
+			preflightIssues = append(preflightIssues, issue)
+		}
+	}
+	if len(preflightIssues) > 0 {
+		if cancelCtx.Err() != nil {
+			return backupCancelled()
+		}
+		finishBackupProgress("failed", nil)
+		return encodeResponse(false, map[string]interface{}{
+			"unreadable": preflightIssues,
+		}, "cannot read selected sources: "+resticops.DescribeUnreadable(preflightIssues), "SOURCE_UNREADABLE")
+	}
+	if cancelCtx.Err() != nil {
+		return backupCancelled()
 	}
 
 	connectionChanged := func() string {
@@ -188,7 +261,11 @@ func runBackupWith(ctx context.Context, req backupRequest) string {
 	if req.DryRun {
 		// SetRepositoryDryRun is irreversible, so never apply it to the
 		// cached repository shared with later (real) backups.
-		repo, err = initDetachedRepoWithCompression(ctx, req.Password, req.Compression)
+		if t, named := otherTarget(ctx); named {
+			repo, err = initDetachedTargetRepo(ctx, t, req.Password, req.Compression)
+		} else {
+			repo, err = initDetachedRepoWithCompression(ctx, req.Password, req.Compression)
+		}
 		if err == nil {
 			client_adapter.SetRepositoryDryRun(repo)
 		}
@@ -220,13 +297,42 @@ func runBackupWith(ctx context.Context, req backupRequest) string {
 
 	backupWarnings := &resticops.Warnings{}
 	filters, err := resticops.BuildBackupFilters(backupFilterRequest(req), targets, resticops.BackupFilterEnv{Warnings: backupWarnings})
-	selectByName, selectByInfo, snapshotExcludes := filters.SelectByName, filters.Select, filters.SnapshotExcludes
 	if err != nil {
 		finishBackupProgress("failed", nil)
 		return encodeResponse(false, nil, fmt.Sprintf("invalid backup filters: %v", err), "INVALID_FILTERS")
 	}
+	selectByName, selectByInfo := filters.SelectByName, filters.Select
+	if len(preSkippedPaths) > 0 {
+		// Pre-skipped entries are never backed up; every other item keeps the
+		// selection the filters produced.
+		reject := resticops.RejectLocalPaths(resticops.TrimUniqueStrings(preSkippedPaths))
+		keep := client_adapter.SelectByNameFunc(func(item string) bool { return !reject(item) })
+		selectByName = resticops.CombineSelectByNames([]client_adapter.SelectByNameFunc{selectByName, keep})
+	}
 
-	mutateBackupProgress(func(progress *backupProgressState) {
+	preflight, inspectErr := resticops.InspectBackupSources(cancelCtx, preflightFS, targets, selectByName, selectByInfo)
+	if inspectErr != nil {
+		if cancelCtx.Err() != nil {
+			return backupCancelled()
+		}
+		finishBackupProgress("failed", nil)
+		return encodeResponse(false, nil, fmt.Sprintf("inspect sources: %v", inspectErr), "SOURCE_UNREADABLE")
+	}
+	if len(preflight.Unreadable) > 0 {
+		finishBackupProgress("failed", nil)
+		return encodeResponse(false, map[string]interface{}{
+			"unreadable": preflight.Unreadable,
+		}, "cannot read selected sources: "+resticops.DescribeUnreadable(preflight.Unreadable), "SOURCE_UNREADABLE")
+	}
+	if data, msg, stop := preflight.EmptyStop(targets); stop {
+		finishBackupProgress("failed", nil)
+		return encodeResponse(false, data, msg, "SOURCE_EMPTY")
+	}
+	if cancelCtx.Err() != nil {
+		return backupCancelled()
+	}
+
+	mutateBackupProgress(func(progress *BackupProgress) {
 		progress.Phase = "archiving"
 	})
 	// Count the files for the progress bar while the archiver already works,
@@ -239,7 +345,7 @@ func runBackupWith(ctx context.Context, req backupRequest) string {
 		if scanCtx.Err() != nil {
 			return
 		}
-		mutateBackupProgress(func(progress *backupProgressState) {
+		mutateBackupProgress(func(progress *BackupProgress) {
 			progress.TotalFiles = totalFiles
 			progress.TotalBytes = totalBytes
 		})
@@ -260,6 +366,49 @@ func runBackupWith(ctx context.Context, req backupRequest) string {
 	arch.SelectByName = selectByName
 	arch.Select = selectByInfo
 
+	snapCtx, cancelSnap := context.WithCancel(ctx)
+	defer cancelSnap()
+	var rootMu sync.Mutex
+	var rootIssues []resticops.SourceIssue
+	seenRoot := map[string]bool{}
+	recordRoot := func(issues []resticops.SourceIssue) {
+		if len(issues) == 0 {
+			return
+		}
+		rootMu.Lock()
+		changed := false
+		for _, issue := range issues {
+			if issue.Path == "" || seenRoot[issue.Path] {
+				continue
+			}
+			seenRoot[issue.Path] = true
+			rootIssues = append(rootIssues, issue)
+			changed = true
+		}
+		rootMu.Unlock()
+		if changed {
+			cancelSnap()
+		}
+	}
+	var rootCheckMu sync.Mutex
+	lastRootCheck := time.Time{}
+	checkRoots := func(force bool) {
+		rootCheckMu.Lock()
+		if !force && time.Since(lastRootCheck) < 250*time.Millisecond {
+			rootCheckMu.Unlock()
+			return
+		}
+		lastRootCheck = time.Now()
+		rootCheckMu.Unlock()
+		issues := resticops.CheckSourcesReadable(context.Background(), preflightFS, targets)
+		recordRoot(issues)
+	}
+	currentRootIssues := func() []resticops.SourceIssue {
+		rootMu.Lock()
+		defer rootMu.Unlock()
+		return append([]resticops.SourceIssue{}, rootIssues...)
+	}
+
 	arch.Error = func(file string, err error) error {
 		if isSourceAncestor(file, targets) && strings.Contains(err.Error(), "extended attribute") {
 			// restic records the folders above each source (such as the home
@@ -268,24 +417,32 @@ func runBackupWith(ctx context.Context, req backupRequest) string {
 			debuglog.Printf("[DEBUG RcloneBackup] ignored parent folder warning: %s: %v", file, err)
 			return nil
 		}
-		warning := err.Error()
-		if file != "" {
-			warning = fmt.Sprintf("%s: %v", file, err)
+		checkRoots(true)
+		if issues := currentRootIssues(); len(issues) > 0 {
+			return resticops.ErrSourceUnreadable
 		}
-		debuglog.Printf("[DEBUG RcloneBackup] archiver warning: %s", warning)
-		backupWarnings.Add(warning)
+		if issue := resticops.HandleArchiverError(preflightFS, file, err, targets, skipped); issue != nil {
+			debuglog.Printf("[DEBUG RcloneBackup] source unreadable: %s: %v", file, err)
+			recordRoot([]resticops.SourceIssue{*issue})
+			return resticops.ErrSourceUnreadable
+		}
+		debuglog.Printf("[DEBUG RcloneBackup] skipped file: %s: %v", file, err)
 		return nil
 	}
 	arch.CompleteItem = func(item string, action client_adapter.ItemAction, s client_adapter.ItemStats, d time.Duration) {
 		switch action {
 		case client_adapter.ActionFileNew, client_adapter.ActionFileUnchanged, client_adapter.ActionFileModified:
-			mutateBackupProgress(func(progress *backupProgressState) {
+			mutateBackupProgress(func(progress *BackupProgress) {
 				progress.Phase = "archiving"
 				progress.FilesDone++
 				progress.BytesDone += s.DataSize
 			})
 			if testBackupFileDone != nil {
 				testBackupFileDone()
+			}
+			checkRoots(testBackupFileDone != nil)
+			if len(currentRootIssues()) > 0 {
+				checkRoots(true)
 			}
 		}
 	}
@@ -339,21 +496,67 @@ func runBackupWith(ctx context.Context, req backupRequest) string {
 		}
 	}()
 
-	sn, id, _, err := arch.Snapshot(ctx, targets, client_adapter.SnapshotOptions{
+	checkRoots(true)
+	if len(currentRootIssues()) > 0 {
+		finishBackupProgress("failed", nil)
+		issues := resticops.MergeSourceIssues(
+			resticops.CheckSourcesReadable(context.Background(), preflightFS, targets),
+			currentRootIssues(),
+		)
+		return encodeResponse(false, map[string]interface{}{"unreadable": issues},
+			"cannot read selected sources: "+resticops.DescribeUnreadable(issues), "SOURCE_UNREADABLE")
+	}
+	checkDone := make(chan struct{})
+	var checkWG sync.WaitGroup
+	checkWG.Add(1)
+	go func() {
+		defer checkWG.Done()
+		ticker := time.NewTicker(500 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-checkDone:
+				return
+			case <-ticker.C:
+				checkRoots(true)
+			}
+		}
+	}()
+	sn, id, _, err := arch.Snapshot(snapCtx, targets, client_adapter.SnapshotOptions{
 		Time:            snapshotTime,
 		BackupStart:     snapshotTime,
 		Hostname:        hostname,
 		ProgramVersion:  "syncter ffi",
 		Tags:            trimUniqueStrings(req.Tags),
-		Excludes:        snapshotExcludes,
+		ExcludesFunc:    filters.Excludes,
 		ParentSnapshot:  parentSnapshot,
 		SkipIfUnchanged: req.SkipIfUnchanged,
 		Stop:            cancelCtx,
 	})
+	if testBackupAfterSnapshot != nil {
+		testBackupAfterSnapshot()
+	}
 	close(snapshotDone)
-	if err != nil && cancelCtx.Err() != nil {
+	close(checkDone)
+	checkWG.Wait()
+	if cancelCtx.Err() != nil {
 		debuglog.Printf("[DEBUG RcloneBackup] cancelled: %v", err)
 		return backupCancelled()
+	}
+	snapshotSaved := err == nil && sn != nil
+	if !snapshotSaved && (len(currentRootIssues()) > 0 || errors.Is(err, resticops.ErrSourceUnreadable)) {
+		finishBackupProgress("failed", nil)
+		issues := resticops.MergeSourceIssues(
+			resticops.CheckSourcesReadable(context.Background(), preflightFS, targets),
+			currentRootIssues(),
+		)
+		return encodeResponse(false, map[string]interface{}{"unreadable": issues},
+			"cannot read selected sources: "+resticops.DescribeUnreadable(issues), "SOURCE_UNREADABLE")
+	}
+	if snapshotSaved && len(currentRootIssues()) > 0 {
+		// The version is saved with every readable file already in it; a root
+		// check that ran afterwards must not turn it into a failure.
+		debuglog.Printf("[DEBUG RcloneBackup] ignoring late root check after snapshot saved: %v", currentRootIssues())
 	}
 	if err != nil {
 		debuglog.Printf("[DEBUG RcloneBackup] Snapshot ERROR: %v", err)
@@ -369,16 +572,28 @@ func runBackupWith(ctx context.Context, req backupRequest) string {
 		"skip_if_unchanged":  req.SkipIfUnchanged,
 		"tags":               trimUniqueStrings(req.Tags),
 		"sources":            targets,
-		"effective_excludes": snapshotExcludes,
+		"effective_excludes": filters.Excludes(),
 		"compression":        strings.TrimSpace(req.Compression),
+	}
+	if problems := backupWarnings.Problems(); len(problems) > 0 {
+		backupData["ignore_problems"] = problems
+		if count := backupWarnings.ProblemCount(); count > len(problems) {
+			backupData["ignore_problems_count"] = count
+		}
 	}
 
 	if sn == nil {
 		backupData["snapshot_id"] = ""
 		backupData["snapshot_skipped"] = true
 		backupData["message"] = "No changes detected, snapshot creation skipped."
+		resticops.AppendSourceReport(backupData, preflight, skipped)
 		percentDone := 1.0
 		finishBackupProgress("done", &percentDone)
+		if skipped.Count() > 0 {
+			return encodeResponseWithExitCode(true, backupData,
+				fmt.Sprintf("backup completed with files skipped: %d", skipped.Count()),
+				"INCOMPLETE_SOURCE_DATA", client_adapter.ResticExitIncompleteSourceData)
+		}
 		return encodeResponse(true, backupData, "", "")
 	}
 
@@ -387,7 +602,7 @@ func runBackupWith(ctx context.Context, req backupRequest) string {
 		backupData["size"] = sn.Summary.TotalBytesProcessed
 		backupData["files"] = sn.Summary.TotalFilesProcessed
 		backupData["data_added"] = sn.Summary.DataAdded
-		mutateBackupProgress(func(progress *backupProgressState) {
+		mutateBackupProgress(func(progress *BackupProgress) {
 			progress.TotalFiles = uint64(sn.Summary.TotalFilesProcessed)
 			progress.TotalBytes = sn.Summary.TotalBytesProcessed
 			progress.FilesDone = uint64(sn.Summary.TotalFilesProcessed)
@@ -412,18 +627,55 @@ func runBackupWith(ctx context.Context, req backupRequest) string {
 		backupData["tree_by_path"] = treeByPath
 	}
 
+	resticops.AppendSourceReport(backupData, preflight, skipped)
 	warnings := backupWarnings.List()
-	hadWarnings := len(warnings) > 0
-	if hadWarnings {
+	if len(warnings) > 0 {
+		backupData["warnings"] = warnings
+	}
+	if skipped.Count() > 0 {
+		percentDone := 1.0
+		finishBackupProgress("done", &percentDone)
+		return encodeResponseWithExitCode(true, backupData,
+			fmt.Sprintf("backup completed with files skipped: %d", skipped.Count()),
+			"INCOMPLETE_SOURCE_DATA", client_adapter.ResticExitIncompleteSourceData)
+	}
+	if len(warnings) > 0 {
 		percentDone := 1.0
 		finishBackupProgress("warning", &percentDone)
-		backupData["warnings"] = warnings
 		return encodeResponseWithExitCode(false, backupData, fmt.Sprintf("backup completed with warnings: %s", warnings[0]), "INCOMPLETE_SOURCE_DATA", client_adapter.ResticExitIncompleteSourceData)
 	}
 
 	percentDone := 1.0
 	finishBackupProgress("done", &percentDone)
 	return encodeResponse(true, backupData, "", "")
+}
+
+func normalizePreSkippedReason(raw string) string {
+	switch reason := strings.TrimSpace(raw); reason {
+	case resticops.SourceReasonPermission, resticops.SourceReasonInUse,
+		resticops.SourceReasonMissing, resticops.SourceReasonOther:
+		return reason
+	default:
+		return resticops.SourceReasonOther
+	}
+}
+
+// initDetachedTargetRepo opens a private repository connection for a named
+// target, so a dry run never touches the current UI connection or its parked
+// repository cache.
+func initDetachedTargetRepo(ctx context.Context, t repoTarget, pwd, compression string) (*client_adapter.Repository, error) {
+	mode, err := client_adapter.ParseCompressionMode(compression)
+	if err != nil {
+		return nil, err
+	}
+	if t.Remote == "" {
+		t.Remote = "local"
+	}
+	be, err := backend.NewRcloneBackend(ctx, t.Remote, t.Path)
+	if err != nil {
+		return nil, err
+	}
+	return openRepoOnBackend(ctx, be, pwd, client_adapter.Options{Compression: mode}, "")
 }
 
 func backupFilterRequest(req backupRequest) resticops.BackupFilterRequest {
@@ -435,5 +687,6 @@ func backupFilterRequest(req backupRequest) resticops.BackupFilterRequest {
 		CaseInsensitiveMatch: req.CaseInsensitiveMatch,
 		OneFileSystem:        req.OneFileSystem,
 		ExcludeLargerThan:    req.ExcludeLargerThan,
+		ExcludeRules:         ignore.ParseRules(req.ExcludeRules),
 	}
 }

@@ -26,9 +26,9 @@ func TestB2Backend_RequiresCredentials(t *testing.T) {
 	})
 
 	suite := &BackendTestSuite{
-		Name:       "b2-real",
-		RemoteName: remoteName,
-		BasePath:   bucketName + "/" + prefix,
+		Name:        "b2-real",
+		RemoteName:  remoteName,
+		BasePath:    bucketName + "/" + prefix,
 		ConfigureFn: func(t *testing.T) {},
 	}
 
@@ -48,16 +48,16 @@ func TestGoogleDriveBackend_RequiresCredentials(t *testing.T) {
 	}
 
 	helpers.ConfigureAndCleanup(t, remoteName, map[string]string{
-		"type":       "drive",
-		"scope":      "drive",
-		"token":      helpers.GetEnvOrSkip(t, "SYNCTER_TEST_DRIVE_TOKEN"),
+		"type":           "drive",
+		"scope":          "drive",
+		"token":          helpers.GetEnvOrSkip(t, "SYNCTER_TEST_DRIVE_TOKEN"),
 		"root_folder_id": rootDir,
 	})
 
 	suite := &BackendTestSuite{
-		Name:       "drive-real",
-		RemoteName: remoteName,
-		BasePath:   "",
+		Name:        "drive-real",
+		RemoteName:  remoteName,
+		BasePath:    "",
 		ConfigureFn: func(t *testing.T) {},
 	}
 
@@ -84,9 +84,9 @@ func TestOneDriveBackend_RequiresCredentials(t *testing.T) {
 	helpers.ConfigureAndCleanup(t, remoteName, config)
 
 	suite := &BackendTestSuite{
-		Name:       "onedrive-real",
-		RemoteName: remoteName,
-		BasePath:   helpers.RandomName("syncter-onedrive-"),
+		Name:        "onedrive-real",
+		RemoteName:  remoteName,
+		BasePath:    helpers.RandomName("syncter-onedrive-"),
 		ConfigureFn: func(t *testing.T) {},
 	}
 
@@ -115,9 +115,9 @@ func TestDropboxBackend_RequiresCredentials(t *testing.T) {
 	helpers.ConfigureAndCleanup(t, remoteName, config)
 
 	suite := &BackendTestSuite{
-		Name:       "dropbox-real",
-		RemoteName: remoteName,
-		BasePath:   helpers.RandomName("syncter-dropbox-"),
+		Name:        "dropbox-real",
+		RemoteName:  remoteName,
+		BasePath:    helpers.RandomName("syncter-dropbox-"),
 		ConfigureFn: func(t *testing.T) {},
 	}
 

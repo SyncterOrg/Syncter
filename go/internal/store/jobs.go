@@ -27,19 +27,21 @@ type SyncJob struct {
 	StartedAt        int64   `json:"startedAt,omitempty"`
 	FinishedAt       int64   `json:"finishedAt,omitempty"`
 	CreatedAt        int64   `json:"createdAt"`
+	SkippedJSON      string  `json:"skippedJson,omitempty"`
 }
 
 const syncJobColumns = `id, repository_id, sync_mode, trigger_type, status,
 	progress, files_checked, files_changed, bytes_transferred,
 	COALESCE(snapshot_id, ''), COALESCE(error_message, ''), retry_count,
-	COALESCE(started_at, 0), COALESCE(finished_at, 0), created_at`
+	COALESCE(started_at, 0), COALESCE(finished_at, 0), created_at,
+	COALESCE(skipped_json, '')`
 
 func scanSyncJob(row scanner) (SyncJob, error) {
 	var j SyncJob
 	err := row.Scan(&j.ID, &j.RepositoryID, &j.SyncMode, &j.TriggerType,
 		&j.Status, &j.Progress, &j.FilesChecked, &j.FilesChanged,
 		&j.BytesTransferred, &j.SnapshotID, &j.ErrorMessage, &j.RetryCount,
-		&j.StartedAt, &j.FinishedAt, &j.CreatedAt)
+		&j.StartedAt, &j.FinishedAt, &j.CreatedAt, &j.SkippedJSON)
 	return j, err
 }
 
@@ -156,9 +158,17 @@ func (s *Store) SyncJobActiveForRepository(repositoryID string) (bool, error) {
 }
 
 // MarkSyncJobDone marks a job finished successfully with full progress. An
-// empty snapshotID is stored as NULL. It returns ErrNotFound (wrapped) when
-// no row was updated.
+// empty snapshotID is stored as NULL. A paused job becomes done: the work
+// finished, so it must not run again. A cancelled job is a quiet no-op and
+// never becomes done. It returns ErrNotFound (wrapped) only when the job
+// does not exist.
 func (s *Store) MarkSyncJobDone(id string, filesChanged int, bytesTransferred int64, snapshotID string) error {
+	return s.MarkSyncJobDoneWithSkipped(id, filesChanged, bytesTransferred, snapshotID, "")
+}
+
+// MarkSyncJobDoneWithSkipped marks a job done and stores the backup's skipped
+// files report JSON (empty clears the column).
+func (s *Store) MarkSyncJobDoneWithSkipped(id string, filesChanged int, bytesTransferred int64, snapshotID, skippedJSON string) error {
 	if err := s.checkWritable(); err != nil {
 		return err
 	}
@@ -166,9 +176,9 @@ func (s *Store) MarkSyncJobDone(id string, filesChanged int, bytesTransferred in
 		`UPDATE sync_jobs
 		 SET status = 'done', finished_at = ?, progress = 1.0,
 		     files_changed = ?, bytes_transferred = ?,
-		     snapshot_id = NULLIF(?, '')
-		 WHERE id = ?`,
-		time.Now().UnixMilli(), filesChanged, bytesTransferred, snapshotID, id)
+		     snapshot_id = NULLIF(?, ''), skipped_json = NULLIF(?, '')
+		 WHERE id = ? AND status != 'cancelled'`,
+		time.Now().UnixMilli(), filesChanged, bytesTransferred, snapshotID, skippedJSON, id)
 	if err != nil {
 		return err
 	}
@@ -177,6 +187,13 @@ func (s *Store) MarkSyncJobDone(id string, filesChanged int, bytesTransferred in
 		return err
 	}
 	if n == 0 {
+		// A cancelled job stays cancelled and is not an error. Anything else
+		// means the row does not exist.
+		var status string
+		err := s.db.QueryRow(`SELECT status FROM sync_jobs WHERE id = ?`, id).Scan(&status)
+		if err == nil && status == "cancelled" {
+			return nil
+		}
 		return fmt.Errorf("sync job %q: %w", id, ErrNotFound)
 	}
 	return nil
@@ -227,8 +244,14 @@ func (s *Store) markSyncJobFailed(id, message string, attempts int) error {
 	}
 	_, err = s.db.Exec(
 		`UPDATE sync_jobs
-		 SET status = ?, finished_at = ?, error_message = ?, retry_count = ?
-		 WHERE id = ? AND status != 'paused'`, // a cancel wins over a late failure
+		 SET status = ?, finished_at = ?, error_message = ?, retry_count = ?,
+		     skipped_json = NULL
+		 WHERE id = ? AND status != 'paused' AND status != 'cancelled'
+		   AND NOT (status = 'queued' AND started_at IS NOT NULL)`,
+		// A pause or cancel wins over a late failure, and so does a job the
+		// user resumed: a row that is queued again already carries a
+		// started_at from its claim, and a late failure must not put a
+		// backoff and an error message on it.
 		status, time.Now().UnixMilli(), message, n, id)
 	return err
 }
@@ -245,9 +268,10 @@ func (s *Store) MarkSyncJobInterrupted(id string) error {
 	return err
 }
 
-// PauseSyncJob stops a queued or active job ("cancel"). A runner of an active
-// job sees the change and stops the run. It reports false when the job is
-// not queued or active.
+// PauseSyncJob stops a queued or active job without dropping it. A runner of
+// an active job sees the change, stops the run gracefully and leaves it
+// paused; ResumeSyncJob or the next app launch queues it again. It reports
+// false when the job is not queued or active.
 func (s *Store) PauseSyncJob(id string) (bool, error) {
 	return s.updateSyncJobStatus(id,
 		`UPDATE sync_jobs SET status = 'paused', finished_at = ?
@@ -255,13 +279,59 @@ func (s *Store) PauseSyncJob(id string) (bool, error) {
 		time.Now().UnixMilli(), id)
 }
 
+// PauseAllSyncJobs pauses every queued or active job and returns how many
+// rows changed.
+func (s *Store) PauseAllSyncJobs() (int64, error) {
+	if err := s.checkWritable(); err != nil {
+		return 0, err
+	}
+	res, err := s.db.Exec(
+		`UPDATE sync_jobs SET status = 'paused', finished_at = ?
+		 WHERE status IN ('queued', 'active')`,
+		time.Now().UnixMilli())
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+// CancelSyncJob drops a queued, active or paused job. It stops gracefully and
+// becomes a terminal 'cancelled' row that never resumes; data already uploaded
+// is still reused by the next backup. It reports false when the job is in any
+// other state.
+func (s *Store) CancelSyncJob(id string) (bool, error) {
+	return s.updateSyncJobStatus(id,
+		`UPDATE sync_jobs SET status = 'cancelled', finished_at = ?
+		 WHERE id = ? AND status IN ('queued', 'active', 'paused')`,
+		time.Now().UnixMilli(), id)
+}
+
 // ResumeSyncJob queues a paused, failed or dead job again with a fresh retry
-// budget. It reports false when the job is in any other state.
+// budget. Cancelled jobs never return. It reports false when the job is in
+// any other state.
 func (s *Store) ResumeSyncJob(id string) (bool, error) {
 	return s.updateSyncJobStatus(id,
 		`UPDATE sync_jobs
-		 SET status = 'queued', retry_count = 0, error_message = NULL, finished_at = NULL
+		 SET status = 'queued', retry_count = 0, error_message = NULL, finished_at = NULL,
+		     skipped_json = NULL
 		 WHERE id = ? AND status IN ('paused', 'failed', 'dead')`, id)
+}
+
+// ResumeAllPausedSyncJobs queues every paused job again. The app and daemon
+// call it once on start so a job the user paused resumes on the next launch.
+func (s *Store) ResumeAllPausedSyncJobs() (int64, error) {
+	if err := s.checkWritable(); err != nil {
+		return 0, err
+	}
+	res, err := s.db.Exec(
+		`UPDATE sync_jobs
+		 SET status = 'queued', retry_count = 0, error_message = NULL, finished_at = NULL,
+		     skipped_json = NULL
+		 WHERE status = 'paused'`)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }
 
 func (s *Store) updateSyncJobStatus(id, query string, args ...any) (bool, error) {
@@ -298,6 +368,43 @@ func (s *Store) RecoverOrphanedSyncJobs() (int64, error) {
 		return 0, err
 	}
 	return res.RowsAffected()
+}
+
+// UpdateSyncJobProgress writes live progress for an active backup job. It
+// affects only rows still active, so a pause or cancel is never overwritten.
+func (s *Store) UpdateSyncJobProgress(id string, progress float64, filesChecked, filesChanged int, bytesTransferred int64) error {
+	if err := s.checkWritable(); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(
+		`UPDATE sync_jobs
+		 SET progress = ?, files_checked = ?, files_changed = ?, bytes_transferred = ?
+		 WHERE id = ? AND status = 'active'`,
+		progress, filesChecked, filesChanged, bytesTransferred, id)
+	return err
+}
+
+// SyncJobsByStatus lists jobs with the given status, oldest first.
+func (s *Store) SyncJobsByStatus(status string) ([]SyncJob, error) {
+	rows, err := s.db.Query(
+		`SELECT `+syncJobColumns+` FROM sync_jobs
+		 WHERE status = ? ORDER BY created_at ASC, rowid ASC`, status)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []SyncJob{}
+	for rows.Next() {
+		j, err := scanSyncJob(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, j)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // SyncJobs lists jobs newest first, at most limit rows.

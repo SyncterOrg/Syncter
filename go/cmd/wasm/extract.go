@@ -530,7 +530,8 @@ func extractSelectionFromJSON(payload string) (out string) {
 	blobWriter, err := newBrowserBlobWriter("application/zip")
 	if err != nil {
 		setExtractProgressInactive()
-		return encodeResponseJSON(false, nil, fmt.Sprintf("download URL: %v", err), "IO_ERROR")
+		return encodeResponseJSON(false, map[string]interface{}{"files_written": uint64(0)}, fmt.Sprintf("download URL: %v", err),
+			browserWriteErrorCode(err, "IO_ERROR", "EXPORT_PERMISSION_DENIED"))
 	}
 	archiveWriter := zip.NewWriter(blobWriter)
 	bytesWritten := uint64(0)
@@ -541,7 +542,8 @@ func extractSelectionFromJSON(payload string) (out string) {
 		entryWriter, err := archiveWriter.CreateHeader(header)
 		if err != nil {
 			setExtractProgressInactive()
-			return encodeResponseJSON(false, nil, fmt.Sprintf("zip entry: %v", err), "IO_ERROR")
+			return encodeResponseJSON(false, map[string]interface{}{"files_written": filesFinished}, fmt.Sprintf("zip entry: %v", err),
+				browserWriteErrorCode(err, "IO_ERROR", "EXPORT_PERMISSION_DENIED"))
 		}
 		currentPath := "/" + strings.TrimPrefix(selection.archivePath, "/")
 		setExtractProgressCurrentPath(currentPath)
@@ -553,7 +555,8 @@ func extractSelectionFromJSON(payload string) (out string) {
 		})
 		if err != nil {
 			setExtractProgressInactive()
-			return encodeResponseJSON(false, nil, err.Error(), "BLOB_ERROR")
+			return encodeResponseJSON(false, map[string]interface{}{"files_written": filesFinished}, err.Error(),
+				browserWriteErrorCode(err, "BLOB_ERROR", "EXPORT_PERMISSION_DENIED"))
 		}
 
 		filesFinished++
@@ -561,21 +564,24 @@ func extractSelectionFromJSON(payload string) (out string) {
 	}
 	if err := archiveWriter.Close(); err != nil {
 		setExtractProgressInactive()
-		return encodeResponseJSON(false, nil, fmt.Sprintf("zip finalize: %v", err), "IO_ERROR")
+		return encodeResponseJSON(false, map[string]interface{}{"files_written": filesFinished}, fmt.Sprintf("zip finalize: %v", err),
+			browserWriteErrorCode(err, "IO_ERROR", "EXPORT_PERMISSION_DENIED"))
 	}
 
 	archiveURL, err := blobWriter.ObjectURL()
 	if err != nil {
 		setExtractProgressInactive()
-		return encodeResponseJSON(false, nil, fmt.Sprintf("download URL: %v", err), "IO_ERROR")
+		return encodeResponseJSON(false, map[string]interface{}{"files_written": filesFinished}, fmt.Sprintf("download URL: %v", err),
+			browserWriteErrorCode(err, "IO_ERROR", "EXPORT_PERMISSION_DENIED"))
 	}
 	storeBrowserExtractedFile(req.SnapshotID, selectionCacheKey, archiveURL)
 	setExtractProgressInactive()
 
 	return encodeResponseJSON(true, map[string]interface{}{
-		"local_path":   archiveURL,
-		"file_count":   len(selections),
-		"archive_name": "restic-selection.zip",
+		"local_path":    archiveURL,
+		"file_count":    len(selections),
+		"files_written": filesFinished,
+		"archive_name":  "restic-selection.zip",
 	}, "", "")
 }
 
@@ -631,7 +637,8 @@ func extractSnapshotArchiveFromJSON(payload string) (out string) {
 	blobWriter, err := newBrowserBlobWriter("application/zip")
 	if err != nil {
 		setExtractProgressInactive()
-		return encodeResponseJSON(false, nil, fmt.Sprintf("download URL: %v", err), "IO_ERROR")
+		return encodeResponseJSON(false, map[string]interface{}{"files_written": uint64(0)}, fmt.Sprintf("download URL: %v", err),
+			browserWriteErrorCode(err, "IO_ERROR", "EXPORT_PERMISSION_DENIED"))
 	}
 	archiveWriter := zip.NewWriter(blobWriter)
 	bytesWritten := uint64(0)
@@ -646,7 +653,8 @@ func extractSnapshotArchiveFromJSON(payload string) (out string) {
 		entryWriter, err := archiveWriter.CreateHeader(header)
 		if err != nil {
 			setExtractProgressInactive()
-			return encodeResponseJSON(false, nil, fmt.Sprintf("zip entry: %v", err), "IO_ERROR")
+			return encodeResponseJSON(false, map[string]interface{}{"files_written": filesFinished}, fmt.Sprintf("zip entry: %v", err),
+				browserWriteErrorCode(err, "IO_ERROR", "EXPORT_PERMISSION_DENIED"))
 		}
 		if selection.isDirectory {
 			continue
@@ -662,7 +670,8 @@ func extractSnapshotArchiveFromJSON(payload string) (out string) {
 		})
 		if err != nil {
 			setExtractProgressInactive()
-			return encodeResponseJSON(false, nil, err.Error(), "BLOB_ERROR")
+			return encodeResponseJSON(false, map[string]interface{}{"files_written": filesFinished}, err.Error(),
+				browserWriteErrorCode(err, "BLOB_ERROR", "EXPORT_PERMISSION_DENIED"))
 		}
 
 		filesFinished++
@@ -670,21 +679,41 @@ func extractSnapshotArchiveFromJSON(payload string) (out string) {
 	}
 	if err := archiveWriter.Close(); err != nil {
 		setExtractProgressInactive()
-		return encodeResponseJSON(false, nil, fmt.Sprintf("zip finalize: %v", err), "IO_ERROR")
+		return encodeResponseJSON(false, map[string]interface{}{"files_written": filesFinished}, fmt.Sprintf("zip finalize: %v", err),
+			browserWriteErrorCode(err, "IO_ERROR", "EXPORT_PERMISSION_DENIED"))
 	}
 
 	archiveURL, err := blobWriter.ObjectURL()
 	if err != nil {
 		setExtractProgressInactive()
-		return encodeResponseJSON(false, nil, fmt.Sprintf("download URL: %v", err), "IO_ERROR")
+		return encodeResponseJSON(false, map[string]interface{}{"files_written": filesFinished}, fmt.Sprintf("download URL: %v", err),
+			browserWriteErrorCode(err, "IO_ERROR", "EXPORT_PERMISSION_DENIED"))
 	}
 	setExtractProgressInactive()
 
 	return encodeResponseJSON(true, map[string]interface{}{
-		"local_path":   archiveURL,
-		"file_count":   fileCount,
-		"archive_name": snapshotArchiveName(req.SnapshotID),
+		"local_path":    archiveURL,
+		"file_count":    fileCount,
+		"files_written": filesFinished,
+		"archive_name":  snapshotArchiveName(req.SnapshotID),
 	}, "", "")
+}
+
+func browserWriteErrorCode(err error, fallback, permissionCode string) string {
+	if err == nil {
+		return fallback
+	}
+	text := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(text, "notallowederror"), strings.Contains(text, "not allowed"),
+		strings.Contains(text, "permission denied"), strings.Contains(text, "access denied"),
+		strings.Contains(text, "securityerror"), strings.Contains(text, "no longer available"):
+		return permissionCode
+	case strings.Contains(text, "quotaexceeded"), strings.Contains(text, "quota exceeded"),
+		strings.Contains(text, "no space"), strings.Contains(text, "disk full"):
+		return "DISK_FULL"
+	}
+	return fallback
 }
 
 func restoreSnapshotToDirectoryFromJSON(payload string) (out string) {
@@ -711,7 +740,7 @@ func restoreSnapshotToDirectoryFromJSON(payload string) (out string) {
 
 	rootHandle, err := lookupBrowserRestoreDirectoryHandle(req.DirectoryHandleToken)
 	if err != nil {
-		return encodeResponseJSON(false, nil, err.Error(), "IO_ERROR")
+		return encodeResponseJSON(false, nil, err.Error(), browserWriteErrorCode(err, "IO_ERROR", "RESTORE_PERMISSION_DENIED"))
 	}
 
 	ctx := context.Background()
@@ -765,7 +794,8 @@ func restoreSnapshotToDirectoryFromJSON(payload string) (out string) {
 		if selection.isDirectory {
 			if err := createBrowserRestoreDirectory(rootHandle, relativePath); err != nil {
 				setExtractProgressInactive()
-				return encodeResponseJSON(false, nil, fmt.Sprintf("restore directory %q: %v", relativePath, err), "IO_ERROR")
+				code := browserWriteErrorCode(err, "IO_ERROR", "RESTORE_PERMISSION_DENIED")
+				return encodeResponseJSON(false, map[string]interface{}{"files_written": filesFinished}, fmt.Sprintf("restore directory %q: %v", relativePath, err), code)
 			}
 			continue
 		}
@@ -773,7 +803,8 @@ func restoreSnapshotToDirectoryFromJSON(payload string) (out string) {
 		fileWriter, err := openBrowserRestoreFileWriter(rootHandle, relativePath)
 		if err != nil {
 			setExtractProgressInactive()
-			return encodeResponseJSON(false, nil, err.Error(), "IO_ERROR")
+			code := browserWriteErrorCode(err, "IO_ERROR", "RESTORE_PERMISSION_DENIED")
+			return encodeResponseJSON(false, map[string]interface{}{"files_written": filesFinished}, err.Error(), code)
 		}
 
 		currentPath := "/" + strings.TrimPrefix(relativePath, "/")
@@ -787,12 +818,14 @@ func restoreSnapshotToDirectoryFromJSON(payload string) (out string) {
 		if writeErr != nil {
 			_ = fileWriter.Abort()
 			setExtractProgressInactive()
-			return encodeResponseJSON(false, nil, writeErr.Error(), "BLOB_ERROR")
+			code := browserWriteErrorCode(writeErr, "BLOB_ERROR", "RESTORE_PERMISSION_DENIED")
+			return encodeResponseJSON(false, map[string]interface{}{"files_written": filesFinished}, writeErr.Error(), code)
 		}
 		if err := fileWriter.Close(); err != nil {
 			_ = fileWriter.Abort()
 			setExtractProgressInactive()
-			return encodeResponseJSON(false, nil, err.Error(), "IO_ERROR")
+			code := browserWriteErrorCode(err, "IO_ERROR", "RESTORE_PERMISSION_DENIED")
+			return encodeResponseJSON(false, map[string]interface{}{"files_written": filesFinished}, err.Error(), code)
 		}
 
 		filesFinished++

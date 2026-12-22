@@ -4,17 +4,48 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/engine"
+	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
 	"github.com/SyncterOrg/Syncter/go/internal/session"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
 	"github.com/SyncterOrg/Syncter/go/internal/vault"
 )
 
-// engineOps runs each step through the engine, connecting to the
-// repository's own target like scheduler.EngineBackup. The engine holds one
-// repository connection per process, so callers must not run steps
-// concurrently.
+// cancelOwnerOnCancel cancels the owned engine operation when ctx ends. It
+// keeps trying until the engine has registered its operation and returns or
+// the call ends, so a cancellation that arrives before registration is not
+// lost.
+func cancelOwnerOnCancel(ctx context.Context, kind, owner string) func() {
+	done := make(chan struct{})
+	finished := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		defer close(finished)
+		ticker := time.NewTicker(5 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			if opcancel.CancelOwner(kind, owner) > 0 {
+				return
+			}
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+			}
+		}
+	})
+	return func() {
+		if !stop() {
+			close(done)
+			<-finished
+		}
+	}
+}
+
+// engineOps runs each step through the engine on the repository's own
+// parked target connection, never replacing the UI connection. Callers must
+// not run repository steps concurrently.
 type engineOps struct {
 	st *store.Store
 	v  *vault.Vault
@@ -25,15 +56,23 @@ func EngineOps(st *store.Store, v *vault.Vault) Ops {
 	return engineOps{st: st, v: v}
 }
 
+// maintenanceOwner scopes engine cancels to this repository's scheduled
+// maintenance run, never to a UI operation of the same kind.
+func maintenanceOwner(repo store.Repository) string {
+	return "maintenance:" + repo.ID
+}
+
 func (o engineOps) Check(ctx context.Context, repo store.Repository) (bool, string, error) {
-	stop := context.AfterFunc(ctx, func() { engine.CancelOperation("") })
+	owner := maintenanceOwner(repo)
+	stop := cancelOwnerOnCancel(ctx, opcancel.Check, owner)
 	defer stop()
-	r, err := session.Connect(ctx, o.st, o.v, repo)
+	r, err := session.Target(ctx, o.st, o.v, repo)
 	if err != nil {
 		return false, "", err
 	}
 	req := r.Target()
 	req["read_data"] = false
+	req["job_id"] = owner
 	data, err := session.ParseEnvelope(engine.ResticCheckAdvanced(session.MustJSON(req)))
 	if err != nil {
 		return false, "", err
@@ -50,13 +89,15 @@ func (o engineOps) Check(ctx context.Context, repo store.Repository) (bool, stri
 }
 
 func (o engineOps) Forget(ctx context.Context, repo store.Repository, ret Retention) (int, error) {
-	stop := context.AfterFunc(ctx, func() { engine.CancelOperation("") })
+	owner := maintenanceOwner(repo)
+	stop := cancelOwnerOnCancel(ctx, opcancel.Forget, owner)
 	defer stop()
-	r, err := session.Connect(ctx, o.st, o.v, repo)
+	r, err := session.Target(ctx, o.st, o.v, repo)
 	if err != nil {
 		return 0, err
 	}
 	req := r.Target()
+	req["job_id"] = owner
 	// The keep counts only; the engine ignores the switch keys the app adds.
 	req["dry_run"] = false
 	// The app's default grouping (bridge.dart forgetByPolicy): without it the
@@ -83,13 +124,15 @@ func (o engineOps) Forget(ctx context.Context, repo store.Repository, ret Retent
 }
 
 func (o engineOps) Prune(ctx context.Context, repo store.Repository) error {
-	stop := context.AfterFunc(ctx, func() { engine.CancelOperation("") })
+	owner := maintenanceOwner(repo)
+	stop := cancelOwnerOnCancel(ctx, opcancel.Prune, owner)
 	defer stop()
-	r, err := session.Connect(ctx, o.st, o.v, repo)
+	r, err := session.Target(ctx, o.st, o.v, repo)
 	if err != nil {
 		return err
 	}
 	req := r.Target()
+	req["job_id"] = owner
 	// There is no UI field for the prune threshold yet; the app defaults to 5%.
 	req["unused_percent"] = "5"
 	req["dry_run"] = false

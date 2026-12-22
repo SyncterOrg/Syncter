@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
@@ -17,7 +18,7 @@ type unlockRequest struct {
 	Confirm   bool   `json:"confirm"`
 }
 
-func ResticUnlock(inputJSON string) string {
+func ResticUnlock(inputJSON string) (out string) {
 	if inputJSON == "" {
 		return encodeResponse(false, nil, "request JSON is required", "INVALID_INPUT")
 	}
@@ -33,6 +34,8 @@ func ResticUnlock(inputJSON string) string {
 	}
 
 	ctx := context.Background()
+	ctx, done := operation(opcancel.Unlock)
+	defer func() { out = done(out) }()
 	ctx = req.repoTarget.context(ctx)
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {

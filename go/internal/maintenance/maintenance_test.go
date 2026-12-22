@@ -117,10 +117,11 @@ func TestEvaluateSkipsWhenNotDue(t *testing.T) {
 	addRepository(t, st, "repo-1")
 	setPolicy(t, st, "repo-1", duePolicy)
 
-	last := time.Now().Add(-time.Hour)
-	if err := st.SetPreference("maintenance_last_check::repo-1",
-		strconv.FormatInt(last.UnixMilli(), 10)); err != nil {
-		t.Fatalf("SetPreference: %v", err)
+	last := strconv.FormatInt(time.Now().Add(-time.Hour).UnixMilli(), 10)
+	for _, key := range []string{lastCheckKey("repo-1"), lastCleanupKey("repo-1")} {
+		if err := st.SetPreference(key, last); err != nil {
+			t.Fatalf("SetPreference(%s): %v", key, err)
+		}
 	}
 
 	ops := &fakeOps{}
@@ -148,12 +149,14 @@ func TestEvaluateRunsDueMaintenance(t *testing.T) {
 	if !slices.Equal(ops.calls, []string{"check", "forget", "prune"}) {
 		t.Fatalf("calls = %v, want [check forget prune]", ops.calls)
 	}
-	raw, err := st.Preference("maintenance_last_check::repo-1")
-	if err != nil {
-		t.Fatalf("Preference(maintenance_last_check): %v", err)
-	}
-	if want := strconv.FormatInt(now.UnixMilli(), 10); raw != want {
-		t.Errorf("preference = %q, want %q", raw, want)
+	for _, key := range []string{"maintenance_last_check::repo-1", "maintenance_last_cleanup::repo-1"} {
+		raw, err := st.Preference(key)
+		if err != nil {
+			t.Fatalf("Preference(%s): %v", key, err)
+		}
+		if want := strconv.FormatInt(now.UnixMilli(), 10); raw != want {
+			t.Errorf("%s = %q, want %q", key, raw, want)
+		}
 	}
 	entries := ledgerEntries(t, st)
 	if len(entries) != 1 {
@@ -288,5 +291,98 @@ func TestEvaluateSkipsWhenNotAllowed(t *testing.T) {
 	}
 	if len(ops.calls) != 0 {
 		t.Errorf("calls = %v, want none", ops.calls)
+	}
+}
+
+// A queued backup holds nothing. The cleanup runs now and shows
+// no row; the backup starts after it.
+func TestEvaluateQueuedBackupDoesNotHoldCleanup(t *testing.T) {
+	st := newStore(t)
+	addRepository(t, st, "repo-1")
+	setPolicy(t, st, "repo-1", duePolicy)
+	jobID, err := st.InsertSyncJob("repo-1", "backup", "scheduled")
+	if err != nil {
+		t.Fatalf("InsertSyncJob: %v", err)
+	}
+
+	ops := &fakeOps{}
+	runner := &Runner{Store: st, Ops: ops}
+	if err := runner.Evaluate(context.Background()); err != nil {
+		t.Fatalf("Evaluate: %v", err)
+	}
+	if !slices.Equal(ops.calls, []string{"check", "forget", "prune"}) {
+		t.Fatalf("calls = %v, want the cleanup to run before the queued backup", ops.calls)
+	}
+	if got := waitingIDs(runner); len(got) != 0 {
+		t.Errorf("Waiting = %v for a queued backup, want none", got)
+	}
+	if status, err := st.SyncJobStatus(jobID); err != nil || status != "queued" {
+		t.Errorf("job status = %q, %v, want queued", status, err)
+	}
+}
+
+// A paused backup holds nothing, so its cleanup runs while the
+// backup is paused.
+func TestEvaluatePausedBackupDoesNotHoldCleanup(t *testing.T) {
+	st := newStore(t)
+	addRepository(t, st, "repo-1")
+	setPolicy(t, st, "repo-1", duePolicy)
+	jobID, err := st.InsertSyncJob("repo-1", "backup", "scheduled")
+	if err != nil {
+		t.Fatalf("InsertSyncJob: %v", err)
+	}
+	if _, err := st.PauseSyncJob(jobID); err != nil {
+		t.Fatalf("PauseSyncJob: %v", err)
+	}
+
+	ops := &fakeOps{}
+	runner := &Runner{Store: st, Ops: ops}
+	if err := runner.Evaluate(context.Background()); err != nil {
+		t.Fatalf("Evaluate: %v", err)
+	}
+	if !slices.Equal(ops.calls, []string{"check", "forget", "prune"}) {
+		t.Fatalf("calls = %v while the backup is paused, want the cleanup to run", ops.calls)
+	}
+	if got := waitingIDs(runner); len(got) != 0 {
+		t.Errorf("Waiting = %v while the backup is paused, want none", got)
+	}
+}
+
+// A Cancel in the app writes only the cleanup's last run: the daemon then
+// skips the cleanup for one interval and still runs the health check.
+func TestCancelledCleanupSkipLeavesHealthCheckDue(t *testing.T) {
+	st := newStore(t)
+	addRepository(t, st, "repo-1")
+	setPolicy(t, st, "repo-1", duePolicy)
+
+	now := time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
+	stamp := strconv.FormatInt(now.UnixMilli(), 10)
+	if err := st.SetPreference(lastCleanupKey("repo-1"), stamp); err != nil {
+		t.Fatalf("SetPreference: %v", err)
+	}
+
+	ops := &fakeOps{}
+	runner := &Runner{Store: st, Ops: ops, Now: func() time.Time { return now }}
+	if err := runner.Evaluate(context.Background()); err != nil {
+		t.Fatalf("Evaluate: %v", err)
+	}
+	if !slices.Equal(ops.calls, []string{"check"}) {
+		t.Fatalf("calls = %v, want only check: the skipped cleanup must not run", ops.calls)
+	}
+	if raw, err := st.Preference(lastCheckKey("repo-1")); err != nil || raw != stamp {
+		t.Errorf("check last run = %q, %v, want %q", raw, err, stamp)
+	}
+	if raw, err := st.Preference(lastCleanupKey("repo-1")); err != nil || raw != stamp {
+		t.Errorf("cleanup last run = %q, %v, want the Cancel's %q kept", raw, err, stamp)
+	}
+
+	// One cleanup interval later (168 h by default) the cleanup runs again.
+	ops.calls = nil
+	runner.Now = func() time.Time { return now.Add(168 * time.Hour) }
+	if err := runner.Evaluate(context.Background()); err != nil {
+		t.Fatalf("Evaluate: %v", err)
+	}
+	if !slices.Equal(ops.calls, []string{"check", "forget", "prune"}) {
+		t.Errorf("calls = %v after one interval, want check, forget, prune", ops.calls)
 	}
 }

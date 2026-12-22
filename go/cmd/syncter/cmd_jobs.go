@@ -10,17 +10,21 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var jobsLimit int
+var (
+	jobsLimit    int
+	jobsPauseAll bool
+)
 
 var jobsCmd = &cobra.Command{
 	Use:   "jobs",
-	Short: "List, cancel and resume scheduled backup jobs",
-	Long: `List, cancel and resume the scheduled backup jobs the app and
+	Short: "List, pause, resume and cancel scheduled backup jobs",
+	Long: `List, pause, resume and cancel the scheduled backup jobs the app and
 'syncter daemon' share.
 
-A cancelled job stays paused until resumed. Whichever process runs the job
-(the app or the daemon) stops it within a few seconds. Resuming reuses the
-data already uploaded.`,
+Paused jobs resume on the next app or daemon start, or at once with
+'jobs resume'. Cancel drops the job for good; the next backup still reuses
+the data already uploaded. Whichever process runs the job (the app or the
+daemon) stops it within a few seconds.`,
 }
 
 var jobsListCmd = &cobra.Command{
@@ -67,23 +71,55 @@ var jobsListCmd = &cobra.Command{
 	},
 }
 
+var jobsPauseCmd = &cobra.Command{
+	Use:   "pause [<job>|--all]",
+	Short: "Pause a queued or running job (resumes on next start)",
+	Args:  cobra.MaximumNArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		if jobsPauseAll {
+			if len(args) > 0 {
+				return fmt.Errorf("give a job id or --all, not both")
+			}
+			st, err := openStore()
+			if err != nil {
+				return err
+			}
+			defer st.Close()
+			n, err := st.PauseAllSyncJobs()
+			if err != nil {
+				return err
+			}
+			if jsonFlag {
+				return printJSON(map[string]any{"paused": n})
+			}
+			lipgloss.Println(okStyle.Render(fmt.Sprintf("paused %d job(s)", n)))
+			return nil
+		}
+		if len(args) != 1 {
+			return fmt.Errorf("give a job id, or --all to pause every job")
+		}
+		return changeJob(args[0], "paused", (*store.Store).PauseSyncJob,
+			"only queued or running jobs can be paused")
+	},
+}
+
 var jobsCancelCmd = &cobra.Command{
 	Use:   "cancel <job>",
-	Short: "Stop a queued or running job",
+	Short: "Drop a queued, running or paused job",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return changeJob(args[0], "cancelled", (*store.Store).PauseSyncJob,
-			"only queued or running jobs can be cancelled")
+		return changeJob(args[0], "cancelled", (*store.Store).CancelSyncJob,
+			"only queued, running or paused jobs can be cancelled")
 	},
 }
 
 var jobsResumeCmd = &cobra.Command{
 	Use:   "resume <job>",
-	Short: "Queue a cancelled or failed job again",
+	Short: "Queue a paused, failed or dead job again",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return changeJob(args[0], "resumed", (*store.Store).ResumeSyncJob,
-			"only cancelled (paused), failed or dead jobs can be resumed")
+			"only paused, failed or dead jobs can be resumed")
 	},
 }
 
@@ -139,6 +175,7 @@ func findJob(st *store.Store, prefix string) (store.SyncJob, error) {
 }
 
 func init() {
-	jobsCmd.AddCommand(jobsListCmd, jobsCancelCmd, jobsResumeCmd)
+	jobsCmd.AddCommand(jobsListCmd, jobsPauseCmd, jobsCancelCmd, jobsResumeCmd)
 	jobsListCmd.Flags().IntVar(&jobsLimit, "limit", 20, "maximum number of jobs to show")
+	jobsPauseCmd.Flags().BoolVar(&jobsPauseAll, "all", false, "pause every queued or running job")
 }

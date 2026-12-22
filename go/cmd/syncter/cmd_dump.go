@@ -31,11 +31,14 @@ var dumpCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		if err := checkRestoreApproval(engineRestoreAccount{}, s.Repo.ID, scopeCopyOut, approvalRequest); err != nil {
+			return err
+		}
 		snapshotID, err := s.resolveSnapshot(args[0])
 		if err != nil {
 			return err
 		}
-		data, err := parseEnvelope(engine.RcloneExtractFile(snapshotID, args[1], s.Password))
+		data, err := parseEnvelope(engine.RcloneExtractFileByBackup(snapshotID, args[1], s.Repo.ID))
 		if err != nil {
 			return err
 		}
@@ -88,4 +91,5 @@ var dumpCmd = &cobra.Command{
 func init() {
 	dumpCmd.Flags().StringVar(&dumpOut, "out", "", `destination file, "-" for stdout (default: the file's base name)`)
 	dumpCmd.Flags().BoolVar(&dumpForce, "force", false, "overwrite an existing destination")
+	dumpCmd.Flags().StringVar(&approvalRequest, "approval", "", "approved restore request ID, required for a workspace backup that needs approval")
 }

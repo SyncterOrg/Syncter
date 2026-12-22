@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -216,7 +217,7 @@ func TestEvaluateRespectsScheduleInterval(t *testing.T) {
 }
 
 // TestEvaluateSkipsBlockedPolicy covers the charging-only gate: a due
-// scheduled backup waits on battery and runs once on AC.
+// scheduled backup waits on a low battery and runs once on AC.
 func TestEvaluateSkipsBlockedPolicy(t *testing.T) {
 	st, _ := newQueueStore(t)
 	addRepository(t, st, "repo-1")
@@ -236,7 +237,7 @@ func TestEvaluateSkipsBlockedPolicy(t *testing.T) {
 	t.Cleanup(func() { constraints.ReadPower = original })
 
 	constraints.ReadPower = func() (constraints.Power, error) {
-		return constraints.Power{HasBattery: true, Percent: 80}, nil
+		return constraints.Power{HasBattery: true, Percent: 15}, nil
 	}
 	if err := q.Evaluate(context.Background()); err != nil {
 		t.Fatalf("Evaluate on battery: %v", err)
@@ -253,7 +254,7 @@ func TestEvaluateSkipsBlockedPolicy(t *testing.T) {
 	}
 
 	constraints.ReadPower = func() (constraints.Power, error) {
-		return constraints.Power{HasBattery: true, OnAC: true, Percent: 80}, nil
+		return constraints.Power{HasBattery: true, OnAC: true, Percent: 15}, nil
 	}
 	if err := q.Evaluate(context.Background()); err != nil {
 		t.Fatalf("Evaluate on AC: %v", err)
@@ -473,6 +474,13 @@ func TestExcludeBackupLocation(t *testing.T) {
 		got := excludeBackupLocation(c.repo)
 		if !slices.Equal(got, c.want) {
 			t.Errorf("%s: excludeBackupLocation = %v, want %v", c.name, got, c.want)
+		}
+	}
+	// A Windows path is stored in slash form too.
+	if runtime.GOOS == "windows" {
+		got := excludeBackupLocation(store.Repository{Type: "local", Path: `C:\Data\Backups\`})
+		if !slices.Equal(got, []string{"C:/Data/Backups"}) {
+			t.Errorf("windows-style local folder: excludeBackupLocation = %v, want [C:/Data/Backups]", got)
 		}
 	}
 }

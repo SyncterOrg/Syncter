@@ -33,7 +33,7 @@ var repairIndexCmd = &cobra.Command{
 		req := s.target()
 		req["read_all_packs"] = repairReadAllPacks
 		req["confirm"] = repairYes
-		data, err := parseEnvelope(engine.ResticRepairIndex(mustJSON(req)))
+		data, err := parseEnvelope(engine.ResticRepairIndexByBackup(mustJSON(req)))
 		if err != nil {
 			return err
 		}
@@ -69,7 +69,7 @@ var repairSnapshotsCmd = &cobra.Command{
 		req["dry_run"] = repairDryRun
 		req["forget"] = repairForget
 		req["confirm"] = repairYes
-		data, err := parseEnvelope(engine.ResticRepairSnapshots(mustJSON(req)))
+		data, err := parseEnvelope(engine.ResticRepairSnapshotsByBackup(mustJSON(req)))
 		if err != nil {
 			return err
 		}

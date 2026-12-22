@@ -24,7 +24,7 @@ var checkCmd = &cobra.Command{
 		}
 		req := s.target()
 		req["read_data"] = checkReadData
-		data, err := parseEnvelope(engine.ResticCheckAdvanced(mustJSON(req)))
+		data, err := parseEnvelope(engine.ResticCheckAdvancedByBackup(mustJSON(req)))
 		if err != nil {
 			return err
 		}

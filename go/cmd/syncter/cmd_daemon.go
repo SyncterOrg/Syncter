@@ -11,19 +11,29 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/account"
 	"github.com/SyncterOrg/Syncter/go/internal/appdirs"
 	"github.com/SyncterOrg/Syncter/go/internal/constraints"
+	"github.com/SyncterOrg/Syncter/go/internal/engine"
 	"github.com/SyncterOrg/Syncter/go/internal/foldersync"
 	"github.com/SyncterOrg/Syncter/go/internal/instance"
 	"github.com/SyncterOrg/Syncter/go/internal/maintenance"
 	"github.com/SyncterOrg/Syncter/go/internal/scheduler"
 	"github.com/SyncterOrg/Syncter/go/internal/session"
+	"github.com/SyncterOrg/Syncter/go/internal/store"
+	"github.com/SyncterOrg/Syncter/go/internal/vault"
 	"github.com/SyncterOrg/Syncter/go/internal/watch"
 	"github.com/spf13/cobra"
 )
 
+const (
+	alreadyRunningMenuBar          = "Syncter is already running. Open it from the menu bar."
+	alreadyRunningNotificationArea = "Syncter is already running. Open it from the notification area."
+)
+
 var (
 	daemonOnce           bool
+	daemonHeadless       bool
 	daemonBackupInterval time.Duration
 	daemonSyncInterval   time.Duration
 )
@@ -31,14 +41,21 @@ var (
 var daemonCmd = &cobra.Command{
 	Use:   "daemon",
 	Short: "Run scheduled backups and folder syncs without the app",
-	Long: `Run scheduled backups and folder syncs without the desktop app.
+	Long: `Start the Syncter app hidden, or run scheduled backups and folder syncs headlessly.
 
-Only one process runs schedules: the daemon waits while the Syncter app
-holds the scheduler lock, and the app leaves schedules to a running daemon.
-The vault password comes from SYNCTER_VAULT_PASSWORD, --vault-password-file
-or a prompt at start.`,
+With the desktop app installed, 'syncter daemon' starts it hidden in the menu
+bar/notification area and exits; the app runs the schedules. Use
+'syncter daemon --headless' on computers without the app or without a display.
+Only one process runs schedules: the daemon waits while the Syncter app holds
+the scheduler lock, and the app leaves schedules to a running daemon.
+The vault opens with this device's key. A vault made with a password converts
+once: the password comes from SYNCTER_VAULT_PASSWORD, --vault-password-file or a
+prompt, and is ignored after that.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if !daemonHeadless {
+			return launchAppHidden(appdirs.DataDir())
+		}
 		logger := log.New(os.Stderr, "syncter daemon: ", log.LstdFlags)
 		session.Warnf = func(format string, args ...any) { logger.Printf("warning: "+format, args...) }
 
@@ -68,15 +85,46 @@ or a prompt at start.`,
 			return err
 		}
 
+		// The account session is kept fresh by this process, so a signed-in
+		// computer stays signed in across daemon restarts.
+		accountSvc := account.NewService(v)
 		dir := appdirs.DataDir()
 		release, err := waitForSchedulerLock(ctx, dir, logger)
 		if err != nil {
 			return err
 		}
 		defer release()
+		// The desktop drive is served by whichever process holds the scheduler
+		// lock; --once runs no server.
+		if !daemonOnce {
+			engine.DriveLeaseAcquired(dir, appdirs.DatabasePath(), func() *vault.Vault { return v })
+			defer engine.DriveLeaseReleased()
+			engine.TransfersLeaseAcquired()
+			defer engine.TransfersLeaseReleased()
+		}
 
-		queue := &scheduler.Queue{Store: st, Backup: scheduler.EngineBackup(st, v), Logf: logger.Printf}
+		// The headless daemon and the app share backup.lock through a Slot, so
+		// a manual backup in the app never overlaps headless backups,
+		// maintenance or folder sync.
+		slot := &scheduler.Slot{LockDir: dir}
+		queue := &scheduler.Queue{
+			Store: st,
+			BackupJob: scheduler.ProgressBackupJob(st, 0, nil,
+				scheduler.EngineBackupJob(st, v)),
+			AcquireSlot: func(ctx context.Context, job store.SyncJob) (func(), error) {
+				return acquireDaemonSlot(ctx, slot, "scheduled", job.ID)
+			},
+			Logf: logger.Printf,
+		}
+		// Jobs the user paused resume on this start, as they do in the app.
+		if err := queue.ResumePaused(); err != nil {
+			return err
+		}
 		runner := &foldersync.Runner{Store: st, Vault: v}
+		// A folder sync that stepped aside into its empty-side wait keeps
+		// polling in the background; it must finish before the store closes
+		// Registered after st.Close, so it runs first.
+		defer runner.WaitBackground()
 		maint := &maintenance.Runner{
 			Store: st,
 			Ops:   maintenance.EngineOps(st, v),
@@ -89,11 +137,18 @@ or a prompt at start.`,
 		// File-change triggers: created unless --once, where one round
 		// runs and exits. A failed watcher only disables the triggers —
 		// the periodic round stays the fallback.
-		var trig *triggers
+		var trig *scheduler.Triggers
 		var wake <-chan struct{}
-		if !daemonOnce {
-			trig = newTriggers(st, queue, runner, logger.Printf)
-			w, err := watch.New(trig.onChange, logger.Printf)
+		if !daemonOnce && scheduler.FileWatchersSupported() {
+			wakeCh := make(chan struct{}, 1)
+			notify := func() {
+				select {
+				case wakeCh <- struct{}{}:
+				default: // a wake is already pending
+				}
+			}
+			trig = scheduler.NewTriggers(st, queue, runner, logger.Printf, notify)
+			w, err := watch.NewWithChanges(trig.OnChange, logger.Printf)
 			if err != nil {
 				logger.Printf("file change triggers disabled: %v", err)
 				trig = nil
@@ -107,12 +162,14 @@ or a prompt at start.`,
 					// The macOS app's container holds its own caches.
 					filepath.Join(home, "Library/Containers", appdirs.AppID),
 				)
-				trig.watcher = w
-				wake = trig.wake
+				trig.SetWatcher(w)
+				wake = wakeCh
 			}
 		}
 
 		var lastSync time.Time
+		var lastAccountRefresh time.Time
+		var lastTeamSync time.Time
 		// An absolute deadline: a wake runs an extra round but never
 		// postpones the periodic one.
 		nextRound := time.Now().Add(daemonBackupInterval)
@@ -120,10 +177,10 @@ or a prompt at start.`,
 			// Keys the app added or removed since the last round must be
 			// watched; pending changes run right away.
 			if trig != nil {
-				if err := trig.reconcile(); err != nil && ctx.Err() == nil {
+				if err := trig.Reconcile(); err != nil && ctx.Err() == nil {
 					logger.Printf("file triggers: %v", err)
 				}
-				trig.drain(ctx)
+				trig.Drain(ctx)
 			}
 			// The daemon's own jobs are never 'active' between rounds, so an
 			// active job left while the app is closed was orphaned by a crash.
@@ -138,14 +195,26 @@ or a prompt at start.`,
 			if err := v.Refresh(); err != nil {
 				return err
 			}
+			if time.Since(lastAccountRefresh) >= accountRefreshEvery {
+				lastAccountRefresh = time.Now()
+				refreshAccountSession(accountSvc, logger.Printf)
+			}
+			if now := time.Now(); accountPassDue(lastTeamSync, now) {
+				lastTeamSync = now
+				syncAccountPass(accountSvc, logger.Printf)
+			}
 			if err := queue.Evaluate(ctx); err != nil && ctx.Err() == nil {
 				logger.Printf("scheduled backups: %v", err)
 			}
-			if err := maint.Evaluate(ctx); err != nil && ctx.Err() == nil {
-				logger.Printf("maintenance: %v", err)
+			if err := runDaemonMaintenance(ctx, slot, maint); err != nil {
+				if ctx.Err() == nil && !errors.Is(err, scheduler.ErrDeferred) {
+					logger.Printf("maintenance: %v", err)
+				}
 			}
 			if now := time.Now(); now.Sub(lastSync) >= daemonSyncInterval {
 				lastSync = now
+				// Folder sync does not touch the restic repository and takes no
+				// backup slot, matching the app's in-process folder sync.
 				ran, errs := runner.RunDue(ctx, now)
 				for _, err := range errs {
 					logger.Printf("folder sync %v", err)
@@ -162,12 +231,43 @@ or a prompt at start.`,
 				logger.Print("stopping")
 				return nil
 			case <-wake:
-				trig.drain(ctx)
+				trig.Drain(ctx)
 			case <-time.After(time.Until(nextRound)):
 				nextRound = time.Now().Add(daemonBackupInterval)
 			}
 		}
 	},
+}
+
+// runDaemonMaintenance holds the backup slot around maintenance so an app
+// manual backup cannot overlap check/forget/prune on the same repository. The
+// release is deferred so a panic cannot leak the lock.
+func runDaemonMaintenance(ctx context.Context, slot *scheduler.Slot, maint *maintenance.Runner) error {
+	release, err := acquireDaemonSlot(ctx, slot, "maintenance", "maintenance")
+	if err != nil {
+		return err
+	}
+	defer release()
+	return maint.Evaluate(ctx)
+}
+
+// acquireDaemonSlot waits in FIFO order for the shared backup slot, which
+// also holds backup.lock against the app.
+func acquireDaemonSlot(ctx context.Context, slot *scheduler.Slot, kind, owner string) (func(), error) {
+	_, release, err := slot.AcquireWait(ctx, kind, owner)
+	if err != nil {
+		if errors.Is(err, scheduler.ErrSlotBusy) {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return nil, scheduler.ErrDeferred
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, err
+	}
+	return release, nil
 }
 
 // waitForSchedulerLock takes scheduler.lock, waiting while the app or
@@ -201,6 +301,7 @@ func waitForSchedulerLock(ctx context.Context, dir string, logger *log.Logger) (
 }
 
 func init() {
+	daemonCmd.Flags().BoolVar(&daemonHeadless, "headless", false, "run without the app (servers, SSH, or no desktop app installed)")
 	daemonCmd.Flags().BoolVar(&daemonOnce, "once", false, "run due work once and exit (for cron or systemd timers)")
 	daemonCmd.Flags().DurationVar(&daemonBackupInterval, "interval", time.Minute, "how often to check for due work")
 	daemonCmd.Flags().DurationVar(&daemonSyncInterval, "sync-interval", 15*time.Minute, "how often to run due folder syncs")

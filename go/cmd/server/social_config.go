@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"fmt"
-	"net/http"
 	"net/url"
 	"os"
 	"strings"
@@ -72,9 +71,8 @@ func socialConfigFor(provider string) (socialProviderConfig, error) {
 		cfg.ClientSecret = socialEnv("APPLE_CLIENT_SECRET")
 		cfg.Issuer = socialEnvDefault("APPLE_OIDC_ISSUER", "https://appleid.apple.com")
 		cfg.Scopes = []string{"name", "email"}
-		// The task's callback is GET-based; query mode keeps Apple from posting
-		// the code back as a form.
-		cfg.ExtraAuthParams = map[string]string{"response_mode": "query"}
+		// Apple returns the email and name only through a form POST.
+		cfg.ExtraAuthParams = map[string]string{"response_mode": "form_post"}
 	case socialProviderMicrosoft:
 		cfg.Kind = socialKindOIDC
 		cfg.ClientID = socialEnv("MICROSOFT_CLIENT_ID")
@@ -114,64 +112,32 @@ func socialEnvDefault(key, fallback string) string {
 	return fallback
 }
 
-// socialRedirectAllowlist is an exact-match allowlist. An empty allowlist
-// disables redirect mode entirely; callbacks still return the token JSON.
-func socialRedirectAllowlist() []string {
-	raw := os.Getenv("SOCIAL_REDIRECT_URIS")
-	if strings.TrimSpace(raw) == "" {
-		return nil
-	}
-	values := make([]string, 0)
-	for _, part := range strings.Split(raw, ",") {
-		trimmed := strings.TrimSpace(part)
-		if trimmed != "" {
-			values = append(values, trimmed)
+// appleRevokeEndpoint is where Apple's token is revoked at account deletion.
+// APPLE_REVOKE_ENDPOINT lets tests and self-hosters point elsewhere.
+func appleRevokeEndpoint() string {
+	return socialEnvDefault("APPLE_REVOKE_ENDPOINT", "https://appleid.apple.com/auth/revoke")
+}
+
+// socialProviderOrder is the order the app lists providers in.
+var socialProviderOrder = []string{socialProviderGoogle, socialProviderApple, socialProviderMicrosoft, socialProviderGitHub}
+
+// socialConfiguredProviders lists the providers whose client id and secret are set.
+func socialConfiguredProviders() []string {
+	configured := make([]string, 0, len(socialProviderOrder))
+	for _, provider := range socialProviderOrder {
+		if _, err := socialConfigFor(provider); err == nil {
+			configured = append(configured, provider)
 		}
 	}
-	return values
+	return configured
 }
 
-func socialRedirectAllowed(uri string) bool {
-	uri = strings.TrimSpace(uri)
-	if uri == "" {
-		return false
+// socialCallbackURL is the provider-facing redirect address. It is built from
+// SYNC_SERVER_PUBLIC_URL, like the company sign-in callback.
+func socialCallbackURL(provider string) (string, error) {
+	base, err := accountPublicBaseURL()
+	if err != nil {
+		return "", err
 	}
-	for _, allowed := range socialRedirectAllowlist() {
-		if uri == allowed {
-			return true
-		}
-	}
-	return false
-}
-
-func socialValidateRedirectURI(uri string) bool {
-	uri = strings.TrimSpace(uri)
-	if uri == "" || len(uri) > 2048 || strings.ContainsAny(uri, "\r\n\t") {
-		return false
-	}
-	parsed, err := url.Parse(uri)
-	if err != nil || parsed.Scheme == "" || parsed.User != nil || parsed.Fragment != "" {
-		return false
-	}
-	if parsed.Scheme == "http" || parsed.Scheme == "https" {
-		return parsed.Host != ""
-	}
-	// Native app custom schemes are allowed (for example syncter://auth/callback).
-	return parsed.Host != "" || parsed.Opaque != ""
-}
-
-// socialCallbackURL is the provider-facing redirect URI. Operators behind a
-// proxy should set SOCIAL_CALLBACK_BASE_URL so this does not depend on Host or
-// X-Forwarded-Proto.
-func (s *SyncServer) socialCallbackURL(r *http.Request, provider string) string {
-	base := strings.TrimRight(socialEnv("SOCIAL_CALLBACK_BASE_URL"), "/")
-	path := "/api/v1/auth/social/" + url.PathEscape(provider) + "/callback"
-	if base != "" {
-		return base + path
-	}
-	scheme := "http"
-	if r.TLS != nil || strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "https") {
-		scheme = "https"
-	}
-	return scheme + "://" + r.Host + path
+	return base + "/api/v1/accounts/social/" + url.PathEscape(provider) + "/callback", nil
 }

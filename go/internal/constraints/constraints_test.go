@@ -48,18 +48,38 @@ func TestBlocked(t *testing.T) {
 			power: Power{HasBattery: true, Percent: 15},
 		},
 		{
-			name:    "on battery 90 percent with chargingOnly",
+			name:  "on battery 20 percent with chargingOnly",
+			rules: Rules{ChargingOnly: true},
+			power: Power{HasBattery: true, Percent: 20},
+		},
+		{
+			name:    "on battery 19 percent with chargingOnly",
 			rules:   Rules{ChargingOnly: true},
-			power:   Power{HasBattery: true, Percent: 90},
-			reason:  "waiting for a charger",
+			power:   Power{HasBattery: true, Percent: 19},
+			reason:  "battery below 20%",
 			blocked: true,
 		},
 		{
-			name:    "chargingOnly wins over low battery",
+			name:    "on battery 15 percent with both switches",
 			rules:   Rules{BatteryAware: true, ChargingOnly: true},
 			power:   Power{HasBattery: true, Percent: 15},
-			reason:  "waiting for a charger",
+			reason:  "battery below 20%",
 			blocked: true,
+		},
+		{
+			name:  "on battery 20 percent with both switches",
+			rules: Rules{BatteryAware: true, ChargingOnly: true},
+			power: Power{HasBattery: true, Percent: 20},
+		},
+		{
+			name:  "on battery 20 percent with batteryAware",
+			rules: Rules{BatteryAware: true},
+			power: Power{HasBattery: true, Percent: 20},
+		},
+		{
+			name:  "on battery 15 percent with chargingOnly off",
+			rules: Rules{},
+			power: Power{HasBattery: true, Percent: 15},
 		},
 		{
 			name:    "read error never blocks",
@@ -129,6 +149,12 @@ func TestParsePmset(t *testing.T) {
 			out:  "Now drawing from 'AC Power'\n",
 			want: Power{OnAC: true},
 		},
+		{
+			name: "battery line without a percentage is unknown",
+			out: "Now drawing from 'Battery Power'\n" +
+				" -InternalBattery-0 (id=1234)\t--%; discharging; 1:02 remaining present: true\n",
+			want: Power{HasBattery: false},
+		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -187,6 +213,16 @@ func TestReadSysfs(t *testing.T) {
 		}
 	})
 
+	t.Run("unreadable capacity fails open with an error", func(t *testing.T) {
+		dir := t.TempDir()
+		writeSysfsFile(t, filepath.Join(dir, "BAT0", "type"), "Battery\n")
+		writeSysfsFile(t, filepath.Join(dir, "BAT0", "status"), "Discharging\n")
+
+		if _, err := readSysfs(dir); err == nil {
+			t.Fatal("readSysfs without capacity = nil error, want error")
+		}
+	})
+
 	t.Run("missing directory", func(t *testing.T) {
 		got, err := readSysfs(filepath.Join(t.TempDir(), "absent"))
 		if err != nil {
@@ -196,4 +232,34 @@ func TestReadSysfs(t *testing.T) {
 			t.Errorf("readSysfs = %+v, want zero Power", got)
 		}
 	})
+}
+
+func TestExplicitMobileConditions(t *testing.T) {
+	t.Cleanup(ClearConditions)
+	cases := []struct {
+		name   string
+		rules  Rules
+		cond   Conditions
+		want   bool
+		reason string
+	}{
+		{"charging low battery allowed", Rules{BatteryAware: true, ChargingOnly: true}, Conditions{BatteryPercent: 5, Charging: true, Network: "cellular"}, false, ""},
+		{"unplugged below 20 chargingOnly waits", Rules{ChargingOnly: true}, Conditions{BatteryPercent: 19, Charging: false, Network: "wifi"}, true, "battery below 20%"},
+		{"unplugged 20 batteryAware allowed", Rules{BatteryAware: true}, Conditions{BatteryPercent: 20, Charging: false, Network: "cellular"}, false, ""},
+		{"wifiOnly blocks cellular", Rules{Network: "wifiOnly"}, Conditions{BatteryPercent: 80, Charging: false, Network: "cellular"}, true, "waiting for Wi-Fi"},
+		{"unmeteredOnly blocks cellular", Rules{Network: "unmeteredOnly"}, Conditions{BatteryPercent: 80, Charging: false, Network: "cellular"}, true, "waiting for Wi-Fi"},
+		{"wifiOnly allows wifi", Rules{Network: "wifiOnly"}, Conditions{BatteryPercent: 80, Charging: false, Network: "wifi"}, false, ""},
+		{"unmeteredOnly allows ethernet", Rules{Network: "unmeteredOnly"}, Conditions{BatteryPercent: 80, Charging: false, Network: "ethernet"}, false, ""},
+		{"wifiOnly allows offline local repo", Rules{Network: "wifiOnly"}, Conditions{BatteryPercent: 80, Charging: false, Network: "offline"}, false, ""},
+		{"any network never blocks", Rules{Network: "any"}, Conditions{BatteryPercent: 80, Charging: false, Network: "cellular"}, false, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			SetConditions(c.cond)
+			reason, blocked := c.rules.Blocked()
+			if blocked != c.want || reason != c.reason {
+				t.Errorf("Blocked() = (%q,%v), want (%q,%v)", reason, blocked, c.reason, c.want)
+			}
+		})
+	}
 }

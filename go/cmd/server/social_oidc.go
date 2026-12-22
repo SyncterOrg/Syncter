@@ -29,9 +29,10 @@ type socialOIDCDiscovery struct {
 }
 
 type socialTokenSet struct {
-	AccessToken string
-	IDToken     string
-	TokenType   string
+	AccessToken  string
+	RefreshToken string
+	IDToken      string
+	TokenType    string
 }
 
 type socialExternalIdentity struct {
@@ -127,15 +128,17 @@ func socialExchangeCode(
 	}
 
 	accessToken, _ := payload["access_token"].(string)
+	refreshToken, _ := payload["refresh_token"].(string)
 	idToken, _ := payload["id_token"].(string)
 	tokenType, _ := payload["token_type"].(string)
 	if accessToken == "" && idToken == "" {
 		return socialTokenSet{}, errors.New("token response did not contain a token")
 	}
 	return socialTokenSet{
-		AccessToken: accessToken,
-		IDToken:     idToken,
-		TokenType:   tokenType,
+		AccessToken:  accessToken,
+		RefreshToken: refreshToken,
+		IDToken:      idToken,
+		TokenType:    tokenType,
 	}, nil
 }
 
@@ -202,7 +205,7 @@ func socialVerifyIDToken(
 	return socialExternalIdentity{
 		Subject:       subject,
 		Email:         strings.TrimSpace(email),
-		EmailVerified: socialEmailVerified(cfg, claims),
+		EmailVerified: socialEmailVerified(claims),
 	}, nil
 }
 
@@ -342,10 +345,6 @@ func socialFetchGitHubIdentity(ctx context.Context, cfg socialProviderConfig, ac
 			}
 		}
 	}
-	if email == "" {
-		return socialExternalIdentity{}, errSocialEmailUnverified
-	}
-
 	subject := ""
 	if user.ID != 0 {
 		subject = strconv.FormatInt(user.ID, 10)
@@ -355,10 +354,12 @@ func socialFetchGitHubIdentity(ctx context.Context, cfg socialProviderConfig, ac
 	if subject == "" {
 		return socialExternalIdentity{}, errors.New("github user has no stable subject")
 	}
+	// No verified address is not an error here: a returning identity signs in
+	// without one. A new account needs an email; the completion call refuses it.
 	return socialExternalIdentity{
 		Subject:       subject,
 		Email:         strings.TrimSpace(email),
-		EmailVerified: true,
+		EmailVerified: email != "",
 	}, nil
 }
 
@@ -398,15 +399,12 @@ func socialIssuerMatches(cfg socialProviderConfig, issuer string) bool {
 	return false
 }
 
-func socialEmailVerified(cfg socialProviderConfig, claims jwt.MapClaims) bool {
+// socialEmailVerified is true only when the provider states the email is
+// verified. A missing claim is not verified: Microsoft tokens usually omit it,
+// and a tenant can put any address in the email field.
+func socialEmailVerified(claims jwt.MapClaims) bool {
 	raw, ok := claims["email_verified"]
-	if !ok {
-		// Microsoft does not always include email_verified; its ID token email
-		// is still a verified Microsoft account address. Google/Apple must
-		// assert the claim explicitly.
-		return cfg.Provider == socialProviderMicrosoft
-	}
-	return socialBoolValue(raw)
+	return ok && socialBoolValue(raw)
 }
 
 func socialBoolValue(raw any) bool {

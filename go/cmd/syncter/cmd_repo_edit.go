@@ -10,9 +10,9 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/SyncterOrg/Syncter/go/internal/engine"
+	"github.com/SyncterOrg/Syncter/go/internal/ignore"
 	"github.com/SyncterOrg/Syncter/go/internal/session"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
-	"github.com/SyncterOrg/Syncter/go/internal/vault"
 	"github.com/google/uuid"
 	"github.com/spf13/cobra"
 )
@@ -29,6 +29,14 @@ var (
 
 var repoRemoveYes bool
 var repoRemoveForgetKey bool
+
+var (
+	repoEditExcludePaths    []string
+	repoEditExcludePatterns []string
+	repoEditFollowGitignore string
+	repoEditFollowStignore  string
+	repoEditClearExcludes   bool
+)
 
 var repoAddCmd = &cobra.Command{
 	Use:   "add",
@@ -115,31 +123,28 @@ var repoAddCmd = &cobra.Command{
 			}
 		}
 
-		// The key goes into the vault before the repository exists, so a failed
-		// vault write can never leave a repository whose only key is lost.
+		// The key is stored before the repository is used, so a failed store can
+		// never leave a repository whose only key is lost. The engine makes
+		// the key for --init and stores it under the backup ID.
 		id := uuid.NewString()
-		var key string
 		if repoAddInit {
-			key = vault.GenerateBackupKey()
-			if err := v.SetBackupKey(id, key); err != nil {
-				return err
-			}
-			if _, err := parseEnvelope(engine.RcloneInit(remote, path, key)); err != nil {
-				_ = v.RemoveBackupKey(id)
+			if _, err := parseEnvelope(engine.RcloneInitForBackup(remote, path, id)); err != nil {
 				return err
 			}
 		} else {
-			key, err = readSecret("Repository password", "SYNCTER_REPO_PASSWORD")
+			key, err := readSecret("Repository password", "SYNCTER_REPO_PASSWORD")
 			if err != nil {
 				return err
 			}
 			if _, err := parseEnvelope(engine.RcloneConnect(remote, path)); err != nil {
 				return err
 			}
-			if _, err := parseEnvelope(engine.RclonePrepareRepository(key)); err != nil {
+			if _, err := parseEnvelope(engine.KeyStoreConnectBackup(
+				mustJSON(map[string]any{"backupId": id, "password": key}))); err != nil {
 				return err
 			}
-			if err := v.SetBackupKey(id, key); err != nil {
+			if _, err := parseEnvelope(engine.RclonePrepareRepositoryByBackup(id)); err != nil {
+				_ = v.RemoveBackupKey(id)
 				return err
 			}
 		}
@@ -229,8 +234,71 @@ var repoRemoveCmd = &cobra.Command{
 	},
 }
 
+var repoEditCmd = &cobra.Command{
+	Use:   "edit <repo>",
+	Short: "Edit a repository's Never back up rules",
+	Args:  cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		paths := repoEditExcludePaths
+		patterns := repoEditExcludePatterns
+		followGitignore := repoEditFollowGitignore
+		followStignore := repoEditFollowStignore
+		clear := repoEditClearExcludes
+		repoEditExcludePaths = nil
+		repoEditExcludePatterns = nil
+		repoEditFollowGitignore = ""
+		repoEditFollowStignore = ""
+		repoEditClearExcludes = false
+		for _, name := range []string{"exclude-path", "exclude-pattern", "follow-gitignore", "follow-stignore", "clear-excludes"} {
+			if fl := cmd.Flags().Lookup(name); fl != nil {
+				fl.Changed = false
+			}
+		}
+
+		st, err := openStore()
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		repo, err := st.Repository(args[0])
+		if err != nil {
+			return err
+		}
+		rules := ignore.ParseRules(repo.ExcludeJSON)
+		if clear {
+			rules = ignore.EmptyRules()
+		}
+		if err := applyExcludeFlags(&rules, paths, patterns); err != nil {
+			return err
+		}
+		if followGitignore != "" {
+			answer, err := parseFollowFlag(followGitignore, "--follow-gitignore")
+			if err != nil {
+				return err
+			}
+			rules.FollowGitignore = answer
+		}
+		if followStignore != "" {
+			answer, err := parseFollowFlag(followStignore, "--follow-stignore")
+			if err != nil {
+				return err
+			}
+			rules.FollowStignore = answer
+		}
+		repo.ExcludeJSON = rulesJSON(rules)
+		if err := st.UpsertRepository(repo); err != nil {
+			return err
+		}
+		if jsonFlag {
+			return printJSON(map[string]string{"id": repo.ID, "name": repo.Name})
+		}
+		lipgloss.Println(okStyle.Render("updated " + repo.Name))
+		return nil
+	},
+}
+
 func init() {
-	repoCmd.AddCommand(repoAddCmd, repoRemoveCmd)
+	repoCmd.AddCommand(repoAddCmd, repoRemoveCmd, repoEditCmd)
 	repoAddCmd.Flags().StringVar(&repoAddName, "name", "", "repository name (required)")
 	repoAddCmd.Flags().StringVar(&repoAddPath, "path", "", "repository path (required)")
 	repoAddCmd.Flags().StringVar(&repoAddType, "type", "local", "repository type: local or the rclone remote type")
@@ -240,4 +308,9 @@ func init() {
 	repoAddCmd.Flags().BoolVar(&repoAddExisting, "existing", false, "connect an existing repository (key from SYNCTER_REPO_PASSWORD)")
 	repoRemoveCmd.Flags().BoolVar(&repoRemoveYes, "yes", false, "confirm removing the repository")
 	repoRemoveCmd.Flags().BoolVar(&repoRemoveForgetKey, "forget-key", false, "also drop the repository key from the vault")
+	repoEditCmd.Flags().StringArrayVar(&repoEditExcludePaths, "exclude-path", nil, "exclude a file or folder path (repeatable)")
+	repoEditCmd.Flags().StringArrayVar(&repoEditExcludePatterns, "exclude-pattern", nil, "exclude a gitignore-style pattern, e.g. \"*.tmp\" or \"build/**\" (repeatable)")
+	repoEditCmd.Flags().StringVar(&repoEditFollowGitignore, "follow-gitignore", "", "follow .gitignore rules in the chosen folders: follow or skip (.syncterignore is always followed)")
+	repoEditCmd.Flags().StringVar(&repoEditFollowStignore, "follow-stignore", "", "follow .stignore rules in the chosen folders: follow or skip (.syncterignore is always followed)")
+	repoEditCmd.Flags().BoolVar(&repoEditClearExcludes, "clear-excludes", false, "clear Never back up entries and both follow answers before applying other flags")
 }

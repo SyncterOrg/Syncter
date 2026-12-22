@@ -83,6 +83,12 @@ func (r *Runner) buildRequest(
 	if len(strings.TrimSpace(string(filters))) == 0 {
 		filters = json.RawMessage("[]")
 	}
+	// Stored rule JSON may be empty, null or malformed after a bad write;
+	// send a valid object for those cases so the engine request stays valid.
+	excludeRules := json.RawMessage("{}")
+	if trimmed := strings.TrimSpace(string(pair.ExcludeJSON)); trimmed != "" && trimmed != "null" && json.Valid([]byte(trimmed)) {
+		excludeRules = json.RawMessage(trimmed)
+	}
 	maxDelete := pair.MaxDeleteCount
 	if twoWay {
 		maxDelete = int(math.Round(pair.MaxDeletePercent))
@@ -93,13 +99,20 @@ func (r *Runner) buildRequest(
 		trashRetentionDays = pair.TrashRetentionDays
 	}
 
+	stateDir := filepath.Join(r.workDir(), "guard", sanitizeID(pair.ID))
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		return nil, err
+	}
 	request := map[string]any{
+		"stateDir":            stateDir,
 		"runId":               runID,
 		"mode":                mode,
 		"sources":             encodedSources,
 		"destinations":        encodedDestinations,
 		"dryRun":              opts.DryRun,
+		"allowEmptySide":      opts.AllowEmptySide,
 		"filters":             filters,
+		"exclude_rules":       excludeRules,
 		"includeSourceFolder": !twoWay && pair.IncludeSourceFolder,
 		"maxDelete":           maxDelete,
 		"conflictSuffix":      pair.ConflictSuffix,
