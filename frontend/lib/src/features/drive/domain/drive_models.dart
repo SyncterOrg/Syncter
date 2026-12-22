@@ -12,6 +12,7 @@ class DriveStatus {
     this.name = defaultDriveName,
     this.address,
     this.lastError,
+    this.unreadableCount = 0,
   });
 
   const DriveStatus.off()
@@ -22,7 +23,8 @@ class DriveStatus {
       portChanged = false,
       name = defaultDriveName,
       address = null,
-      lastError = null;
+      lastError = null,
+      unreadableCount = 0;
 
   factory DriveStatus.fromJson(Map<String, dynamic> json) {
     return DriveStatus(
@@ -34,6 +36,7 @@ class DriveStatus {
       name: json['name'] as String? ?? defaultDriveName,
       address: json['address'] as String?,
       lastError: json['last_error'] as String?,
+      unreadableCount: (json['unreadable_count'] as num?)?.toInt() ?? 0,
     );
   }
 
@@ -49,6 +52,10 @@ class DriveStatus {
   /// Plain loopback address. Never carries the password.
   final String? address;
   final String? lastError;
+
+  /// Backup versions the drive leaves out because they cannot be read, in the
+  /// backups opened so far.
+  final int unreadableCount;
 }
 
 /// Result of `DriveMount`. [address] carries the password only when

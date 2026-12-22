@@ -67,6 +67,7 @@ void main() {
         'port_changed': true,
         'waiting': false,
         'last_error': 'busy',
+        'unreadable_count': 2,
       });
 
       expect(status.enabled, isTrue);
@@ -76,6 +77,7 @@ void main() {
       expect(status.portChanged, isTrue);
       expect(status.waiting, isFalse);
       expect(status.lastError, 'busy');
+      expect(status.unreadableCount, 2);
     });
 
     test('missing fields default to off', () {

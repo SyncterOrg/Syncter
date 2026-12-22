@@ -123,6 +123,17 @@ class _DriveBody extends ConsumerWidget {
               ),
           ],
         ),
+        if (on && status.unreadableCount > 0) ...[
+          const SizedBox(height: 12),
+          Text(
+            status.unreadableCount == 1
+                ? "1 backup version can't be read, so the drive doesn't show "
+                      'it.'
+                : "${status.unreadableCount} backup versions can't be read, so "
+                      "the drive doesn't show them.",
+            style: context.toneBody,
+          ),
+        ],
         if (on && address != null) ...[
           const SizedBox(height: 24),
           ToneGroup(
