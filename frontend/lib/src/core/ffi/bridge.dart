@@ -282,6 +282,20 @@ void _releaseFfiString(Pointer<Utf8> ptr) {
   _freeCString?.call(ptr);
 }
 
+/// Overwrites an input string. A request can hold a password or a recovery key,
+/// which must not stay in memory another allocation gets.
+@visibleForTesting
+void wipeFfiInput(Pointer<Utf8> ptr) {
+  if (ptr == nullptr) return;
+  final length = ptr.length;
+  ptr.cast<Uint8>().asTypedList(length).fillRange(0, length, 0);
+}
+
+void _freeFfiInput(Pointer<Utf8> ptr) {
+  wipeFfiInput(ptr);
+  malloc.free(ptr);
+}
+
 Map<String, dynamic> _decodeJsonResponse(Pointer<Utf8> resultPtr) {
   try {
     return jsonDecode(resultPtr.toDartString()) as Map<String, dynamic>;
@@ -306,7 +320,7 @@ Map<String, dynamic> _runAdvancedBackupInBackground(String inputJson) {
     }
     return response;
   } finally {
-    malloc.free(inputPtr);
+    _freeFfiInput(inputPtr);
   }
 }
 
@@ -351,9 +365,9 @@ Map<String, dynamic> _runRestoreInBackground(Map<String, String> args) {
   try {
     return _decodeJsonResponse(restore(idPtr, destPtr, backupIdPtr));
   } finally {
-    malloc.free(idPtr);
-    malloc.free(destPtr);
-    malloc.free(backupIdPtr);
+    _freeFfiInput(idPtr);
+    _freeFfiInput(destPtr);
+    _freeFfiInput(backupIdPtr);
   }
 }
 
@@ -368,7 +382,7 @@ Map<String, dynamic> _runRestoreAdvancedInBackground(String inputJson) {
   try {
     return _decodeJsonResponse(restore(inputPtr));
   } finally {
-    malloc.free(inputPtr);
+    _freeFfiInput(inputPtr);
   }
 }
 
@@ -381,7 +395,7 @@ Map<String, dynamic> _runCheckInBackground(String backupId) {
   try {
     return _decodeJsonResponse(check(backupIdPtr));
   } finally {
-    malloc.free(backupIdPtr);
+    _freeFfiInput(backupIdPtr);
   }
 }
 
@@ -396,7 +410,7 @@ Map<String, dynamic> _runPruneAdvancedInBackground(String inputJson) {
   try {
     return _decodeJsonResponse(prune(inputPtr));
   } finally {
-    malloc.free(inputPtr);
+    _freeFfiInput(inputPtr);
   }
 }
 
@@ -410,8 +424,8 @@ Map<String, dynamic> _runPruneInBackground(Map<String, String> args) {
   try {
     return _decodeJsonResponse(prune(backupIdPtr, percentPtr));
   } finally {
-    malloc.free(backupIdPtr);
-    malloc.free(percentPtr);
+    _freeFfiInput(backupIdPtr);
+    _freeFfiInput(percentPtr);
   }
 }
 
@@ -426,9 +440,9 @@ Map<String, dynamic> _runListDirInBackground(Map<String, String> args) {
   try {
     return _decodeJsonResponse(listDir(idPtr, dirPtr, backupIdPtr));
   } finally {
-    malloc.free(idPtr);
-    malloc.free(dirPtr);
-    malloc.free(backupIdPtr);
+    _freeFfiInput(idPtr);
+    _freeFfiInput(dirPtr);
+    _freeFfiInput(backupIdPtr);
   }
 }
 
@@ -445,7 +459,7 @@ Map<String, dynamic> _runGetSnapshotSummariesBatchInBackground(
   try {
     return _decodeJsonResponse(getSnapshotSummariesBatch(inputPtr));
   } finally {
-    malloc.free(inputPtr);
+    _freeFfiInput(inputPtr);
   }
 }
 
@@ -462,9 +476,9 @@ Map<String, dynamic> _runExtractFileInBackground(Map<String, String> args) {
   try {
     return _decodeJsonResponse(extractFile(idPtr, pathPtr, backupIdPtr));
   } finally {
-    malloc.free(idPtr);
-    malloc.free(pathPtr);
-    malloc.free(backupIdPtr);
+    _freeFfiInput(idPtr);
+    _freeFfiInput(pathPtr);
+    _freeFfiInput(backupIdPtr);
   }
 }
 
@@ -479,7 +493,7 @@ Map<String, dynamic> _runGetRepoStatsInBackground(String inputJson) {
   try {
     return _decodeJsonResponse(fn(inputPtr));
   } finally {
-    malloc.free(inputPtr);
+    _freeFfiInput(inputPtr);
   }
 }
 
@@ -494,7 +508,7 @@ Map<String, dynamic> _runPrepareRepositoryInBackground(String backupId) {
   try {
     return _decodeJsonResponse(fn(backupIdPtr));
   } finally {
-    malloc.free(backupIdPtr);
+    _freeFfiInput(backupIdPtr);
   }
 }
 
@@ -511,7 +525,7 @@ Map<String, dynamic> _runDiffSnapshotsInBackground(String inputJson) {
   try {
     return _decodeJsonResponse(fn(inputPtr));
   } finally {
-    malloc.free(inputPtr);
+    _freeFfiInput(inputPtr);
   }
 }
 
@@ -526,7 +540,7 @@ Map<String, dynamic> _runForgetSnapshotsInBackground(String inputJson) {
   try {
     return _decodeJsonResponse(fn(inputPtr));
   } finally {
-    malloc.free(inputPtr);
+    _freeFfiInput(inputPtr);
   }
 }
 
@@ -541,7 +555,7 @@ Map<String, dynamic> _runForgetByPolicyInBackground(String inputJson) {
   try {
     return _decodeJsonResponse(fn(inputPtr));
   } finally {
-    malloc.free(inputPtr);
+    _freeFfiInput(inputPtr);
   }
 }
 
@@ -556,7 +570,7 @@ Map<String, dynamic> _runRewriteSnapshotInBackground(String inputJson) {
   try {
     return _decodeJsonResponse(fn(inputPtr));
   } finally {
-    malloc.free(inputPtr);
+    _freeFfiInput(inputPtr);
   }
 }
 
@@ -571,7 +585,7 @@ Map<String, dynamic> _runExtractFileWithProgressInBackground(String inputJson) {
   try {
     return _decodeJsonResponse(fn(inputPtr));
   } finally {
-    malloc.free(inputPtr);
+    _freeFfiInput(inputPtr);
   }
 }
 
@@ -586,7 +600,7 @@ Map<String, dynamic> _runExtractSelectionInBackground(String inputJson) {
   try {
     return _decodeJsonResponse(fn(inputPtr));
   } finally {
-    malloc.free(inputPtr);
+    _freeFfiInput(inputPtr);
   }
 }
 
@@ -601,7 +615,7 @@ Map<String, dynamic> _runExportSnapshotArchiveInBackground(String inputJson) {
   try {
     return _decodeJsonResponse(fn(inputPtr));
   } finally {
-    malloc.free(inputPtr);
+    _freeFfiInput(inputPtr);
   }
 }
 
@@ -662,7 +676,7 @@ Map<String, dynamic> _runStringFunctionInBackground(List<String> call) {
     return _decodeJsonResponse(result);
   } finally {
     for (final arg in args) {
-      malloc.free(arg);
+      _freeFfiInput(arg);
     }
   }
 }
@@ -680,7 +694,7 @@ Map<String, dynamic> _runJsonFunctionInBackground(Map<String, String> args) {
   try {
     return _decodeJsonResponse(fn(inputPtr));
   } finally {
-    malloc.free(inputPtr);
+    _freeFfiInput(inputPtr);
   }
 }
 
@@ -1819,7 +1833,7 @@ class FFIBridge {
       _ffiLogError('RcloneUpdateOptimizationSettings', e, st);
       rethrow;
     } finally {
-      malloc.free(configPtr);
+      _freeFfiInput(configPtr);
     }
   }
 
@@ -1962,7 +1976,7 @@ class FFIBridge {
       try {
         return _decodeJsonResponse(fn(inputPtr));
       } finally {
-        malloc.free(inputPtr);
+        _freeFfiInput(inputPtr);
       }
     } catch (e, st) {
       _ffiLogError(functionName, e, st);
