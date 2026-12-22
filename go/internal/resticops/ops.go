@@ -5,10 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
+	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/adapter"
+	"github.com/SyncterOrg/Syncter/go/internal/backend"
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
@@ -25,8 +30,56 @@ func lock(ctx context.Context, repo *client_adapter.Repository, exclusive bool) 
 			unlock, lockedCtx, err = client_adapter.LockRepository(ctx, repo, exclusive)
 		}
 	}
+	if client_adapter.IsInvalidLock(err) {
+		return nil, nil, &Error{Code: "LOCK_DAMAGED", Err: errors.New(
+			"a lock file of this backup is damaged; when no other device uses the backup, remove all locks and try again")}
+	}
 	if err != nil {
 		return nil, nil, &Error{Code: "REPO_LOCK_ERROR", Err: fmt.Errorf("failed to lock repository: %w", err)}
+	}
+	return unlock, lockedCtx, nil
+}
+
+// RequireRepository checks that the storage still holds this repository. A
+// repository that is kept open does not notice when its disk or share goes
+// away and the empty mount folder stays: missing folders are created again,
+// and a backup would go there without a key or config file, so that nobody
+// can open it. It runs before the lock, which is the first file written.
+func RequireRepository(ctx context.Context, repo *client_adapter.Repository) error {
+	config, err := client_adapter.LoadConfig(ctx, repo)
+	switch {
+	case adapter.IsNotFound(err):
+		return &Error{Code: "REPOSITORY_DOES_NOT_EXIST", Err: fmt.Errorf(
+			"%w: its config file is missing; connect the drive or share and try again", client_adapter.ErrNoRepository)}
+	case err != nil:
+		return &Error{Code: "REPO_ERROR", Err: fmt.Errorf("check repository: %w", err)}
+	case config.ID != repo.Config().ID:
+		return codef("REPOSITORY_CHANGED", "another repository is stored at this location now; connect it again")
+	}
+	return nil
+}
+
+// Lock takes a repository lock (exclusive for work that deletes data) after
+// checking that the repository is still there. Use the returned context for
+// the locked work: it ends when the lock is lost.
+func Lock(ctx context.Context, repo *client_adapter.Repository, exclusive bool) (func(), context.Context, error) {
+	if err := RequireRepository(ctx, repo); err != nil {
+		return nil, nil, err
+	}
+	return lock(ctx, repo, exclusive)
+}
+
+// lockWithIndex is Lock followed by an index reload. The index read when the
+// repository was opened may miss data of other devices, and may list data
+// that another device has cleaned up since.
+func lockWithIndex(ctx context.Context, repo *client_adapter.Repository, exclusive bool) (func(), context.Context, error) {
+	unlock, lockedCtx, err := Lock(ctx, repo, exclusive)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := repo.LoadIndex(lockedCtx, nil); err != nil {
+		unlock()
+		return nil, nil, &Error{Code: "REPO_ERROR", Err: fmt.Errorf("refresh index: %w", err)}
 	}
 	return unlock, lockedCtx, nil
 }
@@ -34,15 +87,22 @@ func lock(ctx context.Context, repo *client_adapter.Repository, exclusive bool) 
 // LockForBackup refreshes the index under a shared lock before the archiver
 // uses it to deduplicate data. An earlier prune may have removed indexed blobs.
 func LockForBackup(ctx context.Context, repo *client_adapter.Repository) (func(), context.Context, error) {
-	unlock, lockedCtx, err := lock(ctx, repo, false)
-	if err != nil {
-		return nil, nil, err
+	return lockWithIndex(ctx, repo, false)
+}
+
+// LockForRead keeps clean-ups on every device away while much data is read (a
+// restore, a download, the source of a copy). Storage that refuses the lock
+// file because it is read only is read without a lock, as with
+// `restic --no-lock`: nothing can be cleaned up there either.
+func LockForRead(ctx context.Context, repo *client_adapter.Repository) (func(), context.Context, error) {
+	unlock, lockedCtx, err := lockWithIndex(ctx, repo, false)
+	if err == nil || Code(err, "") != "REPO_LOCK_ERROR" || !backend.IsReadOnly(err) {
+		return unlock, lockedCtx, err
 	}
-	if err := repo.LoadIndex(lockedCtx, nil); err != nil {
-		unlock()
-		return nil, nil, &Error{Code: "REPO_ERROR", Err: fmt.Errorf("refresh backup index: %w", err)}
+	if err := repo.LoadIndex(ctx, nil); err != nil {
+		return nil, nil, &Error{Code: "REPO_ERROR", Err: fmt.Errorf("refresh index: %w", err)}
 	}
-	return unlock, lockedCtx, nil
+	return func() {}, ctx, nil
 }
 
 // LockForDelete takes the exclusive lock before the repository's files are
@@ -70,7 +130,7 @@ func ForgetSnapshots(ctx context.Context, repo *client_adapter.Repository, snaps
 		ids = append(ids, id)
 	}
 
-	unlock, ctx, err := lock(ctx, repo, true)
+	unlock, ctx, err := Lock(ctx, repo, true)
 	if err != nil {
 		return nil, err
 	}
@@ -88,8 +148,14 @@ func ForgetSnapshots(ctx context.Context, repo *client_adapter.Repository, snaps
 
 // ValidateExpirePolicy rejects policies that would make ApplyPolicy select
 // every snapshot for removal. Unknown or absent policy JSON decodes to zero
-// values, so run this before opening the repository.
+// values, so run this before opening the repository. As in restic, -1 keeps
+// all of a kind and other negative counts are invalid: they keep none.
 func ValidateExpirePolicy(p client_adapter.ExpirePolicy) error {
+	for _, count := range []int{p.Last, p.Hourly, p.Daily, p.Weekly, p.Monthly, p.Yearly} {
+		if count < -1 {
+			return codef("INVALID_POLICY", "invalid retention policy: a keep count must be 0 or more, or -1 to keep all")
+		}
+	}
 	if p.Last == 0 && p.Hourly == 0 && p.Daily == 0 && p.Weekly == 0 && p.Monthly == 0 && p.Yearly == 0 {
 		return codef("EMPTY_POLICY", "empty retention policy: all keep counts are zero; refusing to forget snapshots")
 	}
@@ -108,12 +174,39 @@ type ForgetPolicyResult struct {
 	Groups  []ForgetGroup `json:"groups"`
 	Removed []string      `json:"removed"`
 	DryRun  bool          `json:"dry_run"`
+	// UnreadableCount is how many snapshots could not be loaded. They are kept.
+	UnreadableCount int `json:"unreadable_count"`
+}
+
+// ForgetFilter limits a policy to the snapshots of exactly one host and one
+// set of paths.
+type ForgetFilter struct {
+	Host  string   `json:"host"`
+	Paths []string `json:"paths"`
+}
+
+func (f *ForgetFilter) matches(sn *client_adapter.Snapshot) bool {
+	if f == nil {
+		return true
+	}
+	return sn.Hostname == f.Host && slices.Equal(sortedUnique(sn.Paths), sortedUnique(f.Paths))
+}
+
+func sortedUnique(paths []string) []string {
+	sorted := slices.Sorted(slices.Values(paths))
+	return slices.Compact(sorted)
 }
 
 // ForgetByPolicy applies a retention policy per snapshot group. With dryRun
 // it only reports the decision and takes no lock. Unreadable snapshots are
-// skipped (kept).
+// skipped (kept). On error, the result says what was removed so far.
 func ForgetByPolicy(ctx context.Context, repo *client_adapter.Repository, policy client_adapter.ExpirePolicy, groupBy client_adapter.SnapshotGroupByOptions, dryRun bool) (ForgetPolicyResult, error) {
+	return ForgetByPolicyFor(ctx, repo, policy, groupBy, nil, dryRun)
+}
+
+// ForgetByPolicyFor is ForgetByPolicy for the snapshots a filter selects; nil
+// selects all.
+func ForgetByPolicyFor(ctx context.Context, repo *client_adapter.Repository, policy client_adapter.ExpirePolicy, groupBy client_adapter.SnapshotGroupByOptions, filter *ForgetFilter, dryRun bool) (ForgetPolicyResult, error) {
 	result := ForgetPolicyResult{Groups: []ForgetGroup{}, Removed: []string{}, DryRun: dryRun}
 	if err := ValidateExpirePolicy(policy); err != nil {
 		return result, err
@@ -121,7 +214,7 @@ func ForgetByPolicy(ctx context.Context, repo *client_adapter.Repository, policy
 	if !dryRun {
 		// Lock before listing so the policy is applied to the snapshot set
 		// that actually exists while snapshots are removed.
-		unlock, lockedCtx, err := lock(ctx, repo, true)
+		unlock, lockedCtx, err := Lock(ctx, repo, true)
 		if err != nil {
 			return result, err
 		}
@@ -131,13 +224,18 @@ func ForgetByPolicy(ctx context.Context, repo *client_adapter.Repository, policy
 
 	var snapshots client_adapter.Snapshots
 	err := client_adapter.ForAllSnapshots(ctx, repo, nil, func(_ client_adapter.ID, sn *client_adapter.Snapshot, loadErr error) error {
-		if loadErr == nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if loadErr != nil {
+			result.UnreadableCount++
+		} else if filter.matches(sn) {
 			snapshots = append(snapshots, sn)
 		}
 		return nil
 	})
 	if err != nil {
-		return result, codef("LIST_ERROR", "list snapshots: %v", err)
+		return result, codef("LIST_ERROR", "list snapshots: %w", err)
 	}
 	groups, _, err := client_adapter.GroupSnapshots(snapshots, groupBy)
 	if err != nil {
@@ -157,14 +255,16 @@ func ForgetByPolicy(ctx context.Context, repo *client_adapter.Repository, policy
 		}
 		for i, sn := range remove {
 			group.Remove[i] = sn.ID().String()
+		}
+		result.Groups = append(result.Groups, group)
+		for _, sn := range remove {
 			if !dryRun {
 				if err := client_adapter.RemoveSnapshot(ctx, repo, *sn.ID()); err != nil {
-					return result, codef("FORGET_ERROR", "forget %s: %v", sn.ID().String(), err)
+					return result, codef("FORGET_ERROR", "forget %s: %w", sn.ID().String(), err)
 				}
 			}
+			result.Removed = append(result.Removed, sn.ID().String())
 		}
-		result.Removed = append(result.Removed, group.Remove...)
-		result.Groups = append(result.Groups, group)
 	}
 	return result, nil
 }
@@ -212,6 +312,10 @@ func (r PruneRequest) Validate() error {
 	return nil
 }
 
+// indexReloadTimeout bounds the index reload after a prune. When it fails,
+// the next reader or backup loads the index itself.
+const indexReloadTimeout = 30 * time.Second
+
 // PruneResult echoes the effective prune settings.
 type PruneResult struct {
 	DryRun              bool    `json:"dry_run"`
@@ -221,7 +325,41 @@ type PruneResult struct {
 	SmallPackBytes      uint64  `json:"small_pack_bytes"`
 }
 
+// collectUsedBlobs is client_adapter.CollectUsedBlobs, but it stops when no
+// version references anything although the index lists data. Every data file
+// would count as unused and be deleted. A backup whose versions were all
+// deleted looks the same as one whose version folder could not be listed.
+func collectUsedBlobs(ctx context.Context, repo client_adapter.RepositoryInterface, used client_adapter.FindBlobSet) error {
+	noted := &notedBlobSet{FindBlobSet: used}
+	if err := client_adapter.CollectUsedBlobs(ctx, repo, noted); err != nil || noted.any.Load() {
+		return err
+	}
+	packs, err := client_adapter.PackSizes(ctx, repo.(*client_adapter.Repository))
+	if err != nil {
+		return err
+	}
+	if len(packs) > 0 {
+		return codef("PRUNE_NO_VERSIONS", "no version was found, but the backup holds data; nothing was deleted")
+	}
+	return nil
+}
+
+// notedBlobSet remembers whether anything was inserted.
+type notedBlobSet struct {
+	client_adapter.FindBlobSet
+	any atomic.Bool
+}
+
+func (s *notedBlobSet) Insert(h client_adapter.BlobHandle) {
+	s.any.Store(true)
+	s.FindBlobSet.Insert(h)
+}
+
 // Prune removes unreferenced data. It takes an exclusive lock unless DryRun.
+//
+// It always reads the index again first. Data of another device that this
+// index does not list would be deleted as unknown while that device's index
+// still lists it, and its next backup would build on the deleted data.
 func Prune(ctx context.Context, repo *client_adapter.Repository, req PruneRequest) (PruneResult, error) {
 	if err := req.Validate(); err != nil {
 		return PruneResult{}, err
@@ -235,13 +373,24 @@ func Prune(ctx context.Context, repo *client_adapter.Repository, req PruneReques
 		SmallPackBytes:      req.SmallPackBytes,
 	}
 
-	if !req.DryRun {
-		unlock, lockedCtx, err := lock(ctx, repo, true)
+	if req.DryRun {
+		if err := repo.LoadIndex(ctx, nil); err != nil {
+			return result, &Error{Code: "REPO_ERROR", Err: fmt.Errorf("refresh index: %w", err)}
+		}
+	} else {
+		unlock, lockedCtx, err := lockWithIndex(ctx, repo, true)
 		if err != nil {
 			return result, err
 		}
 		defer unlock()
 		ctx = lockedCtx
+		// Restic drops its in-memory index at the end of a prune. This
+		// repository stays open, so read the new one, also after a failure.
+		defer func() {
+			reloadCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), indexReloadTimeout)
+			defer cancel()
+			_ = repo.LoadIndex(reloadCtx, nil)
+		}()
 	}
 
 	maxRepack := req.MaxRepackBytes
@@ -259,9 +408,9 @@ func Prune(ctx context.Context, repo *client_adapter.Repository, req PruneReques
 		},
 	}
 	printer := client_adapter.NewNoopPrinter()
-	plan, err := client_adapter.PlanPrune(ctx, opts, repo, client_adapter.CollectUsedBlobs, printer)
+	plan, err := client_adapter.PlanPrune(ctx, opts, repo, collectUsedBlobs, printer)
 	if err != nil {
-		return result, &Error{Code: "PRUNE_PLAN_ERROR", Err: fmt.Errorf("prune plan failed: %w", err)}
+		return result, &Error{Code: Code(err, "PRUNE_PLAN_ERROR"), Err: fmt.Errorf("prune plan failed: %w", err)}
 	}
 	if err := plan.Execute(ctx, printer); err != nil {
 		return result, &Error{Code: "PRUNE_EXEC_ERROR", Err: fmt.Errorf("prune execute failed: %w", err)}
@@ -288,7 +437,7 @@ type CheckResult struct {
 // false "pack does not exist" errors.
 func Check(ctx context.Context, repo *client_adapter.Repository, readData bool) (CheckResult, error) {
 	result := CheckResult{Errors: []string{}, Hints: []string{}, ReadData: readData}
-	unlock, ctx, err := lock(ctx, repo, true)
+	unlock, ctx, err := Lock(ctx, repo, true)
 	if err != nil {
 		return result, err
 	}
@@ -378,7 +527,9 @@ func Rewrite(ctx context.Context, repo *client_adapter.Repository, snapshotID st
 		}
 	}
 
-	unlock, ctx, err := lock(ctx, repo, false)
+	// The index must be current: data this index still lists may have been
+	// cleaned up, and the new version would build on it.
+	unlock, ctx, err := lockWithIndex(ctx, repo, false)
 	if err != nil {
 		return RewriteResult{}, err
 	}
@@ -386,11 +537,11 @@ func Rewrite(ctx context.Context, repo *client_adapter.Repository, snapshotID st
 
 	sn, err := load(ctx, id)
 	if err != nil {
-		return RewriteResult{}, codef("LOAD_ERROR", "load snapshot: %v", err)
+		return RewriteResult{}, codef("LOAD_ERROR", "load snapshot: %w", err)
 	}
 	newID, size, err := client_adapter.RewriteSnapshot(ctx, repo, sn, excludePaths)
 	if err != nil {
-		return RewriteResult{}, codef("REWRITE_ERROR", "rewrite failed: %v", err)
+		return RewriteResult{}, codef("REWRITE_ERROR", "rewrite failed: %w", err)
 	}
 	return RewriteResult{
 		NewSnapshotID: newID.String(),

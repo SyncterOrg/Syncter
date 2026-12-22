@@ -2,8 +2,10 @@ package resticops
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"sync"
 
 	"github.com/restic/restic/pkg/client_adapter"
@@ -69,6 +71,28 @@ func ReadFileContent(ctx context.Context, repo *client_adapter.Repository, conte
 	return nil
 }
 
+// errNotInIndex means the loaded index does not list the data.
+var errNotInIndex = errors.New("not found in index")
+
+// IndexOutdated reports whether err can come from an index that is older than
+// the version being read: another device or connection added the version, or
+// cleaned up, since the index was loaded. Reading the index again then helps.
+// restic has no error values for its own messages.
+func IndexOutdated(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, errNotInIndex) {
+		return true
+	}
+	for _, text := range []string{"not found in repository", "not found in pack", "Unknown blob"} {
+		if strings.Contains(err.Error(), text) {
+			return true
+		}
+	}
+	return false
+}
+
 // packReadGap is restic's maxUnusedRange: it reads a pack's requested blobs
 // in parts split where they are more than this far apart, one part after
 // another. A file's blobs often lie in two or three parts of one pack (other
@@ -87,7 +111,7 @@ func loadBlobs(ctx context.Context, repo *client_adapter.Repository, ids []clien
 		if _, seen := positions[id]; !seen {
 			candidates := repo.LookupBlob(client_adapter.BlobHandle{Type: client_adapter.DataBlob, ID: id})
 			if len(candidates) == 0 {
-				return nil, fmt.Errorf("load blob %s: not found in index", id)
+				return nil, fmt.Errorf("load blob %s: %w", id, errNotInIndex)
 			}
 			blob, ok := candidates[0].(*client_adapter.PackedBlob)
 			if !ok {
