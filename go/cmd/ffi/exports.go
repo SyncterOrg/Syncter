@@ -12,18 +12,6 @@ func SyncterConfigure(inputJSON *C.char) (out *C.char) {
 	return C.CString(engine.SyncterConfigure(C.GoString(inputJSON)))
 }
 
-//export ResticRepositoryLayout
-func ResticRepositoryLayout() (out *C.char) {
-	defer guard(&out)
-	return C.CString(engine.ResticRepositoryLayout())
-}
-
-//export ResticUpgradeRepositoryLayoutProgress
-func ResticUpgradeRepositoryLayoutProgress() (out *C.char) {
-	defer guard(&out)
-	return C.CString(engine.ResticUpgradeRepositoryLayoutProgress())
-}
-
 //export RcloneGetExtractProgress
 func RcloneGetExtractProgress() (out *C.char) {
 	defer guard(&out)
@@ -961,12 +949,6 @@ func ResticRepairIndexByBackup(inputJSON *C.char) (out *C.char) {
 func ResticRepairSnapshotsByBackup(inputJSON *C.char) (out *C.char) {
 	defer guard(&out)
 	return C.CString(engine.ResticRepairSnapshotsByBackup(C.GoString(inputJSON)))
-}
-
-//export ResticUpgradeRepositoryLayoutByBackup
-func ResticUpgradeRepositoryLayoutByBackup(inputJSON *C.char) (out *C.char) {
-	defer guard(&out)
-	return C.CString(engine.ResticUpgradeRepositoryLayoutByBackup(C.GoString(inputJSON)))
 }
 
 //export ResticCopyByBackups

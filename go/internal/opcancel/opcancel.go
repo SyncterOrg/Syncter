@@ -21,7 +21,6 @@ const (
 	Repair   = "repair"   // repair index, repair snapshots
 	Forget   = "forget"   // forget by id or policy
 	Rewrite  = "rewrite"  // rewrite a snapshot without some paths
-	Layout   = "layout"   // layout upgrade: interrupted runs can be rerun
 	Copy     = "copy"     // copy snapshots between repositories
 	Transfer = "transfer" // rclone sync, copy and bisync
 	Diff     = "diff"
@@ -53,7 +52,7 @@ func Start(parent context.Context, kind string) (context.Context, func()) {
 }
 
 // StartOwned derives a context Cancel(kind) or CancelOwner(kind, owner) ends.
-// An empty owner is the anonymous/legacy operation.
+// CancelOwner never ends an operation with an empty owner.
 func StartOwned(parent context.Context, kind, owner string) (context.Context, func()) {
 	ctx, cancel := context.WithCancelCause(parent)
 	mu.Lock()
@@ -70,7 +69,7 @@ func StartOwned(parent context.Context, kind, owner string) (context.Context, fu
 }
 
 // Cancel ends the running operations of kind, or all of them when kind is
-// empty, and returns how many it ended. It is the legacy process-wide cancel.
+// empty, and returns how many it ended.
 func Cancel(kind string) int {
 	mu.Lock()
 	defer mu.Unlock()

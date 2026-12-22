@@ -3,17 +3,13 @@
 package engine
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
-	"sync"
 	"time"
 
-	"github.com/SyncterOrg/Syncter/go/internal/backend"
 	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
-	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
 	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 )
 
@@ -70,97 +66,4 @@ func SyncterConfigure(inputJSON string) string {
 	}
 	go removeOldDecrypted(time.Now())
 	return encodeResponse(true, map[string]interface{}{"debug_logging": debuglog.Enabled()}, "", "")
-}
-
-// ============================================================================
-// REPOSITORY LAYOUT
-// ============================================================================
-
-var layoutUpgrade struct {
-	mu       sync.Mutex
-	active   bool
-	progress backend.MigrationProgress
-}
-
-func ResticRepositoryLayout() string {
-	repoStateMu.RLock()
-	be := currentRcloneBackend
-	repoStateMu.RUnlock()
-	if be == nil {
-		return encodeResponse(false, nil, "no backend connected", "NOT_CONNECTED")
-	}
-	status, err := resticops.RepositoryLayout(context.Background(), be)
-	if err != nil {
-		return encodeResticError(err, fmt.Sprintf("detect repository layout: %v", err), "LAYOUT_ERROR")
-	}
-	return encodeResponse(true, status, "", "")
-}
-
-// ResticUpgradeRepositoryLayout moves a legacy Syncter repository to the
-// standard restic layout: {"password": "…", "confirm": true}. Devices on
-// Syncter versions without standard-layout support can no longer open the
-// repository afterwards, hence the explicit confirmation.
-func ResticUpgradeRepositoryLayout(inputJSON string) (out string) {
-	var req struct {
-		Password string `json:"password"`
-		Confirm  bool   `json:"confirm"`
-	}
-	if inputJSON == "" {
-		return encodeResponse(false, nil, "request JSON is required", "INVALID_INPUT")
-	}
-	if err := json.Unmarshal([]byte(inputJSON), &req); err != nil {
-		return encodeResponse(false, nil, fmt.Sprintf("invalid request: %v", err), "INVALID_INPUT")
-	}
-	if !req.Confirm {
-		return encodeResponse(false, nil, "upgrading the repository layout requires confirm", "CONFIRM_REQUIRED")
-	}
-	repoStateMu.RLock()
-	be := currentRcloneBackend
-	repoStateMu.RUnlock()
-	if be == nil {
-		return encodeResponse(false, nil, "no backend connected", "NOT_CONNECTED")
-	}
-
-	layoutUpgrade.mu.Lock()
-	if layoutUpgrade.active {
-		layoutUpgrade.mu.Unlock()
-		return encodeResponse(false, nil, "a layout upgrade is already running", "ALREADY_RUNNING")
-	}
-	layoutUpgrade.active = true
-	layoutUpgrade.progress = backend.MigrationProgress{}
-	layoutUpgrade.mu.Unlock()
-	defer func() {
-		layoutUpgrade.mu.Lock()
-		layoutUpgrade.active = false
-		layoutUpgrade.mu.Unlock()
-	}()
-
-	ctx, done := operation(opcancel.Layout)
-	defer func() { out = done(out) }()
-	repo, err := initRepo(ctx, req.Password)
-	if err != nil {
-		return encodeResticError(err, err.Error(), "REPO_ERROR")
-	}
-	beginResticOperation()
-	defer endResticOperation()
-
-	progress, err := resticops.UpgradeLayout(ctx, be, repo, func(p backend.MigrationProgress) {
-		layoutUpgrade.mu.Lock()
-		layoutUpgrade.progress = p
-		layoutUpgrade.mu.Unlock()
-	})
-	if err != nil {
-		return encodeResticError(err, err.Error(), resticops.Code(err, "LAYOUT_UPGRADE_ERROR"))
-	}
-	return encodeResponse(true, progress, "", "")
-}
-
-func ResticUpgradeRepositoryLayoutProgress() string {
-	layoutUpgrade.mu.Lock()
-	defer layoutUpgrade.mu.Unlock()
-	return encodeResponse(true, map[string]interface{}{
-		"active": layoutUpgrade.active,
-		"total":  layoutUpgrade.progress.Total,
-		"moved":  layoutUpgrade.progress.Moved,
-	}, "", "")
 }

@@ -19,7 +19,6 @@ import (
 	"github.com/SyncterOrg/Syncter/go/internal/rclone"
 	"github.com/rclone/rclone/fs"
 	"github.com/rclone/rclone/fs/hash"
-	"github.com/rclone/rclone/fs/operations"
 	"github.com/rclone/rclone/fs/walk"
 )
 
@@ -522,38 +521,6 @@ func (a *RESTAdapter) ListEntries(ctx context.Context, basePath, dir string) (fi
 		}
 	}
 	return files, dirs, nil
-}
-
-// MoveBlob moves a blob, server-side where the backend supports it and by
-// copy+delete otherwise. A missing source counts as already moved, which
-// makes interrupted migrations resumable.
-func (a *RESTAdapter) MoveBlob(ctx context.Context, basePath, srcDir, srcName, dstDir, dstName string) error {
-	srcPath := path.Join(basePath, srcDir, srcName)
-	dstPath := strings.TrimPrefix(path.Join(basePath, dstDir, dstName), "/")
-	ctx, err := a.op(ctx)
-	if err != nil {
-		return err
-	}
-	a.cache(srcDir).forget(srcPath)
-	src, err := a.rfs.NewObject(ctx, srcPath)
-	if err != nil {
-		if IsNotFound(err) {
-			return nil
-		}
-		return fmt.Errorf("move %s: %w", srcPath, err)
-	}
-	a.ensureDir(ctx, path.Dir(dstPath))
-	dst, err := a.rfs.NewObject(ctx, dstPath)
-	if err != nil {
-		if !IsNotFound(err) {
-			return fmt.Errorf("move %s: %w", srcPath, err)
-		}
-		dst = nil
-	}
-	if _, err := operations.Move(ctx, a.rfs.Fs, dst, dstPath, src); err != nil {
-		return fmt.Errorf("move %s to %s: %w", srcPath, dstPath, err)
-	}
-	return nil
 }
 
 // RemoveDir removes an empty directory. Missing directories and backends

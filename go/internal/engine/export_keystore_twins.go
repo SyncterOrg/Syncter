@@ -246,10 +246,6 @@ func ResticRepairSnapshotsByBackup(inputJSON string) string {
 	return keyedJSON(inputJSON, "backupId", "password", ResticRepairSnapshots)
 }
 
-func ResticUpgradeRepositoryLayoutByBackup(inputJSON string) string {
-	return keyedJSON(inputJSON, "backupId", "password", ResticUpgradeRepositoryLayout)
-}
-
 // ResticCopyByBackups copies between two backups. Each side names its backup
 // ID: sourceBackupId and destinationBackupId.
 func ResticCopyByBackups(inputJSON string) string {

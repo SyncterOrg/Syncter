@@ -9,7 +9,6 @@ import (
 	"os"
 	"path"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
@@ -23,17 +22,12 @@ import (
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
-// RcloneBackend implements restic's backend interface on top of rclone. It
-// reads and writes both the standard restic repository layout and Syncter's
-// legacy layout; see layout.go.
+// RcloneBackend implements restic's backend interface on top of rclone, in
+// restic's standard repository layout; see layout.go.
 type RcloneBackend struct {
 	adapter    *adapter.RESTAdapter
 	basePath   string
 	remoteName string
-
-	layoutMu    sync.Mutex
-	layoutState layoutState
-	layoutKnown bool
 }
 
 // ===========================================
@@ -61,89 +55,41 @@ func (rb *RcloneBackend) Close() error {
 }
 
 func (rb *RcloneBackend) Save(ctx context.Context, h client_adapter.Handle, rd client_adapter.RewindReader) error {
-	var (
-		state layoutState
-		err   error
-	)
-	if h.Type == client_adapter.LockFile {
-		// Locks start every mutating operation: pick up a layout change made
-		// by another device (e.g. an upgrade) before writing anything.
-		if _, err = rb.RefreshLayout(ctx); err != nil {
-			return err
-		}
-	}
-	if state, err = rb.layout(ctx); err != nil {
-		return err
-	}
-	loc := state.locationFor(state.write, h)
-	return rb.adapter.SaveBlob(ctx, rb.basePath, loc.dir, loc.name, rd)
+	dir, name := location(h)
+	return rb.adapter.SaveBlob(ctx, rb.basePath, dir, name, rd)
 }
 
 func (rb *RcloneBackend) Load(ctx context.Context, h client_adapter.Handle, length int, offset int64, fn func(rd io.Reader) error) error {
-	state, err := rb.layout(ctx)
+	dir, name := location(h)
+	rc, err := rb.adapter.GetBlobRange(ctx, rb.basePath, dir, name, offset, int64(length))
 	if err != nil {
 		return err
 	}
-	locations := state.readLocations(h)
-	for i, loc := range locations {
-		rc, err := rb.adapter.GetBlobRange(ctx, rb.basePath, loc.dir, loc.name, offset, int64(length))
-		if err != nil {
-			if i < len(locations)-1 && adapter.IsNotFound(err) {
-				continue
-			}
-			return err
-		}
-		defer rc.Close()
-		return fn(rc)
-	}
-	return nil
+	defer rc.Close()
+	return fn(rc)
 }
 
 func (rb *RcloneBackend) Stat(ctx context.Context, h client_adapter.Handle) (client_adapter.FileInfo, error) {
-	state, err := rb.layout(ctx)
+	dir, name := location(h)
+	info, err := rb.adapter.StatBlob(ctx, rb.basePath, dir, name)
 	if err != nil {
 		return client_adapter.FileInfo{}, err
 	}
-	locations := state.readLocations(h)
-	for i, loc := range locations {
-		info, err := rb.adapter.StatBlob(ctx, rb.basePath, loc.dir, loc.name)
-		if err != nil {
-			if i < len(locations)-1 && adapter.IsNotFound(err) {
-				continue
-			}
-			return client_adapter.FileInfo{}, err
-		}
-		return client_adapter.FileInfo{Size: info.Size(), Name: h.Name}, nil
-	}
-	return client_adapter.FileInfo{}, nil
+	return client_adapter.FileInfo{Size: info.Size(), Name: h.Name}, nil
 }
 
 func (rb *RcloneBackend) List(ctx context.Context, t client_adapter.FileType, fn func(client_adapter.FileInfo) error) error {
-	state, err := rb.layout(ctx)
+	list := rb.adapter.ListBlobsWithInfo
+	if t == client_adapter.PackFile {
+		list = rb.adapter.ListBlobsRecursive // packs lie one folder deeper
+	}
+	infos, err := list(ctx, rb.basePath, layoutDirs[t.String()])
 	if err != nil {
 		return err
 	}
 
-	var infos []adapter.BlobInfo
-	if t == client_adapter.PackFile {
-		// One recursive listing finds standard packs (data/xx/<id>) and
-		// legacy packs (data/<id>) alike.
-		infos, err = rb.adapter.ListBlobsRecursive(ctx, rb.basePath, "data")
-		if err != nil {
-			return err
-		}
-	} else {
-		dirs := state.listDirs(t.String())
-		for _, dir := range dirs {
-			found, err := rb.adapter.ListBlobsWithInfo(ctx, rb.basePath, dir)
-			if err != nil {
-				return err
-			}
-			infos = append(infos, found...)
-		}
-	}
-
-	// A file can exist in both layouts while an upgrade is interrupted.
+	// Some storages (Google Drive) can hold two files of one name. A clean-up
+	// that meets a pack twice takes the second for unused and deletes it.
 	seen := make(map[string]struct{}, len(infos))
 	for _, info := range infos {
 		if ctx.Err() != nil {
@@ -160,19 +106,9 @@ func (rb *RcloneBackend) List(ctx context.Context, t client_adapter.FileType, fn
 	return nil
 }
 
-// Remove deletes h from every location it may occupy, so no stale copy (for
-// example of a lock) survives in the other layout.
 func (rb *RcloneBackend) Remove(ctx context.Context, h client_adapter.Handle) error {
-	state, err := rb.layout(ctx)
-	if err != nil {
-		return err
-	}
-	for _, loc := range state.readLocations(h) {
-		if err := rb.adapter.DeleteBlob(ctx, rb.basePath, loc.dir, loc.name); err != nil {
-			return err
-		}
-	}
-	return nil
+	dir, name := location(h)
+	return rb.adapter.DeleteBlob(ctx, rb.basePath, dir, name)
 }
 
 // IsPermanentError reports errors that retrying cannot fix. restic's retry
@@ -247,18 +183,8 @@ func (rb *RcloneBackend) ForRepository() client_adapter.Backend {
 // uploads waiting ~5 s. Failures are ignored: the backup creates what is
 // still missing.
 func (rb *RcloneBackend) PrepareDirectories(ctx context.Context) {
-	state, err := rb.layout(ctx)
-	if err != nil {
-		return
-	}
 	for _, t := range []client_adapter.FileType{client_adapter.LockFile, client_adapter.PackFile, client_adapter.IndexFile, client_adapter.SnapshotFile} {
-		dir := state.locationFor(state.write, client_adapter.Handle{Type: t, Name: "00"}).dir
-		if t == client_adapter.PackFile {
-			dir, _, _ = strings.Cut(dir, "/") // data/00: its parent, data
-		}
-		if dir != "" {
-			rb.adapter.EnsureDir(ctx, path.Join(rb.basePath, dir))
-		}
+		rb.adapter.EnsureDir(ctx, path.Join(rb.basePath, layoutDirs[t.String()]))
 	}
 }
 
@@ -303,7 +229,7 @@ func NewRcloneBackend(ctx context.Context, remoteName, path string) (
 	}, nil
 }
 
-// ListSnapshots returns the IDs of all snapshot files, in either layout.
+// ListSnapshots returns the IDs of all snapshot files.
 func (rb *RcloneBackend) ListSnapshots(ctx context.Context) ([]string, error) {
 	ids := make([]string, 0)
 	err := rb.List(ctx, client_adapter.SnapshotFile, func(fi client_adapter.FileInfo) error {
@@ -313,7 +239,7 @@ func (rb *RcloneBackend) ListSnapshots(ctx context.Context) ([]string, error) {
 	return ids, err
 }
 
-// GetSnapshot returns the raw (encrypted) snapshot file, in either layout.
+// GetSnapshot returns the raw (encrypted) snapshot file.
 func (rb *RcloneBackend) GetSnapshot(ctx context.Context, snapshotID string) ([]byte, error) {
 	var data []byte
 	err := rb.Load(ctx, client_adapter.Handle{Type: client_adapter.SnapshotFile, Name: snapshotID}, 0, 0, func(rd io.Reader) error {

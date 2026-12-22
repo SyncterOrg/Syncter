@@ -217,10 +217,6 @@ func invoke(method, payload string) (result string) {
 		return cancelOperationFromJSON(payload)
 	case "configure":
 		return configureFromJSON(payload)
-	case "repositoryLayout":
-		return repositoryLayoutJSON()
-	case "upgradeRepositoryLayout":
-		return upgradeRepositoryLayoutFromJSON(payload)
 	case "disconnect":
 		return disconnectJSON()
 	case "initRepository":

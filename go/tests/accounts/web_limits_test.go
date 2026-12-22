@@ -15,7 +15,7 @@ func TestWebBuildLimitsOnlyShortCalls(t *testing.T) {
 	if err != nil || len(files) == 0 {
 		t.Fatalf("no web sources: %v", err)
 	}
-	allowed := map[string]bool{"connectContext": true, "connectFromJSON": true, "repositoryLayoutJSON": true}
+	allowed := map[string]bool{"connectContext": true, "connectFromJSON": true}
 	fn := regexp.MustCompile(`(?ms)^func (\w+)\(.*?^}`)
 	limit := regexp.MustCompile(`connectContext\(|WithTimeout\(|WithDeadline\(`)
 	for _, file := range files {

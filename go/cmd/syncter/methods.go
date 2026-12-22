@@ -42,18 +42,16 @@ func mSecret(fn func(string) string) method {
 // engine functions exported by cmd/ffi (see methods_test.go).
 var methods = map[string]method{
 	// Zero-argument methods.
-	"ResticRepositoryLayout":                mNone(engine.ResticRepositoryLayout),
-	"ResticUpgradeRepositoryLayoutProgress": mNone(engine.ResticUpgradeRepositoryLayoutProgress),
-	"RcloneGetExtractProgress":              mNone(engine.RcloneGetExtractProgress),
-	"RcloneGetBackupProgress":               mNone(engine.RcloneGetBackupProgress),
-	"RcloneCancelBackup":                    mNone(engine.RcloneCancelBackup),
-	"RcloneDisconnect":                      mNone(engine.RcloneDisconnect),
-	"RcloneListSnapshots":                   mNone(engine.RcloneListSnapshots),
-	"LocationsList":                         mNone(engine.LocationsList),
-	"ResticCopyCancel":                      mNone(engine.ResticCopyCancel),
-	"SyncterCancelOperation":                mStrings(1, engine.CancelOperation),
-	"ResticCopyProgress":                    mNone(engine.ResticCopyProgress),
-	"WebDAVStop":                            mNone(engine.WebDAVStop),
+	"RcloneGetExtractProgress": mNone(engine.RcloneGetExtractProgress),
+	"RcloneGetBackupProgress":  mNone(engine.RcloneGetBackupProgress),
+	"RcloneCancelBackup":       mNone(engine.RcloneCancelBackup),
+	"RcloneDisconnect":         mNone(engine.RcloneDisconnect),
+	"RcloneListSnapshots":      mNone(engine.RcloneListSnapshots),
+	"LocationsList":            mNone(engine.LocationsList),
+	"ResticCopyCancel":         mNone(engine.ResticCopyCancel),
+	"SyncterCancelOperation":   mStrings(1, engine.CancelOperation),
+	"ResticCopyProgress":       mNone(engine.ResticCopyProgress),
+	"WebDAVStop":               mNone(engine.WebDAVStop),
 
 	// One-string-argument methods.
 	"SyncPoll":            mStrings(1, engine.SyncPoll),
@@ -129,7 +127,6 @@ var methods = map[string]method{
 	"ResticUnlockByBackup":                    mJSON(engine.ResticUnlockByBackup),
 	"ResticRepairIndexByBackup":               mJSON(engine.ResticRepairIndexByBackup),
 	"ResticRepairSnapshotsByBackup":           mJSON(engine.ResticRepairSnapshotsByBackup),
-	"ResticUpgradeRepositoryLayoutByBackup":   mJSON(engine.ResticUpgradeRepositoryLayoutByBackup),
 	"ResticCopyByBackups":                     mJSON(engine.ResticCopyByBackups),
 	"ResticCheckByBackup":                     mStrings(1, engine.ResticCheckByBackup),
 	"RcloneListDirByBackup":                   mStrings(3, engine.RcloneListDirByBackup),

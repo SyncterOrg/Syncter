@@ -111,8 +111,7 @@ func UseCache(repo *client_adapter.Repository, be *backend.RcloneBackend, logf f
 	}
 }
 
-// InitRepository creates a new repository on be (in the standard restic
-// layout for new locations).
+// InitRepository creates a new repository on be.
 func InitRepository(ctx context.Context, be *backend.RcloneBackend, password string) (*client_adapter.Repository, error) {
 	return client_adapter.InitRepository(ctx, be.ForRepository(), password)
 }
