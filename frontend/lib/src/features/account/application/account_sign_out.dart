@@ -1,13 +1,28 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../core/vault/vault_providers.dart';
 import '../../auth/data/sync_client_service.dart';
+import '../../files/application/files_providers.dart';
+import '../../files/data/locations_service.dart';
 import '../data/engine_account.dart';
 import 'account_status_provider.dart';
 import 'workspace_providers.dart';
 
 part 'account_sign_out.g.dart';
+
+/// Removes what this device still knows of the account's files: their names and
+/// the copies of opened ones. The account has ended here either way, so nobody
+/// waits for it and a failure is only logged.
+Future<void> forgetFilesOfAccount(LocationsService files) async {
+  try {
+    await files.forgetAll();
+  } on Object catch (error) {
+    debugPrint('[AccountSignOut] files not forgotten: ${error.runtimeType}');
+  }
+}
 
 /// Signs this device out of the account. The value is true while a sign-out
 /// runs; one runs at a time.
@@ -32,6 +47,7 @@ class AccountSignOut extends _$AccountSignOut {
       await ref.read(vaultGateControllerProvider.notifier).refresh();
       ref.invalidate(engineAccountStatusProvider);
       ref.invalidate(syncServerUrlProvider);
+      unawaited(forgetFilesOfAccount(ref.read(locationsServiceProvider)));
     } finally {
       state = false;
     }

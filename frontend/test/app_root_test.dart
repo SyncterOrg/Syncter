@@ -15,6 +15,7 @@ import 'package:syncter/src/features/account/data/engine_account.dart';
 import 'package:syncter/src/features/account/presentation/first_run_screen.dart';
 import 'package:syncter/src/features/files/application/files_providers.dart';
 import 'package:syncter/src/features/files/data/transfers_service.dart';
+import 'package:syncter/src/features/sharing/data/sharing_service.dart';
 import 'package:syncter/src/features/welcome/presentation/welcome_screen.dart';
 
 /// An open vault, with an account or without one.
@@ -59,6 +60,20 @@ class _Scheduler extends Fake implements SchedulerTransport {
   SchedulerState state() => SchedulerState.fromJson({'lease': lease});
 }
 
+/// Counts the sharing keys that reached the server; the first [failures] do not.
+class _Sharing extends Fake implements SharingService {
+  _Sharing(this.failures);
+
+  int failures;
+  int published = 0;
+
+  @override
+  Future<void> publishIdentity() async {
+    if (failures-- > 0) throw const SharingException('offline');
+    published++;
+  }
+}
+
 class _Transfers extends Fake implements TransfersService {
   int starts = 0;
 
@@ -70,6 +85,7 @@ Future<_Transfers> _pump(
   WidgetTester tester,
   _Engine engine, {
   String lease = 'held',
+  _Sharing? sharing,
 }) async {
   tester.view.physicalSize = const Size(390, 844);
   tester.view.devicePixelRatio = 1;
@@ -97,6 +113,7 @@ Future<_Transfers> _pump(
       ),
       schedulerTransportProvider.overrideWithValue(_Scheduler(lease)),
       transfersServiceProvider.overrideWithValue(transfers),
+      sharingServiceProvider.overrideWithValue(sharing ?? _Sharing(0)),
     ],
   );
   await container.read(vaultGateControllerProvider.notifier).start();
@@ -135,6 +152,29 @@ void main() {
   ) async {
     await _pump(tester, _Engine(recoveryKeyWorks: true));
     expect(find.byType(WelcomeScreen), findsOneWidget);
+  });
+
+  testWidgets('a signed-in device sends its sharing key at start', (
+    tester,
+  ) async {
+    final sharing = _Sharing(0);
+    await _pump(tester, _Engine(signedIn: true), sharing: sharing);
+    expect(sharing.published, 1);
+  });
+
+  testWidgets('a sharing key that did not get through is sent again', (
+    tester,
+  ) async {
+    final sharing = _Sharing(1);
+    await _pump(tester, _Engine(signedIn: true), sharing: sharing);
+    expect(sharing.published, 1);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('without an account no sharing key is sent', (tester) async {
+    final sharing = _Sharing(0);
+    await _pump(tester, _Engine(recoveryKeyWorks: true), sharing: sharing);
+    expect(sharing.published, 0);
   });
 
   testWidgets('replaced recovery keys that are left are removed at start', (

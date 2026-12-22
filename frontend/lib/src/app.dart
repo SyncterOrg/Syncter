@@ -70,6 +70,7 @@ import 'features/settings/data/backup_defaults_service.dart';
 import 'features/settings/data/sync_preferences_service.dart';
 import 'features/settings/presentation/repository_settings_screen.dart';
 import 'features/setup/data/pending_oauth_session_service.dart';
+import 'features/sharing/data/sharing_service.dart';
 import 'features/sync/application/sync_job_queue.dart';
 import 'features/sync/data/synced_settings_sync_service.dart';
 import 'features/sync/presentation/sync_conflicts_screen.dart';
@@ -633,6 +634,7 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
   bool _servicesStarted = false;
   bool _syncInFlight = false;
   bool _askedToSignInAgain = false;
+  bool _shareKeySent = false;
 
   @override
   void initState() {
@@ -758,6 +760,11 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
       // The tabs show for the first time: start on the backups.
       ref.read(threeTabIndexProvider).value = 1;
     }
+    if (status.signedIn && status.emailVerified && !status.sessionExpired) {
+      unawaited(_sendShareKey());
+    } else {
+      _shareKeySent = false;
+    }
     if (!status.sessionExpired) {
       _askedToSignInAgain = false;
       return;
@@ -774,6 +781,20 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
         ),
       );
     });
+  }
+
+  /// People can share only with a device whose sharing key the server knows. It
+  /// is sent once per start and sign-in; after a failure the next account
+  /// status tries again.
+  Future<void> _sendShareKey() async {
+    if (_shareKeySent) return;
+    _shareKeySent = true;
+    try {
+      await ref.read(sharingServiceProvider).publishIdentity();
+    } on Object catch (error) {
+      _shareKeySent = false;
+      debugPrint('[AppRoot] sharing key not sent: ${error.runtimeType}');
+    }
   }
 
   @override

@@ -15,6 +15,8 @@ import 'package:syncter/src/features/account/data/engine_account.dart';
 import 'package:syncter/src/features/account/presentation/change_password_screen.dart';
 import 'package:syncter/src/features/account/presentation/delete_account_screen.dart';
 import 'package:syncter/src/features/account/presentation/hand_over_screen.dart';
+import 'package:syncter/src/features/files/application/files_providers.dart';
+import 'package:syncter/src/features/files/data/locations_service.dart';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
@@ -140,6 +142,12 @@ ProviderContainer _container(
           platform: 'macos',
           call: engine.call,
         ),
+      ),
+      locationsServiceProvider.overrideWithValue(
+        LocationsService((method, payload) async {
+          engine.calls.add(('files.$method', const {}));
+          return {'success': true, 'data': <String, dynamic>{}};
+        }),
       ),
     ],
   );
@@ -754,6 +762,7 @@ void main() {
         () => seeded.configs.getRepositories(),
       );
       expect([for (final r in left!) r.id], ['b2']);
+      expect(engine.calls.map((call) => call.$1), contains('files.forget'));
     });
 
     testWidgets('progress is read while the deletion runs', (tester) async {

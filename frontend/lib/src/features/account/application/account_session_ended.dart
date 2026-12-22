@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../core/notifications/root_navigator_key.dart';
 import '../../../core/vault/vault_providers.dart';
+import '../../files/application/files_providers.dart';
 import '../data/engine_account.dart';
+import 'account_sign_out.dart';
 import 'account_status_provider.dart';
 
 part 'account_session_ended.g.dart';
@@ -56,5 +60,6 @@ class AccountSessionEnded extends _$AccountSessionEnded {
     state = true;
     rootNavigatorKey.currentState?.popUntil((route) => route.isFirst);
     ref.read(vaultGateControllerProvider.notifier).showFirstRun();
+    unawaited(forgetFilesOfAccount(ref.read(locationsServiceProvider)));
   }
 }

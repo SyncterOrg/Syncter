@@ -15,6 +15,8 @@ import 'package:syncter/src/features/account/data/engine_account.dart';
 import 'package:syncter/src/features/account/data/workspace_space_store.dart';
 import 'package:syncter/src/features/account/presentation/sign_out_sheet.dart';
 import 'package:syncter/src/features/auth/data/sync_client_service.dart';
+import 'package:syncter/src/features/files/application/files_providers.dart';
+import 'package:syncter/src/features/files/data/locations_service.dart';
 import 'package:syncter/src/features/settings/data/backup_defaults_service.dart';
 import 'package:syncter/src/features/settings/data/sync_preferences_service.dart';
 import 'package:syncter/src/features/settings/presentation/settings_screen.dart';
@@ -27,6 +29,8 @@ void main() {
   late AuthTestEnvironment environment;
   late AppDatabase database;
   late _FakeEngine engine;
+  late List<(String, String)> filesCalls;
+  late bool filesFail;
 
   setUpAll(() async {
     environment = await AuthTestEnvironment.create();
@@ -39,6 +43,8 @@ void main() {
   setUp(() async {
     database = await environment.openDatabase();
     engine = _FakeEngine();
+    filesCalls = [];
+    filesFail = false;
   });
 
   tearDown(() async {
@@ -72,6 +78,14 @@ void main() {
           ...engine.overrides(),
           vaultGateControllerProvider.overrideWith(_OpenVaultGate.new),
           workspaceSpaceStoreProvider.overrideWithValue(_MemorySpaceStore()),
+          locationsServiceProvider.overrideWithValue(
+            LocationsService((method, payload) async {
+              filesCalls.add((method, payload));
+              return filesFail
+                  ? {'success': false, 'code': 'IO_ERROR', 'error': 'no'}
+                  : {'success': true, 'data': <String, dynamic>{}};
+            }),
+          ),
           globalBackupDefaultsProvider.overrideWith(
             (ref) async => const GlobalBackupDefaults(),
           ),
@@ -129,10 +143,30 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(engine.signOutCalls, 1);
+    expect(filesCalls, contains(('forget', '{"all":true}')));
     expect(await service.getAuthToken(), isNull);
     await tester.drag(find.byType(Scrollable).first, const Offset(0, 5000));
     await tester.pumpAndSettle();
     expect(find.text('Sign in to sync'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('files that cannot be forgotten do not stop the sign-out', (
+    tester,
+  ) async {
+    filesFail = true;
+    final service = await pumpSignedInSettings(tester);
+
+    await tapSignOut(tester);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(SignOutKeys.confirm));
+    await pumpUntil(
+      tester,
+      () => find.text('Sign out of this device?').evaluate().isEmpty,
+      reason: 'The sign-out did not finish.',
+    );
+
+    expect(await service.getAuthToken(), isNull);
     expect(tester.takeException(), isNull);
   });
 
@@ -203,6 +237,7 @@ void main() {
       find.text('Connect to the internet, then sign out.'),
       findsOneWidget,
     );
+    expect(filesCalls, isNot(contains(('forget', '{"all":true}'))));
     expect(await service.getAuthToken(), isNotNull);
 
     await tester.tap(find.text('CANCEL'));

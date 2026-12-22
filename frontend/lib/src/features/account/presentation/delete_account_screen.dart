@@ -15,6 +15,8 @@ import '../../../core/widgets/tone/tone_row.dart';
 import '../../../core/widgets/tone/tone_sheet.dart';
 import '../../../core/widgets/tone/tone_text.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
+import '../../files/application/files_providers.dart';
+import '../application/account_sign_out.dart';
 import '../application/backup_list_cleaner.dart';
 import '../data/engine_account.dart';
 import 'account_flow.dart';
@@ -163,12 +165,14 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
     _startProgressPolling();
     // The person may go back while this runs; the list is cleaned all the same.
     final cleaner = ref.read(backupListCleanerProvider);
+    final files = ref.read(locationsServiceProvider);
     try {
       final deleted = await _account.deleteAccount(
         deleteBackups: _deleteBackups,
       );
       _stopProgressPolling();
       await _forget(cleaner, deleted);
+      unawaited(forgetFilesOfAccount(files));
       if (!mounted) return;
       await completeAccountFlow(ref, Navigator.of(context));
     } on BackupsNotDeletedException catch (error) {

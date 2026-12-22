@@ -47,7 +47,7 @@ final class AccountSignOutProvider
   }
 }
 
-String _$accountSignOutHash() => r'3eae7987962bc3e8c39028662f8589790abae102';
+String _$accountSignOutHash() => r'bc4b678aadabca541c99ab51864c69be8879288c';
 
 /// Signs this device out of the account. The value is true while a sign-out
 /// runs; one runs at a time.

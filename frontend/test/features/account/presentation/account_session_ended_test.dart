@@ -11,6 +11,8 @@ import 'package:syncter/src/features/account/application/account_session_ended.d
 import 'package:syncter/src/features/account/application/account_status_provider.dart';
 import 'package:syncter/src/features/account/data/engine_account.dart';
 import 'package:syncter/src/features/account/presentation/vault_gate.dart';
+import 'package:syncter/src/features/files/application/files_providers.dart';
+import 'package:syncter/src/features/files/data/locations_service.dart';
 
 /// A fake engine whose [failing] exports answer with [code]. The vault is open,
 /// so the gate starts unlocked.
@@ -94,7 +96,7 @@ class _MemorySecureStorage extends FlutterSecureStorage {
   }
 }
 
-ProviderContainer _container(_Engine engine) {
+ProviderContainer _container(_Engine engine, {List<String>? filesCalls}) {
   final container = ProviderContainer(
     retry: (_, _) => null,
     overrides: [
@@ -111,6 +113,12 @@ ProviderContainer _container(_Engine engine) {
           platform: 'macos',
           call: engine.call,
         ),
+      ),
+      locationsServiceProvider.overrideWithValue(
+        LocationsService((method, payload) async {
+          filesCalls?.add(method);
+          return {'success': true, 'data': <String, dynamic>{}};
+        }),
       ),
     ],
   );
@@ -167,13 +175,15 @@ void main() {
         failing: {'AccountPass'},
         code: 'device_wipe_required',
       );
-      final container = _container(engine);
+      final filesCalls = <String>[];
+      final container = _container(engine, filesCalls: filesCalls);
       await container.read(vaultGateControllerProvider.notifier).start();
 
       final ran = await container.read(accountPassRunnerProvider).run();
       await _flush();
 
       expect(ran, isTrue);
+      expect(filesCalls, ['forget']);
       expect(
         container.read(vaultGateControllerProvider),
         VaultGateState.uninitialized,
