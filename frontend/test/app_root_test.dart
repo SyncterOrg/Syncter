@@ -16,10 +16,8 @@ import 'package:syncter/src/features/account/data/engine_account.dart';
 import 'package:syncter/src/features/account/presentation/first_run_screen.dart';
 import 'package:syncter/src/features/app_lock/application/app_lock_controller.dart';
 import 'package:syncter/src/features/app_lock/data/app_lock_store.dart';
-import 'package:syncter/src/features/dashboard/data/repository_config_service.dart';
 import 'package:syncter/src/features/files/application/files_providers.dart';
 import 'package:syncter/src/features/files/data/transfers_service.dart';
-import 'package:syncter/src/features/settings/data/backup_defaults_service.dart';
 import 'package:syncter/src/features/sharing/data/sharing_service.dart';
 import 'package:syncter/src/features/welcome/presentation/welcome_screen.dart';
 
@@ -105,15 +103,9 @@ Future<_Transfers> _pump(
     retry: (_, _) => null,
     overrides: [
       appDatabaseProvider.overrideWithValue(database),
-      // On Linux these read a real file, and that never ends in fake time.
+      // The Linux store reads a real file, and that never ends in fake time.
       appLockStoreProvider.overrideWithValue(
         SecureAppLockStore(storage: const FlutterSecureStorage()),
-      ),
-      repositoryConfigServiceProvider.overrideWithValue(
-        RepositoryConfigService(database, const FlutterSecureStorage()),
-      ),
-      backupDefaultsServiceProvider.overrideWithValue(
-        BackupDefaultsService(database, const FlutterSecureStorage()),
       ),
       engineVaultProvider.overrideWith(
         (ref) => EngineVault(

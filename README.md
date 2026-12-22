@@ -111,8 +111,7 @@ syncter -r <repo> policy set --auto-check --auto-cleanup --keep-daily 7
 ```
 
 `--auto-cleanup` deletes old versions outside the keep counts on its next
-run, so it asks for confirmation (skip with `--yes`). The old "Clean up old
-versions" switch never ran anything; it reads as off until turned on again.
+run, so it asks for confirmation (skip with `--yes`).
 
 Run scheduled backups and folder syncs without the app:
 
@@ -155,9 +154,9 @@ Pause, resume and cancel:
   data already uploaded.
 - The app has Pause, Resume and Cancel on its backup queue, and Pause,
   Resume and Cancel on restores and downloads. Cancel stays on health checks,
-  cleanups, repairs, format upgrades, copies and version removal. A paused
-  backup, restore or download resumes on the next launch; one cut short by
-  quitting or a crash resumes too.
+  cleanups, repairs, copies and version removal. A paused backup, restore or
+  download resumes on the next launch; one cut short by quitting or a crash
+  resumes too.
 
 Failures that usually clear up on their own (network drops, sleep and wake,
 a busy repository, an unplugged backup drive) retry with backoff for about

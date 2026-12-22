@@ -173,55 +173,12 @@ void main() {
   });
 
   group('permission messages', () {
-    test('Mac folder messages use exact wording', () {
-      final moved = folderMovedCopy('Work');
-      expect(moved.title, 'The folder moved');
-      expect(
-        moved.message,
-        'Syncter found “Work” in a new place and keeps backing it up.',
-      );
-      expect(moved.actionLabel, isNull);
-      expect(moved.tone, UiErrorTone.info);
-
-      final lost = folderLostCopy('Work');
-      expect(lost.title, 'Choose the folder again');
-      expect(
-        lost.message,
-        'Syncter lost access to “Work”. It may be deleted or on a drive that '
-        'is not connected.',
-      );
-      expect(lost.actionLabel, 'Choose');
-
-      final picker = folderUsePickerCopy();
-      expect(picker.title, 'Use the folder button');
-      expect(
-        picker.message,
-        'macOS gives access only to folders you choose, not to a typed path.',
-      );
-      expect(picker.actionLabel, 'Choose');
-    });
-
     test('computer messages use exact wording', () {
-      final unreadable = folderUnreadableNoticeCopy('HR');
-      expect(unreadable.title, "Syncter can't read this folder");
-      expect(
-        unreadable.message,
-        'Your user account has no permission for “HR”.',
-      );
-      expect(unreadable.actionLabel, 'Choose');
-
       final unwritable = folderUnwritableCopy('Recovered');
       expect(unwritable.title, "Syncter can't write to this folder");
       expect(
         unwritable.message,
         'Your user account has no permission for “Recovered”. Choose another folder.',
-      );
-
-      final windows = windowsProtectedFolderCopy();
-      expect(windows.title, 'Windows protects this folder');
-      expect(
-        windows.message,
-        'Allow Syncter in Windows Security under “Controlled folder access”, or choose another folder.',
       );
 
       final tray = noTrayCopy();
@@ -259,7 +216,7 @@ void main() {
       );
     });
 
-    test('sync and password messages use exact wording', () {
+    test('an empty source message uses exact wording', () {
       final sync = syncSourceEmptyCopy('Documents');
       expect(sync.title, 'Sync stopped, nothing was deleted');
       expect(
@@ -267,45 +224,6 @@ void main() {
         '“Documents” is empty on this device. Check the folder, or review what a sync would delete.',
       );
       expect(sync.actionLabel, 'Review');
-
-      final wait = passwordBackupsWaitCopy();
-      expect(wait.title, 'Backups wait for your password');
-      expect(
-        wait.message,
-        'The background key is off, so backups run only while Syncter is open.',
-      );
-      expect(wait.actionLabel, 'Turn on');
-    });
-
-    test('browser messages use exact wording', () {
-      expect(popupBlockedCopy().title, 'The sign-in window was blocked');
-      expect(popupBlockedCopy().actionLabel, 'Retry');
-      final passkey = passkeysUnsupportedCopy();
-      expect(passkey.title, "Passkeys don't work here");
-      expect(
-        passkey.message,
-        'This browser or address does not support passkeys. Use your Syncter password.',
-      );
-      expect(passkey.actionLabel, isNull);
-      final folder = browserRestoreFolderLostCopy();
-      expect(folder.title, 'Choose the recovery folder again');
-      expect(
-        folder.message,
-        'The browser forgot the folder after a reload. The recovery goes on from where it stopped.',
-      );
-      expect(folder.actionLabel, 'Choose');
-      final noHttps = browserNoHttpsCopy();
-      expect(noHttps.title, "This page can't reach that server");
-      expect(
-        noHttps.message,
-        'Browsers block servers without HTTPS. Use an https address or the Syncter app.',
-      );
-      final copy = clipboardBlockedCopy();
-      expect(copy.title, "Couldn't copy");
-      expect(
-        copy.message,
-        'The browser blocked the clipboard. Select the text and copy it yourself.',
-      );
     });
   });
 
@@ -389,15 +307,19 @@ void main() {
     test('permission card and notice text matches the design', () {
       expect(skippedCardTitle(3), 'Backed up,\n3 files skipped');
       expect(skippedCardTitle(1), 'Backed up,\n1 file skipped');
-      expect(skippedCardSubtitle('Today, 09:41', 'Work files'),
-          'Today, 09:41\nWork files');
+      expect(
+        skippedCardSubtitle('Today, 09:41', 'Work files'),
+        'Today, 09:41\nWork files',
+      );
       expect(skippedReasonLabel('permission'), 'No permission');
       expect(skippedReasonLabel('in_use'), 'Open in another app');
       expect(skippedReasonLabel('missing'), 'Deleted during the backup');
       expect(skippedReasonIcon('permission'), 'file-lock');
       expect(skippedReasonIcon('missing'), 'file-x');
-      expect(unreadableFoldersBody(),
-          'Nothing was saved, so your last version is safe.');
+      expect(
+        unreadableFoldersBody(),
+        'Nothing was saved, so your last version is safe.',
+      );
       final iphone = restoreFolderLostCopy('Recovered', macos: false);
       expect(iphone.title, 'Choose the folder again');
       expect(iphone.message, 'iPhone ended access to “Recovered”.');
@@ -407,22 +329,11 @@ void main() {
         mac.message,
         'macOS ended access to “Recovered”. Choose it again to continue.',
       );
-      final card = localNetworkOffCardCopy('Home NAS');
-      expect(card.label, 'Offline');
-      expect(card.title, 'Local network access is off');
-      expect(card.message, "Home NAS can't be reached.");
-      expect(card.actionLabel, 'Open settings');
     });
 
-    test('unreadable folder card and sheet wording', () {
-      final card = folderUnreadableCardCopy(subject: 'Work files');
-      expect(card.label, 'Backup stopped');
-      expect(card.title, "A folder can't be read");
-      expect(card.message, 'Nothing was saved. Work files');
-      expect(card.actionLabel, 'View folder');
+    test('unreadable folder sheet wording', () {
       expect(unreadableFoldersSheetTitle(1), "1 folder can't be read");
       expect(unreadableFoldersSheetTitle(2), "2 folders can't be read");
-      expect(unreadableFolderDetail('~/Work/HR'), 'No permission · ~/Work/HR');
     });
   });
 
@@ -500,7 +411,10 @@ void main() {
 
     test('a server with a new identity says what it means', () {
       final copy = uiErrorCopy(
-        const FfiException('knownhosts: key mismatch', code: 'HOST_KEY_CHANGED'),
+        const FfiException(
+          'knownhosts: key mismatch',
+          code: 'HOST_KEY_CHANGED',
+        ),
       );
       expect(copy.title, 'This server shows a new identity');
       expect(copy.message, contains('another computer answers in its place'));
@@ -542,8 +456,14 @@ void main() {
     });
 
     test('the skipped line helpers never say backed up on a sync state', () {
-      expect(syncSkippedFilesBody('Photo edits'), 'The rest of Photo edits is synced.');
-      expect(skippedReasonLabel('missing', sync: true), 'Deleted during the sync');
+      expect(
+        syncSkippedFilesBody('Photo edits'),
+        'The rest of Photo edits is synced.',
+      );
+      expect(
+        skippedReasonLabel('missing', sync: true),
+        'Deleted during the sync',
+      );
       expect(skippedReasonLabel('missing'), 'Deleted during the backup');
       expect(skippedFilesTitle(1), '1 file skipped');
       expect(skippedFilesTitle(3), '3 files skipped');

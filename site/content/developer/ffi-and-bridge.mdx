@@ -69,8 +69,7 @@ signing.
 
 ## Passkeys on the web
 
-`frontend/web/passkeys.js` is the self-hosted passkey JS bundle loaded before
-`flutter_bootstrap.js`; the web build does not call a CDN. Passkeys require a
+The web app calls the browser's WebAuthn functions directly. Passkeys require a
 secure context (HTTPS or `http://localhost`). Web uses the WebAuthn PRF
 extension; the passkey private key and PRF output never leave the
 authenticator.

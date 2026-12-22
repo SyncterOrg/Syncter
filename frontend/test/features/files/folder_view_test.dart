@@ -399,12 +399,12 @@ void main() {
       expect(find.text('Not deleted: notes.md'), findsOneWidget);
     });
 
-    testWidgets('nothing more is tried once the storage is out of reach', (
+    testWidgets('nothing more is tried once the storage is not connected', (
       tester,
     ) async {
       final engine = _engine(
         _tree(),
-        failing: {'notes.md': 'STORAGE_UNAVAILABLE'},
+        failing: {'notes.md': 'REPOSITORY_NOT_CONNECTED'},
       );
       await _pump(tester, engine: engine);
       await tester.tap(find.text('notes.md'));

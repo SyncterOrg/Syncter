@@ -12,8 +12,7 @@ import 'files_errors.dart';
 
 /// Failures that the next item would meet too: nothing is tried after one.
 const _nothingWorks = {
-  'STORAGE_UNAVAILABLE',
-  'LOCAL_NETWORK_DENIED',
+  'REPOSITORY_NOT_CONNECTED',
   'NOT_SIGNED_IN',
   'VAULT_LOCKED',
 };

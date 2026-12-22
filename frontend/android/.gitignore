@@ -5,9 +5,6 @@ gradle-wrapper.jar
 /gradlew.bat
 /local.properties
 GeneratedPluginRegistrant.java
-# Patrol emits this source from the generated Dart test manifest. The stable
-# parameterized host runner is checked in instead.
-**/PatrolGeneratedTests.java
 .cxx/
 
 # Remember to never publicly share your keystore.

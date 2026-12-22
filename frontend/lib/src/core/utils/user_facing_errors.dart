@@ -183,17 +183,6 @@ UiErrorCopy backupStoppedFileAccessCopy(String? folder) => UiErrorCopy(
   tone: UiErrorTone.error,
 );
 
-/// Card when a home server cannot be reached because iOS/macOS Local
-/// Network is off.
-UiErrorCopy localNetworkOffCardCopy(String subject) => UiErrorCopy(
-  code: 'LOCAL_NETWORK_DENIED',
-  label: 'Offline',
-  title: 'Local network access is off',
-  message: "$subject can't be reached.",
-  actionLabel: 'Open settings',
-  tone: UiErrorTone.warning,
-);
-
 /// Inline notice on a LAN connection attempt.
 UiErrorCopy localNetworkDeniedCopy() => const UiErrorCopy(
   code: 'LOCAL_NETWORK_DENIED',
@@ -239,51 +228,11 @@ UiErrorCopy restoreFolderLostCopy(String subject, {required bool macos}) =>
       tone: UiErrorTone.warning,
     );
 
-UiErrorCopy folderMovedCopy(String subject) => UiErrorCopy(
-  title: 'The folder moved',
-  message: 'Syncter found “$subject” in a new place and keeps backing it up.',
-  tone: UiErrorTone.info,
-);
-
-UiErrorCopy folderLostCopy(String subject) => UiErrorCopy(
-  title: 'Choose the folder again',
-  message:
-      'Syncter lost access to “$subject”. It may be deleted or on a drive '
-      'that is not connected.',
-  actionLabel: 'Choose',
-  tone: UiErrorTone.warning,
-);
-
-UiErrorCopy folderUsePickerCopy() => const UiErrorCopy(
-  title: 'Use the folder button',
-  message:
-      'macOS gives access only to folders you choose, not to a typed path.',
-  actionLabel: 'Choose',
-  tone: UiErrorTone.warning,
-);
-
-UiErrorCopy folderUnreadableNoticeCopy(String? subject) => UiErrorCopy(
-  title: "Syncter can't read this folder",
-  message:
-      'Your user account has no permission for “${subject ?? 'this folder'}”.',
-  actionLabel: 'Choose',
-  tone: UiErrorTone.warning,
-);
-
 UiErrorCopy folderUnwritableCopy(String? subject) => UiErrorCopy(
   title: "Syncter can't write to this folder",
   message:
       'Your user account has no permission for “${subject ?? 'this folder'}”. '
       'Choose another folder.',
-  actionLabel: 'Choose',
-  tone: UiErrorTone.warning,
-);
-
-UiErrorCopy windowsProtectedFolderCopy() => const UiErrorCopy(
-  title: 'Windows protects this folder',
-  message:
-      'Allow Syncter in Windows Security under “Controlled folder access”, or '
-      'choose another folder.',
   actionLabel: 'Choose',
   tone: UiErrorTone.warning,
 );
@@ -434,54 +383,6 @@ UiErrorCopy syncSourceEmptyCopy(String? subject) => UiErrorCopy(
   tone: UiErrorTone.warning,
 );
 
-UiErrorCopy passwordBackupsWaitCopy() => const UiErrorCopy(
-  title: 'Backups wait for your password',
-  message:
-      'The background key is off, so backups run only while Syncter is open.',
-  actionLabel: 'Turn on',
-  tone: UiErrorTone.warning,
-);
-
-UiErrorCopy popupBlockedCopy() => const UiErrorCopy(
-  title: 'The sign-in window was blocked',
-  message: 'Allow pop-ups for this site, then try again.',
-  actionLabel: 'Retry',
-  tone: UiErrorTone.warning,
-);
-
-UiErrorCopy passkeysUnsupportedCopy() => const UiErrorCopy(
-  title: "Passkeys don't work here",
-  message:
-      'This browser or address does not support passkeys. Use your Syncter '
-      'password.',
-  tone: UiErrorTone.warning,
-);
-
-UiErrorCopy browserRestoreFolderLostCopy() => const UiErrorCopy(
-  title: 'Choose the recovery folder again',
-  message:
-      'The browser forgot the folder after a reload. The recovery goes on '
-      'from where it stopped.',
-  actionLabel: 'Choose',
-  tone: UiErrorTone.warning,
-);
-
-UiErrorCopy browserNoHttpsCopy() => const UiErrorCopy(
-  title: "This page can't reach that server",
-  message:
-      'Browsers block servers without HTTPS. Use an https address or the '
-      'Syncter app.',
-  tone: UiErrorTone.warning,
-);
-
-UiErrorCopy clipboardBlockedCopy() => const UiErrorCopy(
-  title: "Couldn't copy",
-  message:
-      'The browser blocked the clipboard. Select the text and copy it '
-      'yourself.',
-  tone: UiErrorTone.warning,
-);
-
 UiErrorCopy folderUnreadableCopy({String? subject}) => UiErrorCopy(
   label: 'Backup stopped',
   title: "A folder can't be read",
@@ -491,23 +392,9 @@ UiErrorCopy folderUnreadableCopy({String? subject}) => UiErrorCopy(
   tone: UiErrorTone.error,
 );
 
-/// Card on the Backup tab when a chosen folder cannot be read.
-UiErrorCopy folderUnreadableCardCopy({String? subject}) => UiErrorCopy(
-  label: 'Backup stopped',
-  title: "A folder can't be read",
-  message: subject == null
-      ? 'Nothing was saved.'
-      : 'Nothing was saved. $subject',
-  actionLabel: 'View folder',
-  tone: UiErrorTone.error,
-);
-
 /// Title of the list sheet opened by "View folder".
 String unreadableFoldersSheetTitle(int count) =>
     '$count ${count == 1 ? 'folder' : 'folders'} can\'t be read';
-
-/// One row in the unreadable-folder list sheet.
-String unreadableFolderDetail(String path) => 'No permission · $path';
 
 UiErrorCopy folderEmptyCopy({String? subject}) => UiErrorCopy(
   code: 'SOURCE_EMPTY',
