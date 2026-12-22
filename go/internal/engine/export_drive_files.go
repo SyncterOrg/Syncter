@@ -10,8 +10,10 @@ import (
 	"io"
 	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,7 +23,9 @@ import (
 	"github.com/SyncterOrg/Syncter/go/internal/rclone"
 	"github.com/SyncterOrg/Syncter/go/internal/resticwebdav"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
+	"github.com/SyncterOrg/Syncter/go/internal/vault"
 	"github.com/rclone/rclone/fs"
+	fsconfig "github.com/rclone/rclone/fs/config"
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
@@ -512,8 +516,17 @@ func pairSideLocation(p store.SyncPair, key string) (string, bool) {
 	return locations.ID{Kind: locations.KindLocal, Head: pairLocalKey(p.ID, key)}.Format(), true
 }
 
-// pairResolved resolves a pair Location for the drive, from the database.
+// pairResolved resolves a pair Location for the drive, from the database. The
+// destination of an encrypted pair opens decrypted.
 func pairResolved(id locations.ID) (locations.Resolved, error) {
+	return resolvePairSide(id, false)
+}
+
+// resolvePairSide is pairResolved. With level, the first destination opens in
+// the folder that a run fills from the first source, so that both sides of the
+// pair view show the same files. The drive opens the destination itself: that
+// folder is not there before the first run, and each source has its own.
+func resolvePairSide(id locations.ID, level bool) (locations.Resolved, error) {
 	st, err := openDriveStore()
 	if err != nil {
 		return locations.Resolved{}, &drive.Error{Code: "STORE_ERROR", Message: "the database could not be read"}
@@ -527,27 +540,73 @@ func pairResolved(id locations.ID) (locations.Resolved, error) {
 	if !ok {
 		return locations.Resolved{}, &drive.Error{Code: "UNKNOWN_LOCATION", Message: "this sync pair has no such side"}
 	}
-	if ep.Kind == "remote" {
-		remote := drive.PairRemote(ep)
-		if remote == "" {
-			return locations.Resolved{}, &drive.Error{Code: "UNKNOWN_LOCATION", Message: "the side's connection is missing"}
+	source := "" // the source whose folder name the run adds
+	if level && id.Side[0] == 'b' && p.IncludeSourceFolder && p.Mode != "twoWay" {
+		if a, ok := drive.PairSide(p, "a0"); ok {
+			source = pairEndpointPath(a)
 		}
-		return locations.Resolved{
-			ID:      id,
-			Backend: rclone.RemoteType(remote),
-			Remote:  remote,
-			Root:    strings.Trim(ep.Path, "/"),
-		}, nil
 	}
-	folder := ep.LocalPath
-	if folder == "" {
-		folder = ep.Path
+	folder := pairEndpointPath(ep)
+	if ep.Kind != "remote" {
+		if folder == "" {
+			return locations.Resolved{}, &drive.Error{Code: "UNKNOWN_LOCATION", Message: "the side has no folder"}
+		}
+		root := filepath.FromSlash(combineSyncDestinationPath(folder, source, source != ""))
+		return locations.Resolved{ID: id, Backend: "local", Remote: "local", Root: root}, nil
 	}
-	if folder == "" {
-		return locations.Resolved{}, &drive.Error{Code: "UNKNOWN_LOCATION", Message: "the side has no folder"}
+	remote := drive.PairRemote(ep)
+	if remote == "" {
+		return locations.Resolved{}, &drive.Error{Code: "UNKNOWN_LOCATION", Message: "the side's connection is missing"}
 	}
-	return locations.Resolved{ID: id, Backend: "local", Remote: "local", Root: folder}, nil
+	if known, err := connectionRemote(locations.ConnectionToken(remote)); err == nil {
+		remote = known // registered from its login when this process has not done it yet
+	}
+	if id.Side[0] == 'b' && p.EncryptionMode != "" && p.EncryptionMode != "none" {
+		index, _ := strconv.Atoi(id.Side[1:]) // PairSide has checked it
+		v := currentDriveVault()
+		if remote, err = pairCryptRemote(v, p.ID, index, remote, folder); err != nil {
+			debuglog.Printf("[Files] encrypted side of a pair not opened: %v", err)
+			if v == nil || !v.Unlocked() {
+				return locations.Resolved{}, &drive.Error{Code: "VAULT_LOCKED", Message: "unlock the vault to open the encrypted side of this pair"}
+			}
+			return locations.Resolved{}, &drive.Error{Code: "ENCRYPTION_SETUP_FAILED", Message: "the encrypted side of this pair could not be opened"}
+		}
+		folder = ""
+	}
+	return locations.Resolved{
+		ID:      id,
+		Backend: rclone.RemoteType(remote),
+		Remote:  remote,
+		Root:    strings.TrimSuffix(combineSyncDestinationPath(folder, source, source != ""), "/"),
+	}, nil
 }
+
+// pairEndpointPath is the folder of one side as a run reads it.
+func pairEndpointPath(ep drive.PairEndpoint) string {
+	if folder := strings.TrimSpace(ep.LocalPath); folder != "" && ep.Kind != "remote" {
+		return folder
+	}
+	return strings.TrimSpace(ep.Path)
+}
+
+// pairCryptRemote returns the encryption remote of one destination of a pair.
+// Until the engine can register it, this is the one that a run of the pair
+// registered in this process.
+var pairCryptRemote = func(_ *vault.Vault, pairID string, index int, remote, folder string) (string, error) {
+	name := pairCryptName(pairID, index)
+	inner, _ := fsconfig.FileGetValue(name, "remote")
+	if rclone.RemoteType(name) != "crypt" || inner != remote+":"+folder {
+		return "", errors.New("no encryption remote for this destination yet")
+	}
+	return name, nil
+}
+
+// pairCryptName is the name a run gives the encryption remote of a destination.
+func pairCryptName(pairID string, index int) string {
+	return "syncter_" + notRemoteName.ReplaceAllString(pairID, "_") + "_" + strconv.Itoa(index) + "_crypt"
+}
+
+var notRemoteName = regexp.MustCompile(`[^A-Za-z0-9_]`)
 
 // pairLocalKey is the Location key of a pair's local side. It is opaque, so
 // the folder path does not show in an ID.

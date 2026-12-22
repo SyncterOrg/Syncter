@@ -3,8 +3,10 @@
 package engine
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,8 +18,11 @@ import (
 	"github.com/SyncterOrg/Syncter/go/internal/appdirs"
 	"github.com/SyncterOrg/Syncter/go/internal/drive"
 	"github.com/SyncterOrg/Syncter/go/internal/locations"
+	"github.com/SyncterOrg/Syncter/go/internal/rclone"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
 	fsconfig "github.com/rclone/rclone/fs/config"
+	"github.com/rclone/rclone/fs/config/obscure"
+	"github.com/rclone/rclone/fs/operations"
 )
 
 // Two folders go to one backup, one after the other. A file is marked as gone
@@ -139,7 +144,16 @@ func TestForgetRemovesRememberedNames(t *testing.T) {
 // the person's file in its metadata, which costs one request; it is asked for
 // once, and only for files that can be in sync.
 func TestPairStatusReadsExactTimesOnlyWhereNeeded(t *testing.T) {
+	t.Run("plain", func(t *testing.T) { testPairExactTimes(t, false) })
+	t.Run("encrypted", func(t *testing.T) { testPairExactTimes(t, true) })
+}
+
+func testPairExactTimes(t *testing.T, encrypted bool) {
 	filesEnv(t)
+	header := 0 // what encryption adds to a small file
+	if encrypted {
+		header = 48
+	}
 	changed := time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC)
 	const uploaded = "2026-06-01T12:00:00.000Z"
 	heads := map[string]int{}
@@ -153,12 +167,12 @@ func TestPairStatusReadsExactTimesOnlyWhereNeeded(t *testing.T) {
 				mtime = changed.Add(time.Hour)
 			}
 			w.Header().Set("X-Amz-Meta-Mtime", fmt.Sprint(mtime.Unix()))
-			w.Header().Set("Content-Length", "4")
+			w.Header().Set("Content-Length", fmt.Sprint(4+header))
 			w.Header().Set("Last-Modified", "Mon, 01 Jun 2026 12:00:00 GMT")
 		case r.Method == http.MethodGet:
 			var b strings.Builder
 			for name, size := range map[string]int{"same.txt": 4, "edited.txt": 4, "longer.txt": 9} {
-				fmt.Fprintf(&b, `<Contents><Key>%s</Key><LastModified>%s</LastModified><ETag>"x"</ETag><Size>%d</Size></Contents>`, name, uploaded, size)
+				fmt.Fprintf(&b, `<Contents><Key>%s</Key><LastModified>%s</LastModified><ETag>"x"</ETag><Size>%d</Size></Contents>`, name, uploaded, size+header)
 			}
 			fmt.Fprintf(w, `<ListBucketResult><Name>bkt</Name><IsTruncated>false</IsTruncated>%s</ListBucketResult>`, b.String())
 		default:
@@ -166,7 +180,7 @@ func TestPairStatusReadsExactTimesOnlyWhereNeeded(t *testing.T) {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	const remote = "syncter-pair-times"
+	remote := "syncter-pair-times-" + fmt.Sprint(encrypted)
 	for k, v := range map[string]string{
 		"type": "s3", "provider": "Other", "endpoint": srv.URL, "access_key_id": "a", "secret_access_key": "b",
 		"region": "us-east-1", "force_path_style": "true", "no_check_bucket": "true",
@@ -174,6 +188,10 @@ func TestPairStatusReadsExactTimesOnlyWhereNeeded(t *testing.T) {
 		fsconfig.FileSetValue(remote, k, v)
 	}
 	t.Cleanup(func() { fsconfig.LoadedData().DeleteSection(remote) })
+	mode, crypt := "none", ""
+	if encrypted {
+		mode, crypt = "required", registerPairCrypt(t, "pairtimes", remote+":bkt", "off")
+	}
 
 	local := t.TempDir()
 	for _, name := range []string{"same.txt", "edited.txt", "longer.txt"} {
@@ -188,7 +206,7 @@ func TestPairStatusReadsExactTimesOnlyWhereNeeded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SaveSyncPair(store.SyncPair{ID: "pairtimes", Name: "p", Mode: "mirror", Enabled: true, Sources: src, Destinations: dst, EncryptionMode: "none", UpdatedAt: 1}); err != nil {
+	if err := st.SaveSyncPair(store.SyncPair{ID: "pairtimes", Name: "p", Mode: "mirror", Enabled: true, Sources: src, Destinations: dst, EncryptionMode: mode, UpdatedAt: 1}); err != nil {
 		t.Fatal(err)
 	}
 	st.Close()
@@ -205,6 +223,130 @@ func TestPairStatusReadsExactTimesOnlyWhereNeeded(t *testing.T) {
 	if heads["same.txt"] != 1 || heads["edited.txt"] != 1 || heads["longer.txt"] != 0 {
 		t.Errorf("requests per file = %v, want one for each file of the same size", heads)
 	}
+	if !encrypted {
+		return
+	}
+	// A run that opens the encrypted side after the listing reads the files' own times.
+	rfs, err := rclone.NewRcloneFS(context.Background(), crypt, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	o, err := rfs.Fs.NewObject(rfs.Context(), "same.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := o.ModTime(rfs.Context()); !got.Equal(changed) {
+		t.Errorf("a run sees the time %v, want the file's own %v", got.UTC(), changed)
+	}
+}
+
+// registerPairCrypt registers what a sync run registers for the first
+// destination of an encrypted pair.
+func registerPairCrypt(t *testing.T, pairID, spec, names string) string {
+	t.Helper()
+	name := pairCryptName(pairID, 0)
+	for k, v := range map[string]string{
+		"type": "crypt", "remote": spec, "password": obscure.MustObscure("key"), "filename_encryption": names,
+		"directory_name_encryption": fmt.Sprint(names != "off"), "filename_encoding": "base64", "suffix": "none",
+	} {
+		fsconfig.FileSetValue(name, k, v)
+	}
+	t.Cleanup(func() { fsconfig.LoadedData().DeleteSection(name) })
+	return name
+}
+
+// The destination of a pair opens as a run fills it: decrypted, and in the
+// folder of its source when the pair keeps that level.
+func TestPairDestinationOpensWhereTheRunPutsTheFiles(t *testing.T) {
+	filesEnv(t)
+	home := t.TempDir()
+	src, dst := filepath.Join(home, "Photos"), filepath.Join(home, "store")
+	writeTestFile(t, filepath.Join(src, "a.txt"), "hello")
+	if err := os.MkdirAll(dst, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const base = "syncter-pair-enc"
+	fsconfig.FileSetValue(base, "type", "local")
+	t.Cleanup(func() { fsconfig.LoadedData().DeleteSection(base) })
+	sources, _ := json.Marshal([]drive.PairEndpoint{{Kind: "local", LocalPath: src}})
+	dests, _ := json.Marshal([]drive.PairEndpoint{{Kind: "remote", RemoteName: base, Path: dst}})
+	st, err := openDriveStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	pair := store.SyncPair{ID: "pair-enc", Name: "p", Mode: "mirror", Enabled: true, Sources: sources, Destinations: dests,
+		EncryptionMode: "required", IncludeSourceFolder: true}
+	if err := st.SaveSyncPair(pair); err != nil {
+		t.Fatal(err)
+	}
+
+	// Without the key the side is reported closed, and not shown as scrambled names.
+	if env := decodeLocations(t, LocationsListStart(`{"id":"pair:pair-enc/a","refresh":true}`)); env.Code != "VAULT_LOCKED" {
+		t.Fatalf("locked side: code = %q", env.Code)
+	}
+
+	crypt := registerPairCrypt(t, "pair-enc", base+":"+dst, "standard")
+	rfs, err := rclone.NewRcloneFS(context.Background(), crypt, "Photos")
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, _ := os.Stat(filepath.Join(src, "a.txt"))
+	if _, err := operations.Rcat(rfs.Context(), rfs.Fs, "a.txt", io.NopCloser(strings.NewReader("hello")), info.ModTime(), nil); err != nil {
+		t.Fatal(err)
+	}
+	items := b7Items(t, "pair:pair-enc/a", true)
+	if len(items) != 1 || items[0].Name != "a.txt" || items[0].Status != "synced" {
+		t.Fatalf("pair view = %+v", items)
+	}
+	side := locations.ID{Kind: locations.KindPair, Head: "pair-enc", Side: "b"}.Format()
+	r, err := driveFiles{}.Open(context.Background(), side+"/Photos/a.txt", 0)
+	if err != nil {
+		t.Fatalf("the drive opens the encrypted side: %v", err)
+	}
+	defer r.Close()
+	if body, _ := io.ReadAll(r); string(body) != "hello" {
+		t.Errorf("content = %q", body)
+	}
+
+	// An action on a row of the pair view goes the same way. The encrypted side
+	// can be read only.
+	if env := decodeLocations(t, LocationsLocalCopy(`{"id":"pair:pair-enc/b/a.txt"}`)); !env.Success {
+		t.Errorf("open from the encrypted side: %s (%s)", env.Error, env.Code)
+	}
+	if env := decodeLocations(t, FilesRename(`{"id":"pair:pair-enc/b/a.txt","name":"b.txt"}`)); env.Code != "CAPABILITY_DENIED" {
+		t.Errorf("rename on the encrypted side: code = %q", env.Code)
+	}
+	if env := decodeLocations(t, FilesRename(`{"id":"pair:pair-enc/a/a.txt","name":"b.txt"}`)); !env.Success {
+		t.Errorf("rename on the local side: %s (%s)", env.Error, env.Code)
+	}
+	if _, err := os.Stat(filepath.Join(src, "b.txt")); err != nil {
+		t.Errorf("source not renamed: %v", err)
+	}
+
+	for _, it := range listedPlaces(t) {
+		if it == locations.ConnectionToken(crypt) {
+			t.Error("the encryption remote of a pair is listed as a connection")
+		}
+	}
+}
+
+// listedPlaces returns the heads of the connections that LocationsList gives.
+func listedPlaces(t *testing.T) []string {
+	t.Helper()
+	var out struct {
+		Locations []struct{ ID string } `json:"locations"`
+	}
+	if err := json.Unmarshal(decodeLocations(t, LocationsList()).Data, &out); err != nil {
+		t.Fatal(err)
+	}
+	var heads []string
+	for _, l := range out.Locations {
+		if id, err := locations.Parse(l.ID); err == nil {
+			heads = append(heads, id.Head)
+		}
+	}
+	return heads
 }
 
 // A folder that is opened again after a change shows the change, also without

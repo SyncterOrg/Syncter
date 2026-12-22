@@ -65,8 +65,8 @@ func (engineSources) Repositories() []locations.Repository {
 }
 
 // Pair returns the Location IDs of a sync pair's two sides: its first source
-// and its first destination. A local side's key is not in LocalPlaces yet, so
-// Resolve reports it unknown; the drive resolves pair sides from the database.
+// and its first destination. They say which connection a side uses. The side's
+// folder comes from pairSideResolved, which knows about encryption.
 func (engineSources) Pair(id string) (string, string, bool) { return pairSideIDs(id) }
 
 // localPlaces returns every local Location: the default places, then the
@@ -197,6 +197,9 @@ func LocationsList() string {
 	remotes := src.Remotes()
 	sort.Strings(remotes)
 	for _, remote := range remotes {
+		if strings.HasPrefix(remote, "syncter_") && src.RemoteType(remote) == "crypt" {
+			continue // the encryption around a sync pair's destination, not a connection
+		}
 		r := locations.Resolved{
 			ID:      locations.ID{Kind: locations.KindConn, Head: locations.ConnectionToken(remote)},
 			Backend: src.RemoteType(remote),
@@ -369,6 +372,10 @@ func resolveLocation(raw string) (locations.Resolved, error) {
 // not connected resolves from the database when the vault holds its password.
 func resolveOrWait(raw string) (r locations.Resolved, wait bool, err error) {
 	id, err := locations.Parse(raw)
+	if err == nil && id.Kind == locations.KindPair {
+		r, err = pairSideResolved(raw)
+		return r, false, err
+	}
 	if err != nil || (id.Kind != locations.KindConn && id.Kind != locations.KindSnap) {
 		r, err = locations.Resolve(raw, engineSources{})
 		return r, false, err

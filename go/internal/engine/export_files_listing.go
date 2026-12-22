@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
-	"github.com/SyncterOrg/Syncter/go/internal/drive"
 	"github.com/SyncterOrg/Syncter/go/internal/locations"
 	"github.com/SyncterOrg/Syncter/go/internal/rclone"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
@@ -28,10 +27,10 @@ func listStartPair(id locations.ID, recursive, refresh bool) string {
 		return encodeResponse(false, nil, "recursive listing is not offered for sync pairs", "INVALID_INPUT")
 	}
 	if _, err := pairSideResolved(sideRaw(id, "a")); err != nil {
-		return pairFailure(err)
+		return locationsFailure(err)
 	}
 	if _, err := pairSideResolved(sideRaw(id, "b")); err != nil {
-		return pairFailure(err)
+		return locationsFailure(err)
 	}
 	res, err := locations.Default.Start(locations.StartOptions{
 		Key:     id.Format(),
@@ -53,15 +52,6 @@ func sideRaw(id locations.ID, side string) string {
 	s := id
 	s.Side = side
 	return s.Format()
-}
-
-// pairFailure reports a pair error with its code. Errors from the drive
-// lookup carry their own codes.
-func pairFailure(err error) string {
-	if de, ok := err.(*drive.Error); ok {
-		return encodeResponse(false, nil, de.Message, de.Code)
-	}
-	return locationsFailure(err)
 }
 
 // pairListing merges the two sides of a pair at the folder id names. A side
@@ -141,7 +131,8 @@ func collectSide(ctx context.Context, at locations.Resolved, rel string) (pairSi
 	if err != nil {
 		return side, err
 	}
-	side.precision, side.slowTimes = f.Fs.Precision(), f.Fs.Features().SlowModTime
+	// The encrypted side does not say how its storage keeps the times.
+	side.precision, side.slowTimes = f.Fs.Precision(), fs.UnWrapFs(f.Fs).Features().SlowModTime
 	return side, nil
 }
 

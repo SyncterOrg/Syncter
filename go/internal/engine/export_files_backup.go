@@ -19,6 +19,7 @@ import (
 
 	"github.com/SyncterOrg/Syncter/go/internal/appdirs"
 	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
+	"github.com/SyncterOrg/Syncter/go/internal/drive"
 	"github.com/SyncterOrg/Syncter/go/internal/locations"
 	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
 	"github.com/SyncterOrg/Syncter/go/internal/resticops"
@@ -715,8 +716,7 @@ func datedName(ctx context.Context, dst locations.Resolved, name string, when ti
 	return "", &locations.Error{Code: "NAME_EXISTS", Message: "no free name for the restored item"}
 }
 
-// pairSideResolved resolves a pair side ID, which the generic resolver cannot
-// do for a local side.
+// pairSideResolved resolves a pair side ID from the database.
 func pairSideResolved(raw string) (locations.Resolved, error) {
 	id, err := locations.Parse(raw)
 	if err != nil {
@@ -728,7 +728,11 @@ func pairSideResolved(raw string) (locations.Resolved, error) {
 	// The sync pair stores its sides as "a0" and "b0"; the ID keeps "a" or "b".
 	side := id
 	side.Side = id.Side + "0"
-	r, err := pairResolved(side)
+	r, err := resolvePairSide(side, true)
+	var de *drive.Error
+	if errors.As(err, &de) {
+		return locations.Resolved{}, &locations.Error{Code: de.Code, Message: de.Message}
+	}
 	if err != nil {
 		return locations.Resolved{}, err
 	}

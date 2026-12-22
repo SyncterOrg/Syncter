@@ -154,6 +154,22 @@ func newRcloneFS(ctx context.Context, remoteName, path string, repository bool) 
 				// uploads many files at once.
 				fsPath = remoteName + ",batch_mode=off:" + path
 			}
+		case "crypt":
+			// rclone keeps the storage below an encryption remote open and
+			// gives it to the next user, with the settings of the first. A
+			// listing that takes the storage's own times opens one of its own,
+			// or a sync run after it would compare those times. The description
+			// makes it another storage for rclone; override. alone does not.
+			if fs.GetConfig(ctx).UseServerModTime {
+				inner, _ := fsconfig.FileGetValue(remoteName, "remote")
+				if name, below, _ := strings.Cut(inner, ":"); RemoteType(name) != "" && name != "" {
+					inner = name + ",description=listing,override.use_server_modtime=true:" + below
+					fsPath = remoteName + `,remote="` + strings.ReplaceAll(inner, `"`, `""`) + `":` + path
+				}
+				var ci *fs.ConfigInfo
+				ctx, ci = fs.AddConfig(ctx)
+				ci.UseServerModTime = false
+			}
 		}
 	}
 
