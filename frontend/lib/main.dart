@@ -5,6 +5,7 @@ import 'package:window_manager/window_manager.dart';
 
 import 'src/app.dart';
 import 'src/core/ffi/bridge_platform.dart';
+import 'src/core/desktop/desktop_shell_provider.dart';
 import 'src/core/ffi/scheduler_lifecycle.dart';
 import 'src/core/notifications/local_notification_service.dart';
 import 'src/core/notifications/root_navigator_key.dart';
@@ -29,8 +30,9 @@ bool get _isDesktopPlatform {
   }
 }
 
-Future<void> main() async {
+Future<void> main([List<String> args = const <String>[]]) async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (!claimDesktopInstance(args)) return;
 
   if (_isDesktopPlatform) {
     final window = WindowManager.instance.getCurrent()!;
@@ -52,8 +54,12 @@ Future<void> main() async {
             .toNative();
     window.isVisibleInTaskbar = true;
     window.title = 'Syncter — Encrypted Backup';
-    window.show();
-    window.focus();
+    // A login start or `syncter daemon` start stays in the tray; the shell
+    // hides it too.
+    if (!launchedHidden(args)) {
+      window.show();
+      window.focus();
+    }
   }
 
   await FFIBridge.configure();
@@ -63,6 +69,8 @@ Future<void> main() async {
     observers: [if (kDebugMode) SyncterRiverpodObserver()],
   );
   await container.read(schedulerLifecycleProvider).initialize();
+  // Tray, login item and close behaviour. Native platforms only.
+  await startDesktopShell(container, args);
   // Opens the local vault, or routes to first setup or the locked screen.
   await container.read(vaultGateControllerProvider.notifier).start();
 

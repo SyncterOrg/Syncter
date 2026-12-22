@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'core/database/external_change_monitor.dart';
+import 'core/desktop/desktop_shell_provider.dart';
 import 'core/ffi/scheduler_lifecycle.dart';
 import 'core/notifications/local_notification_service.dart';
 import 'core/notifications/root_navigator_key.dart';
@@ -718,6 +719,11 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
 
   @override
   Future<AppExitResponse> didRequestAppExit() async {
+    // Computers ask first while work runs, and stop the scheduler on yes.
+    if (!kIsWeb && isDesktopPlatform()) {
+      final allowed = await ref.read(desktopShellProvider).allowExit();
+      return allowed ? AppExitResponse.exit : AppExitResponse.cancel;
+    }
     try {
       await ref.read(schedulerLifecycleProvider).stop(reason: 'quit');
     } on Object catch (error) {

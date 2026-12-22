@@ -55,6 +55,7 @@ import '../../sync/presentation/sync_conflicts_screen.dart';
 import '../application/pending_sign_out_provider.dart';
 import '../data/backup_defaults_service.dart';
 import '../data/sync_preferences_service.dart';
+import 'desktop_background_section.dart';
 import 'security_screen.dart';
 import 'tone_form_widgets.dart';
 import '../../../core/widgets/tone/tone_progress.dart';
@@ -72,6 +73,7 @@ enum _SettingsSection {
   syncTiming,
   appearance,
   notifications,
+  background,
   advanced,
   drive,
   about,
@@ -203,6 +205,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           'Notifications',
           'Backup notifications',
         ),
+      if (isDesktopPlatform())
+        (
+          _SettingsSection.background,
+          'In the background',
+          'Keep running · Start at login',
+        ),
       (
         _SettingsSection.advanced,
         'Advanced',
@@ -252,6 +260,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         (
           _SettingsSection.notifications,
           _notificationsGroup(context, notificationPermission),
+        ),
+      if (isDesktopPlatform())
+        (
+          _SettingsSection.background,
+          DesktopBackgroundSection(rowHeight: _rowHeight(context)),
         ),
       (_SettingsSection.advanced, _advancedSection(context, defaultsAsync)),
       if (isDesktopPlatform())

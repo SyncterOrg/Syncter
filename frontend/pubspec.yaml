@@ -116,6 +116,7 @@ flutter:
   # Brand and icon assets.
   assets:
     - assets/brand/syncter-logo.svg
+    - assets/brand/tray-icon.png
     - assets/icons/
     - assets/icons/ui/
     - assets/icons/ui-color/

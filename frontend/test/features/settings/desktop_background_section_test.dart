@@ -1,0 +1,136 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:syncter/src/core/desktop/desktop_native_stub.dart' as stub;
+import 'package:syncter/src/core/desktop/desktop_ports.dart';
+import 'package:syncter/src/core/desktop/desktop_preferences.dart';
+import 'package:syncter/src/core/desktop/desktop_shell.dart';
+import 'package:syncter/src/core/desktop/desktop_shell_provider.dart';
+import 'package:syncter/src/core/desktop/tray_menu_model.dart';
+import 'package:syncter/src/core/theme/app_theme.dart';
+import 'package:syncter/src/features/settings/presentation/desktop_background_section.dart';
+
+class _Host implements DesktopShellHost {
+  @override
+  Future<void> savePreferences(DesktopPreferences preferences) async {}
+  @override
+  RunningWork? runningWork() => null;
+  @override
+  Future<bool> confirmQuit(RunningWork work) async => false;
+  @override
+  Future<void> stopScheduler() async {}
+  @override
+  Future<void> exitApp() async {}
+  @override
+  void navigate(TrayActionKind destination) {}
+  @override
+  Future<void> showCloseNotice({
+    required String title,
+    required String body,
+  }) async {}
+  @override
+  Future<void> pauseAll() async {}
+  @override
+  Future<void> resumeAll() async {}
+  @override
+  Future<void> pauseJob(String jobId) async {}
+  @override
+  Future<void> cancelJob(String jobId) async {}
+}
+
+class _Login implements LoginItemPort {
+  @override
+  bool get isSupported => true;
+  @override
+  void configure(String executablePath, List<String> arguments) {}
+  @override
+  bool? get isEnabled => true;
+  @override
+  bool enable() => true;
+  @override
+  bool disable() => true;
+}
+
+Future<DesktopShell> _shell(
+  WidgetTester tester, {
+  required DesktopPreferences prefs,
+}) async {
+  final shell = DesktopShell(
+    window: const NoopDesktopWindowPort(),
+    tray: const NoopDesktopTrayPort(),
+    loginItem: _Login(),
+    host: _Host(),
+    platform: DesktopPlatform.macos,
+  );
+  shell.preferences.value = prefs;
+  return shell;
+}
+
+Future<void> _pump(WidgetTester tester, DesktopShell shell) async {
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [desktopShellProvider.overrideWithValue(shell)],
+      child: MaterialApp(
+        theme: AppThemeBuilder.build(
+          preset: AppThemeCatalog.presets.first,
+          brightness: Brightness.dark,
+        ),
+        home: const Scaffold(
+          body: SingleChildScrollView(
+            child: DesktopBackgroundSection(rowHeight: 64),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+void main() {
+  test('the stub port set is inert', () {
+    expect(stub.nativeStartedAtLoginEnvironment(), isFalse);
+  });
+
+  testWidgets('Keep running on shows both rows and the login subtitle', (
+    tester,
+  ) async {
+    final shell = await _shell(tester, prefs: const DesktopPreferences());
+    await _pump(tester, shell);
+
+    expect(find.text('Keep running in the menu bar'), findsOneWidget);
+    expect(find.text('Start at login'), findsOneWidget);
+    expect(
+      find.text('Closing the window keeps Syncter running, so backups go on.'),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Syncter starts in the menu bar, without a window.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('Keep running off greys out Start at login', (tester) async {
+    final shell = await _shell(
+      tester,
+      prefs: const DesktopPreferences(keepRunning: false),
+    );
+    await _pump(tester, shell);
+
+    expect(find.text('Closing the window quits Syncter.'), findsOneWidget);
+    expect(
+      find.text('Start at login needs “Keep running in the menu bar” on.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('tapping Keep running flips the switch in the shell', (
+    tester,
+  ) async {
+    final shell = await _shell(tester, prefs: const DesktopPreferences());
+    await _pump(tester, shell);
+
+    await tester.tap(find.text('Keep running in the menu bar'));
+    await tester.pump();
+
+    expect(shell.preferences.value.keepRunning, isFalse);
+  });
+}
