@@ -1,30 +1,27 @@
 # Passkey setup
 
-Syncter supports passkey **vault unlock** using WebAuthn + the PRF extension.
-The passkey and PRF secret never leave the platform authenticator; the PRF
-output wraps the local vault key.
+A passkey or a security key is a second step when a person signs in to their
+Syncter account (WebAuthn). With the PRF extension it also opens the locked
+account keys. The routes and limits are in [Sync Server](../sync-server.md).
 
 ## Status
 
 | Platform | Status |
 |---|---|
-| Web | **Verified** end-to-end with Chrome virtual authenticator (PRF): create vault → reload → Use passkey → unlock |
-| macOS/iOS | Code path implemented; requires release signing + Associated Domains + AASA |
-| Android | Code path implemented; requires assetlinks + a Play-signed build |
+| Web | Works with the browser's own WebAuthn prompt |
+| macOS, iOS, Android, Windows, Linux | Not offered: these builds have no passkey prompt (`UnsupportedPasskeyPlatform`) |
 
-`frontend/web/passkeys.js` is the self-hosted passkey JS bundle (from the
-`passkeys` package example). The web build does not call a CDN.
+The web prompt is in
+[`passkey_platform_web.dart`](../../frontend/lib/src/features/account/data/passkey_platform_web.dart).
+Passkeys require a secure context: HTTPS or `http://localhost`.
 
 ## Relying-party domain
 
-The RP ID must be a domain, not an IP address. For web it defaults to the
-current host (`localhost` in development). For native builds set:
+The server sends the RP ID with each request: the host of
+`SYNC_SERVER_PUBLIC_URL`, or `WEBAUTHN_RP_ID`. It must be a domain, not an IP
+address. `WEBAUTHN_ORIGINS` adds the origins of the apps.
 
-```bash
-flutter build macos --release --dart-define=PASSKEY_RP_ID=sync.example.com
-```
-
-The same domain must serve:
+For native builds the same domain must serve:
 
 - `https://<domain>/.well-known/apple-app-site-association` for Apple
 - `https://<domain>/.well-known/assetlinks.json` for Android
@@ -34,36 +31,14 @@ name, and signing-certificate SHA-256.
 
 ## Apple
 
-- The default `Release.entitlements` omits Associated Domains so ad-hoc
-  releases build without an Apple certificate. For a signed passkey release,
-  switch `CODE_SIGN_ENTITLEMENTS` to `Runner/ReleasePasskeys.entitlements`,
-  change its `webcredentials:` value to your RP domain, and sign with an Apple
-  Development certificate/team.
-- Debug entitlements also omit Associated Domains. Native passkeys require a
-  signed build; the web passkey path is the verified one in this workspace.
-- The App ID must have the Associated Domains capability.
-- macOS deployment target is 13.5+ (required by the passkeys plugin).
-
-## Android
-
-- Add the Digital Asset Links file at the RP domain.
-- The package uses Credential Manager; test on a device with a Google account
-  and screen lock, or a Play-signed internal build.
-- The release APK builds; an emulator without a configured credential provider
-  may report “no create option”.
-
-## Web
-
-`web/passkeys.js` is loaded before `flutter_bootstrap.js`. Passkeys require a
-secure context: HTTPS or `http://localhost`.
+The default `Release.entitlements` and the debug entitlements omit Associated
+Domains, so ad-hoc builds need no Apple certificate. `Runner/ReleasePasskeys.entitlements`
+adds `webcredentials:<RP domain>`; it needs an Apple certificate and an App ID
+with the Associated Domains capability. See [Code signing](../signing.md).
 
 ## What is encrypted
 
-- Registration returns a PRF salt and credential ID.
-- An assertion with the same salt returns the stable PRF output.
-- HKDF-SHA256 derives a vault wrapping key from that output.
-- The vault key is AES-256-GCM-wrapped in the vault record.
-- The passkey private key and PRF output are never uploaded.
-
-Losing the passkey and the recovery code means the vault cannot be recovered.
-Add a recovery code during passkey setup if that risk matters.
+- An assertion with the same salt returns the same PRF output.
+- The engine derives a key from that output and seals the account keys with it.
+- The server keeps the sealed copy, the salt and the public key. The passkey's
+  private key and the PRF output never reach it.

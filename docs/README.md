@@ -1,6 +1,6 @@
 # Syncter Docs
 
-These docs describe the implementation that is currently in this repository.
+These docs describe the implementation in this repository.
 
 ## Start here
 
@@ -12,13 +12,13 @@ These docs describe the implementation that is currently in this repository.
 - [Code Signing](./signing.md) — macOS ad-hoc/release signing, iOS/Android prerequisites
 - [Google Play](./google-play.md) — Play Console declarations for All files access and the `dataSync` foreground service, why there is no battery-optimisation exemption, notifications, and the demo video step by step
 - [Platform E2E](./platform-e2e.md) — Android/iOS/macOS/web verification commands and FFI setup
-- [Performance](./performance.md) — action map, engine and app-driven benchmarks against real remotes, optimisations and the remaining floor
+- [Performance](./performance.md) — action map, engine and app-driven benchmarks against real remotes, what keeps it fast and the remaining floor
 - [Self-Hosted CI Runner](./self-hosted-runner.md) — Linux runner setup, labels, service, coverage, and APK artifacts
 - [Testing strategy](./testing-strategy.md) — native `integration_test`, Appium comparison, unified automation suite
 - [Cross-platform integration](./cross-platform-integration.md)
 - [Sharing and background](./sharing-and-background.md)
 - [UI/UX tooling](./ui-ux-tooling.md) — Dart MCP server, Widget Previews, goldens and agent-device
-- [Passkeys](./passkeys/README.md) — WebAuthn/PRF vault unlock, platform association and testing
+- [Passkeys](./passkeys/README.md) — WebAuthn sign-in step, platform association and testing
 - [OAuth Credential Automation](./oauth-credential-automation.md) — repeatable browser-automation playbook for obtaining Google Drive / OneDrive / Dropbox OAuth credentials
 
 ## Archived material

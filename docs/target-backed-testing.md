@@ -30,7 +30,7 @@ From the repository root:
 # Real storage adapters and OAuth broker flow (starts the target stack first)
 ./tool/run_target_tests.sh
 
-# Actual app smoke/target journey on the available platforms
+# The app's smoke/target journey on the available platforms
 ./tool/run_platform_integration.sh --platform web --scenario smoke
 ./tool/run_platform_integration.sh --platform linux --scenario target --start-targets
 ./tool/run_platform_integration.sh --platform android --scenario target --device emulator-5554 --start-targets
@@ -39,10 +39,9 @@ From the repository root:
 `run_platform_integration.sh` accepts `web`, `linux`, `android`, `ios`,
 `macos`, and `windows` so CI or a developer workstation can select its
 available target. The target-backed journey uses MinIO/S3 because it is
-portable across those Flutter runtimes; Patrol owns the provider-specific
-SFTP, SMB, WebDAV, and OAuth journeys on a native device.
+portable across those Flutter runtimes. The Go tests cover SFTP, SMB, WebDAV
+and the OAuth broker.
 
-The Android Patrol runner requires an Android device/emulator and Java 17.
 The Linux runner requires the Linux desktop embedding and the generated FFI
 library. The web runner uses Chrome and the browser-safe repository transport.
 
@@ -55,12 +54,6 @@ are never logged. Framework exceptions and the app's authentication,
 connection, and repository errors are promoted immediately instead of being
 reported later as an unrelated timeout. Supported `integration_test` targets
 also attach a failure screenshot to the machine-readable report data.
-
-Patrol journeys emit the equivalent `[PatrolDiagnostics]` record around the
-complete actual-app/native-browser flow. If the Android runner fails, it saves
-the device screenshot and a bounded logcat excerpt under
-`frontend/build/integration-artifacts/` before target cleanup. Patrol's HTML
-instrumentation report remains under `frontend/build/app/reports/androidTests/`.
 
 ## OAuth modes
 
@@ -76,10 +69,9 @@ flow boundaries that the app owns without requiring a personal account:
 
 Real provider credentials are opt-in only. Use a dedicated test account,
 least-privilege app registration, no production repository, and a disposable
-folder. The optional Patrol test reads a local, ignored JSON file supplied by
-`--real-oauth`; it is intentionally excluded from the default runner because
-real consent pages, MFA, rate limits, and account policy are not deterministic.
-Never commit that file or print its access/refresh tokens.
+folder. They are not part of the default runner because real consent pages, MFA,
+rate limits, and account policy are not deterministic. Never commit credentials
+or print access/refresh tokens.
 
 ## Architecture invariant under test
 

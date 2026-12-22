@@ -1,7 +1,7 @@
 # Performance
 
 How every user action reaches storage, how to measure it against real
-remotes, what was optimised, and where the remaining floor is.
+remotes, what keeps it fast, and where the remaining floor is.
 
 ## Measuring
 
@@ -132,230 +132,98 @@ restic fork → `internal/backend` → `internal/adapter` → rclone.
 | --- | --- | --- | --- |
 | Add location (create) | `RepositorySetupController`, `SetupScreen` → `initRepository` | `RcloneInitForBackup` | put config, put key, list snapshots, list keys; scrypt calibration (~3 s CPU) |
 | Add location (connect existing) | same → `connect` + `check` | `RcloneConnect`, `ResticCheckAdvancedByBackup` | see open + check |
-| Open a location (Files tab, dashboard) | `RepositoryBrowserController`, `repositorySnapshotsProvider` → `prepareRepository`, `listSnapshots`, `getSnapshotSummariesBatch` | `RclonePrepareRepositoryByBackup`, `RcloneListSnapshots`, `RcloneGetSnapshotSummariesBatchByBackup` | list keys, get key, scrypt (~0.5 s CPU), get config, list index, get index files |
+| Open a location (Files tab, dashboard) | `repositorySnapshotsProvider` → `prepareRepository`, `listSnapshots`, `getSnapshotSummariesBatch` | `RclonePrepareRepositoryByBackup`, `RcloneListSnapshots`, `RcloneGetSnapshotSummariesBatchByBackup` | list keys, get key, scrypt (~0.5 s CPU), get config, list index, get index files |
 | Back up now / scheduled backup | `BackupQueueController._runJob` → `backup`, `getBackupProgress` (500 ms poll), `getSnapshotSummariesBatch` | `RcloneBackupAdvancedByBackup`, `RcloneGetBackupProgress` | put lock, 200 ms wait, list locks ×2, list index, put data packs, put index, put snapshot, delete lock |
 | Browse versions and folders | `SnapshotBrowserScreen` → `listDir` (Drift tree cache first) | `RcloneListDirByBackup` | none once open (tree packs in restic's disk cache) |
 | Open / preview a file | `SnapshotBrowserScreen._openFile` → `extractFileWithProgress` | `RcloneExtractFileWithProgressByBackup` | get pack ranges (parallel when ≥ 2 MiB) |
 | Download a selection / folder | `_extractSelected` → `extractSelection` | `RcloneExtractSelectionByBackup` | get pack ranges |
 | Restore | `RestoreController` → `restore`, `restoreSnapshotToDirectory`, `extractSnapshotArchive`, `exportSnapshotArchive` | `RcloneRestoreAdvancedByBackup`, `RcloneExportSnapshotArchiveByBackup` | get packs (parallel ranges) |
-| Compare versions | `SnapshotVersionController` → `diffSnapshots` | `RcloneDiffSnapshotsByBackup` | none once open |
+| Compare versions | `snapshotDiffProvider` → `diffSnapshots` | `RcloneDiffSnapshotsByBackup` | none once open |
 | Forget versions | `SnapshotManageScreen`, `MaintenanceRunner` → `forgetSnapshots`, `forgetByPolicy` | `RcloneForgetSnapshotsByBackup`, `RcloneForgetByPolicyByBackup` | lock, list snapshots, delete snapshots |
 | Rewrite a version | `SnapshotManageScreen` → `rewriteSnapshot` | `RcloneRewriteSnapshotByBackup` | lock, put tree/snapshot |
 | Prune / check / repair / unlock | `RepositorySettingsScreen`, `MaintenanceRunner` | `ResticPruneAdvancedByBackup`, `ResticCheckAdvancedByBackup`, `ResticRepairIndexByBackup`, `ResticRepairSnapshotsByBackup`, `ResticUnlockByBackup` | lock, list packs, put/delete index and packs |
 | Stats | `repositoryStatsProvider` → `getRepoStats` | `RcloneGetRepoStatsByBackup` | list snapshots |
 | Copy to another location | `RepositorySettingsScreen` → `copySnapshots` | `ResticCopyByBackups`, `ResticCopyProgress` | reads source packs, writes target packs |
-| Keys, layout upgrade, WebDAV, share link | `RepositorySettingsScreen`, `RcloneShareScreen` | `ResticListKeysByBackup`/`AddKey`/`RemoveKey`, `ResticUpgradeRepositoryLayoutByBackup`, `WebDAVStart`, `RclonePublicShareLink` | per action |
-| Folder sync | `FolderSyncRunner` → `FFIBridge.syncStart` / `syncPoll` (500 ms) | `SyncStart`, `SyncPoll`, `SyncCancel` | rclone copy/sync/bisync (one PUT per new file) |
+| Keys, WebDAV, share link | `RepositorySettingsScreen`, `RcloneShareScreen` | `ResticListKeysByBackup`, `ResticAddKeyByBackup`, `ResticRemoveKeyByBackup`, `WebDAVStart`, `RclonePublicShareLink` | per action |
+| Folder sync | `FolderSyncRunner` → `FFIBridge.startFolderSync` / `pollFolderSync` (50-500 ms) | `SyncStart`, `SyncPoll`, `SyncCancel` | rclone copy/sync/bisync (one PUT per new file) |
 
-## What changed
+## What keeps it fast
 
-| Change | Where | Effect (R2) |
+### Storage
+
+| Rule | Where | Why |
 | --- | --- | --- |
-| Folder sync transfers by remote: object stores (S3/R2, B2, GCS, Azure, Swift) 64 transfers and 64 checkers; other HTTP remotes (OneDrive, Dropbox, WebDAV) 16/32; SFTP/SMB/FTP 16/8; Google Drive 4/8; half on phones. Multipart buffers are capped at 256 MiB (64 MiB on phones) with rclone's `max_buffer_memory` | `go/cmd/ffi/sync_manager.go` `syncTransfers`, `go/internal/rclone/fs.go` | R2: 1502 files 198-338 s → 38 s at 16, and 42 → 160 files/s at 64; SFTP 10k small files 13.0 → 9.2 s; big files stay at the link (11.5 MB/s R2) with 128 MB peak memory |
-| S3 remotes skip rclone's HEAD after every upload (`no_head`; the ETag MD5 is still checked) and its HEAD on connect (root marked as a directory) | `go/internal/rclone/fs.go` | every upload −1 round trip; connect 242 ms → 0 |
-| Large reads (≥ 2 MiB) fetch 1-4 MiB pieces in parallel (4 ahead, 2 on phones) on HTTP-based remotes; cold R2 objects stream at ~0.9 MB/s per connection | `go/internal/adapter/objects.go` | restore 10.5 s → 3.5 s; 8 MiB file 5.7 s → 2.9 s |
-| Objects seen in listings, uploads and lookups are remembered, so reads and deletes skip the metadata request (HEAD on S3, lookup on Drive/OneDrive) | `go/internal/adapter/objects.go` | forget, prune, check, lock release −1 round trip per file |
-| Open no longer lists keys before trying them (only to explain a failure), and looks up the config during key derivation | `go/internal/resticops/open.go` | open 2.7-2.9 s → 1.2-1.3 s (with the S3 and object-cache changes) |
-| Opened repositories are parked (up to 3) when another one is connected or a backup job disconnects; reconnecting restores them | `go/cmd/ffi/repo_park.go` | back up again 3.8 s → 1.8 s; Files tab after a backup 1.1-2.9 s → 0.1-0.3 s |
-| The backup's file count runs alongside archiving instead of before it | `go/cmd/ffi/backup_logic.go` | every source tree is walked once before uploads start, not twice |
-| Dropbox repository connections commit each upload at once (`batch_mode=off`); folder sync keeps batching | `go/internal/rclone/fs.go` `NewRepositoryFS` | every lock, index and snapshot upload −500 ms (the batch idle wait) |
-
-Fixes found while driving the app:
-
-- restic wrote temporary packs to the inherited `TMPDIR`, which a sandboxed
-  macOS app started from a shell cannot write (and where `TMPDIR` is unset,
-  Go falls back to `/data/local/tmp` on Android, which apps cannot write). `SyncterConfigure` now takes `temp_dir`
-  and the app passes its own temporary directory.
-- A backup failed with "incomplete source data" when restic could not read a
-  protected attribute (`com.apple.macl`) of a folder *above* the chosen
-  folder (such as the home folder). Those warnings are now ignored; with
-  warnings inside the chosen folders the version is saved and the backup
-  completes with a warning.
-- Debug FFI logs printed the repository password of every backup request.
-  `_ffiLogCall` now masks secret-looking keys itself.
-- A backup request names its repository. If another screen switched the
-  shared connection in between, Go refuses with `CONNECTION_CHANGED` and the
-  app reconnects and retries, instead of backing up into whichever
-  repository happens to be connected.
-- Folder sync to any remote failed. Encrypted pairs (all of them, by product
-  decision) send the crypt remote with an empty path, and Go rejected it as
-  "destination path is required"; the crypt remote's root is the chosen
-  folder, so an empty path is now allowed for crypt only. Polling and
-  cancelling then failed with "sync run not found": the bridge sent the run
-  ID wrapped in JSON where Go takes the bare ID.
-- Encrypted folder sync got the default transfer tier (16), because the
-  crypt remote hid the storage behind it: encrypted Google Drive pairs ran 16
-  transfers into Drive's ~2 files/s limit, S3 pairs only 16 instead of 64.
-  The tier now follows crypt (and alias, chunker, compress, hasher) to the
-  backend (`rclone.BackendType`).
-- Any background account sync (at launch, on resume, every periodic
-  interval) re-chose the landing tab and moved the user to Files. On desktop
-  "resume" is every time the window regains focus. The landing tab is now
-  chosen only when the main screen first appears.
-- Every folder sync longer than ~30 s busy-polled: the poll back-off
-  doubled its stored delay on every poll and only capped it when waiting,
-  so after ~48 polls the 64-bit microsecond count overflowed and from poll
-  60 on the delay was zero. The UI isolate then called `SyncPoll` and wrote
-  the run row to the database back to back for the rest of the run (the
-  app noticed the end of a OneDrive sync ~20 s late, its database queue
-  full of writes). The delay is now capped where it is stored.
-- Adding a Google Drive or OneDrive location more than an hour after
-  signing in failed ("Backup setup failed"): the setup screen listed the
-  drive's folders with the saved access token as is, and those last about
-  an hour (the provider answered 401). It now refreshes the token through
-  the sync server first (as the repository connection already did), saves
-  it, and retries once if the provider still rejects it.
-- On macOS a folder-sync pair's local folder was readable only until the
-  app quit: the pair's folder picker kept no security-scoped bookmark (the
-  backup pickers do), so scheduled and on-change syncs lost access after a
-  relaunch.
-- The Files view jumped back to the top whenever the version it shows
-  changed, including "Latest version" moving on when a backup finished or
-  a refresh found one while the user was in a folder. It now stays in that
-  folder when the new version has it.
-- Removing a location kept its backup schedule, so the scheduler queued
-  backups for it that failed and retried three times. Removing a location
-  now deletes its schedule, and a queued backup whose location is gone is
-  dropped without retries.
-- Choosing the folder twice quickly while adding a location started two
-  setups ("already initialized") and updated a disposed controller.
-- Sign-in logs printed the OAuth callback query, which carries the
-  authorization code. They print the path only.
-- Clean up on OneDrive sometimes stalled ~95 s. Its second lock attempt
-  listed a lock the first operation was releasing, then read it from the
-  object cache after it was gone. OneDrive answers that read with
-  "itemNotFound: The resource could not be found.", which the not-found
-  check did not recognise. restic took the error as transient and retried
-  it with back-off for up to its 2-minute window. The check now knows the
-  providers' wordings (case-insensitive "not_found", "notfound", "does not
-  exist"). A failed read of a cached object also asks the backend once
-  whether the file still exists: rclone's lookup reports a missing file
-  the same way on every backend.
-- With that stall gone, a second race showed: clean-up failed with
-  "repository is already locked" by the app itself. The Backup settings
-  screen lists the password keys under a shared lock, ~5-8 s on OneDrive,
-  and prune's exclusive lock waited only 1 s for it. Every repository lock
-  now waits up to 30 s (`client_adapter.RepositoryLockRetry`, in the restic
-  fork) for a conflicting lock to go. That outlasts a short operation on a
-  slow remote; a long backup elsewhere still makes prune fail, 30 s later.
-- Opening an image whose thumbnail was still loading downloaded it twice
-  at once, each copy at half speed: the thumbnail and the open are separate
-  calls, and the extracted-file cache only helps once one has finished. A
-  second request for a file that is being extracted now waits for that
-  extraction (and turns its progress on, if it shows progress).
-- Every read of a data pack looked the pack up first, even for the second
-  range of the same pack (a file's blobs often lie in two or three separate
-  ranges of one pack) and for packs read a minute earlier. Packs that are
-  read or listed are now remembered in their own cache, apart from index,
-  snapshot and lock files. Uploaded packs still are not.
-- Opening a file read each pack's parts one after another: restic splits a
-  pack read where the requested blobs are more than 1 MiB apart and streams
-  the parts in turn. An 8 MiB image on OneDrive spent ~5 s on three parts
-  of one pack. `ReadFileContent` now splits packs at the same gaps itself
-  and reads all parts in parallel.
-- The first backup after adding a location opened the repository again
-  (list keys, decrypt one, read the config: ~3.8 s on OneDrive). It also
-  created `locks`, the data parent, `index` and `snapshots` while it ran:
-  rclone creates OneDrive and Drive folders one at a time, ~1.2 s each.
-  Setup now hands its unlocked repository to the first backup, and creates
-  those folders in the background once setup returns.
-
-### Large trees and big files
-
-| Change | Where | Effect |
-| --- | --- | --- |
-| Downloading or restoring a folder restored only the empty folder: the selection filter did not select anything inside a chosen folder | `go/internal/resticops/selection.go` (FFI and server) | folder downloads work (32 MB folder on SFTP: 0.56 s) |
-| The Files tab (mosaic layout) built a card for every entry of a folder, and every image card queued a thumbnail download | `snapshot_browser_screen.dart` `_buildMosaic` | built lazily, two cards a row: folder with 667 files 377 → 133 ms; thumbnails download only for cards that are built, newest request first |
-| SFTP repositories skip setting modification times (a `Chtimes` and a `stat` per uploaded file; restic never reads them) | `go/internal/rclone/fs.go` | one round trip less per uploaded pack, index, lock and snapshot |
-
-Checked and left alone: `chunk_size=255k` on SFTP (no faster on this link;
-opening a large file got slower), smaller restic packs (more objects for a
-gain only on tiny backups).
+| Folder sync transfers follow the remote: object stores (S3/R2, B2, GCS, Azure, Swift) 64 transfers and 64 checkers; other HTTP remotes (OneDrive, Dropbox, WebDAV) 16/32; SFTP/SMB/FTP 16/8; Google Drive 4/8; half on phones. An encrypted pair gets the tier of the storage behind the crypt remote (`rclone.BackendType`). Multipart buffers are capped at 256 MiB (64 MiB on phones) with rclone's `max_buffer_memory` | `go/internal/engine/sync_manager.go` `syncTransfers`, `go/internal/rclone/fs.go` | many small files wait for round trips, not for the link; big files stay at the link (11.5 MB/s R2) with 128 MB peak memory |
+| S3 remotes skip rclone's HEAD after every upload (`no_head`; the ETag MD5 is still checked) and its HEAD on connect (root marked as a directory) | `go/internal/rclone/fs.go` | one round trip less per upload |
+| SFTP repositories do not set modification times (a `Chtimes` and a `stat` per uploaded file; restic never reads them) | `go/internal/rclone/fs.go` | one round trip less per uploaded pack, index, lock and snapshot |
+| Dropbox repository connections commit each upload at once (`batch_mode=off`); folder sync keeps batching | `go/internal/rclone/fs.go` `NewRepositoryFS` | a batch waits 500 ms for more files |
+| Large reads (≥ 2 MiB) fetch 1-4 MiB pieces in parallel (4 ahead, 2 on phones) on HTTP-based remotes | `go/internal/adapter/objects.go` | cold R2 objects stream at ~0.9 MB/s per connection |
+| Objects seen in listings, uploads and lookups are remembered, so reads and deletes skip the metadata request (HEAD on S3, lookup on Drive/OneDrive). Packs have their own cache, apart from index, snapshot and lock files | `go/internal/adapter/objects.go` | one round trip less per file |
+| Open tries the known key first and lists keys only to explain a failure; the config is looked up during key derivation | `go/internal/resticops/open.go` | key derivation is ~0.5 s of CPU that hides a round trip |
+| Opened repositories are parked (up to 3) when another one is connected or a backup job disconnects; reconnecting restores them. Setup hands its unlocked repository to the first backup and creates the storage folders in the background | `go/internal/engine/repo_park.go` | no second unlock; OneDrive and Drive create folders one at a time, ~1.2 s each |
+| The backup's file count runs alongside archiving | `go/internal/engine/backup_logic.go` | every source tree is walked once before uploads start |
+| Backups use the parent snapshot for change detection | `go/internal/engine/backup_logic.go` | unchanged files are not read again |
 
 ### Reads, previews and responsiveness
 
-| Change | Where | Effect |
+| Rule | Where | Why |
 | --- | --- | --- |
-| One shared connection made safe: a fair lock lets short calls on the connected repository run together and makes a switch wait for them; `connectRepository` returns a handle bound to its repository | `core/ffi/connection_lock.dart`, `repository_transport.dart`, `repository.dart` `connectedHandle` | no more wrong-repository calls: SFTP Files tab after a backup 1.2 s → 0.15 s (two 1.1 s wrong-password retries gone) |
-| Long operations (restore, prune, check, forget, rewrite, repair, unlock, keys, stats, version summaries, compare, opening a large file, downloads, exports, WebDAV) name their repository in the request and run on that repository's own Go connection, opened or parked, without the lock | `go/cmd/ffi/repo_target.go`, `core/ffi/repository_target.dart`, transport `_onOwnConnection` | a long call on one location no longer makes another wait (the Wasm build keeps the lock: one connection) |
-| Version deletion, rewrite and compare connect to their own repository (they used whatever another screen connected last) | `snapshot_manage_screen.dart`, `snapshot_version_controller.dart` `snapshotDiff` | correct repository for destructive actions |
-| Connecting, listing versions, loading a version, creating a location and folder-sync transfers run in background isolates | `core/ffi/bridge.dart` | the UI no longer freezes during SSH handshakes, Drive/OneDrive lookups, listings, key derivation or a whole sync |
-| Opening a file streams it: blobs load in parallel within 16 MiB windows (two in flight) and are written in order | `go/internal/resticops/content.go` `ReadFileContent` (FFI and Wasm) | memory bounded by the window, not the file (a 2 GB video needed 2 GB); R2 8 MiB file 5.7 s → 1.5 s |
-| Files with a repeated chunk open again | same | they failed with "overlapping blobs in pack" |
-| Extracted files survive connection switches (keyed by snapshot ID) | `go/cmd/ffi/repo_park.go` | reopening a file after the dashboard switched does not download it again |
-| Thumbnails: only images up to 8 MiB (bigger ones were downloaded and then discarded), 3 downloads at a time, decoded at tile size, kept in a 120-entry cache (a fixed cap stopped thumbnails after 12 images) | `snapshot_browser_screen.dart` | a 48 MP photo tile decodes to ~2 MB instead of 190 MB |
+| A fair lock lets short calls on the connected repository run together and makes a switch wait for them; `connectRepository` returns a handle bound to its repository | `core/ffi/connection_lock.dart`, `repository_transport.dart`, `repository.dart` `connectedHandle` | no call reaches the wrong repository |
+| Long operations (restore, prune, check, forget, rewrite, repair, unlock, keys, stats, version summaries, compare, opening a large file, downloads, exports, WebDAV) name their repository in the request and run on that repository's own Go connection, opened or parked, without the lock | `go/internal/engine/repo_target.go`, `core/ffi/repository_target.dart`, transport `_onOwnConnection` | a long call on one location does not make another wait (the Wasm build keeps the lock: one connection) |
+| Connecting, listing versions, loading a version, creating a location and folder-sync transfers run in background isolates | `core/ffi/bridge.dart` | the UI stays free during SSH handshakes, Drive/OneDrive lookups, listings and key derivation |
+| Opening a file streams it: blobs load in parallel within 16 MiB windows (two in flight) and are written in order. A pack read is split where the wanted blobs are more than 1 MiB apart, and the parts are read in parallel | `go/internal/resticops/content.go` `ReadFileContent` (FFI and Wasm) | memory is bounded by the window, not the file |
+| Extracted files are kept by snapshot ID and survive connection switches; a second request for a file that is being extracted waits for that extraction | `go/internal/engine/repo_park.go` | a file is downloaded once |
+| Thumbnails: only images up to 8 MiB, 3 downloads at a time, newest request first, decoded at tile size, kept in a 120-entry cache. Cards are built lazily | `snapshot_browser_screen.dart` | a 48 MP photo tile decodes to ~2 MB instead of 190 MB |
 | Full-screen preview decodes at 1.5x the screen | `core/platform/bounded_image.dart` | same, for the preview |
-| Backups always use the parent snapshot for change detection (it was only looked up with "skip if unchanged") | `go/cmd/ffi/backup_logic.go` | unchanged files are no longer re-read: 50k files 3.6 s → 2.0 s |
-| After a backup only new folder listings are sent and stored | `backup_logic.go` `omitKnownTreeEntries`, `bridge.dart`, `repository_metadata_cache_service.dart` | 50k files: 10.8 MB → 0.9 MB per backup |
-| The dashboard shows stored versions at once on the first load per run and checks the remote in the background | `repository_browser_controller.dart` | no wait on a connection per location at start |
-| Recent files read the stored root listing | `recent_files_controller.dart` | no repository open (key derivation) to render the dashboard |
-| Version summaries load at the backend's connection count (10, was 4) | `repository_helpers.go`, `cmd/wasm/helpers.go` | first load of many versions ~2.5x faster |
-| Folder-sync status polls at 50 ms, doubling to 500 ms | `folder_sync_runner.dart` | short syncs report done ~0.4 s sooner |
-| Removed fixed 400-500 ms pauses before OAuth sign-in | `connect_controller.dart` | sign-in starts at once |
+| After a backup only new folder listings are sent and stored | `backup_logic.go` `omitKnownTreeEntries`, `bridge.dart`, `repository_metadata_cache_service.dart` | 50k files: 0.9 MB per backup |
+| The dashboard shows stored versions at once on the first load per run and checks the remote in the background; recent files read the stored root listing | `repository_browser_controller.dart`, `recent_files_controller.dart` | no wait on a connection per location at start |
+| Version summaries load at the backend's connection count (10) | `repository_helpers.go`, `cmd/wasm/helpers.go` | many versions need many small reads |
+| Folder-sync status polls at 50 ms, doubling to 500 ms | `folder_sync_runner.dart` | a short sync reports done at once |
 
-Two more bugs fixed on the way:
+### Things to keep in mind
 
-- When creating a Drive, OneDrive or Dropbox location, the folder name typed
-  was ignored, so every location was called `restic-backups`.
-- `MaintenanceRunner` (scheduled forget/prune/check) ran forget and prune on
-  whatever repository was connected. It now acts on a handle connected to
-  the named repository. It still has no callers: wiring it up starts
-  automatic pruning for every location with a retention policy.
-- The provider observer logged every state change in all builds, including
-  release, and those logs carried repository passwords, access keys and
-  tokens (`RepositoryConfig.toString`). It is now attached in debug builds
-  only and masks secret fields.
+- restic writes temporary packs. `SyncterConfigure` takes the app's own
+  temporary directory (`temp_dir`), because an inherited `TMPDIR` can be a
+  folder that a sandboxed macOS app or an Android app cannot write.
+- A backup request names its repository. If another screen switched the
+  shared connection in between, Go refuses with `CONNECTION_CHANGED` and the
+  app reconnects and retries.
+- A repository lock waits up to 30 s (`client_adapter.RepositoryLockRetry`, in
+  the restic fork) for a conflicting lock to go. That outlasts a short
+  operation on a slow remote; a long backup elsewhere still makes prune fail,
+  30 s later.
+- OneDrive answers a read of a deleted file with "itemNotFound: The resource
+  could not be found.". The not-found check knows the providers' wordings, and
+  a failed read of a cached object asks the backend once whether the file still
+  exists; otherwise restic retries for up to its 2-minute window.
+- `chunk_size=255k` on SFTP is no faster on this link and makes opening a large
+  file slower. Smaller restic packs mean more objects for a gain only on tiny
+  backups.
 
 ## Results
 
-Engine (`tool/perf/engine_bench.py`, median of 2 runs, MinIO 3; ms; 1502 files / 30 MB). MinIO and SFTP share a LAN host whose load varies, so compare them interleaved (`--lib` base vs new, alternating) before trusting a single batch:
+Engine (`tool/perf/engine_bench.py`, median of 2 runs, MinIO 3; ms; 1502 files / 30 MB). MinIO and SFTP share a LAN host whose load varies, so compare two builds interleaved (`--lib` one and the other, alternating) before trusting a single batch:
 
-| Action | R2 before | R2 after | MinIO before | MinIO after | SFTP before | SFTP after |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| init (create location) | 2,916 | 2,026 | 882 | 571 | 875 | 536 |
-| prepare (open repo) | 2,662 | 1,179 | 1,309 | 498 | 881 | 500 |
-| backup: first | 5,557 | 5,963 | 1,251 | 821 | 1,285 | 745 |
-| backup: unchanged | 3,532 | 2,664 | 316 | 405 | 364 | 298 |
-| backup: 15 files changed | 3,864 | 2,792 | 316 | 488 | 349 | 313 |
-| list snapshots | 138 | 151 | 1 | 1 | 2 | 2 |
-| extract: small file | 892 | 537 | 3 | 3 | 33 | 30 |
-| extract: large file | 5,718 | 1,545 | 104 | 100 | 164 | 139 |
-| restore: full snapshot | 10,516 | 3,208 | 630 | 454 | 736 | 465 |
-| forget (keep last 1) | 3,119 | 2,299 | 228 | 244 | 225 | 226 |
-| prune | 4,296 | 3,528 | 264 | 378 | 744 | 707 |
-| check (metadata) | 1,933 | 1,710 | 229 | 259 | 235 | 241 |
-| relaunch: connect | 242 | 0 | 3 | 0 | 25 | 26 |
-| relaunch: prepare (open repo) | 2,864 | 1,369 | 816 | 513 | 774 | 569 |
-| folder sync: copy first | 337,627 | 38,196 | 2,607 | 2,009 | 3,284 | 2,740 |
-| folder sync: copy unchanged | 1,356 | 1,462 | 56 | 60 | 781 | 767 |
+| Action | R2 | MinIO | SFTP |
+| --- | ---: | ---: | ---: |
+| init (create location) | 2,026 | 571 | 536 |
+| prepare (open repo) | 1,179 | 498 | 500 |
+| backup: first | 5,963 | 821 | 745 |
+| backup: unchanged | 2,664 | 405 | 298 |
+| backup: 15 files changed | 2,792 | 488 | 313 |
+| list snapshots | 151 | 1 | 2 |
+| extract: small file | 537 | 3 | 30 |
+| extract: large file | 1,545 | 100 | 139 |
+| restore: full snapshot | 3,208 | 454 | 465 |
+| forget (keep last 1) | 2,299 | 244 | 226 |
+| prune | 3,528 | 378 | 707 |
+| check (metadata) | 1,710 | 259 | 241 |
+| relaunch: connect | 0 | 0 | 26 |
+| relaunch: prepare (open repo) | 1,369 | 513 | 569 |
+| folder sync: copy first | 38,196 | 2,009 | 2,740 |
+| folder sync: copy unchanged | 1,462 | 60 | 767 |
 
-In that MinIO batch the backups and prune came out slower; base and new run
-alternately against the same server gave the opposite (unchanged backup
-286-317 → 273-294 ms, folder sync 2.5 s → 0.9 s), so the batch caught a busy
-server.
-
-Local disk is within run-to-run noise (interleaved runs: restore 192 → 184 ms,
-unchanged backup 288 → 283 ms); its gains are the open path (relaunch open
-523 → 316 ms).
-
-App journey on R2 (`tool/perf/app_perf.sh`, debug build, ms). "Before" is the
-same build before parking (it needs the temp-dir and parent-folder fixes to
-back up at all):
-
-| Action | Before | After |
-| --- | ---: | ---: |
-| Back up again, nothing changed (tap to done) | 3,798 | 1,752 |
-| Files tab right after a backup (tap to list) | 1,074 | 132 |
-| Open a folder | 1,440 | 132 |
-| Open a subfolder (50 files) | 2,905 | 205 |
-| Open an 8 MiB image (download + preview) | — | 1,290 |
-| Add location (create on R2) | 4,376 | 5,293 |
-| First backup, 30 MB (tap to done) | 6,465 | 6,842 |
-| Back up again (SFTP) | 493 | 451 |
-| Files tab after a backup (SFTP) | 1,209 | 154 |
-| Open an 8 MiB image (SFTP) | 645 | 188 |
-
-Profile build (`--mode profile`), latest code:
+App journey (`tool/perf/app_perf.sh --mode profile`, ms):
 
 | Action | R2 | SFTP |
 | --- | ---: | ---: |
@@ -383,10 +251,7 @@ Scenario results (`scenario_bench.py`, ms unless noted; MB/s in brackets):
 | open biggest file | 43 | 2,744 (49) | 7,777 (71) | 364 | 15,632 (8.5) | 62,023 (8.9) |
 | restore everything | 4,227 (41) | 14,545 (93) | 10,429 (86) | 5,318 (8.1) | 75,750 (7.9) | 133,900 (6.7) |
 | prune after 10% deleted | 2,811 | 7,053 | 269 | 8,273 | 29,034 | 3,416 |
-| folder sync: first copy | 23,553 → 9.2 s per 10k* | 27,548 (49) | 18,595 (48) | 111,953 → 160 files/s* | 62,653 (9.5) | 77,440 (11.5) |
-
-\* measured before the transfer changes; after them SFTP copies 10k small
-files in 9.2 s and R2 160 files a second.
+| folder sync: first copy | 9.2 s per 10k files | 27,548 (49) | 18,595 (48) | 160 files a second | 62,653 (9.5) | 77,440 (11.5) |
 
 These numbers sit at the link: this LAN host takes ~47 MB/s up and ~85 MB/s
 down whether through SFTP or MinIO over HTTP (raw SSH reads 83 MB/s), and
@@ -406,31 +271,26 @@ Measured through the app only: the journey signs in with the app's own
 Google Drive / OneDrive button (production sync server), and every step is
 a tap in the app.
 
-OneDrive (personal account, profile build, 1502 files / 30 MB, ms). Before:
-the first traced run on Dec 4; after: the same journey with the fixes in
-"Fixes found while driving the app" (lock race, shared extraction, pack
-cache, parallel pack parts, setup handing its repository to the first
-backup):
+OneDrive (personal account, profile build, 1502 files / 30 MB, ms):
 
-| Action | Before | After |
-| --- | ---: | ---: |
-| App start to unlocked shell | 4,308 | 4,030 |
-| Sign in (browser consent, first run only) | ~43,000 | — |
-| Add location | 14,487 | 16,969 |
-| First backup | 28,963 | 22,733 |
-| Back up again, nothing changed | 5,721 | 5,136 |
-| Back up 15 changed files | 12,532 | 13,067 |
-| Files tab / open folder / subfolder | 108 / 118 / 114 | 130 / 134 / 136 |
-| Open an 8 MiB image | 7,726 | 5,768 |
-| Download 50 files | 1,806 | 1,239 |
-| Folder sync: first copy (1507 files, encrypted) | 465,427 | 569,481 |
-| Folder sync: again, nothing changed | 3,399 | 3,935 |
-| Clean up | 115,337 | 15,067 |
+| Action | Time |
+| --- | ---: |
+| App start to unlocked shell | 4,030 |
+| Sign in (browser consent, first run only) | ~43,000 |
+| Add location | 16,969 |
+| First backup | 22,733 |
+| Back up again, nothing changed | 5,136 |
+| Back up 15 changed files | 13,067 |
+| Files tab / open folder / subfolder | 130 / 134 / 136 |
+| Open an 8 MiB image | 5,768 |
+| Download 50 files | 1,239 |
+| Folder sync: first copy (1507 files, encrypted) | 569,481 |
+| Folder sync: again, nothing changed | 3,935 |
+| Clean up | 15,067 |
 
 Add location (14.5-22.5 s), folder sync (449-770 s) and the 15-file backup
-(12.5-15.4 s) varied as much between runs with the same code: OneDrive's
-latency and throttling changed over the day, and an iOS simulator and an
-Android emulator loaded the Mac. None of the fixes touches them.
+(12.5-15.4 s) vary this much between runs with the same code: OneDrive's
+latency and throttling change over the day.
 
 Where OneDrive's time goes (`--rclone-log`):
 
@@ -503,11 +363,11 @@ What is left is protocol or physics, not overhead:
 - Short calls (listing versions or a folder, opening a thumbnail, unlocking)
   still share Go's current connection through the lock, so they briefly
   wait while another location's short calls finish. They take milliseconds
-  to a second; long operations no longer take part.
+  to a second; long operations take no part.
 - One OneDrive run spent 126 s opening the 8 MiB image: one of its range
   reads hung for ~2 minutes with no error or retry logged, while the next
   step's reads were normal. It did not repeat in the next run. Each range
-  read now has its own `[storage-op] range` trace to find such a stall.
+  read has its own `[storage-op] range` trace to find such a stall.
 - Folder bookmarks (macOS) are never forgotten: removing a location or a
   pair keeps the bookmarks of its folders, and startup tries to reopen every
   one (~4 ms each; 39 took 162 ms). Pruning has to keep bookmarks still

@@ -45,7 +45,7 @@ flutter build apk --release   # build/app/outputs/flutter-apk/app-release.apk
 ```
 
 Notes:
-- `release` currently signs with the debug key (`android/app/build.gradle.kts`), so
+- `release` signs with the debug key (`android/app/build.gradle.kts`), so
   it is installable but not distribution-ready. Add a keystore before shipping.
 - The Android FFI shared libraries (`librestic_ffi.so` per ABI) are gitignored build
   outputs. Run `./build_ffi.sh` (and place the outputs under
@@ -56,17 +56,16 @@ Notes:
   `android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java`
   and rebuild. It is a build artifact that can go stale between debug and release;
   `flutter clean` does not always remove it. `./build_variants.sh android-apk` and
-  `android-appbundle` now do this automatically.
+  `android-appbundle` do this automatically.
 - Notification permission is requested when the first backup is queued, not at
-  launch. Verified on an API 34 emulator: the first-run screen no longer shows a
-  system permission dialog.
+  launch.
 - `appium_flutter_server` (dev dependency) pulls `permission_handler`, which
   requires `compileSdk = 37`. AGP 9.1's recommended maximum is 36, so
   `android.suppressUnsupportedCompileSdk=37` is set in `gradle.properties`.
-  `targetSdk` still follows Flutter (36).
+  `targetSdk` follows Flutter (36).
 - On first build after upgrading Flutter, the tool may auto-migrate
-  `analysis_options.yaml`, `pubspec.lock`, and the macOS Xcode/Pod files. Those
-  migrations are part of this project's current state.
+  `analysis_options.yaml`, `pubspec.lock`, and the macOS Xcode/Pod files. Commit
+  what it changes.
 
 ## macOS FFI library
 
@@ -105,34 +104,16 @@ flutter drive --driver=test_driver/integration_test.dart \
 ```
 
 Appium harnesses (black-box, mobile/Mac): see `docs/testing-strategy.md`.
-Patrol was removed: it added a native plugin, complicated release builds, and its
-finders were less reliable than the native runner for this app.
 
-## Dependency upgrade policy (2026-10)
+## Dependencies
 
-All direct Flutter dependencies were moved to their latest resolvable releases:
+Direct Flutter dependencies stay at their latest resolvable releases. Those with
+a limit:
 
-- `file_picker` 8 → **13.1.0** (API moved from `FilePicker.platform.*` to static
-  `FilePicker.getDirectoryPath` / `pickFiles`)
-- `flutter_local_notifications` 17 → **22.3.2** (`initialize(settings:)`,
-  `show(id:, title:, body:, notificationDetails:)`)
-- `flutter_secure_storage` 10 → **11.2.0**
-- `app_links` 6 → **7.2.2**
-- `open_file` 3 → **4.0.0**
-- `flutter_riverpod` 3.0 → **3.4.3**, `riverpod_annotation`/`riverpod_generator`
-  → **4.x**
-- `drift`/`drift_dev` → **2.35.x**, `freezed` → **4.0.1**
-- test harnesses: `integration_test` (SDK), `appium_flutter_server` **0.0.33**
-  (Appium integration driver), `flutter_driver` (legacy Appium driver)
-- `cupertino_icons` → **2.0.0**, `json_annotation`/`json_serializable`,
-  `url_launcher`, `uuid`, `web`, `window_manager`, `path_provider` → latest
-
-Deliberately held:
 - `sqlite3_flutter_libs` stays at **0.5.42**. Its “latest” is `0.6.0+eol`, a
-  tombstone whose description says to migrate to `package:sqlite3` 3.x native
-  assets. That is a separate migration, not a version bump.
-- `custom_lint` was removed; the current `riverpod_lint` uses the analyzer plugin
-  API and cannot coexist with `custom_lint` 0.8.1.
+  tombstone that points to the native assets of `package:sqlite3` 3.x.
+- `custom_lint` 0.8.1 cannot run beside `riverpod_lint`, which uses the analyzer
+  plugin API.
 - `build_runner` is capped at 2.15.1 by `drift_dev` (which needs `build` <5).
 
 Regenerate all FFI/Wasm/codegen artifacts **before testing or building**:
@@ -211,7 +192,6 @@ Important variables:
 
 ## App identifiers
 
-The project has been renamed to Syncter across runtime surfaces:
 
 - Android application ID: `org.syncter.app`
 - iOS bundle URL scheme: `syncter://oauth/callback`

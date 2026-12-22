@@ -22,14 +22,14 @@ cd /path/to/Syncter
 Equivalent manual sequence:
 
 ```bash
-./build_ffi.sh macos          # macOS only
+(cd frontend && flutter pub get)
+
+./build_ffi.sh macos          # macOS only; linux or windows on those hosts
 ./build_ios_ffi.sh            # macOS only
 ./build_ffi.sh android
 ./build_ffi.sh web
 
-cd frontend
-dart run build_runner build
-flutter pub get
+(cd frontend && dart run build_runner build)
 ```
 
 Rules:
@@ -59,8 +59,8 @@ flutter analyze
 flutter test
 
 cd ../go
-go test ./cmd/server ./internal/recoverykms
-go vet ./cmd/server ./internal/recoverykms
+go vet ./cmd/... ./internal/... ./tests/accounts
+go test -timeout 40m ./cmd/... ./internal/... ./tests/accounts
 ```
 
 Platform E2E commands are in `docs/platform-e2e.md`; signing details are in
@@ -312,16 +312,15 @@ class MyService {
 
 ---
 
-## 8. Migration Notes (Riverpod v2 → v3)
+## 8. Riverpod 3 Names
 
-| Old Pattern                    | New Pattern                        | Status in Codebase          |
-|-------------------------------|------------------------------------|-----------------------------|
-| `ScopedProvider`              | `Provider` (auto-scoped by default) | Not used                    |
-| `StateNotifierProvider`       | `NotifierProvider` / `@riverpod`   | Fully migrated              |
-| `ChangeNotifierProvider`      | `NotifierProvider`                  | Not used                    |
-| `context.read` / `context.watch` | `ref.read` / `ref.watch`         | Fully migrated              |
-| `ProviderListener`            | `ref.listen`                        | Fully migrated              |
-| `.autoDispose`                | `.autoDispose` (still valid)       | Not used — SHOULD adopt     |
+| Never use                        | Use                                 |
+|----------------------------------|-------------------------------------|
+| `ScopedProvider`                 | `Provider` (auto-scoped by default) |
+| `StateNotifierProvider`          | `NotifierProvider` / `@riverpod`    |
+| `ChangeNotifierProvider`         | `NotifierProvider`                  |
+| `context.read` / `context.watch` | `ref.read` / `ref.watch`            |
+| `ProviderListener`               | `ref.listen`                        |
 
 ---
 

@@ -5,9 +5,7 @@
 
 ## 1. Executive Summary
 
-**Problem**: The Syncter Go application layer (`go/`) has **zero tests** — no unit tests, no integration tests. The rclone-based storage backends (S3, SFTP, SMB, WebDAV, etc.) have never been validated against real or containerized service instances. Credentials, auth mechanisms, connection failures, and edge cases are untested.
-
-**Goal**: Build a comprehensive Docker-based integration test suite that validates every supported storage backend through both the `RESTAdapter` and `FFI export` layers, ensuring Syncter works correctly with **real service instances**.
+**Goal**: A comprehensive Docker-based integration test suite that validates every supported storage backend through both the `RESTAdapter` and `FFI export` layers, ensuring Syncter works correctly with **real service instances**.
 
 **Philosophy**: Real backends always. No mocks, no fakes, no stubs. Every test speaks to an actual service — either a Docker container running the real server software (MinIO, OpenSSH, nginx/WebDAV, Samba), or an optional env-var-driven connection to a real cloud account (B2, Google Drive, OneDrive, Dropbox).
 

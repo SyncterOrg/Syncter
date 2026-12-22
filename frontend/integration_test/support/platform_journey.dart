@@ -136,8 +136,7 @@ void runPlatformJourney({required MatrixPlatform expectedPlatform}) {
 
           if (_targetProvider != 's3') {
             markTestSkipped(
-              'The shared cross-platform journey currently targets S3/MinIO; '
-              'provider-specific SFTP, SMB, and WebDAV journeys run in Patrol.',
+              'The shared cross-platform journey targets S3/MinIO only.',
             );
             return;
           }

@@ -37,9 +37,8 @@ last tap or field interaction without printing entered values or credentials.
 Framework exceptions and the app's authentication, connection, and repository
 error surfaces fail the wait immediately rather than degrading into a timeout.
 
-SFTP, SMB, WebDAV, and browser OAuth consent/denial remain provider-specific
-Patrol journeys because they require native browser/deep-link orchestration.
-They share the same app test keys and real Docker targets. A skipped target
+SFTP, SMB, WebDAV and the OAuth broker are tested in Go
+(`go/tests/integration`, `go/tests/oauthmock`). A skipped target
 scenario is explicit: it means the runner was invoked without `--scenario
 target` or that the platform lacks the repository transport, never that a
 fake repository operation passed.

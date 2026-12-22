@@ -35,7 +35,6 @@ frontend/.flutter-plugins-dependencies
 frontend/.packages
 frontend/.pub-cache/
 frontend/.pub/
-frontend/web/restic_client_ffi.wasm
 frontend/web/syncter_ffi.wasm
 frontend/web/wasm_exec.js
 frontend/web/drift_worker.dart.js*
@@ -127,14 +126,6 @@ frontend/.omo/
 *.env
 .env.*
 secrets/
-**/test_bundle.dart
-.patrol.env
-frontend/patrol_test/videos/
-# Real OAuth test credentials are opt-in and must never be committed. The
-# .example.json variant ships placeholders only.
-frontend/patrol_real_oauth.json
-frontend/patrol_real_oauth.*.json
-!frontend/patrol_real_oauth.example.json
 
 frontend/ios/FFI/*.a
 

@@ -841,8 +841,9 @@ https://api.syncter.com/
 - **OneDrive:** add under *Authentication → Redirect URIs* (web platform)
 - **Dropbox:** add to *Redirect URIs*
 
-The native app continues to use `syncter://oauth/callback` (OneDrive) and
-`http://localhost:<port>/oauth/callback` (Google/Dropbox loopback).
+The native app uses `http://localhost:<port>/oauth/callback` (loopback) for Google
+and Dropbox, and for OneDrive on Windows and Linux. On Android, iOS and macOS
+OneDrive answers at `syncter://oauth/callback`.
 
 ### Embedded web build requirements (web UI)
 
@@ -859,12 +860,12 @@ in production:
    committed template `frontend/web/flutter_bootstrap.js` passes
    `canvasKitBaseUrl: "canvaskit/"` to the loader, so every web build loads
    CanvasKit from its own origin; no manual patch is needed.
-3. **Official drift worker** — `frontend/web/drift_worker.dart.js` must be the
-   prebuilt `drift_worker.js` from the matching drift release
-   (`github.com/simolus3/drift/releases/download/drift-2.31.0/drift_worker.js`).
-   A stale worker (built against an older drift) crashes on startup, leaving the
-   app stuck on the DB-open spinner. Do **not** regenerate it with
-   `dart compile js` — the hand-compiled output is incompatible.
+3. **Web database files** — `./build_ffi.sh web` downloads
+   `frontend/web/sqlite3.wasm` from the `sqlite3` release and
+   `frontend/web/drift_worker.dart.js` from the `drift` release that
+   `frontend/pubspec.lock` names, and checks their SHA-256 hashes. Files of
+   another release leave the app stuck on the DB-open spinner. Do **not** build
+   the worker with `dart compile js` — the hand-compiled output is incompatible.
 
 The `Cache-Control: no-cache` and `ETag` headers of `web_embedded.go` make browsers
 check Flutter's unhashed file names again and pick up new deploys.

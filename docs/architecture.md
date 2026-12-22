@@ -25,7 +25,7 @@ Key areas:
 
 ## Flutter runtime coordination
 
-The Flutter client now keeps most cross-platform branching behind a small set of
+The Flutter client keeps most cross-platform branching behind a small set of
 shared coordination layers instead of repeating runtime checks inside each
 screen or controller.
 
@@ -54,7 +54,7 @@ It provides:
 - browser-safe Wasm entrypoints from [`go/cmd/wasm/`](../go/cmd/wasm)
 - repository and backend abstractions in `go/internal/backend` and `go/internal/adapter`
 
-The adapter currently exposes operations for:
+The adapter exposes operations for:
 
 - connect / initialize repository
 - list snapshots and directories
@@ -62,8 +62,7 @@ The adapter currently exposes operations for:
 - prepare repository / stats
 - prune and check
 - diff, forget, rewrite, and extract
-- remote registration for OAuth-backed backends
-- repository layout status and upgrade
+- remote registration from a login in the key store
 
 Repository operations (open, prune, forget, check, rewrite, stats, backup
 filters, the snapshot tree walk, error codes) live once in
@@ -74,17 +73,10 @@ backup, rewrite and copy).
 
 ### Repository format
 
-New repositories use restic's standard layout (`config`, `keys/`, `locks/`,
+Repositories use restic's standard layout (`config`, `keys/`, `locks/`,
 `snapshots/`, `index/`, `data/<2 hex>/<id>`), so the restic CLI can open them
-with a password key added in the backup's settings. Repositories created by
-earlier Syncter versions use a legacy layout (`key/`, `lock/`, `snapshot/`, flat `data/<id>`).
-[`go/internal/backend`](../go/internal/backend) detects the layout from one
-root listing, keeps writing the legacy layout for legacy repositories so older
-app versions on other devices keep working, and reads both layouts whenever
-both may hold files. **Settings → Upgrade backup format** moves a legacy
-repository to the standard layout under an exclusive lock (server-side moves
-where the provider supports them; safe to re-run after an interruption).
-Older Syncter versions cannot open a repository after the upgrade.
+with a password key added in the backup's settings.
+[`go/internal/backend`](../go/internal/backend) reads and writes it.
 
 Backend access is wrapped like the restic CLI does: connection limiting plus
 bounded retries (2 minutes) for transient errors. Native builds enable restic's
@@ -147,9 +139,9 @@ In practice, the runtime decides the UI capability policy: whether a repository 
 
 ## Local data
 
-Native builds store Drift data in `syncter.sqlite`. Existing installs are migrated forward from the legacy `restic_client.sqlite` filename on first launch.
+Native builds keep the Drift database in the file `syncter.sqlite`; web builds keep it in the browser. The `syncter` CLI and the scheduler open the same file through [`go/internal/store`](../go/internal/store). Its schema is generated from the app's (`UPDATE_GO_SCHEMA=1 flutter test test/core/database/schema_golden_test.dart`). A database of another schema version is refused and stays as it is.
 
-Repository metadata is normalized into Drift tables, with legacy secure-storage migration still present in [`repository_config_service.dart`](../frontend/lib/src/features/dashboard/data/repository_config_service.dart).
+Backup locations, connections, schedules, folder sync pairs and jobs are rows. The row of a connection or a backup holds the token of its storage login and the fields that are shown; the login itself, the backup keys and the folder sync keys are in the engine's key store.
 
 ## Restic fork workspace
 
