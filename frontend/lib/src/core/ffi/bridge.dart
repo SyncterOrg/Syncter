@@ -112,9 +112,6 @@ typedef RcloneBackupAdvanced = Pointer<Utf8> Function(Pointer<Utf8> input);
 typedef RcloneGetBackupProgressFunc = Pointer<Utf8> Function();
 typedef RcloneGetBackupProgress = Pointer<Utf8> Function();
 
-typedef RcloneRestoreAdvancedFunc = Pointer<Utf8> Function(Pointer<Utf8> input);
-typedef RcloneRestoreAdvanced = Pointer<Utf8> Function(Pointer<Utf8> input);
-
 typedef ResticPruneAdvancedFunc = Pointer<Utf8> Function(Pointer<Utf8> input);
 typedef ResticPruneAdvanced = Pointer<Utf8> Function(Pointer<Utf8> input);
 
@@ -299,21 +296,6 @@ void encodeTreeByPathForStorage(Map<String, dynamic> data) {
     out[path] = [treeId, encodedByTree[treeId] ?? ''];
   }
   data['tree_by_path_json'] = out;
-}
-
-Map<String, dynamic> _runRestoreAdvancedInBackground(String inputJson) {
-  final lib = loadLibrary();
-  final restore = lib
-      .lookup<NativeFunction<RcloneRestoreAdvancedFunc>>(
-        'RcloneRestoreAdvancedByBackup',
-      )
-      .asFunction<RcloneRestoreAdvanced>();
-  final inputPtr = inputJson.toNativeUtf8();
-  try {
-    return _decodeJsonResponse(restore(inputPtr));
-  } finally {
-    _freeFfiInput(inputPtr);
-  }
 }
 
 Map<String, dynamic> _runPruneAdvancedInBackground(String inputJson) {
@@ -1070,8 +1052,8 @@ class FFIBridge {
       if (resumeFile.isNotEmpty) 'resume_file': resumeFile,
     });
     try {
-      final result = await compute(
-        _runRestoreAdvancedInBackground,
+      final result = await _callInBackground(
+        'RcloneRestoreAdvancedByBackup',
         requestJson,
       );
       _ffiLogResult('RcloneRestoreAdvancedByBackup', result, stopwatch);
