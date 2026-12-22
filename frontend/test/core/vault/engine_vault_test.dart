@@ -136,6 +136,70 @@ void main() {
     expect(storage.values['syncter_vault_key'], sent);
   });
 
+  group('a refused new key on a phone', () {
+    const refused = {
+      'success': false,
+      'error': 'That recovery key does not match this vault.',
+      'code': 'recovery_key_wrong',
+    };
+
+    test('a wrong recovery key keeps the key that opens the vault', () async {
+      storage.values['syncter_vault_key'] = 'key-in-use';
+      engine.handlers['VaultReopenWithRecoveryKey'] = refused;
+
+      await expectLater(
+        vault(deviceKey: false).reopenWithRecoveryKey('wrong'),
+        throwsA(isA<FfiException>()),
+      );
+
+      expect(storage.values['syncter_vault_key'], 'key-in-use');
+    });
+
+    test('creating over an existing vault keeps its key', () async {
+      storage.values['syncter_vault_key'] = 'key-in-use';
+      engine.handlers['VaultCreateLocal'] = refused;
+
+      await expectLater(
+        vault(deviceKey: false).createVault(),
+        throwsA(isA<FfiException>()),
+      );
+
+      expect(storage.values['syncter_vault_key'], 'key-in-use');
+    });
+
+    test('the right key after a wrong one takes the main place', () async {
+      storage.values['syncter_vault_key'] = 'key-in-use';
+      engine.handlers['VaultReopenWithRecoveryKey'] = refused;
+      await expectLater(
+        vault(deviceKey: false).reopenWithRecoveryKey('wrong'),
+        throwsA(isA<FfiException>()),
+      );
+      final waiting = engine.lastInput['newVaultKeyB64'];
+
+      engine.handlers.remove('VaultReopenWithRecoveryKey');
+      await vault(deviceKey: false).reopenWithRecoveryKey(_recoveryKey);
+
+      expect(engine.lastInput['newVaultKeyB64'], waiting);
+      expect(storage.values, {'syncter_vault_key': waiting});
+    });
+  });
+
+  test('a key that waits after a crash opens the vault and is kept', () async {
+    storage.values['syncter_vault_key'] = 'old-key';
+    storage.values['syncter_vault_key_next'] = 'new-key';
+    final vaultWithNewKey = EngineVault(
+      storage: storage,
+      deviceKey: false,
+      call: (export, input) async => input['vaultKeyB64'] == 'new-key'
+          ? const {'success': true, 'data': {}}
+          : const {'success': false, 'code': 'vault_key_invalid'},
+    );
+
+    await vaultWithNewKey.open();
+
+    expect(storage.values, {'syncter_vault_key': 'new-key'});
+  });
+
   test('an old password vault converts once with the password', () async {
     engine.handlers['VaultConvertPasswordVault'] = const {
       'success': true,
