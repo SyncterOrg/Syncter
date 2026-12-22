@@ -26,7 +26,7 @@ void main() {
     );
   });
 
-  test('older rows and rows that say nothing still have a name', () {
+  test('a row that says little or nothing still has a name', () {
     expect(storageKindLabel(_backup('local')), 'This device');
     expect(storageKindLabel(_backup('google')), 'Google Drive');
     expect(storageKindLabel(_backup('rclone')), 'Cloud storage');
