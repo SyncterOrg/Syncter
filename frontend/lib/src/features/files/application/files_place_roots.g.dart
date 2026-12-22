@@ -9,13 +9,13 @@ part of 'files_place_roots.dart';
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
 /// Absolute folder of each local place on this device, as the engine reports
-/// it in `LocationsList` (so places added before the field existed work too).
+/// it in `LocationsList`.
 
 @ProviderFor(localPlaceRoots)
 final localPlaceRootsProvider = LocalPlaceRootsProvider._();
 
 /// Absolute folder of each local place on this device, as the engine reports
-/// it in `LocationsList` (so places added before the field existed work too).
+/// it in `LocationsList`.
 
 final class LocalPlaceRootsProvider
     extends
@@ -28,7 +28,7 @@ final class LocalPlaceRootsProvider
         $FutureModifier<List<LocalPlaceRoot>>,
         $FutureProvider<List<LocalPlaceRoot>> {
   /// Absolute folder of each local place on this device, as the engine reports
-  /// it in `LocationsList` (so places added before the field existed work too).
+  /// it in `LocationsList`.
   LocalPlaceRootsProvider._()
     : super(
         from: null,

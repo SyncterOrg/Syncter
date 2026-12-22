@@ -97,6 +97,4 @@ account (`Account*`), key store (`KeyStore*`), Files (`Files*`), and drive (`Dri
 groups, plus the vault and WebDAV methods.
 
 Methods that open a backup take its ID (`...ByBackup`), not its restic password, so
-the app and the CLI never hold a backup's password. The old password vault conversion
-(`VaultConvertPasswordVault`) stays until the first public release, so vaults made
-before the account keys can still be opened.
+the app and the CLI never hold a backup's password.

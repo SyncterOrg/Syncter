@@ -66,9 +66,7 @@ class TransfersService {
     required String dest,
     required RestoreChoice choice,
     String? current,
-  }) async => TransferJob.fromJson(
-    _job(await _restore(id, dest, choice, current, check: false)),
-  );
+  }) async => _job(await _restore(id, dest, choice, current, check: false));
 
   /// Throws what [addRestore] would throw, and queues nothing. The engine reads
   /// the backup and the free space for it.
@@ -108,7 +106,7 @@ class TransfersService {
       'transfersAddSync',
       jsonEncode({'pair': pair, 'dry_run': dryRun}),
     );
-    return TransferJob.fromJson(_job(data));
+    return _job(data);
   }
 
   Future<List<TransferJob>> list() async {
@@ -167,6 +165,5 @@ class TransfersService {
   }
 }
 
-/// The job in an answer: under `job`, or the answer itself.
-Map<String, dynamic> _job(Map<String, dynamic> data) =>
-    Map<String, dynamic>.from(data['job'] as Map? ?? data);
+TransferJob _job(Map<String, dynamic> data) =>
+    TransferJob.fromJson(Map<String, dynamic>.from(data['job'] as Map));

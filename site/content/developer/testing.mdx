@@ -37,9 +37,9 @@ Syncter uses two UI automation layers:
   UIAutomator2/XCUITest/Mac2. Primary UI automation layer for Android, macOS,
   and web.
 
-The legacy Appium Flutter driver is not recommended (its screenshot path is
-broken against Flutter 3.47). Patrol was removed: it forced a native plugin
-into the app and complicated release builds.
+Two other tools are not used: `appium-flutter-driver`, whose screenshot path is
+broken against Flutter 3.47, and Patrol, which needs a native plugin in the app
+and complicates release builds.
 
 ### Patched driver for macOS
 

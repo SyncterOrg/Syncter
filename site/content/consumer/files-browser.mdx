@@ -25,7 +25,8 @@ next arrows. Choose a tick, or use the arrows, to see the backup as it was then.
 
 To see every version of one file, open its menu and choose **Find all versions**.
 Syncter scans the versions, shows **Scanning versions…**, then lists them. If none
-exists, it shows **No versions found.**
+exists, it shows **No versions found.** Versions of the backup that can't be read are
+not listed; the list says how many there are.
 
 ## Restore a file or folder
 
@@ -38,14 +39,21 @@ under **Restore to**:
   the Trash first.
 - **Choose a folder.** Always offered. Pick any folder.
 
+For a folder, the first two read **Next to the current folder** and **Replace the
+current folder**.
+
 A restored item that has the same name as one already there gets the date of its
 version in brackets: `report (28 Nov).pdf`. If the version is from an earlier year,
 the year is added: `report (28 Nov 2025).pdf`. **Restore added to Transfers** confirms
 the job started.
 
+If some files in the version can't be read, Transfers says how many could not be
+restored. The rest is there. A **Replace** then changes nothing: the current file or
+folder stays as it is.
+
 When a copy or upload clashes with a name on a storage that has no trash and no
-versions (plain S3, SFTP, or WebDAV), the prompt offers **Replace (the old file can't
-be recovered)**.
+versions (plain S3, SFTP, or WebDAV), the prompt offers **Replace (the old one can't
+be recovered)**. On this device, the old file or folder goes to the Trash.
 
 Restoring a whole backup, or copying files out of a team backup, may need approval.
 See [Workspaces](/docs/consumer/workspaces).

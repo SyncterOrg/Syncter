@@ -49,25 +49,25 @@ class _MemoryStore implements FilesPreferencesStore {
   Future<void> write(String json) async => saved = json;
 }
 
-final _home = FolderPath([FolderRef(id: 'local:home/', title: 'Home')]);
+final _home = FolderPath([FolderRef(id: 'local:home', title: 'Home')]);
 
 /// The folders of the test, by location ID. Home holds Documents, which holds
 /// Taxes; each folder has two files of its own.
 Map<String, List<Map<String, dynamic>>> _tree() => {
-  'local:home/': [
+  'local:home': [
     entryJson('Documents', folder: true),
     entryJson('notes.md', size: 6000),
     entryJson('photo.jpg', size: 900),
     entryJson('summary.pdf', size: 1200),
   ],
   'local:home/Documents': [
-    entryJson('Taxes', folder: true, parent: 'local:home/Documents/'),
-    entryJson('draft.md', size: 10, parent: 'local:home/Documents/'),
-    entryJson('letter.md', size: 20, parent: 'local:home/Documents/'),
+    entryJson('Taxes', folder: true, parent: 'local:home/Documents'),
+    entryJson('draft.md', size: 10, parent: 'local:home/Documents'),
+    entryJson('letter.md', size: 20, parent: 'local:home/Documents'),
   ],
   'local:home/Documents/Taxes': [
-    entryJson('2025.pdf', size: 10, parent: 'local:home/Documents/Taxes/'),
-    entryJson('2026.pdf', size: 20, parent: 'local:home/Documents/Taxes/'),
+    entryJson('2025.pdf', size: 10, parent: 'local:home/Documents/Taxes'),
+    entryJson('2026.pdf', size: 20, parent: 'local:home/Documents/Taxes'),
   ],
 };
 
@@ -273,10 +273,10 @@ void main() {
       final container = await _pumpTwoColumnsDeep(tester, engine);
       container.read(filesClipboardControllerProvider.notifier).copy([
         DraggedEntry(
-          entry: FileEntry.fromJson(entryJson('a.txt', parent: 'conn:s3/')),
+          entry: FileEntry.fromJson(entryJson('a.txt', parent: 'conn:s3')),
           placeTitle: 'Work S3',
-          placeId: 'conn:s3/',
-          folderId: 'conn:s3/',
+          placeId: 'conn:s3',
+          folderId: 'conn:s3',
         ),
       ]);
 
@@ -491,8 +491,8 @@ void main() {
     final pair = FolderPath([FolderRef(id: 'pair:p1/a', title: 'Photos')]);
     Map<String, List<Map<String, dynamic>>> tree() => {
       'pair:p1/a': [
-        entryJson('one.jpg', parent: 'pair:p1/a/'),
-        entryJson('two.jpg', parent: 'pair:p1/a/'),
+        entryJson('one.jpg', parent: 'pair:p1/a'),
+        entryJson('two.jpg', parent: 'pair:p1/a'),
       ],
     };
 
@@ -532,7 +532,7 @@ void main() {
 
   group('time strip', () {
     final empty = FolderPath([
-      FolderRef(id: 'snap:tok/a1b2/', title: 'MacBook Pro'),
+      FolderRef(id: 'snap:tok/a1b2', title: 'MacBook Pro'),
     ]);
 
     testWidgets('an empty version still leads to the others', (tester) async {
@@ -546,7 +546,7 @@ void main() {
       );
       expect(find.text('This folder is empty'), findsOneWidget);
       await tester.tap(find.byTooltip('Newer version'));
-      expect(shown?.locationId, 'snap:tok/b2c3/');
+      expect(shown?.locationId, 'snap:tok/b2c3');
     });
 
     testWidgets('a drag opens one version, where it ends', (tester) async {
@@ -568,7 +568,7 @@ void main() {
       expect(shown, isEmpty);
       await gesture.up();
       await _settle(tester);
-      expect(shown, ['snap:tok/c3d4/']);
+      expect(shown, ['snap:tok/c3d4']);
     });
 
     test('another version takes the place of the open one in Back', () {
@@ -584,7 +584,7 @@ void main() {
       );
       workspace
         ..open(empty)
-        ..replace(FolderPath([FolderRef(id: 'snap:tok/b2c3/', title: 'M')]))
+        ..replace(FolderPath([FolderRef(id: 'snap:tok/b2c3', title: 'M')]))
         ..back();
       final pane = container
           .read(filesWorkspaceControllerProvider)
@@ -597,7 +597,7 @@ void main() {
 
   group('large folders', () {
     Map<String, List<Map<String, dynamic>>> many() => {
-      'local:home/': [
+      'local:home': [
         for (var i = 0; i < 5000; i++)
           entryJson('Folder ${'$i'.padLeft(4, '0')}', folder: true),
       ],

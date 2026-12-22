@@ -27,7 +27,8 @@ Future<List<PlaceSection>> placeSections(Ref ref) async {
 
   var locations = const <FileLocation>[];
   var closed = const <({String id, String root})>[];
-  // Web has no engine: connections show the fallback, backups browse as today.
+  // Web has no engine: connections show the fallback, and backups open in
+  // their own browser.
   if (!kIsWeb) {
     (:locations, :closed) = await ref.watch(locationsServiceProvider).read();
   }
@@ -74,9 +75,7 @@ Future<List<PlaceSection>> placeSections(Ref ref) async {
         _folderItem(
           key: id,
           title: connection.displayName,
-          path: FolderPath([
-            FolderRef(id: '$id/', title: connection.displayName),
-          ]),
+          path: FolderPath([FolderRef(id: id, title: connection.displayName)]),
         ),
       );
     } on LocationsException catch (error) {

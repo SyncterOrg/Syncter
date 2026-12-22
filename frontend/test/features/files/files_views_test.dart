@@ -42,11 +42,11 @@ class _RecordingStore implements FilesPreferencesStore {
   Future<void> write(String json) async => last = json;
 }
 
-final _home = FolderPath([FolderRef(id: 'local:home/', title: 'Home')]);
+final _home = FolderPath([FolderRef(id: 'local:home', title: 'Home')]);
 
 List<PlaceSection> _places() => groupPlaces({
   PlaceGroup.thisDevice: [
-    PlaceItem(key: 'local:home/', title: 'Home', target: FolderTarget(_home)),
+    PlaceItem(key: 'local:home', title: 'Home', target: FolderTarget(_home)),
   ],
 });
 
@@ -301,7 +301,7 @@ void main() {
     });
 
     test('a slash inside a name is encoded, not split', () {
-      expect(childLocationId('local:home/', 'a/b'), 'local:home/a%2Fb');
+      expect(childLocationId('local:home', 'a/b'), 'local:home/a%2Fb');
     });
   });
 
@@ -310,11 +310,11 @@ void main() {
       'pins go last, a second toggle unpins, This device is never pinned',
       () {
         final a = FolderPath([
-          FolderRef(id: 'local:home/', title: 'Home'),
+          FolderRef(id: 'local:home', title: 'Home'),
           FolderRef(id: 'local:home/a', title: 'a'),
         ]);
         final b = FolderPath([
-          FolderRef(id: 'local:home/', title: 'Home'),
+          FolderRef(id: 'local:home', title: 'Home'),
           FolderRef(id: 'local:home/b', title: 'b'),
         ]);
         var saved = const FilesSavedState()
@@ -773,10 +773,10 @@ void main() {
       }
 
       final otherPlace = FolderPath([
-        FolderRef(id: 'conn:s3/', title: 'Work S3'),
+        FolderRef(id: 'conn:s3', title: 'Work S3'),
       ]);
       final sameFolderOtherName = FolderPath([
-        FolderRef(id: 'local:home/', title: 'Home'),
+        FolderRef(id: 'local:home', title: 'Home'),
         FolderRef(id: 'local:home/Documents', title: 'Documents'),
       ]);
       expect(await dragTo(from: _home, dest: otherPlace), 'Copy here|copy');

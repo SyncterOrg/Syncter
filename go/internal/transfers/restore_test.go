@@ -295,7 +295,7 @@ func TestIncompleteRestoreIsNotDone(t *testing.T) {
 		}
 	}
 
-	ended(b.restore("local:b", ""), "2 files could not be restored")
+	ended(b.restore("local:b", ""), "2 files could not be restored; the rest is there")
 	at := filepath.Join(b.b, "notes.txt")
 	if got := readFile(t, at); got != "from the backup" {
 		t.Fatalf("what could be read is not there: %q", got)
@@ -308,7 +308,7 @@ func TestIncompleteRestoreIsNotDone(t *testing.T) {
 	if err := b.m.Answer(id, "keep", false, ""); err != nil {
 		t.Fatal(err)
 	}
-	ended(id, "2 files could not be restored")
+	ended(id, "2 files could not be restored; the rest is there")
 
 	// It never takes the place of a good item.
 	ended(b.restore("local:b", "local:b/notes.txt"), "2 files could not be restored; the current item stays as it is")

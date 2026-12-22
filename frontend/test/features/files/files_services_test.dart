@@ -53,7 +53,7 @@ void main() {
     test('resolve reads the capabilities of one Location', () async {
       final engine = FakeEngine({
         'resolve': (_) => okEnvelope({
-          'id': 'conn:abc/',
+          'id': 'conn:abc',
           'kind': 'conn',
           'backend': 's3',
           'rel': '',
@@ -62,7 +62,7 @@ void main() {
       });
       final service = LocationsService(engine.invoke);
 
-      final location = await service.resolve('conn:abc/');
+      final location = await service.resolve('conn:abc');
 
       expect(location.capabilities.deleteForever, isTrue);
       expect(location.capabilities.systemTrash, isFalse);
@@ -81,12 +81,12 @@ void main() {
       });
       final service = FileActionsService(engine.invoke);
 
-      final folder = await service.newFolder(parent: 'conn:abc/', name: 'Trip');
+      final folder = await service.newFolder(parent: 'conn:abc', name: 'Trip');
 
       expect(folder.isFolder, isTrue);
       expect(folder.id, 'conn:abc/Trip');
       expect(jsonDecode(engine.callsTo('newFolder').single.payload), {
-        'parent': 'conn:abc/',
+        'parent': 'conn:abc',
         'name': 'Trip',
       });
     });
@@ -140,14 +140,14 @@ void main() {
       final job = await service.add(
         kind: TransferKind.move,
         source: 'local:home/a.txt',
-        dest: 'conn:abc/',
+        dest: 'conn:abc',
       );
 
       expect(job.kind, TransferKind.move);
       expect(jsonDecode(engine.callsTo('transfersAdd').single.payload), {
         'kind': 'move',
         'source': 'local:home/a.txt',
-        'dest': 'conn:abc/',
+        'dest': 'conn:abc',
       });
     });
 

@@ -56,6 +56,10 @@ String transferStatusLine(TransferJob job, {String? to, bool pausing = false}) {
     ].whereType<String>().join(' · '),
     TransferState.paused => [toPart, 'Paused'].whereType<String>().join(' · '),
     TransferState.needsAnswer => 'Waiting for your answer',
+    // It did not stop: what could be read is restored, and the engine's words
+    // say what is missing.
+    TransferState.failed when job.errorCode == 'INCOMPLETE_RESTORE' =>
+      job.errorMessage,
     TransferState.failed =>
       job.errorMessage.isEmpty ? 'Stopped' : 'Stopped · ${job.errorMessage}',
     TransferState.done => 'Done',

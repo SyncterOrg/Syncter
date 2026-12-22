@@ -29,9 +29,10 @@ class BackupVersionsService {
     return live.id.isEmpty ? null : live;
   }
 
-  /// Every version of the item [id] (a `snap:` item), newest first. [requestId]
-  /// names the scan for [cancel].
-  Future<List<BackupVersion>> versions({
+  /// Every version of the item [id] (a `snap:` item), newest first, and how
+  /// many versions of the backup could not be read. [requestId] names the scan
+  /// for [cancel].
+  Future<FoundVersions> versions({
     required String id,
     required String requestId,
   }) async {
@@ -40,10 +41,13 @@ class BackupVersionsService {
       'versions',
       jsonEncode({'id': id, 'request_id': requestId}),
     );
-    return [
-      for (final version in data['versions'] as List? ?? const [])
-        BackupVersion.fromJson(Map<String, dynamic>.from(version as Map)),
-    ];
+    return (
+      versions: [
+        for (final version in data['versions'] as List? ?? const [])
+          BackupVersion.fromJson(Map<String, dynamic>.from(version as Map)),
+      ],
+      unreadable: (data['unreadable_count'] as num?)?.toInt() ?? 0,
+    );
   }
 
   /// Stops the scan [requestId]. An unknown ID does nothing.

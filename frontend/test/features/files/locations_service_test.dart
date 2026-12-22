@@ -13,7 +13,7 @@ void main() {
       return okEnvelope({
         'locations': [
           {
-            'id': 'local:home/',
+            'id': 'local:home',
             'kind': 'local',
             'backend': 'local',
             'capabilities': {'read': true, 'write': true, 'system_trash': true},
@@ -24,7 +24,7 @@ void main() {
 
     final locations = await service.list();
 
-    expect(locations.single.id, 'local:home/');
+    expect(locations.single.id, 'local:home');
     expect(locations.single.capabilities.read, isTrue);
     expect(locations.single.capabilities.systemTrash, isTrue);
     expect(locations.single.capabilities.deleteForever, isFalse);
@@ -42,11 +42,11 @@ void main() {
       });
     });
 
-    final id = await service.startListing('local:home/', refresh: true);
+    final id = await service.startListing('local:home', refresh: true);
 
     expect(id, 'l0123456789abcdef');
     expect(jsonDecode(sentPayload!), {
-      'id': 'local:home/',
+      'id': 'local:home',
       'recursive': false,
       'refresh': true,
     });
@@ -74,7 +74,7 @@ void main() {
     final service = LocationsService((_, _) async => failEnvelope('NOT_FOUND'));
 
     expect(
-      service.startListing('local:home/missing/'),
+      service.startListing('local:home/missing'),
       throwsA(
         isA<LocationsException>().having((e) => e.code, 'code', 'NOT_FOUND'),
       ),

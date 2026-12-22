@@ -52,8 +52,7 @@ ShareState shareStateOf(Map<String, dynamic> share) {
   if (expires != null && !expires.isAfter(DateTime.now())) {
     return ShareState.expired;
   }
-  // An older server does not say whether the content arrived.
-  return share['ready'] == false ? ShareState.unfinished : ShareState.active;
+  return share['ready'] as bool ? ShareState.active : ShareState.unfinished;
 }
 
 class SharingService {
@@ -161,16 +160,16 @@ class SharingService {
   }
 
   /// The sharing keys of every device the person with [email] uses, the
-  /// newest first. An older server knows only the newest one.
+  /// newest first.
   Future<List<String>> fetchRecipientKeys(String email) async {
     final response = await _request(
       'GET',
       '/api/v1/shares/key?email=${Uri.encodeQueryComponent(email)}',
     );
     if (response.statusCode != 200) _fail(response, 'Recipient has no key');
-    final answer = jsonDecode(response.body) as Map<String, dynamic>;
-    final keys = (answer['public_keys'] as List?)?.cast<String>() ?? const [];
-    return keys.isEmpty ? [answer['public_key'] as String] : keys;
+    return ((jsonDecode(response.body) as Map<String, dynamic>)['public_keys']
+            as List)
+        .cast<String>();
   }
 
   Future<List<int>> newContentKey() async =>
@@ -180,33 +179,28 @@ class SharingService {
   Future<Uint8List> sealFile(ShareSource file, List<int> key) =>
       compute(_seal, (file, key));
 
-  /// Opens what [sealFile] made. The name is null in a share from an older
-  /// app.
-  Future<({String? name, Uint8List bytes})> openPayload(
-    Uint8List payload,
-    List<int> key,
-  ) => compute(_open, (payload, key));
+  /// Opens what [sealFile] made.
+  Future<OpenedShare> openPayload(Uint8List payload, List<int> key) =>
+      compute(_open, (payload, key));
 
   /// Locks [contentKey] so that each device behind [recipientKeys] can open
-  /// it. The first one is where an older app looks for the only one.
+  /// it.
   Future<String> wrapForRecipient(
     List<int> contentKey,
     List<String> recipientKeys,
   ) async {
     final sender = await ensureIdentity();
-    final wraps = [
-      for (final recipient in recipientKeys)
-        _boxJson(
-          await _aead.encrypt(
-            contentKey,
-            secretKey: await _sharedKeyWith(recipient),
-          ),
-        ),
-    ];
     return jsonEncode({
       'sender': sender,
-      ...wraps.first,
-      if (wraps.length > 1) 'others': wraps.sublist(1),
+      'wraps': [
+        for (final recipient in recipientKeys)
+          _boxJson(
+            await _aead.encrypt(
+              contentKey,
+              secretKey: await _sharedKeyWith(recipient),
+            ),
+          ),
+      ],
     });
   }
 
@@ -214,7 +208,7 @@ class SharingService {
   Future<List<int>> unwrapForRecipient(String wrapped) async {
     final envelope = jsonDecode(wrapped) as Map<String, dynamic>;
     final shared = await _sharedKeyWith(envelope['sender'] as String);
-    for (final wrap in [envelope, ...?envelope['others'] as List?]) {
+    for (final wrap in envelope['wraps'] as List) {
       try {
         return await _aead.decrypt(
           _boxFrom(wrap as Map<String, dynamic>),
@@ -273,7 +267,6 @@ class SharingService {
     final payload = await sealFile(file, key);
     final id = await createShare(
       kind: recipientEmail == null ? 'public' : 'account',
-      snapshotId: '',
       filePath: file.name,
       recipientEmail: recipientEmail ?? '',
       wrappedKey: wrapped,
@@ -305,10 +298,7 @@ class SharingService {
       await downloadShare(share['id'] as String),
       key,
     );
-    return (
-      name: _fileName(opened.name ?? share['file_path'] as String?),
-      bytes: opened.bytes,
-    );
+    return (name: _fileName(opened.name), bytes: opened.bytes);
   }
 
   String get _limitLabel => '${maxFileBytes >> 20} MB';
@@ -323,14 +313,13 @@ class SharingService {
   }
 
   /// The name comes from another person, so only a plain file name counts.
-  static String _fileName(String? name) {
-    final last = (name ?? '').split(RegExp(r'[/\\]')).last.trim();
+  static String _fileName(String name) {
+    final last = name.split(RegExp(r'[/\\]')).last.trim();
     return last.isEmpty ? 'shared-file' : last;
   }
 
   Future<String> createShare({
     required String kind,
-    required String snapshotId,
     required String filePath,
     String recipientEmail = '',
     String wrappedKey = '',
@@ -341,7 +330,6 @@ class SharingService {
       '/api/v1/shares',
       body: jsonEncode({
         'kind': kind,
-        'snapshot_id': snapshotId,
         'file_path': filePath,
         'recipient_email': recipientEmail,
         'wrapped_key': wrappedKey,
@@ -435,10 +423,7 @@ class SharingService {
       response.bodyBytes,
       base64Url.decode(base64Url.normalize(key)),
     );
-    return (
-      name: _fileName(opened.name ?? uri.queryParameters['name']),
-      bytes: opened.bytes,
-    );
+    return (name: _fileName(opened.name), bytes: opened.bytes);
   }
 
   Future<void> revokeShare(String id) async {
@@ -514,7 +499,7 @@ SecretBox _boxFrom(Map<String, dynamic> map) => SecretBox(
 );
 
 /// The payload is a JSON object with `nonce`, `cipher` and `mac` of the
-/// content, and since the name is sealed too, `name` with the same three.
+/// content, and `name` with the same three for the file's name.
 Future<Uint8List> _seal((ShareSource, List<int>) job) async {
   final (file, key) = job;
   final secret = SecretKey(key);
@@ -548,19 +533,19 @@ Future<Uint8List> _seal((ShareSource, List<int>) job) async {
   return out..setAll(at, end);
 }
 
-Future<({String? name, Uint8List bytes})> _open(
-  (Uint8List, List<int>) job,
-) async {
+Future<OpenedShare> _open((Uint8List, List<int>) job) async {
   final (payload, key) = job;
   final secret = SecretKey(key);
   final aead = AesGcm.with256bits();
   final map =
       utf8.decoder.fuse(json.decoder).convert(payload)! as Map<String, dynamic>;
-  final name = map['name'];
   return (
-    name: name is Map<String, dynamic>
-        ? utf8.decode(await aead.decrypt(_boxFrom(name), secretKey: secret))
-        : null,
+    name: utf8.decode(
+      await aead.decrypt(
+        _boxFrom(map['name'] as Map<String, dynamic>),
+        secretKey: secret,
+      ),
+    ),
     bytes: Uint8List.fromList(
       await aead.decrypt(_boxFrom(map), secretKey: secret),
     ),

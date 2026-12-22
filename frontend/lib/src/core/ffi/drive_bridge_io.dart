@@ -89,9 +89,5 @@ Map<String, dynamic> _invokeDriveRenameSync(String name) {
 /// Frees the C string the Go side allocated.
 void _releaseString(DynamicLibrary lib, Pointer<Utf8> ptr) {
   if (ptr == nullptr) return;
-  try {
-    lib.lookupFunction<_FreeNative, _Free>('FreeCString')(ptr);
-  } on ArgumentError {
-    // Older library: nothing to release through.
-  }
+  lib.lookupFunction<_FreeNative, _Free>('FreeCString')(ptr);
 }

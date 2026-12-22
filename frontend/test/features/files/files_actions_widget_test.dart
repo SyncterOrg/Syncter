@@ -30,15 +30,15 @@ class _EmptyStore implements FilesPreferencesStore {
   Future<void> write(String json) async {}
 }
 
-final _home = FolderPath([FolderRef(id: 'local:home/', title: 'Home')]);
-final _s3 = FolderPath([FolderRef(id: 'conn:s3/', title: 'Work S3')]);
+final _home = FolderPath([FolderRef(id: 'local:home', title: 'Home')]);
+final _s3 = FolderPath([FolderRef(id: 'conn:s3', title: 'Work S3')]);
 
 List<PlaceSection> _places() => groupPlaces({
   PlaceGroup.thisDevice: [
-    PlaceItem(key: 'local:home/', title: 'Home', target: FolderTarget(_home)),
+    PlaceItem(key: 'local:home', title: 'Home', target: FolderTarget(_home)),
   ],
   PlaceGroup.connections: [
-    PlaceItem(key: 'conn:s3/', title: 'Work S3', target: FolderTarget(_s3)),
+    PlaceItem(key: 'conn:s3', title: 'Work S3', target: FolderTarget(_s3)),
   ],
 });
 
@@ -97,20 +97,20 @@ LocationsService _locationsFrom(FakeEngine engine) =>
 /// Answers for the places and entries the tests open.
 FakeEngine _engine({Map<String, FakeHandler> more = const {}}) => FakeEngine({
   'list': (_) => okEnvelope({
-    'locations': [locationJson('local:home/', capabilities: localCaps)],
+    'locations': [locationJson('local:home', capabilities: localCaps)],
   }),
   'resolve': (payload) {
     final id = jsonDecode(payload)['id'] as String;
     return switch (id) {
-      'local:home/' => okEnvelope(
-        locationJson('local:home/', capabilities: localCaps),
+      'local:home' => okEnvelope(
+        locationJson('local:home', capabilities: localCaps),
       ),
       'local:home/notes.md' => okEnvelope(
         locationJson('local:home/notes.md', capabilities: localCaps),
       ),
-      'conn:s3/' => okEnvelope(
+      'conn:s3' => okEnvelope(
         locationJson(
-          'conn:s3/',
+          'conn:s3',
           kind: 'conn',
           backend: 's3',
           capabilities: plainS3Caps,
@@ -241,6 +241,8 @@ void main() {
           for (final call in engine.callsTo('listStart'))
             jsonDecode(call.payload)['id'],
         ], opens ? ['local:documents'] : isEmpty);
+        // A transfer that waited for this folder goes on now.
+        expect(engine.callsTo('transfersStart'), isNotEmpty);
       });
     }
 
@@ -293,7 +295,7 @@ void main() {
       await _settle(tester);
 
       expect(jsonDecode(engine.callsTo('newFolder').single.payload), {
-        'parent': 'conn:s3/',
+        'parent': 'conn:s3',
         'name': 'Trip',
       });
     });
@@ -328,7 +330,7 @@ void main() {
       final engine = _engine(
         more: {
           'listNext': (_) => okEnvelope({
-            'items': [entryJson('notes.md', size: 6000, parent: 'other:ro/')],
+            'items': [entryJson('notes.md', size: 6000, parent: 'other:ro')],
             'done': true,
           }),
           'resolve': (payload) {
@@ -407,32 +409,29 @@ void main() {
 
         expect(find.text('Delete “brief.pdf” forever?'), findsOneWidget);
         expect(find.text('Home NAS has no trash'), findsOneWidget);
-        expect(
-          find.text("The file can't be recovered after this."),
-          findsOneWidget,
-        );
+        expect(find.text("It can't be recovered after this."), findsOneWidget);
         expect(find.text('DELETE FOREVER'), findsOneWidget);
       },
     );
   });
 
   group('name clash prompt', () {
-    Map<String, dynamic> clashJob({String dest = 'conn:s3/'}) => jobJson(
-      'job1',
-      state: 'needs_answer',
-      source: 'local:home/brief.pdf',
-      dest: dest,
-      clash: clashJson(),
-    );
-
     Future<FakeEngine> pumpClash(
       WidgetTester tester, {
-      String dest = 'conn:s3/',
+      bool losesOld = true,
     }) async {
       final engine = _engine(
         more: {
           'transfersList': (_) => okEnvelope({
-            'jobs': [clashJob(dest: dest)],
+            'jobs': [
+              jobJson(
+                'job1',
+                state: 'needs_answer',
+                source: 'local:home/brief.pdf',
+                dest: 'conn:s3',
+                clash: {...clashJson(), 'replace_loses_old': losesOld},
+              ),
+            ],
           }),
           'transfersAnswer': (_) => okEnvelope(),
         },
@@ -454,9 +453,9 @@ void main() {
     ) async {
       await pumpClash(tester);
 
-      expect(find.text('File already exists'), findsOneWidget);
+      expect(find.text('Already exists'), findsOneWidget);
       expect(
-        find.text("REPLACE (THE OLD FILE CAN'T BE RECOVERED)"),
+        find.text("REPLACE (THE OLD ONE CAN'T BE RECOVERED)"),
         findsOneWidget,
       );
       expect(find.text('SKIP'), findsOneWidget);
@@ -464,12 +463,13 @@ void main() {
       expect(find.text('Do this for the other 6 files'), findsOneWidget);
     });
 
-    testWidgets('a local folder keeps the old file: plain Replace', (
+    testWidgets('a place that keeps the old item offers a plain Replace', (
       tester,
     ) async {
-      await pumpClash(tester, dest: 'local:home/');
+      final engine = await pumpClash(tester, losesOld: false);
 
       expect(find.text('REPLACE'), findsOneWidget);
+      expect(engine.callsTo('resolve'), isEmpty);
     });
 
     testWidgets('Keep both answers keep; the checkbox applies it to the rest', (
@@ -488,38 +488,6 @@ void main() {
         'action': 'keep',
         'apply_to_rest': true,
       });
-    });
-
-    testWidgets('the engine says whether Replace loses the old file', (
-      tester,
-    ) async {
-      // A download goes to a picked folder, which is no place that resolves.
-      final engine = _engine(
-        more: {
-          'resolve': (_) => failEnvelope('UNKNOWN_LOCATION'),
-          'transfersList': (_) => okEnvelope({
-            'jobs': [
-              jobJson(
-                'job1',
-                kind: 'download',
-                state: 'needs_answer',
-                source: 'conn:abc/brief.pdf',
-                dest: 'local:p0123456789ab',
-                clash: {...clashJson(), 'replace_loses_old': false},
-              ),
-            ],
-          }),
-        },
-      );
-      await _pump(
-        tester,
-        const TransferClashHost(child: Scaffold(body: SizedBox())),
-        engine: engine,
-        size: const Size(390, 844),
-      );
-      await tester.pump(const Duration(seconds: 1));
-      await _settle(tester);
-      expect(find.text('REPLACE'), findsOneWidget);
     });
   });
 

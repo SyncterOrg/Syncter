@@ -90,6 +90,7 @@ class FakeDriveService implements DriveService {
       portChanged: old.portChanged,
       name: name,
       address: old.address,
+      unreadableCount: old.unreadableCount,
     );
     return initial;
   }
@@ -308,6 +309,7 @@ void main() {
       bool serving = false,
       bool portChanged = false,
       String? lastError,
+      int unreadable = 0,
     }) => DriveStatus(
       enabled: true,
       serving: serving,
@@ -316,7 +318,23 @@ void main() {
       portChanged: portChanged,
       address: _address,
       lastError: lastError,
+      unreadableCount: unreadable,
     );
+
+    for (final (unreadable, line) in [
+      (1, "1 backup version can't be read, so the drive doesn't show it."),
+      (4, "4 backup versions can't be read, so the drive doesn't show them."),
+    ]) {
+      testWidgets('versions the drive leaves out are counted: $unreadable', (
+        tester,
+      ) async {
+        final service = FakeDriveService(
+          initial: on(serving: true, unreadable: unreadable),
+        );
+        await _pumpDrive(tester, service: service, desktop: DriveDesktop.macos);
+        expect(find.text(line), findsOneWidget);
+      });
+    }
 
     testWidgets('says so, offers no open, and follows the engine', (
       tester,

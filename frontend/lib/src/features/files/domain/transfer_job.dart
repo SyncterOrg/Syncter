@@ -69,7 +69,7 @@ class TransferClash {
     required this.sourceSize,
     required this.targetSize,
     this.more = 0,
-    this.replaceLosesOld,
+    this.replaceLosesOld = true,
   });
 
   factory TransferClash.fromJson(Map<String, dynamic> json) => TransferClash(
@@ -78,7 +78,7 @@ class TransferClash {
     sourceSize: (json['source_size'] as num?)?.toInt() ?? 0,
     targetSize: (json['target_size'] as num?)?.toInt() ?? 0,
     more: (json['more'] as num?)?.toInt() ?? 0,
-    replaceLosesOld: json['replace_loses_old'] as bool?,
+    replaceLosesOld: json['replace_loses_old'] != false,
   );
 
   final String name;
@@ -91,9 +91,9 @@ class TransferClash {
   /// Later files in this job that also clash.
   final int more;
 
-  /// Whether Replace deletes the old file for good. Null when the engine did
-  /// not say.
-  final bool? replaceLosesOld;
+  /// Whether Replace deletes the old item for good. Also true while the engine
+  /// cannot tell, because the destination cannot be opened.
+  final bool replaceLosesOld;
 }
 
 /// One transfer job as `TransfersList` sends it.

@@ -11,7 +11,7 @@ import 'package:syncter/src/features/files/domain/location_models.dart';
 
 import 'files_test_support.dart';
 
-const _folder = 'local:home/';
+const _folder = 'local:home';
 const _listingId = 'l0123456789abcdef';
 
 ProviderContainer _container(LocationsInvoker invoke) {
@@ -88,17 +88,17 @@ void main() {
       return failEnvelope('LISTING_NOT_FOUND');
     });
     final sub = container.listen(
-      folderEntriesProvider('local:home/gone/'),
+      folderEntriesProvider('local:home/gone'),
       (_, _) {},
     );
     addTearDown(sub.close);
 
     await waitUntil(
-      () => container.read(folderEntriesProvider('local:home/gone/')).hasError,
+      () => container.read(folderEntriesProvider('local:home/gone')).hasError,
     );
 
     final error = container
-        .read(folderEntriesProvider('local:home/gone/'))
+        .read(folderEntriesProvider('local:home/gone'))
         .error;
     expect(error, isA<LocationsException>());
     expect((error! as LocationsException).code, 'NOT_FOUND');

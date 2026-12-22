@@ -11,15 +11,15 @@ only; it cannot produce Apple-distribution or App Store signatures.
 
 ## macOS
 
-Xcode previously signed the app before the Go FFI dylib was embedded, and the
-copied dylib was link-signed or unsigned, producing:
+Xcode alone signs the app before the Go FFI dylib is embedded, and the copied
+dylib is link-signed or unsigned, which gives:
 
 ```text
 Syncter.app: code object is not signed at all
 In subcomponent: .../librestic_ffi.dylib
 ```
 
-Fix: `macos/copy_ffi.sh` copies `frontend/librestic_ffi.dylib` into the app
+So `macos/copy_ffi.sh` copies `frontend/librestic_ffi.dylib` into the app
 bundle and signs it with Xcode's build identity (or `-` ad-hoc). The **Embed
 FFI** Run Script build phase in `macos/Runner.xcodeproj` runs before Xcode's
 final app signing.

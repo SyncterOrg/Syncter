@@ -40,11 +40,11 @@ class _MemoryStore implements FilesPreferencesStore {
   Future<void> write(String json) async => saved = json;
 }
 
-final _home = FolderPath([FolderRef(id: 'local:home/', title: 'Home')]);
+final _home = FolderPath([FolderRef(id: 'local:home', title: 'Home')]);
 
 List<PlaceSection> _places() => groupPlaces({
   PlaceGroup.thisDevice: [
-    PlaceItem(key: 'local:home/', title: 'Home', target: FolderTarget(_home)),
+    PlaceItem(key: 'local:home', title: 'Home', target: FolderTarget(_home)),
   ],
 });
 
@@ -293,7 +293,7 @@ void main() {
         store: _MemoryStore(),
         roots: const [
           LocalPlaceRoot(
-            place: FolderRef(id: 'local:home/', title: 'Home'),
+            place: FolderRef(id: 'local:home', title: 'Home'),
             folder: '/Users/example',
           ),
         ],

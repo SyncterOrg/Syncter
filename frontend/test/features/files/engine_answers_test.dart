@@ -103,10 +103,9 @@ void main() {
     final live = await service.liveItem('any');
     expect(live!.id, 'local:documents/report.txt');
     expect(live.size, 3);
-    final version = (await service.versions(
-      id: 'any',
-      requestId: 'any',
-    )).single;
+    final found = await service.versions(id: 'any', requestId: 'any');
+    expect(found.unreadable, 0);
+    final version = found.versions.single;
     expect(version.id, startsWith('snap:'));
     expect(version.id, contains(version.snapshot));
     expect(version.size, 3);

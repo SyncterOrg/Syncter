@@ -53,6 +53,7 @@ Future<void> openClosedPlace(
     return _addPickedFolder(context, ref, picked);
   }
   unawaited(ref.read(folderAccessServiceProvider).remember(picked));
+  unawaited(ref.read(continueTransfersProvider)());
   ref.invalidate(placeSectionsProvider);
   ref.invalidate(localPlaceRootsProvider);
   onOpenFolder(FolderPath([FolderRef(id: item.key, title: item.title)]));
@@ -64,6 +65,7 @@ Future<void> _addPickedFolder(
   String path,
 ) async {
   unawaited(ref.read(folderAccessServiceProvider).remember(path));
+  unawaited(ref.read(continueTransfersProvider)());
   try {
     final prefs = ref.read(filesPreferencesProvider.notifier);
     final location = await ref.read(locationsServiceProvider).addLocal(path);
@@ -404,7 +406,7 @@ class DeleteConfirmBody extends StatelessWidget {
           ToneBanner(
             role: ToneRole.rose,
             title: '$placeTitle has no trash',
-            body: "The file can't be recovered after this.",
+            body: "It can't be recovered after this.",
           ),
         ],
         const SizedBox(height: 20),

@@ -1606,12 +1606,8 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     if (!await _copyOutApproved([fullPath]) || !mounted) return;
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
-        builder: (_) => ShareFileScreen(
-          initialName: name,
-          initialPath: localPath,
-          snapshotId: widget.snapshotID,
-          filePath: fullPath,
-        ),
+        builder: (_) =>
+            ShareFileScreen(initialName: name, initialPath: localPath),
       ),
     );
   }
@@ -2670,11 +2666,10 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
   ) {
     if (kIsWeb || !_isImageEntry(entry)) return null;
     final size = (entry['size'] as num?)?.toInt() ?? 0;
-    // Bigger images were downloaded in full and then not shown.
+    // An image is downloaded in full for its thumbnail.
     if (size <= 0 || size > _maxThumbnailBytes) return null;
     final key = '${widget.snapshotID}|$fullPath';
-    // Least recently used first. A fixed cap of 12 used to stop thumbnails
-    // for the rest of the session once 12 images had been seen.
+    // Least recently used first.
     final existing = _thumbFutures.remove(key);
     if (existing != null) return _thumbFutures[key] = existing;
     if (_thumbFutures.length >= _maxThumbnailsKept) {

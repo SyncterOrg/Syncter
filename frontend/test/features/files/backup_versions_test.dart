@@ -61,7 +61,7 @@ final _snapshots = [
 const _token = 'tok0123456789abc';
 
 FolderPath _taxes(String snapshot) => FolderPath([
-  FolderRef(id: 'snap:$_token/$snapshot/', title: 'MacBook Pro'),
+  FolderRef(id: 'snap:$_token/$snapshot', title: 'MacBook Pro'),
   FolderRef(id: 'snap:$_token/$snapshot/Documents', title: 'Documents'),
 ]);
 
@@ -187,7 +187,7 @@ FakeEngine _engine({Map<String, FakeHandler> more = const {}}) => FakeEngine({
   'versionsCancel': (_) => _ok({'cancelled': 1}),
   'versionsProgress': (_) => _ok({'active': false, 'scanned': 0, 'total': 0}),
   'transfersAddRestore': (_) => _ok({
-    'job': jobJson('job-1', kind: 'restore', source: 'snap:$_token/a1b2/'),
+    'job': jobJson('job-1', kind: 'restore', source: 'snap:$_token/a1b2'),
   }),
   ...more,
 });
@@ -313,17 +313,23 @@ void main() {
       final parts = snapshotParts('snap:$_token/c3d4/Documents/a.pdf');
       expect(parts?.token, _token);
       expect(parts?.snapshot, 'c3d4');
-      expect(snapshotParts('local:home/'), isNull);
-      expect(snapshotRootId(_token, 'c3d4'), 'snap:$_token/c3d4/');
+      expect(snapshotParts('local:home'), isNull);
+      expect(snapshotRootId(_token, 'c3d4'), 'snap:$_token/c3d4');
     });
 
     test('moving a folder to another version keeps its crumbs', () {
       final moved = pathAtSnapshot(_taxes('c3d4'), 'a1b2');
       expect(moved.crumbs.map((c) => c.id), [
-        'snap:$_token/a1b2/',
+        'snap:$_token/a1b2',
         'snap:$_token/a1b2/Documents',
       ]);
       expect(moved.current.title, 'Documents');
+    });
+
+    test('the folder of an item is named as the engine names it', () {
+      expect(parentLocationId('local:home/a.txt'), 'local:home');
+      expect(parentLocationId('local:home/docs/a.txt'), 'local:home/docs');
+      expect(parentLocationId('local:home'), 'local:home');
     });
 
     test('a short snapshot ID finds the snapshot it starts', () {
@@ -345,7 +351,7 @@ void main() {
 
     test('a backup item is read-only and offers versions and restore', () {
       final location = FileLocation(
-        id: 'snap:$_token/c3d4/',
+        id: 'snap:$_token/c3d4',
         kind: 'snap',
         backend: 'local',
         capabilities: LocationCapabilities.fromJson(const {'read': true}),
@@ -379,11 +385,11 @@ void main() {
         },
       );
       final service = BackupVersionsService(engine.invoke);
-      final versions = await service.versions(
+      final found = await service.versions(
         id: 'snap:$_token/c3d4/Documents/return-2025.pdf',
         requestId: 'scan-1',
       );
-      expect(versions.map((v) => v.snapshot), ['c3d4', 'b2c3', 'a1b2']);
+      expect(found.versions.map((v) => v.snapshot), ['c3d4', 'b2c3', 'a1b2']);
       expect(jsonDecode(engine.callsTo('versions').single.payload), {
         'id': 'snap:$_token/c3d4/Documents/return-2025.pdf',
         'request_id': 'scan-1',
@@ -413,13 +419,13 @@ void main() {
         final transfers = TransfersService(engine.invoke);
         final job = await transfers.addRestore(
           id: 'snap:$_token/a1b2/Documents/return-2025.pdf',
-          dest: 'local:documents/',
+          dest: 'local:documents',
           choice: RestoreChoice.next,
         );
         expect(job.kind, TransferKind.restore);
         await transfers.addRestore(
           id: 'snap:$_token/a1b2/Documents/return-2025.pdf',
-          dest: 'local:documents/',
+          dest: 'local:documents',
           choice: RestoreChoice.replace,
           current: 'local:documents/return-2025.pdf',
         );
@@ -434,7 +440,7 @@ void main() {
         ];
         expect(sent[0], {
           'id': 'snap:$_token/a1b2/Documents/return-2025.pdf',
-          'dest': 'local:documents/',
+          'dest': 'local:documents',
           'choice': 'next',
         });
         expect(sent[1]['choice'], 'replace');
@@ -549,7 +555,7 @@ void main() {
       await _settle(tester, frames: 2);
       expect(opened, hasLength(1));
       expect(opened.single.current.id, 'snap:$_token/b2c3/Documents');
-      expect(opened.single.crumbs.first.id, 'snap:$_token/b2c3/');
+      expect(opened.single.crumbs.first.id, 'snap:$_token/b2c3');
     });
   });
 
@@ -628,6 +634,67 @@ void main() {
       expect(first, lessThan(last));
       expect(tester.takeException(), isNull);
     });
+
+    for (final (found, unreadable, line) in [
+      (true, 1, "1 version of this backup can't be read, so it is not listed."),
+      (
+        true,
+        3,
+        "3 versions of this backup can't be read, so they are not listed.",
+      ),
+      (
+        false,
+        2,
+        "No versions found. 2 versions of this backup can't be read, so they "
+            'are not listed.',
+      ),
+      (true, 0, null),
+    ]) {
+      testWidgets('says how many versions could not be read: $unreadable, '
+          '${found ? 'with' : 'without'} others (360)', (tester) async {
+        final engine = _engine(
+          more: {
+            'versions': (_) => _ok({
+              'versions': [
+                if (found) _versionJson('c3d4', '2026-12-12T09:00:00Z', 1),
+              ],
+              'unreadable_count': unreadable,
+            }),
+          },
+        );
+        await _pump(
+          tester,
+          _Host(
+            label: 'open',
+            action: (context, ref) => showFindVersions(
+              context,
+              ref,
+              entry: FileEntry(
+                id: 'snap:$_token/c3d4/Documents/return-2025.pdf',
+                name: 'return-2025.pdf',
+                path: 'Documents/return-2025.pdf',
+                isFolder: false,
+                size: 1200000,
+              ),
+              repository: _repository,
+              parent: _taxes('c3d4'),
+              onOpenFolder: (_) {},
+              desktop: false,
+            ),
+          ),
+          overrides: _overrides(engine),
+          size: const Size(360, 640),
+        );
+        await tester.tap(find.text('open'));
+        await _settle(tester);
+        if (line == null) {
+          expect(find.textContaining("can't be read"), findsNothing);
+        } else {
+          expect(find.text(line), findsOneWidget);
+        }
+        expect(tester.takeException(), isNull);
+      });
+    }
 
     testWidgets('shows progress and stops the scan', (tester) async {
       final scan = Completer<Map<String, dynamic>>();
@@ -899,10 +966,30 @@ void main() {
       );
       expect(sent, {
         'id': 'snap:$_token/a1b2/Documents/return-2025.pdf',
-        'dest': 'local:documents/',
+        'dest': 'local:documents',
         'choice': 'next',
       });
       expect(find.text('Restore added to Transfers'), findsOneWidget);
+    });
+
+    testWidgets('a folder is called a folder', (tester) async {
+      final engine = _engine(
+        more: {
+          'liveItem': (_) => _ok({
+            'id': 'local:documents/return-2025',
+            'exists': true,
+            'is_folder': true,
+            'size': 0,
+          }),
+        },
+      );
+      await openRestore(tester, engine: engine);
+      expect(find.text('Next to the current folder'), findsOneWidget);
+      expect(find.text('Replace the current folder'), findsOneWidget);
+      expect(
+        find.text('The current folder goes to the Trash first.'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('replace sends the live file as current', (tester) async {
@@ -916,7 +1003,7 @@ void main() {
         engine.callsTo('transfersAddRestore').single.payload,
       );
       expect(sent['choice'], 'replace');
-      expect(sent['dest'], 'local:documents/');
+      expect(sent['dest'], 'local:documents');
       expect(sent['current'], 'local:documents/return-2025.pdf');
     });
 
@@ -925,7 +1012,7 @@ void main() {
         more: {
           'listStart': (_) => _ok({'listing_id': 'listing-2'}),
           'listNext': (_) => _ok({
-            'items': [entryJson('Taxes', folder: true, parent: 'conn:s3/')],
+            'items': [entryJson('Taxes', folder: true, parent: 'conn:s3')],
             'done': true,
           }),
         },
@@ -936,10 +1023,10 @@ void main() {
         places: groupPlaces({
           PlaceGroup.connections: [
             PlaceItem(
-              key: 'conn:s3/',
+              key: 'conn:s3',
               title: 'Work S3',
               target: FolderTarget(
-                FolderPath([FolderRef(id: 'conn:s3/', title: 'Work S3')]),
+                FolderPath([FolderRef(id: 'conn:s3', title: 'Work S3')]),
               ),
             ),
           ],
@@ -958,7 +1045,7 @@ void main() {
         engine.callsTo('transfersAddRestore').single.payload,
       );
       expect(sent['choice'], 'folder');
-      expect(sent['dest'], 'conn:s3/');
+      expect(sent['dest'], 'conn:s3');
       expect(sent.containsKey('current'), isFalse);
     });
 
@@ -1167,7 +1254,7 @@ void main() {
           context,
           ref,
           FileEntry.fromJson(
-            entryJson('a.png', size: 9, parent: 'snap:$_token/a1b2/'),
+            entryJson('a.png', size: 9, parent: 'snap:$_token/a1b2'),
           ),
           placeTitle: 'MacBook Pro',
         ),
@@ -1191,7 +1278,7 @@ void main() {
             entryJson(
               'film.mov',
               size: openLimitBytes + 1,
-              parent: 'snap:$_token/a1b2/',
+              parent: 'snap:$_token/a1b2',
             ),
           ),
           placeTitle: 'MacBook Pro',
@@ -1227,10 +1314,10 @@ void main() {
         places: groupPlaces({
           PlaceGroup.connections: [
             PlaceItem(
-              key: 'conn:s3/',
+              key: 'conn:s3',
               title: 'Work S3',
               target: FolderTarget(
-                FolderPath([FolderRef(id: 'conn:s3/', title: 'Work S3')]),
+                FolderPath([FolderRef(id: 'conn:s3', title: 'Work S3')]),
               ),
             ),
           ],
@@ -1244,7 +1331,7 @@ void main() {
       expect(find.byType(RestoreApprovalScreen), findsOneWidget);
       expect(jsonDecode(engine.callsTo('transfersAddRestore').single.payload), {
         'id': _returnFile.id,
-        'dest': 'conn:s3/',
+        'dest': 'conn:s3',
         'choice': 'folder',
         'check': true,
       });
@@ -1264,7 +1351,7 @@ void main() {
         },
       );
       final entry = FileEntry.fromJson(
-        entryJson('a.png', size: 9, parent: 'snap:$_token/a1b2/'),
+        entryJson('a.png', size: 9, parent: 'snap:$_token/a1b2'),
       );
       expect(await queue.request(entry, token: 't1'), '/cache/a.png');
       expect(read, [entry.id]);
@@ -1284,7 +1371,7 @@ void main() {
       addTearDown(container.dispose);
       final copy = container.read(backupItemCopyProvider);
       final entry = FileEntry.fromJson(
-        entryJson('50%25%20off.pdf', parent: 'snap:$_token/a1b2/My%20Docs/'),
+        entryJson('50%25%20off.pdf', parent: 'snap:$_token/a1b2/My%20Docs'),
       );
       expect(await copy(entry), '/cache/copy');
       expect(ffi.asked, ['a1b2 /My Docs/50% off.pdf backup-1']);

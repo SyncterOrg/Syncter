@@ -44,16 +44,16 @@ class _EmptyStore implements FilesPreferencesStore {
   Future<void> write(String json) async {}
 }
 
-final _home = FolderPath([FolderRef(id: 'local:home/', title: 'Home')]);
-final _s3 = FolderPath([FolderRef(id: 'conn:s3/', title: 'Work S3')]);
+final _home = FolderPath([FolderRef(id: 'local:home', title: 'Home')]);
+final _s3 = FolderPath([FolderRef(id: 'conn:s3', title: 'Work S3')]);
 final _ro = FolderPath([FolderRef(id: 'other:ro/', title: 'Read only')]);
 
 List<PlaceSection> _places() => groupPlaces({
   PlaceGroup.thisDevice: [
-    PlaceItem(key: 'local:home/', title: 'Home', target: FolderTarget(_home)),
+    PlaceItem(key: 'local:home', title: 'Home', target: FolderTarget(_home)),
   ],
   PlaceGroup.connections: [
-    PlaceItem(key: 'conn:s3/', title: 'Work S3', target: FolderTarget(_s3)),
+    PlaceItem(key: 'conn:s3', title: 'Work S3', target: FolderTarget(_s3)),
     PlaceItem(key: 'other:ro/', title: 'Read only', target: FolderTarget(_ro)),
   ],
 });
@@ -65,17 +65,17 @@ FakeEngine _engine({
   Map<String, FakeHandler> more = const {},
 }) => FakeEngine({
   'list': (_) => okEnvelope({
-    'locations': [locationJson('local:home/', capabilities: localCaps)],
+    'locations': [locationJson('local:home', capabilities: localCaps)],
   }),
   'resolve': (payload) {
     final id = jsonDecode(payload)['id'] as String;
     return switch (id) {
-      'local:home/' => okEnvelope(
-        locationJson('local:home/', capabilities: localCaps),
+      'local:home' => okEnvelope(
+        locationJson('local:home', capabilities: localCaps),
       ),
-      'conn:s3/' => okEnvelope(
+      'conn:s3' => okEnvelope(
         locationJson(
-          'conn:s3/',
+          'conn:s3',
           kind: 'conn',
           backend: 's3',
           capabilities: plainS3Caps,
@@ -273,13 +273,13 @@ void main() {
       });
       final jobs = await TransfersService(engine.invoke).addUpload(
         paths: ['/Users/me/a.txt', '/Users/me/Trip'],
-        dest: 'local:home/',
+        dest: 'local:home',
       );
 
       expect(jobs.map((job) => job.id), ['j1', 'j2']);
       expect(jsonDecode(engine.callsTo('transfersAddUpload').single.payload), {
         'paths': ['/Users/me/a.txt', '/Users/me/Trip'],
-        'dest': 'local:home/',
+        'dest': 'local:home',
       });
     });
 
@@ -333,7 +333,7 @@ void main() {
         final engine = FakeEngine({
           'list': (_) => okEnvelope({
             'locations': [
-              locationJson('local:home/', capabilities: localCaps),
+              locationJson('local:home', capabilities: localCaps),
               {
                 ...locationJson(
                   'local:fabc0123456789',
@@ -378,7 +378,7 @@ void main() {
       ),
       placeTitle: 'Home',
       placeId: 'local:home',
-      folderId: 'local:home/',
+      folderId: 'local:home',
     );
 
     Future<DropEffect> effectWith(
@@ -474,9 +474,7 @@ void main() {
       final engine = _engine(
         more: {
           'listNext': (_) => okEnvelope({
-            'items': [
-              entryJson('brief.pdf', size: 2100000, parent: 'conn:s3/'),
-            ],
+            'items': [entryJson('brief.pdf', size: 2100000, parent: 'conn:s3')],
             'done': true,
           }),
           'localCopy': (_) => _copyOk('/cache/brief.pdf'),
@@ -499,7 +497,7 @@ void main() {
           more: {
             'listNext': (_) => okEnvelope({
               'items': [
-                entryJson('film.mov', size: 900000000, parent: 'conn:s3/'),
+                entryJson('film.mov', size: 900000000, parent: 'conn:s3'),
               ],
               'done': true,
             }),
@@ -549,9 +547,7 @@ void main() {
       final engine = _engine(
         more: {
           'listNext': (_) => okEnvelope({
-            'items': [
-              entryJson('brief.pdf', size: 2100000, parent: 'conn:s3/'),
-            ],
+            'items': [entryJson('brief.pdf', size: 2100000, parent: 'conn:s3')],
             'done': true,
           }),
           'transfersAddDownload': (_) => okEnvelope({
@@ -589,7 +585,7 @@ void main() {
         more: {
           'listNext': (_) => okEnvelope({
             'items': [
-              entryJson('film.mov', size: 900000000, parent: 'conn:s3/'),
+              entryJson('film.mov', size: 900000000, parent: 'conn:s3'),
             ],
             'done': true,
           }),
@@ -611,9 +607,7 @@ void main() {
       final engine = _engine(
         more: {
           'listNext': (_) => okEnvelope({
-            'items': [
-              entryJson('brief.pdf', size: 2100000, parent: 'conn:s3/'),
-            ],
+            'items': [entryJson('brief.pdf', size: 2100000, parent: 'conn:s3')],
             'done': true,
           }),
         },
@@ -729,7 +723,7 @@ void main() {
 
       expect(jsonDecode(engine.callsTo('transfersAddUpload').single.payload), {
         'paths': ['/Users/me/a.txt', '/Users/me/b.txt'],
-        'dest': 'local:home/',
+        'dest': 'local:home',
       });
     });
 
@@ -790,7 +784,7 @@ void main() {
 
       expect(jsonDecode(engine.callsTo('transfersAddUpload').single.payload), {
         'paths': ['/Users/me/dropped.txt'],
-        'dest': 'local:home/',
+        'dest': 'local:home',
       });
     });
   });

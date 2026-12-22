@@ -145,7 +145,7 @@ func (m *Manager) restoreWork(ctx context.Context, j store.TransferJob) outcome 
 	placed := func() outcome {
 		m.dropStaged(j.ID)
 		if pos.Missing != "" {
-			return outcome{state: StateFailed, code: codeIncomplete, msg: pos.Missing}
+			return outcome{state: StateFailed, code: codeIncomplete, msg: pos.Missing + "; the rest is there"}
 		}
 		return outcome{state: StateDone}
 	}

@@ -26,8 +26,8 @@ class _EmptyStore implements FilesPreferencesStore {
   Future<void> write(String json) async {}
 }
 
-final _home = FolderPath([FolderRef(id: 'local:home/', title: 'Home')]);
-final _work = FolderPath([FolderRef(id: 'conn:abc/', title: 'Work S3')]);
+final _home = FolderPath([FolderRef(id: 'local:home', title: 'Home')]);
+final _work = FolderPath([FolderRef(id: 'conn:abc', title: 'Work S3')]);
 
 List<PlaceSection> _sections({bool withConnection = true}) => groupPlaces({
   PlaceGroup.thisDevice: [
@@ -36,7 +36,7 @@ List<PlaceSection> _sections({bool withConnection = true}) => groupPlaces({
       key: 'docs',
       title: 'Documents',
       target: FolderTarget(
-        FolderPath([FolderRef(id: 'local:documents/', title: 'Documents')]),
+        FolderPath([FolderRef(id: 'local:documents', title: 'Documents')]),
       ),
     ),
   ],
@@ -125,7 +125,7 @@ void main() {
       tester,
       Scaffold(
         body: FolderEntriesView(
-          path: FolderPath([FolderRef(id: 'conn:abc/', title: 'Work S3')]),
+          path: FolderPath([FolderRef(id: 'conn:abc', title: 'Work S3')]),
           desktop: false,
           onOpenFolder: (_) {},
           onReplaceFolder: (_) {},
@@ -138,7 +138,7 @@ void main() {
         }
         if (method == 'listNext') {
           return okEnvelope({
-            'items': [entryJson('kept.pdf', parent: 'conn:abc/')],
+            'items': [entryJson('kept.pdf', parent: 'conn:abc')],
             'done': true,
             'offline': true,
           });
@@ -198,7 +198,7 @@ void main() {
     tester,
   ) async {
     final path = FolderPath([
-      FolderRef(id: 'conn:abc/', title: 'Work S3'),
+      FolderRef(id: 'conn:abc', title: 'Work S3'),
       FolderRef(id: 'conn:abc/projects', title: 'projects'),
       FolderRef(id: 'conn:abc/projects/2026', title: '2026'),
     ]);

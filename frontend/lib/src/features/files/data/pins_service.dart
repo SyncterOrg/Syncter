@@ -19,10 +19,7 @@ class PinsService {
   /// background.
   Future<KeptPin> pin(String id) async {
     final data = await callEngine(_invoke, 'pin', jsonEncode({'id': id}));
-    // The pin is under `pin`, or is the answer itself.
-    return KeptPin.fromJson(
-      Map<String, dynamic>.from(data['pin'] as Map? ?? data),
-    );
+    return KeptPin.fromJson(Map<String, dynamic>.from(data['pin'] as Map));
   }
 
   /// Stops keeping [pinId] and removes its copy from this device.

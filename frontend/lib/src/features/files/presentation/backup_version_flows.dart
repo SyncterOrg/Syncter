@@ -32,7 +32,8 @@ typedef _RestorePick = ({RestoreChoice choice, String dest, String? current});
 
 /// Asks what to do with one backup item, then queues the restore. When the
 /// item is live on this device, "Next to the current file" and "Replace the
-/// current file" are offered; otherwise only "Choose a folder" can be picked.
+/// current file" (or folder) are offered; otherwise only "Choose a folder" can
+/// be picked.
 Future<void> showRestoreVersionDialog(
   BuildContext context,
   WidgetRef ref, {
@@ -48,12 +49,8 @@ Future<void> showRestoreVersionDialog(
     subtitle: versionTime == null
         ? 'From ${repository.name} backup'
         : 'From ${dayMonth(versionTime)} · ${repository.name} backup',
-    builder: (sheetContext) => _RestoreChoices(
-      entry: entry,
-      versionTime: versionTime,
-      liveFolder: live == null ? null : parentLocationId(live.id),
-      liveCurrent: live?.id,
-    ),
+    builder: (sheetContext) =>
+        _RestoreChoices(entry: entry, versionTime: versionTime, live: live),
   );
   if (pick == null || !context.mounted) return;
   try {
@@ -112,26 +109,23 @@ class _RestoreChoices extends ConsumerStatefulWidget {
   const _RestoreChoices({
     required this.entry,
     required this.versionTime,
-    required this.liveFolder,
-    required this.liveCurrent,
+    required this.live,
   });
 
   final FileEntry entry;
   final DateTime? versionTime;
-  final String? liveFolder;
-  final String? liveCurrent;
+  final LiveItem? live;
 
   @override
   ConsumerState<_RestoreChoices> createState() => _RestoreChoicesState();
 }
 
 class _RestoreChoicesState extends ConsumerState<_RestoreChoices> {
-  late RestoreChoice _choice = widget.liveFolder == null
+  late final LiveItem? _live = widget.live;
+  late RestoreChoice _choice = _live == null
       ? RestoreChoice.folder
       : RestoreChoice.next;
   FolderPath? _folder;
-
-  bool get _liveKnown => widget.liveFolder != null;
 
   /// The name a restore next to the current file gets: "name (date).ext".
   String get _savedAs {
@@ -158,13 +152,13 @@ class _RestoreChoicesState extends ConsumerState<_RestoreChoices> {
     final pick = switch (_choice) {
       RestoreChoice.next => (
         choice: RestoreChoice.next,
-        dest: widget.liveFolder!,
+        dest: parentLocationId(_live!.id),
         current: null,
       ),
       RestoreChoice.replace => (
         choice: RestoreChoice.replace,
-        dest: widget.liveFolder!,
-        current: widget.liveCurrent,
+        dest: parentLocationId(_live!.id),
+        current: _live.id,
       ),
       RestoreChoice.folder => (
         choice: RestoreChoice.folder,
@@ -178,6 +172,9 @@ class _RestoreChoicesState extends ConsumerState<_RestoreChoices> {
   @override
   Widget build(BuildContext context) {
     final canRestore = _choice != RestoreChoice.folder || _folder != null;
+    final current = (_live?.isFolder ?? widget.entry.isFolder)
+        ? 'folder'
+        : 'file';
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -185,17 +182,17 @@ class _RestoreChoicesState extends ConsumerState<_RestoreChoices> {
         ToneGroupCard(
           children: [
             _ChoiceRow(
-              title: 'Next to the current file',
+              title: 'Next to the current $current',
               subtitle: 'Saved as “$_savedAs”. Nothing overwritten.',
               selected: _choice == RestoreChoice.next,
-              enabled: _liveKnown,
+              enabled: _live != null,
               onTap: () => setState(() => _choice = RestoreChoice.next),
             ),
             _ChoiceRow(
-              title: 'Replace the current file',
-              subtitle: 'The current file goes to the Trash first.',
+              title: 'Replace the current $current',
+              subtitle: 'The current $current goes to the Trash first.',
               selected: _choice == RestoreChoice.replace,
-              enabled: _liveKnown && widget.liveCurrent != null,
+              enabled: _live != null,
               onTap: () => setState(() => _choice = RestoreChoice.replace),
             ),
             _ChoiceRow(
@@ -314,7 +311,7 @@ class _FindVersions extends ConsumerStatefulWidget {
 class _FindVersionsState extends ConsumerState<_FindVersions> {
   late final String _requestId =
       'versions-${DateTime.now().microsecondsSinceEpoch}';
-  late final Future<List<BackupVersion>> _versions;
+  late final Future<FoundVersions> _versions;
   Timer? _poll;
   VersionsProgress _progress = const VersionsProgress();
 
@@ -442,7 +439,7 @@ class _FindVersionsState extends ConsumerState<_FindVersions> {
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<List<BackupVersion>>(
+    return FutureBuilder<FoundVersions>(
       future: _versions,
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {
@@ -459,13 +456,23 @@ class _FindVersionsState extends ConsumerState<_FindVersions> {
             style: context.toneBody,
           );
         }
-        final versions = snapshot.data ?? const <BackupVersion>[];
+        final (:versions, :unreadable) = snapshot.requireData;
+        final unreadableNote = switch (unreadable) {
+          0 => null,
+          1 => "1 version of this backup can't be read, so it is not listed.",
+          _ =>
+            "$unreadable versions of this backup can't be read, so they are "
+                'not listed.',
+        };
         final live = ref
             .watch(backupLiveItemProvider(widget.entry.id))
             .asData
             ?.value;
         if (versions.isEmpty && live == null) {
-          return Text('No versions found.', style: context.toneBody);
+          return Text(
+            ['No versions found.', ?unreadableNote].join(' '),
+            style: context.toneBody,
+          );
         }
         return Column(
           mainAxisSize: MainAxisSize.min,
@@ -478,6 +485,10 @@ class _FindVersionsState extends ConsumerState<_FindVersions> {
                   _versionRow(context, versions, i),
               ],
             ),
+            if (unreadableNote != null) ...[
+              const SizedBox(height: 12),
+              Text(unreadableNote, style: context.toneCaption),
+            ],
             if (widget.desktop) ...[
               const SizedBox(height: 12),
               Text(

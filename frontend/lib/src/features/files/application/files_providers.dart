@@ -1,8 +1,11 @@
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/ffi/locations_bridge.dart';
+import '../../../core/ffi/scheduler_transport.dart';
+import '../../../core/platform_detection.dart';
 import '../data/file_actions_service.dart';
 import '../data/files_preferences_store.dart';
 import '../data/locations_service.dart';
@@ -22,6 +25,23 @@ FileActionsService fileActionsService(Ref ref) =>
 
 @riverpod
 TransfersService transfersService(Ref ref) => TransfersService(invokeLocations);
+
+/// Lets transfers go on at once that wait for the vault, the account or a
+/// folder, after one of them opened. When another Syncter process holds the
+/// queue, they go on there: two queues would run the same transfer twice.
+@riverpod
+Future<void> Function() continueTransfers(Ref ref) => () async {
+  if (kIsWeb) return;
+  try {
+    if (isDesktopPlatform() &&
+        !ref.read(schedulerTransportProvider).state().leaseHeld) {
+      return;
+    }
+    await ref.read(transfersServiceProvider).start();
+  } on Object catch (error) {
+    debugPrint('[Transfers] not started: ${error.runtimeType}');
+  }
+};
 
 @riverpod
 PinsService pinsService(Ref ref) => PinsService(invokeLocations);

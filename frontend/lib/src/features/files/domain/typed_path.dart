@@ -2,34 +2,29 @@ import 'folder_path.dart';
 
 /// Location ID of [name] inside the folder with ID [parentId]. Names are
 /// percent-encoded like the engine's own IDs, so `/` inside a name survives.
-String childLocationId(String parentId, String name) {
-  final base = parentId.replaceAll(RegExp(r'/+$'), '');
-  return '$base/${Uri.encodeComponent(name)}';
-}
+/// An ID never ends in `/`: a place's top folder is `conn:abc`.
+String childLocationId(String parentId, String name) =>
+    '$parentId/${Uri.encodeComponent(name)}';
 
-/// [id] in the one spelling IDs are compared in. The engine writes a place's
-/// top folder as `conn:abc`, the app opens it as `conn:abc/`, and the two
-/// sides escape some characters differently.
+/// [id] in the one spelling IDs are compared in: the app and the engine escape
+/// some characters differently.
 String locationKey(String id) {
-  final bare = id.replaceAll(RegExp(r'/+$'), '');
   try {
-    return Uri.decodeComponent(bare);
+    return Uri.decodeComponent(id);
   } on Object {
     // A name that is not valid percent-encoding is compared as it is.
-    return bare;
+    return id;
   }
 }
 
 /// The [locationKey] of the folder that holds item [id], or null for a place.
 String? parentLocationKey(String id) {
-  final bare = id.replaceAll(RegExp(r'/+$'), '');
-  final slash = bare.lastIndexOf('/');
-  return slash < 0 ? null : locationKey(bare.substring(0, slash));
+  final slash = id.lastIndexOf('/');
+  return slash < 0 ? null : locationKey(id.substring(0, slash));
 }
 
 /// The item's own name in a Location ID, as a person reads it.
-String locationName(String id) =>
-    locationKey(id.replaceAll(RegExp(r'/+$'), '').split('/').last);
+String locationName(String id) => locationKey(id.split('/').last);
 
 /// A local place and the absolute folder it stands for on this device.
 class LocalPlaceRoot {

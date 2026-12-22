@@ -113,14 +113,11 @@ enum ClashAnswer {
   final String wire;
 }
 
-/// Replace keeps the old file only where the storage has a trash or
-/// versions. Otherwise the label says it is lost.
+/// Replace keeps the old file or folder only on this device, which has a
+/// Trash, and on a storage with a trash or versions. Otherwise the label says
+/// it is lost.
 String replaceLabel({required bool losesOld}) =>
-    losesOld ? "Replace (the old file can't be recovered)" : 'Replace';
-
-/// Whether a file replaced in a place with [caps] is gone for good.
-bool replaceLosesOld(LocationCapabilities caps) =>
-    !(caps.systemTrash || caps.ownTrash || caps.versioning);
+    losesOld ? "Replace (the old one can't be recovered)" : 'Replace';
 
 /// Whether [action] may run on an entry, or on the folder itself for
 /// [FileAction.newFolder].
@@ -175,6 +172,3 @@ String actionIcon(FileAction action) => switch (action) {
   FileAction.restore => 'rotate-ccw',
   FileAction.keepOnDevice => 'cloud-download',
 };
-
-/// The place's capabilities, or null when the engine cannot resolve the
-/// item. The caller shows the error when it has a context.
