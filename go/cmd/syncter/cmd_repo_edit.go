@@ -336,7 +336,7 @@ func init() {
 	repoAddCmd.Flags().StringVar(&repoAddPath, "path", "", "repository path (required)")
 	repoAddCmd.Flags().StringVar(&repoAddType, "type", "local", "repository type: local or the rclone remote type")
 	repoAddCmd.Flags().StringVar(&repoAddRemote, "remote", "", "rclone remote name (required unless --type local)")
-	repoAddCmd.Flags().StringVar(&repoAddConfig, "rclone-config", "", "path to a JSON file with the rclone remote config")
+	repoAddCmd.Flags().StringVar(&repoAddConfig, "rclone-config", "", "path to a JSON file with the rclone remote config; write a password as you would type it, not in rclone's hidden form")
 	repoAddCmd.Flags().BoolVar(&repoAddInit, "init", false, "create a new repository with a generated key")
 	repoAddCmd.Flags().BoolVar(&repoAddExisting, "existing", false, "connect an existing repository (key from SYNCTER_REPO_PASSWORD)")
 	repoRemoveCmd.Flags().BoolVar(&repoRemoveYes, "yes", false, "confirm removing the repository")
