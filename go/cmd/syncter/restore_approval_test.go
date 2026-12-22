@@ -71,7 +71,7 @@ func TestRequiredWithNoApproverStops(t *testing.T) {
 func TestRequiredWithoutApprovalNamesRestoreRequest(t *testing.T) {
 	acc := &fakeRestoreAccount{workspace: "ws", count: 1, required: true}
 	err := checkRestoreApproval(acc, "b1", scopeCopyOut, "")
-	if err == nil || !strings.Contains(err.Error(), "syncter workspace restore-request ws b1 --scope copy_out") {
+	if err == nil || !strings.Contains(err.Error(), "syncter workspace restore restore-request ws b1 --scope copy_out") {
 		t.Fatalf("err = %v", err)
 	}
 	if acc.useCalls != 0 || acc.reqCalls != 0 {

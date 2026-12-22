@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -32,6 +33,9 @@ var installCmd = &cobra.Command{
 		exe, err = filepath.EvalSymlinks(exe)
 		if err != nil {
 			return fmt.Errorf("resolve this executable: %w", err)
+		}
+		if temporaryCopy(exe) {
+			return errors.New("this copy of Syncter runs from a disk image or a temporary folder, and the link would soon break; move Syncter to Applications, open it from there, then run install again")
 		}
 
 		dir := installDir
@@ -83,6 +87,15 @@ var installCmd = &cobra.Command{
 		}
 		return nil
 	},
+}
+
+// temporaryCopy reports whether exe is in a place that goes away: a mounted disk
+// image, or the folder macOS runs a freshly downloaded app from.
+func temporaryCopy(exe string) bool {
+	if strings.Contains(exe, "/AppTranslocation/") {
+		return true
+	}
+	return strings.HasPrefix(exe, "/Volumes/") && !directoryWritable(filepath.Dir(exe))
 }
 
 // directoryWritable reports whether dir exists and accepts a temp file.

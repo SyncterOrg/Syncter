@@ -2,11 +2,11 @@ package main
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"charm.land/lipgloss/v2"
 	"github.com/SyncterOrg/Syncter/go/internal/engine"
@@ -36,6 +36,8 @@ var (
 	repoEditFollowGitignore string
 	repoEditFollowStignore  string
 	repoEditClearExcludes   bool
+	repoEditName            string
+	repoEditCompression     string
 )
 
 var repoAddCmd = &cobra.Command{
@@ -57,6 +59,9 @@ var repoAddCmd = &cobra.Command{
 		}
 		if repoAddType != "local" && repoAddRemote == "" {
 			return errors.New("--remote is required when --type is not local")
+		}
+		if repoAddType == "local" && (repoAddRemote != "" || repoAddConfig != "") {
+			return errors.New("--remote and --rclone-config need --type, such as --type s3")
 		}
 		path := repoAddPath
 		if repoAddType == "local" {
@@ -90,7 +95,12 @@ var repoAddCmd = &cobra.Command{
 			remote = repoAddRemote
 		}
 
-		configJSON := ""
+		added, newLogin, configJSON := false, false, ""
+		defer func() {
+			if newLogin && !added {
+				forgetLogin(configJSON)
+			}
+		}()
 		if repoAddConfig != "" {
 			content, err := os.ReadFile(repoAddConfig)
 			if err != nil {
@@ -104,22 +114,25 @@ var repoAddCmd = &cobra.Command{
 			if err != nil {
 				return err
 			}
-			refreshed := ""
-			if cfg, err = session.FreshConfig(cmd.Context(), st, cfg, false,
-				func(raw string) error { refreshed = raw; return nil }); err != nil {
+			if cfg, err = session.FreshConfig(cmd.Context(), st, cfg, false, nil); err != nil {
 				return err
 			}
-			if err := session.RegisterRemote(remote, cfg); err != nil {
+			// The login goes to the key store. The database keeps only what the
+			// lists show, and the token that names the login.
+			if configJSON, err = storeLogin(remote, cfg, ""); err != nil {
 				return err
 			}
-			var compact bytes.Buffer
-			switch {
-			case refreshed != "":
-				configJSON = refreshed
-			case json.Compact(&compact, trimmed) == nil:
-				configJSON = compact.String()
-			default:
-				configJSON = string(trimmed)
+			newLogin = true
+		} else if repoAddType != "local" {
+			if configJSON, err = savedLogin(remote); err != nil {
+				return err
+			}
+			if configJSON == "" {
+				return fmt.Errorf("no storage login named %q is saved; give one with --rclone-config", remote)
+			}
+			if _, err := parseEnvelope(engine.RcloneRegisterRemoteByLogin(
+				mustJSON(map[string]any{"remoteName": remote}))); err != nil {
+				return err
 			}
 		}
 
@@ -159,6 +172,8 @@ var repoAddCmd = &cobra.Command{
 			_ = engine.ForgetBackupKey(v, id)
 			return err
 		}
+		added = true
+		shareBackupSettings(st, id)
 		if err := st.SetPreference("selected_repository_id", id); err != nil {
 			return err
 		}
@@ -191,6 +206,7 @@ var repoRemoveCmd = &cobra.Command{
 		if err := st.DeleteRepository(repo.ID); err != nil {
 			return err
 		}
+		unshareBackupSettings(repo.ID)
 		if selected, err := st.Preference("selected_repository_id"); err == nil && selected == repo.ID {
 			remaining, err := st.Repositories()
 			if err != nil {
@@ -234,7 +250,7 @@ var repoRemoveCmd = &cobra.Command{
 
 var repoEditCmd = &cobra.Command{
 	Use:   "edit <repo>",
-	Short: "Edit a repository's Never back up rules",
+	Short: "Edit a repository's name, compression and Never back up rules",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		paths := repoEditExcludePaths
@@ -262,6 +278,26 @@ var repoEditCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		if cmd.Flags().Changed("name") {
+			name := strings.TrimSpace(repoEditName)
+			if name == "" {
+				return errors.New("--name must not be empty")
+			}
+			if other, err := st.Repository(name); err == nil && other.ID != repo.ID {
+				return fmt.Errorf("a repository named %q already exists", name)
+			} else if err != nil && !errors.Is(err, store.ErrNotFound) {
+				return err
+			}
+			repo.Name = name
+		}
+		if cmd.Flags().Changed("compression") {
+			switch repoEditCompression {
+			case "auto", "off", "max":
+				repo.DefaultCompression = repoEditCompression
+			default:
+				return fmt.Errorf("--compression must be auto, off or max, got %q", repoEditCompression)
+			}
+		}
 		rules := ignore.ParseRules(repo.ExcludeJSON)
 		if clear {
 			rules = ignore.EmptyRules()
@@ -287,6 +323,7 @@ var repoEditCmd = &cobra.Command{
 		if err := st.UpsertRepository(repo); err != nil {
 			return err
 		}
+		shareBackupSettings(st, repo.ID)
 		if jsonFlag {
 			return printJSON(map[string]string{"id": repo.ID, "name": repo.Name})
 		}
@@ -306,6 +343,8 @@ func init() {
 	repoAddCmd.Flags().BoolVar(&repoAddExisting, "existing", false, "connect an existing repository (key from SYNCTER_REPO_PASSWORD)")
 	repoRemoveCmd.Flags().BoolVar(&repoRemoveYes, "yes", false, "confirm removing the repository")
 	repoRemoveCmd.Flags().BoolVar(&repoRemoveForgetKey, "forget-key", false, "also drop the repository key from the vault")
+	repoEditCmd.Flags().StringVar(&repoEditName, "name", "", "new name")
+	repoEditCmd.Flags().StringVar(&repoEditCompression, "compression", "", "compression of new backups: auto, off or max")
 	repoEditCmd.Flags().StringArrayVar(&repoEditExcludePaths, "exclude-path", nil, "exclude a file or folder path (repeatable)")
 	repoEditCmd.Flags().StringArrayVar(&repoEditExcludePatterns, "exclude-pattern", nil, "exclude a gitignore-style pattern, e.g. \"*.tmp\" or \"build/**\" (repeatable)")
 	repoEditCmd.Flags().StringVar(&repoEditFollowGitignore, "follow-gitignore", "", "follow .gitignore rules in the chosen folders: follow or skip (.syncterignore is always followed)")

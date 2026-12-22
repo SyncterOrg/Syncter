@@ -5,10 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
 	"charm.land/lipgloss/v2"
@@ -188,7 +186,7 @@ var pairRunCmd = &cobra.Command{
 	Short: "Run a sync pair now and wait for it to finish",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+		ctx, stop := interruptContext(cmd.Context())
 		defer stop()
 		st, err := openStore()
 		if err != nil {
@@ -212,28 +210,7 @@ var pairRunCmd = &cobra.Command{
 			runner.Vault = v
 		}
 		prog := newProgressLine()
-		lastWaitTry := 0
-		runner.OnProgress = func(_ store.SyncRun, data map[string]any) {
-			done, _ := data["bytesDone"].(float64)
-			total, _ := data["totalBytes"].(float64)
-			phase, _ := data["phase"].(string)
-			fraction := 0.0
-			if total > 0 {
-				fraction = done / total
-			}
-			prog.Update(fraction, phase)
-			// The empty-side re-check wait prints once per try: "waiting for <name>: try k of 3".
-			if phase == "waiting_empty_side" {
-				waiting, _ := data["waiting"].(map[string]any)
-				try, _ := waiting["try"].(float64)
-				if int(try) > 0 && int(try) != lastWaitTry {
-					lastWaitTry = int(try)
-					tries, _ := waiting["tries"].(float64)
-					name, _ := waiting["name"].(string)
-					fmt.Printf("waiting for %s: try %d of %d\n", name, int(try), int(tries))
-				}
-			}
-		}
+		runner.OnProgress = pairProgress(prog)
 		run, err := runner.Run(ctx, p.ID, foldersync.Options{
 			DryRun:         pairRunDryRun,
 			Resync:         pairRunResync,
@@ -256,7 +233,11 @@ var pairRunCmd = &cobra.Command{
 			printPairRunStopReport(p.Name, run.Status, run.ErrorMessage, run.Stats)
 		}
 		if run.Status != "success" {
-			return &engineError{Code: "SYNC_" + strings.ToUpper(run.Status), Message: "sync " + run.Status, ExitCode: 1}
+			code := 1
+			if ctx.Err() != nil {
+				code = 130
+			}
+			return &engineError{Code: "SYNC_" + strings.ToUpper(run.Status), Message: "sync " + run.Status, ExitCode: code}
 		}
 		if skippedCount > 0 {
 			// Like `syncter backup`: skipped files are printed as warnings on
@@ -265,6 +246,37 @@ var pairRunCmd = &cobra.Command{
 		}
 		return nil
 	},
+}
+
+// pairProgress shows a running sync on prog.
+func pairProgress(prog *progressLine) func(store.SyncRun, map[string]any) {
+	lastWaitTry := 0
+	return func(_ store.SyncRun, data map[string]any) {
+		done, _ := data["bytesDone"].(float64)
+		total, _ := data["totalBytes"].(float64)
+		phase, _ := data["phase"].(string)
+		fraction := 0.0
+		if total > 0 {
+			fraction = done / total
+		}
+		prog.Update(fraction, phase)
+		// The empty-side re-check wait prints once per try: "waiting for <name>: try k of 3".
+		if phase == "waiting_empty_side" {
+			waiting, _ := data["waiting"].(map[string]any)
+			try, _ := waiting["try"].(float64)
+			if int(try) > 0 && int(try) != lastWaitTry {
+				lastWaitTry = int(try)
+				tries, _ := waiting["tries"].(float64)
+				name, _ := waiting["name"].(string)
+				// With --json, stdout holds the result and nothing else.
+				out := os.Stdout
+				if jsonFlag {
+					out = os.Stderr
+				}
+				fmt.Fprintf(out, "waiting for %s: try %d of %d\n", name, int(try), int(tries))
+			}
+		}
+	}
 }
 
 // printPairRunSkipped prints each skipped file of a finished folder-sync run
@@ -909,7 +921,7 @@ var pairConflictsCmd = &cobra.Command{
 			if c.DetectedAt > 0 {
 				detected = time.UnixMilli(c.DetectedAt).Format("2006-01-02 15:04")
 			}
-			row := []string{shortID(c.ID), c.Path, detected}
+			row := []string{conflictRef(c), c.Path, detected}
 			if all {
 				row = append(row, c.Resolution)
 			}
@@ -988,7 +1000,10 @@ var pairResolveCmd = &cobra.Command{
 			}
 			runner.Vault = v
 		}
-		if err := runner.ResolveConflict(cmd.Context(), p.ID, c.ID, keep); err != nil {
+		// Ctrl-C lets the file that is being moved finish.
+		ctx, stop := interruptContext(cmd.Context())
+		defer stop()
+		if err := runner.ResolveConflict(ctx, p.ID, c.ID, keep); err != nil {
 			return err
 		}
 		if jsonFlag {
@@ -999,12 +1014,21 @@ var pairResolveCmd = &cobra.Command{
 	},
 }
 
+// conflictRef is the ID the list shows and resolve takes. The full ID starts with
+// the pair's ID, which is the same for every conflict in the list.
+func conflictRef(c store.SyncConflict) string {
+	if ref, ok := strings.CutPrefix(c.ID, c.PairID+":"); ok {
+		return ref
+	}
+	return shortID(c.ID)
+}
+
 // matchConflict finds the conflict the argument names: an exact id first,
 // then the exact path, then an id prefix of at least 6 characters. An
 // ambiguous or unknown argument is an error.
 func matchConflict(conflicts []store.SyncConflict, arg string) (store.SyncConflict, error) {
 	for _, c := range conflicts {
-		if c.ID == arg {
+		if c.ID == arg || c.ID == c.PairID+":"+arg {
 			return c, nil
 		}
 	}

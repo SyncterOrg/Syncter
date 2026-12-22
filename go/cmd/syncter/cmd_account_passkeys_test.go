@@ -58,7 +58,7 @@ func TestPasskeysRenameAndRemoveCallService(t *testing.T) {
 	if f.renamed != "cred-1=Work" {
 		t.Fatalf("rename call = %q", f.renamed)
 	}
-	if err := runPasskeysRemove(f, "cred-1", nil, &out); err != nil {
+	if err := runPasskeysRemove(f, "cred-1", true, nil, &out); err != nil {
 		t.Fatal(err)
 	}
 	if f.removed != "cred-1" {
@@ -71,11 +71,11 @@ func TestPasskeysRenameAndRemoveCallService(t *testing.T) {
 func TestPasskeysRemoveAsksForACode(t *testing.T) {
 	f := &fakePasskeys{code: "123456"}
 	var out bytes.Buffer
-	if err := runPasskeysRemove(f, "cred-1", nil, &out); err == nil || f.removed != "" {
+	if err := runPasskeysRemove(f, "cred-1", true, nil, &out); err == nil || f.removed != "" {
 		t.Fatalf("without a code source: err = %v, removed %q", err, f.removed)
 	}
 	code := func() (string, error) { return "123456", nil }
-	if err := runPasskeysRemove(f, "cred-1", code, &out); err != nil || f.removed != "cred-1" {
+	if err := runPasskeysRemove(f, "cred-1", true, code, &out); err != nil || f.removed != "cred-1" {
 		t.Fatalf("with a code: err = %v, removed %q", err, f.removed)
 	}
 }
@@ -84,7 +84,7 @@ func TestPasskeysRemoveAsksForACode(t *testing.T) {
 func TestPasskeysErrorsReturned(t *testing.T) {
 	f := &fakePasskeys{err: errors.New("passkey_not_found")}
 	var out bytes.Buffer
-	if err := runPasskeysRemove(f, "x", nil, &out); err == nil || err.Error() != "passkey_not_found" {
+	if err := runPasskeysRemove(f, "x", true, nil, &out); err == nil || err.Error() != "passkey_not_found" {
 		t.Fatalf("err = %v", err)
 	}
 }

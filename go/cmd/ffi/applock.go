@@ -37,7 +37,8 @@ func appLockResponse(err error, code string) *C.char {
 // because the OS drops it when the process exits.
 //
 //export SyncterHoldAppLock
-func SyncterHoldAppLock(inputJSON *C.char) *C.char {
+func SyncterHoldAppLock(inputJSON *C.char) (out *C.char) {
+	defer guard(&out)
 	return holdLock(C.GoString(inputJSON), instance.LockFile)
 }
 
@@ -46,7 +47,8 @@ func SyncterHoldAppLock(inputJSON *C.char) *C.char {
 // then skips its own schedules and may call again later.
 //
 //export SyncterHoldSchedulerLock
-func SyncterHoldSchedulerLock(inputJSON *C.char) *C.char {
+func SyncterHoldSchedulerLock(inputJSON *C.char) (out *C.char) {
+	defer guard(&out)
 	return holdLock(C.GoString(inputJSON), instance.SchedulerLockFile)
 }
 

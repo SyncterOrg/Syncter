@@ -26,9 +26,8 @@ func unlockFromJSON(payload string) (out string) {
 	if req.RemoveAll && !req.Confirm {
 		return encodeResponseJSON(false, nil, "remove_all requires confirm", "CONFIRM_REQUIRED")
 	}
-	// Not operationContext: removing many locks one by one from a slow remote
-	// can outlast its 45 s timeout. Like the other long wasm operations, the
-	// context stays open until cancelled through opcancel.
+	// No time limit: removing many locks one by one from a slow remote can take
+	// minutes. The context stays open until cancelled through opcancel.
 	ctx := context.Background()
 	ctx, done := cancellable(ctx, opcancel.Unlock)
 	defer func() { out = done(out) }()

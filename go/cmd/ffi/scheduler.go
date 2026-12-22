@@ -81,7 +81,8 @@ func schedulerInputString(p *C.char) string {
 // SyncterSchedulerStart starts the process-wide scheduler loop.
 //
 //export SyncterSchedulerStart
-func SyncterSchedulerStart(inputJSON *C.char) *C.char {
+func SyncterSchedulerStart(inputJSON *C.char) (out *C.char) {
+	defer guard(&out)
 	var req scheduler.StartRequest
 	if err := json.Unmarshal([]byte(schedulerInputString(inputJSON)), &req); err != nil {
 		return schedulerResponse(false, nil, "invalid input: "+err.Error(), "INVALID_INPUT")
@@ -98,7 +99,8 @@ func SyncterSchedulerStart(inputJSON *C.char) *C.char {
 // changes reconcile and pending file-change work runs soon.
 //
 //export SyncterSchedulerWake
-func SyncterSchedulerWake(inputJSON *C.char) *C.char {
+func SyncterSchedulerWake(inputJSON *C.char) (out *C.char) {
+	defer guard(&out)
 	if raw := schedulerInputString(inputJSON); raw != "" {
 		var req struct{}
 		if err := json.Unmarshal([]byte(raw), &req); err != nil {
@@ -114,7 +116,8 @@ func SyncterSchedulerWake(inputJSON *C.char) *C.char {
 // the in-memory vault and releases the scheduler lease.
 //
 //export SyncterSchedulerStop
-func SyncterSchedulerStop(inputJSON *C.char) *C.char {
+func SyncterSchedulerStop(inputJSON *C.char) (out *C.char) {
+	defer guard(&out)
 	var req struct {
 		Reason string `json:"reason"`
 	}
@@ -140,7 +143,8 @@ func SyncterSchedulerStop(inputJSON *C.char) *C.char {
 // SyncterSchedulerRunOnce performs one worker/app-open evaluation.
 //
 //export SyncterSchedulerRunOnce
-func SyncterSchedulerRunOnce(inputJSON *C.char) *C.char {
+func SyncterSchedulerRunOnce(inputJSON *C.char) (out *C.char) {
+	defer guard(&out)
 	var req scheduler.RunOnceRequest
 	if err := json.Unmarshal([]byte(schedulerInputString(inputJSON)), &req); err != nil {
 		return schedulerResponse(false, nil, "invalid input: "+err.Error(), "INVALID_INPUT")
@@ -156,7 +160,8 @@ func SyncterSchedulerRunOnce(inputJSON *C.char) *C.char {
 // SyncterSchedulerState returns the UI/menu snapshot without repository I/O.
 //
 //export SyncterSchedulerState
-func SyncterSchedulerState(inputJSON *C.char) *C.char {
+func SyncterSchedulerState(inputJSON *C.char) (out *C.char) {
+	defer guard(&out)
 	if raw := schedulerInputString(inputJSON); raw != "" {
 		var req struct{}
 		if err := json.Unmarshal([]byte(raw), &req); err != nil {
@@ -170,7 +175,8 @@ func SyncterSchedulerState(inputJSON *C.char) *C.char {
 // SyncterSchedulerPause pauses one job or every queued/active job.
 //
 //export SyncterSchedulerPause
-func SyncterSchedulerPause(inputJSON *C.char) *C.char {
+func SyncterSchedulerPause(inputJSON *C.char) (out *C.char) {
+	defer guard(&out)
 	var req struct {
 		JobID string `json:"jobId"`
 		All   bool   `json:"all"`
@@ -189,7 +195,8 @@ func SyncterSchedulerPause(inputJSON *C.char) *C.char {
 // SyncterSchedulerResume requeues a paused/failed/dead job.
 //
 //export SyncterSchedulerResume
-func SyncterSchedulerResume(inputJSON *C.char) *C.char {
+func SyncterSchedulerResume(inputJSON *C.char) (out *C.char) {
+	defer guard(&out)
 	var req struct {
 		JobID string `json:"jobId"`
 	}
@@ -207,7 +214,8 @@ func SyncterSchedulerResume(inputJSON *C.char) *C.char {
 // active folder-sync/maintenance operation.
 //
 //export SyncterSchedulerCancel
-func SyncterSchedulerCancel(inputJSON *C.char) *C.char {
+func SyncterSchedulerCancel(inputJSON *C.char) (out *C.char) {
+	defer guard(&out)
 	var req struct {
 		JobID string `json:"jobId"`
 	}
@@ -227,7 +235,8 @@ func SyncterSchedulerCancel(inputJSON *C.char) *C.char {
 // keeps its own time.
 //
 //export SyncterSchedulerCancelWaitingCleanup
-func SyncterSchedulerCancelWaitingCleanup(inputJSON *C.char) *C.char {
+func SyncterSchedulerCancelWaitingCleanup(inputJSON *C.char) (out *C.char) {
+	defer guard(&out)
 	var req struct {
 		RepositoryID string `json:"repositoryId"`
 	}
@@ -244,7 +253,8 @@ func SyncterSchedulerCancelWaitingCleanup(inputJSON *C.char) *C.char {
 // and keeps key/data only in memory. The key is never logged.
 //
 //export SyncterSchedulerSetVault
-func SyncterSchedulerSetVault(inputJSON *C.char) *C.char {
+func SyncterSchedulerSetVault(inputJSON *C.char) (out *C.char) {
+	defer guard(&out)
 	var req struct {
 		VaultPath string `json:"vault_path"`
 		VaultKey  string `json:"vault_key_b64"`
@@ -286,7 +296,8 @@ func SyncterSchedulerSetVault(inputJSON *C.char) *C.char {
 // finishes.
 //
 //export SyncterSchedulerClearVault
-func SyncterSchedulerClearVault(inputJSON *C.char) *C.char {
+func SyncterSchedulerClearVault(inputJSON *C.char) (out *C.char) {
+	defer guard(&out)
 	if raw := schedulerInputString(inputJSON); raw != "" {
 		var req struct{}
 		if err := json.Unmarshal([]byte(raw), &req); err != nil {
@@ -302,7 +313,8 @@ func SyncterSchedulerClearVault(inputJSON *C.char) *C.char {
 // manual backup.
 //
 //export SyncterSchedulerAcquireBackupSlot
-func SyncterSchedulerAcquireBackupSlot(inputJSON *C.char) *C.char {
+func SyncterSchedulerAcquireBackupSlot(inputJSON *C.char) (out *C.char) {
+	defer guard(&out)
 	var req struct {
 		JobID  string `json:"jobId"`
 		WaitMs int    `json:"wait_ms"`
@@ -321,7 +333,8 @@ func SyncterSchedulerAcquireBackupSlot(inputJSON *C.char) *C.char {
 // SyncterSchedulerReleaseBackupSlot releases the manual backup slot.
 //
 //export SyncterSchedulerReleaseBackupSlot
-func SyncterSchedulerReleaseBackupSlot(inputJSON *C.char) *C.char {
+func SyncterSchedulerReleaseBackupSlot(inputJSON *C.char) (out *C.char) {
+	defer guard(&out)
 	var req struct {
 		JobID string `json:"jobId"`
 	}
@@ -339,7 +352,8 @@ func SyncterSchedulerReleaseBackupSlot(inputJSON *C.char) *C.char {
 // the next evaluation.
 //
 //export SyncterSchedulerSetConditions
-func SyncterSchedulerSetConditions(inputJSON *C.char) *C.char {
+func SyncterSchedulerSetConditions(inputJSON *C.char) (out *C.char) {
+	defer guard(&out)
 	var req scheduler.ConditionsInput
 	if err := json.Unmarshal([]byte(schedulerInputString(inputJSON)), &req); err != nil {
 		return schedulerResponse(false, nil, "invalid input: "+err.Error(), "INVALID_INPUT")
@@ -354,7 +368,8 @@ func SyncterSchedulerSetConditions(inputJSON *C.char) *C.char {
 // SyncterCancelBackupJob cancels only the engine backup with this job_id.
 //
 //export SyncterCancelBackupJob
-func SyncterCancelBackupJob(inputJSON *C.char) *C.char {
+func SyncterCancelBackupJob(inputJSON *C.char) (out *C.char) {
+	defer guard(&out)
 	var req struct {
 		JobID string `json:"jobId"`
 	}

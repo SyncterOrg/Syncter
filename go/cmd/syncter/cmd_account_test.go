@@ -333,7 +333,7 @@ func TestAccountPassDueEveryMinute(t *testing.T) {
 
 func TestPassesDevicesAlertsAndPasswordWithoutKeys(t *testing.T) {
 	stub := &stubAccount{
-		devices: []account.Device{{ID: "abcdef0123456789", Name: "Laptop", Platform: "macos", Current: true}},
+		devices: []account.Device{{ID: "abcdef0123456789", Name: "Laptop", Platform: "macos"}},
 		alerts:  account.AlertList{Alerts: []account.Alert{{ID: "a1", Kind: "keys_handed_over", RefID: "h1"}}},
 	}
 	var out bytes.Buffer
@@ -351,7 +351,7 @@ func TestPassesDevicesAlertsAndPasswordWithoutKeys(t *testing.T) {
 	if err := runAccountNotMe(stub, "h1", &out); err != nil || stub.notMeID != "h1" {
 		t.Fatalf("not-me: %v", err)
 	}
-	if err := runAccountDeviceSignOut(stub, "abcdef0123456789", &out); err != nil || stub.signedOutDevice != "abcdef0123456789" {
+	if err := runAccountDeviceSignOut(stub, "abcdef0123456789", true, &out); err != nil || stub.signedOutDevice != "abcdef0123456789" {
 		t.Fatalf("device sign-out: %v", err)
 	}
 	p := passwordChangePrompts{fromStdin: true, stdin: strings.NewReader("old pass phrase 1\nnew pass phrase 2\n")}

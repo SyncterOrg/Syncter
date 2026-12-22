@@ -21,6 +21,8 @@ import (
 	"github.com/SyncterOrg/Syncter/go/internal/store"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/rclone/rclone/lib/atexit"
+	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
 func TestCancelOnInterruptCancelsEngineOperation(t *testing.T) {
@@ -130,6 +132,7 @@ func newSandboxDB(t *testing.T) (dir, path string) {
 	t.Helper()
 	dir = t.TempDir()
 	t.Setenv("SYNCTER_DATA_DIR", dir)
+	t.Cleanup(resetNewFlags)
 	path = filepath.Join(dir, "syncter.sqlite")
 
 	db, err := sql.Open("sqlite3", path)
@@ -161,77 +164,29 @@ func newSandboxDB(t *testing.T) (dir, path string) {
 	return dir, path
 }
 
-// resetNewFlags zeroes every flag the new commands register. The globals
-// persist between runs of newRootCmd in one test process.
+// resetNewFlags puts every flag back to its default. The flag variables persist
+// between runs of newRootCmd in one test process.
 func resetNewFlags() {
-	jsonFlag = false
-	dataDirFlag = ""
-	repoFlag = ""
-	vaultPasswordFile = ""
-	callListFlag = false
-
-	forgetKeepLast = 0
-	forgetKeepHourly = 0
-	forgetKeepDaily = 0
-	forgetKeepWeekly = 0
-	forgetKeepMonthly = 0
-	forgetKeepYearly = 0
-	forgetGroupBy = "host,path"
-	forgetDryRun = false
-	forgetYes = false
-
-	pruneMaxUnused = ""
-	pruneDryRun = false
-	pruneRepackUncomp = false
-
-	checkReadData = false
-
-	unlockRemoveAll = false
-	unlockYes = false
-
-	dumpOut = ""
-	dumpForce = false
-
-	keyUser = ""
-	keyHost = ""
-	keyYes = false
-
-	repairReadAllPacks = false
-	repairYes = false
-	repairForget = false
-	repairDryRun = false
-
-	pairLimit = 10
-	pairRunAllowEmptySide = false
-
-	repoAddName = ""
-	repoAddPath = ""
-	repoAddType = "local"
-	repoAddRemote = ""
-	repoAddConfig = ""
-	repoAddInit = false
-	repoAddExisting = false
-	repoRemoveYes = false
-	repoRemoveForgetKey = false
-	repoEditExcludePaths = nil
-	repoEditExcludePatterns = nil
-	repoEditFollowGitignore = ""
-	repoEditFollowStignore = ""
-	repoEditClearExcludes = false
-	backupExcludePaths = nil
-	backupExcludePatterns = nil
-	backupFollowGitignore = ""
-	backupFollowStignore = ""
-	backupTags = nil
-	backupExcludes = nil
-	backupDryRun = false
-	backupSkipIfUnchanged = false
-	backupCompression = ""
-
-	installDir = ""
-	installForce = false
-
-	jobsPauseAll = false
+	var reset func(c *cobra.Command)
+	reset = func(c *cobra.Command) {
+		// cobra keeps the context of a command's first run.
+		var none context.Context
+		c.SetContext(none)
+		for _, set := range []*pflag.FlagSet{c.Flags(), c.PersistentFlags()} {
+			set.VisitAll(func(f *pflag.Flag) {
+				if list, ok := f.Value.(pflag.SliceValue); ok {
+					_ = list.Replace(nil)
+				} else {
+					_ = f.Value.Set(f.DefValue)
+				}
+				f.Changed = false
+			})
+		}
+		for _, sub := range c.Commands() {
+			reset(sub)
+		}
+	}
+	reset(newRootCmd())
 }
 
 // captureStdout runs fn with os.Stdout swapped for a pipe and returns what
@@ -839,6 +794,24 @@ func TestPairConflictsAndResolve(t *testing.T) {
 	}
 	if strings.Contains(out, "RESOLUTION") {
 		t.Errorf("out = %q, want no RESOLUTION column without --all", out)
+	}
+	// Each row has an ID of its own, and resolve takes it.
+	for _, ref := range []string{"path1:a.txt", "path1:b.txt"} {
+		if !strings.Contains(out, ref) {
+			t.Errorf("out = %q, want the ID %s", out, ref)
+		}
+	}
+	st, err = store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conflicts, err := st.SyncConflicts("pair-1")
+	st.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, err := matchConflict(conflicts, "path1:b.txt"); err != nil || c.Path != "b.txt" {
+		t.Errorf("matchConflict = %+v, %v", c, err)
 	}
 
 	// A pair without conflicts says so.

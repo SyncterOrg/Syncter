@@ -288,9 +288,21 @@ func runApprovalsList(c approvalsClient, out io.Writer) error {
 
 // runApprovalsAnswer answers a request with the number shown on the new device, or
 // with notMe. A sign-in answered here hands over no keys.
-func runApprovalsAnswer(c approvalsClient, id, number string, notMe bool, out io.Writer) error {
+func runApprovalsAnswer(c approvalsClient, ref, number string, notMe bool, out io.Writer) error {
 	if notMe == (number != "") {
 		return errors.New("give the number shown on the new device, or --not-me")
+	}
+	list, err := c.ApprovalList()
+	if err != nil {
+		return err
+	}
+	ids := make([]string, 0, len(list))
+	for _, a := range list {
+		ids = append(ids, a.ID)
+	}
+	id, err := matchID("request", ref, ids)
+	if err != nil {
+		return err
 	}
 	status, err := c.ApprovalRespond(id, number, notMe)
 	if err != nil {

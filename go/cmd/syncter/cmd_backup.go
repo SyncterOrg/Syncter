@@ -11,6 +11,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/SyncterOrg/Syncter/go/internal/engine"
 	"github.com/SyncterOrg/Syncter/go/internal/ignore"
+	"github.com/SyncterOrg/Syncter/go/internal/store"
 	"github.com/spf13/cobra"
 )
 
@@ -37,11 +38,12 @@ var (
 
 var backupCmd = &cobra.Command{
 	Use:   "backup [paths...]",
-	Short: "Create a snapshot of the given paths",
-	Long: "Create a snapshot of the given paths.\n\n" +
+	Short: "Create a snapshot of the given paths, or of the saved folders",
+	Long: "Create a snapshot of the given paths. Without paths it backs up the folders saved " +
+		"for the backup, as \"Back up now\" in the app does; save them with 'syncter policy set --source'.\n\n" +
 		"Saved Never back up rules always apply; --exclude-path and --exclude-pattern add to this run only. " +
 		".syncterignore files are always followed. .gitignore and .stignore files are followed only when a saved answer or --follow-gitignore/--follow-stignore enables them.",
-	Args: cobra.MinimumNArgs(1),
+	Args: cobra.ArbitraryArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		switch backupCompression {
 		case "", "auto", "off", "max":
@@ -85,6 +87,11 @@ var backupCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		if len(sources) == 0 {
+			if sources, err = savedSources(s.Repo); err != nil {
+				return err
+			}
+		}
 		rules := ignore.ParseRules([]byte(s.Repo.ExcludeJSON))
 		if err := applyExcludeFlags(&rules, flagPaths, flagPatterns); err != nil {
 			return err
@@ -100,6 +107,10 @@ var backupCmd = &cobra.Command{
 		req["tags"] = backupTags
 		req["exclude_patterns"] = backupExcludes
 		req["exclude_rules"] = rules
+		if s.Remote == "local" {
+			// A backup inside a chosen folder must not back itself up.
+			req["exclude_paths"] = []string{filepath.ToSlash(filepath.Clean(s.Repo.Path))}
+		}
 		req["dry_run"] = backupDryRun
 		req["skip_if_unchanged"] = backupSkipIfUnchanged
 		compression := backupCompression
@@ -141,18 +152,6 @@ var backupCmd = &cobra.Command{
 		if err := json.Unmarshal([]byte(raw), &envelope); err != nil {
 			return fmt.Errorf("invalid engine response: %w", err)
 		}
-		if !envelope.Success {
-			if jsonFlag && len(envelope.Data) > 0 && string(envelope.Data) != "null" {
-				if err := printJSON(envelope.Data); err != nil {
-					return err
-				}
-			}
-			exitCode := envelope.ExitCode
-			if exitCode <= 0 {
-				exitCode = 1
-			}
-			return &engineError{Code: envelope.Code, Message: envelope.Error, ExitCode: exitCode}
-		}
 		var result struct {
 			SnapshotID      string `json:"snapshot_id"`
 			SnapshotSkipped bool   `json:"snapshot_skipped"`
@@ -165,24 +164,42 @@ var backupCmd = &cobra.Command{
 			EmptySources   []string         `json:"empty_sources"`
 			AllExcluded    bool             `json:"all_excluded"`
 			IgnoreProblems []ignore.Problem `json:"ignore_problems"`
+			Warnings       []string         `json:"warnings"`
 		}
 		_ = json.Unmarshal(envelope.Data, &result)
-		printIgnoreProblems := func() {
+		// A saved snapshot is a completed backup, whatever warnings came with it.
+		if !envelope.Success && result.SnapshotID == "" {
+			if jsonFlag && len(envelope.Data) > 0 && string(envelope.Data) != "null" {
+				if err := printJSON(envelope.Data); err != nil {
+					return err
+				}
+			}
+			exitCode := envelope.ExitCode
+			if exitCode <= 0 {
+				exitCode = 1
+			}
+			return &engineError{Code: envelope.Code, Message: envelope.Error, ExitCode: exitCode}
+		}
+		filesSkipped := result.SkippedCount > 0
+		printWarnings := func() {
 			for _, problem := range result.IgnoreProblems {
 				fmt.Fprintln(os.Stderr, "warning: "+problem.Warning())
 			}
+			for _, warning := range result.Warnings {
+				fmt.Fprintln(os.Stderr, "warning: "+warning)
+			}
 		}
 		if jsonFlag {
-			printIgnoreProblems()
+			printWarnings()
 			if err := printJSON(envelope.Data); err != nil {
 				return err
 			}
-			if envelope.ExitCode == 3 {
+			if filesSkipped {
 				return &silentExitError{code: 3, message: "backup completed with files skipped"}
 			}
 			return nil
 		}
-		printIgnoreProblems()
+		printWarnings()
 		if result.SnapshotSkipped {
 			lipgloss.Println(result.Message)
 		} else {
@@ -197,11 +214,29 @@ var backupCmd = &cobra.Command{
 		if len(result.EmptySources) > 0 && !result.SnapshotSkipped {
 			lipgloss.Println(dimStyle.Render("empty folders kept: " + strings.Join(result.EmptySources, ", ")))
 		}
-		if result.SkippedCount > 0 || envelope.ExitCode == 3 {
+		if filesSkipped {
 			return &silentExitError{code: 3, message: fmt.Sprintf("%d file(s) skipped", result.SkippedCount)}
 		}
 		return nil
 	},
+}
+
+// savedSources are the folders the backup is set up with.
+func savedSources(repo store.Repository) ([]string, error) {
+	st, err := openStore()
+	if err != nil {
+		return nil, err
+	}
+	defer st.Close()
+	policy, err := loadPolicy(st, repo)
+	if err != nil {
+		return nil, err
+	}
+	sources := policyStrings(policy["syncSources"])
+	if len(sources) == 0 {
+		return nil, fmt.Errorf("no folders are saved for %s; name them here, or save them with: syncter policy set --source <folder>", repo.Name)
+	}
+	return sources, nil
 }
 
 // updateBackupProgress samples the engine's backup progress and redraws the

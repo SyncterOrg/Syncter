@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 
 	"charm.land/lipgloss/v2"
@@ -31,11 +32,21 @@ var dumpCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		if err := checkRestoreApproval(engineRestoreAccount{}, s.Repo.ID, scopeCopyOut, approvalRequest); err != nil {
-			return err
-		}
 		snapshotID, err := s.resolveSnapshot(args[0])
 		if err != nil {
+			return err
+		}
+		if out != "-" && !dumpForce {
+			if _, err := os.Stat(out); err == nil {
+				return fmt.Errorf("%s exists; pass --force to overwrite", out)
+			}
+		}
+		if approvalRequest != "" {
+			if err := s.requireFile(snapshotID, args[1]); err != nil {
+				return err
+			}
+		}
+		if err := checkRestoreApproval(approvals, s.Repo.ID, scopeCopyOut, approvalRequest); err != nil {
 			return err
 		}
 		data, err := parseEnvelope(engine.RcloneExtractFileByBackup(snapshotID, args[1], s.Repo.ID))
@@ -51,6 +62,12 @@ var dumpCmd = &cobra.Command{
 				Message: "invalid extract result: " + err.Error(),
 			}
 		}
+		// The engine extracts to a temporary folder. The plain copy goes with the
+		// command; the folder only when nothing else is in it.
+		defer func() {
+			_ = os.Remove(extracted.LocalPath)
+			_ = os.Remove(filepath.Dir(extracted.LocalPath))
+		}()
 		src, err := os.Open(extracted.LocalPath)
 		if err != nil {
 			return fmt.Errorf("open extracted file: %w", err)
@@ -63,9 +80,6 @@ var dumpCmd = &cobra.Command{
 			}
 			return nil
 		}
-		if _, err := os.Stat(out); err == nil && !dumpForce {
-			return fmt.Errorf("%s exists; pass --force to overwrite", out)
-		}
 		dst, err := os.OpenFile(out, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 		if err != nil {
 			return fmt.Errorf("create %s: %w", out, err)
@@ -77,15 +91,37 @@ var dumpCmd = &cobra.Command{
 		if err := dst.Close(); err != nil {
 			return fmt.Errorf("write %s: %w", out, err)
 		}
-		if err := os.Chmod(out, 0o644); err != nil {
-			return fmt.Errorf("chmod %s: %w", out, err)
-		}
 		if jsonFlag {
 			return printJSON(map[string]string{"path": out})
 		}
 		lipgloss.Println(okStyle.Render("wrote " + out))
 		return nil
 	},
+}
+
+// requireFile checks that a file is in the snapshot, so a mistyped path does not
+// use up an approval.
+func (s *repoSession) requireFile(snapshotID, file string) error {
+	dir, name := path.Split(path.Clean("/" + filepath.ToSlash(file)))
+	data, err := parseEnvelope(engine.RcloneListDirByBackup(snapshotID, path.Clean(dir), s.Repo.ID))
+	if err != nil {
+		return err
+	}
+	var listing struct {
+		Entries []struct {
+			Name string `json:"name"`
+			Type string `json:"type"`
+		} `json:"entries"`
+	}
+	if err := json.Unmarshal(data, &listing); err != nil {
+		return &engineError{Code: "BAD_RESPONSE", Message: "invalid directory listing: " + err.Error()}
+	}
+	for _, e := range listing.Entries {
+		if e.Name == name && e.Type == "file" {
+			return nil
+		}
+	}
+	return fmt.Errorf("no file %q in this snapshot", file)
 }
 
 func init() {

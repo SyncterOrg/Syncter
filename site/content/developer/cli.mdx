@@ -17,9 +17,32 @@ alone with `cd go && go build -o syncter ./cmd/syncter`.
 
 The CLI opens the local vault with this computer's device key, so it asks for no
 vault password. Account commands ask for a password on the terminal without echo, or
-read it from stdin with `--password-stdin`. `syncter vault init` prints the recovery
-key once, and no other command prints a key. `SYNCTER_VAULT_PASSWORD` and
+read it from stdin with `--password-stdin`. `SYNCTER_VAULT_PASSWORD` and
 `--vault-password-file` only convert a vault made with a password.
+
+A new recovery key is printed once, on stderr, by the command that makes it:
+`syncter vault init`, `syncter vault recovery renew`, and `syncter account sign-in`
+when it sets up your keys. `syncter vault init --json` puts it in the JSON instead.
+A vault made with a password gets its recovery key when a command first opens it;
+without a terminal that command prints no key, so that none ends up in a log, and
+names `syncter vault recovery renew`. No command prints a backup's access key.
+
+With `--json` a command prints its result as JSON on stdout. Warnings, progress and
+errors are plain text on stderr, with or without `--json`. Scripts should look at the
+exit code:
+
+| Exit code | Meaning |
+|---|---|
+| `0` | Done |
+| `1` | Failed, or `check` found a problem; the reason is on stderr |
+| `3` | Done, but some files could not be read or restored; they are listed |
+| `10` | There is no backup repository at that place |
+| `11` | The repository is locked by another process |
+| `12` | The repository password is wrong |
+| `130` | Stopped with Ctrl-C |
+
+Commands that delete or give something up need `--yes`. Some ask a question instead
+when you run them on a terminal.
 
 This page is generated from the current `--help` output by
 `site/scripts/generate_cli_docs.sh`. Run the script again after changing flags
@@ -38,7 +61,7 @@ Usage:
 
 Available Commands:
   account     Sign this computer in to a Syncter account and manage it
-  backup      Create a snapshot of the given paths
+  backup      Create a snapshot of the given paths, or of the saved folders
   backups     List the backups in your account, including other devices'
   call        Call an engine method directly
   check       Verify repository consistency
@@ -85,7 +108,8 @@ Use "syncter [command] --help" for more information about a command.
 Sign this computer in to a Syncter account so 'syncter daemon --headless'
 can keep the account session fresh and hand out keys to the account's other
 devices. Passwords are asked for on the terminal without echo, or read from
-stdin with --password-stdin. No command prints a key.
+stdin with --password-stdin. A new recovery key is shown once, on stderr; no
+command prints any other key.
 
 Usage:
   syncter account [command]
@@ -308,13 +332,17 @@ Global Flags:
 
 ````text
 Sign another device out. It is wiped the next time it connects. Its keys
-are removed from the account. Use sign-out for this computer instead.
+are removed from the account, and your backups get new access keys before the
+command ends. The device id may be the short one 'account devices list' prints.
+The command asks first; --yes skips the question. Use sign-out for this computer
+instead.
 
 Usage:
   syncter account devices sign-out <device-id> [flags]
 
 Flags:
   -h, --help   help for sign-out
+      --yes    sign the device out without asking
 
 Global Flags:
       --data-dir string              Syncter data directory (default: the desktop app's)
@@ -395,6 +423,7 @@ Usage:
 
 Flags:
   -h, --help   help for remove
+      --yes    remove without asking
 
 Global Flags:
       --data-dir string              Syncter data directory (default: the desktop app's)
@@ -500,7 +529,7 @@ Flags:
       --code-stdin           read the second-step code from stdin after the password line
       --company              sign in through the browser with your company account (needs --email)
       --device-name string   name for this computer in the account's device list (default: this computer's host name)
-      --email string         account email
+      --email string         account email (needed with a password or --company)
   -h, --help                 help for sign-in
       --no-browser           show the sign-in address to open on any computer (with --with or --company)
       --password-stdin       read the password from stdin instead of the terminal
@@ -519,13 +548,15 @@ Global Flags:
 
 ````text
 Sign this computer out. Its account keys are removed from this computer.
-Backup access keys and storage logins are not replaced.
+Backup access keys and storage logins are not replaced. Backups on this computer
+stop until it signs in again, so the command asks first; --yes skips the question.
 
 Usage:
   syncter account sign-out [flags]
 
 Flags:
   -h, --help   help for sign-out
+      --yes    sign out without asking
 
 Global Flags:
       --data-dir string              Syncter data directory (default: the desktop app's)
@@ -603,6 +634,42 @@ Global Flags:
 Use "syncter account two-step app [command] --help" for more information about a command.
 ````
 
+### syncter account two-step app off
+
+````text
+Turn the authenticator app step off
+
+Usage:
+  syncter account two-step app off [flags]
+
+Flags:
+  -h, --help   help for off
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter account two-step app on
+
+````text
+Set up an authenticator app
+
+Usage:
+  syncter account two-step app on [flags]
+
+Flags:
+  -h, --help   help for on
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
 ### syncter account two-step backup-codes
 
 ````text
@@ -645,6 +712,42 @@ Global Flags:
 Use "syncter account two-step device [command] --help" for more information about a command.
 ````
 
+### syncter account two-step device off
+
+````text
+Turn tap on another device off
+
+Usage:
+  syncter account two-step device off [flags]
+
+Flags:
+  -h, --help   help for off
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter account two-step device on
+
+````text
+Turn tap on another device on
+
+Usage:
+  syncter account two-step device on [flags]
+
+Flags:
+  -h, --help   help for on
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
 ### syncter account two-step email
 
 ````text
@@ -670,6 +773,60 @@ Global Flags:
 Use "syncter account two-step email [command] --help" for more information about a command.
 ````
 
+### syncter account two-step email off
+
+````text
+Turn the email code step off
+
+Usage:
+  syncter account two-step email off [flags]
+
+Flags:
+  -h, --help   help for off
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter account two-step email on
+
+````text
+Turn the email code step on
+
+Usage:
+  syncter account two-step email on [flags]
+
+Flags:
+  -h, --help   help for on
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter account two-step email send
+
+````text
+Email a code, for turning off a step with it
+
+Usage:
+  syncter account two-step email send [flags]
+
+Flags:
+  -h, --help   help for send
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
 ### syncter account two-step status
 
 ````text
@@ -691,7 +848,7 @@ Global Flags:
 ## syncter backup
 
 ````text
-Create a snapshot of the given paths.
+Create a snapshot of the given paths. Without paths it backs up the folders saved for the backup, as "Back up now" in the app does; save them with 'syncter policy set --source'.
 
 Saved Never back up rules always apply; --exclude-path and --exclude-pattern add to this run only. .syncterignore files are always followed. .gitignore and .stignore files are followed only when a saved answer or --follow-gitignore/--follow-stignore enables them.
 
@@ -740,14 +897,15 @@ Global Flags:
 ## syncter call
 
 ````text
-Call an engine method directly
+Call an engine method directly and print its reply. Methods that need the vault open it first. Methods that only start work in the background are refused, because the work would stop with this command; the message names what to use instead. A restore or copy out of a workspace backup needs --approval when the workspace asks for it.
 
 Usage:
   syncter call <Method> [params] [flags]
 
 Flags:
-  -h, --help   help for call
-      --list   print all method names and exit
+      --approval string   approved restore request ID, required for a workspace backup that needs approval
+  -h, --help              help for call
+      --list              print all method names and exit
 
 Global Flags:
       --data-dir string              Syncter data directory (default: the desktop app's)
@@ -987,6 +1145,7 @@ Start the Syncter app hidden, or run scheduled backups and folder syncs headless
 With the desktop app installed, 'syncter daemon' starts it hidden in the menu
 bar/notification area and exits; the app runs the schedules. Use
 'syncter daemon --headless' on computers without the app or without a display.
+--once, --interval, --sync-interval and --data-dir work only with --headless.
 Only one process runs schedules: the daemon waits while the Syncter app holds
 the scheduler lock, and the app leaves schedules to a running daemon.
 The vault opens with this device's key. A vault made with a password converts
@@ -1822,7 +1981,7 @@ Flags:
       --keep-weekly int      weekly snapshots to keep
       --keep-yearly int      yearly snapshots to keep
       --network string       network constraint: any|wifiOnly|unmeteredOnly
-      --schedule string      cron expression: @hourly, @daily or @weekly
+      --schedule string      how often a scheduled backup runs: @hourly, @daily or @weekly
       --source stringArray   folder to back up; repeat to add more
       --trigger string       when backups run: manual|scheduled|onFileChange|onAppOpen
       --yes                  skip the confirmation
@@ -1917,7 +2076,7 @@ Global Flags:
 ### syncter prefs set
 
 ````text
-Set a preference
+Set a preference to a value of the same kind: true or false stays true or false, a number stays a number, JSON stays JSON. A backup's schedule and keep counts are set with 'syncter policy set'.
 
 Usage:
   syncter prefs set <key> <value> [flags]
@@ -2046,7 +2205,7 @@ Usage:
 
 Available Commands:
   add         Add a repository to Syncter
-  edit        Edit a repository's Never back up rules
+  edit        Edit a repository's name, compression and Never back up rules
   list        List repositories
   remove      Remove a repository from Syncter, keeping its data
   show        Show one repository
@@ -2091,18 +2250,20 @@ Global Flags:
 ### syncter repo edit
 
 ````text
-Edit a repository's Never back up rules
+Edit a repository's name, compression and Never back up rules
 
 Usage:
   syncter repo edit <repo> [flags]
 
 Flags:
       --clear-excludes                clear Never back up entries and both follow answers before applying other flags
+      --compression string            compression of new backups: auto, off or max
       --exclude-path stringArray      exclude a file or folder path (repeatable)
       --exclude-pattern stringArray   exclude a gitignore-style pattern, e.g. "*.tmp" or "build/**" (repeatable)
       --follow-gitignore string       follow .gitignore rules in the chosen folders: follow or skip (.syncterignore is always followed)
       --follow-stignore string        follow .stignore rules in the chosen folders: follow or skip (.syncterignore is always followed)
   -h, --help                          help for edit
+      --name string                   new name
 
 Global Flags:
       --data-dir string              Syncter data directory (default: the desktop app's)
@@ -2280,9 +2441,8 @@ Usage:
 Available Commands:
   check       Unlock the vault and count the stored keys
   init        Create the vault on a machine where the app was never set up
-  passwd      Change the vault password
   recover     Open the vault with its recovery key on a device that lost its device key
-  recovery    Manage the recovery code of a vault that still has a password
+  recovery    Manage the recovery key of the vault
   status      Show vault status without unlocking it
 
 Flags:
@@ -2336,24 +2496,6 @@ Global Flags:
       --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
 ````
 
-### syncter vault passwd
-
-````text
-Change the vault password
-
-Usage:
-  syncter vault passwd [flags]
-
-Flags:
-  -h, --help   help for passwd
-
-Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
-````
-
 ### syncter vault recover
 
 ````text
@@ -2377,14 +2519,13 @@ Global Flags:
 ### syncter vault recovery
 
 ````text
-Manage the recovery code of a vault that still has a password
+Manage the recovery key of the vault
 
 Usage:
   syncter vault recovery [command]
 
 Available Commands:
-  disable     Remove the recovery code
-  enable      Create a recovery code for the vault
+  renew       Make a new recovery key and stop the old one
 
 Flags:
   -h, --help   help for recovery
@@ -2398,35 +2539,17 @@ Global Flags:
 Use "syncter vault recovery [command] --help" for more information about a command.
 ````
 
-### syncter vault recovery disable
+### syncter vault recovery renew
 
 ````text
-Remove the recovery code
+Make a new recovery key for the vault and its backups. The old one stops working. The new key is printed once, on stderr. Signed in, the account's recovery key is the one that counts; renew it in the Syncter app.
 
 Usage:
-  syncter vault recovery disable [flags]
+  syncter vault recovery renew [flags]
 
 Flags:
-  -h, --help   help for disable
-      --yes    confirm removing the recovery code
-
-Global Flags:
-      --data-dir string              Syncter data directory (default: the desktop app's)
-      --json                         print machine-readable JSON
-  -r, --repo string                  repository name or id
-      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
-````
-
-### syncter vault recovery enable
-
-````text
-Create a recovery code for the vault
-
-Usage:
-  syncter vault recovery enable [flags]
-
-Flags:
-  -h, --help   help for enable
+  -h, --help   help for renew
+      --yes    renew without asking
 
 Global Flags:
       --data-dir string              Syncter data directory (default: the desktop app's)
@@ -2605,6 +2728,7 @@ Usage:
 
 Flags:
   -h, --help   help for delete
+      --yes    do it without asking
 
 Global Flags:
       --data-dir string              Syncter data directory (default: the desktop app's)
@@ -2685,6 +2809,7 @@ Usage:
 
 Flags:
   -h, --help   help for remove
+      --yes    do it without asking
 
 Global Flags:
       --data-dir string              Syncter data directory (default: the desktop app's)
@@ -2721,6 +2846,7 @@ Usage:
 
 Flags:
   -h, --help   help for hand-over
+      --yes    do it without asking
 
 Global Flags:
       --data-dir string              Syncter data directory (default: the desktop app's)
@@ -2795,6 +2921,7 @@ Usage:
 
 Flags:
   -h, --help   help for leave
+      --yes    do it without asking
 
 Global Flags:
       --data-dir string              Syncter data directory (default: the desktop app's)
@@ -2910,6 +3037,7 @@ Usage:
 
 Flags:
   -h, --help   help for remove
+      --yes    do it without asking
 
 Global Flags:
       --data-dir string              Syncter data directory (default: the desktop app's)
@@ -3107,6 +3235,7 @@ Usage:
 
 Flags:
   -h, --help   help for role-delete
+      --yes    do it without asking
 
 Global Flags:
       --data-dir string              Syncter data directory (default: the desktop app's)
@@ -3206,6 +3335,7 @@ Usage:
 
 Flags:
   -h, --help   help for remove
+      --yes    do it without asking
 
 Global Flags:
       --data-dir string              Syncter data directory (default: the desktop app's)
@@ -3330,6 +3460,7 @@ Usage:
 
 Flags:
   -h, --help   help for remove
+      --yes    do it without asking
 
 Global Flags:
       --data-dir string              Syncter data directory (default: the desktop app's)

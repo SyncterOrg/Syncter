@@ -93,6 +93,135 @@ func writeRows(out io.Writer, v any, rows []string) error {
 	return nil
 }
 
+// workspaceName finds the name of a workspace for a question about it.
+func workspaceName(c workspaceClient, id string) (string, error) {
+	list, err := c.ListWorkspaces()
+	if err != nil {
+		return "", err
+	}
+	for _, ws := range list {
+		if ws.ID == id {
+			return ws.Name, nil
+		}
+	}
+	return "", fmt.Errorf("no workspace %q; see: syncter workspace list", id)
+}
+
+// confirmWorkspaceLoss asks before a workspace change that cannot be taken
+// back. lost gets the workspace's name and says what is lost. With typeName the
+// person types that name instead of "yes".
+func confirmWorkspaceLoss(c workspaceClient, id string, yes, typeName bool, lost func(name string) (string, error)) error {
+	if yes {
+		return nil
+	}
+	name, err := workspaceName(c, id)
+	if err != nil {
+		return err
+	}
+	text, err := lost(name)
+	if err != nil {
+		return err
+	}
+	if !typeName {
+		name = ""
+	}
+	return confirmLoss(false, text, name)
+}
+
+// memberEmail finds the email of a member for a question about them.
+func memberEmail(c workspaceClient, id, userID string) (string, error) {
+	members, err := c.ListMembers(id)
+	if err != nil {
+		return "", err
+	}
+	for _, m := range members {
+		if m.UserID == userID {
+			return m.Email, nil
+		}
+	}
+	return "", fmt.Errorf("no member %q in this workspace; see: syncter workspace members %s", userID, id)
+}
+
+func runWorkspaceLeave(c workspaceClient, id string, yes bool, out io.Writer) error {
+	if err := confirmWorkspaceLoss(c, id, yes, false, func(name string) (string, error) {
+		return "you leave " + name + " and lose access to its backups on this device", nil
+	}); err != nil {
+		return err
+	}
+	if err := c.LeaveWorkspace(id); err != nil {
+		return err
+	}
+	return writeAccountResult(out, map[string]any{"success": true, "workspaceId": id}, [][2]string{{"left", id}})
+}
+
+func runWorkspaceDelete(c workspaceClient, id string, yes bool, out io.Writer) error {
+	if err := confirmWorkspaceLoss(c, id, yes, true, func(name string) (string, error) {
+		return name + " is deleted with its members, invites, audit log and backup keys, and this cannot be undone", nil
+	}); err != nil {
+		return err
+	}
+	if err := c.DeleteWorkspace(id); err != nil {
+		return err
+	}
+	return writeAccountResult(out, map[string]any{"success": true, "workspaceId": id}, [][2]string{{"deleted", id}})
+}
+
+func runWorkspaceHandOver(c workspaceClient, id, userID string, yes bool, out io.Writer) error {
+	if err := confirmWorkspaceLoss(c, id, yes, true, func(name string) (string, error) {
+		email, err := memberEmail(c, id, userID)
+		return email + " becomes the owner of " + name + ", and only they can hand it back", err
+	}); err != nil {
+		return err
+	}
+	if err := c.HandOverWorkspace(id, userID); err != nil {
+		return err
+	}
+	return writeAccountResult(out, map[string]any{"success": true}, [][2]string{{"ownership handed over", "yes"}})
+}
+
+func runWorkspaceRemoveMember(c workspaceClient, id, userID string, yes bool, out io.Writer) error {
+	if err := confirmWorkspaceLoss(c, id, yes, false, func(name string) (string, error) {
+		email, err := memberEmail(c, id, userID)
+		return email + " loses access to " + name + " backups", err
+	}); err != nil {
+		return err
+	}
+	removal, err := c.RemoveMember(id, userID)
+	if err != nil {
+		return err
+	}
+	return writeAccountResult(out, map[string]any{
+		"success":              true,
+		"keyChangeNeeded":      removal.KeyChangeNeeded,
+		"inviteLinksTurnedOff": removal.InviteLinksTurnedOff,
+	}, [][2]string{
+		{"removed", "yes"},
+		{"team key change needed", yesNo(removal.KeyChangeNeeded)},
+		{"invite links turned off", strconv.Itoa(removal.InviteLinksTurnedOff)},
+	})
+}
+
+func runWorkspaceRoleDelete(c workspaceClient, id, roleID string, yes bool, out io.Writer) error {
+	if err := confirmWorkspaceLoss(c, id, yes, false, func(name string) (string, error) {
+		roles, err := c.ListRoles(id)
+		if err != nil {
+			return "", err
+		}
+		for _, r := range roles.Custom {
+			if r.ID == roleID {
+				return "the role " + r.Name + " is deleted from " + name, nil
+			}
+		}
+		return "", fmt.Errorf("no custom role %q in this workspace; see: syncter workspace roles %s", roleID, id)
+	}); err != nil {
+		return err
+	}
+	if err := c.DeleteRole(id, roleID); err != nil {
+		return err
+	}
+	return writeAccountResult(out, map[string]any{"success": true}, [][2]string{{"deleted", "yes"}})
+}
+
 func runWorkspaceList(c workspaceClient, out io.Writer) error {
 	list, err := c.ListWorkspaces()
 	if err != nil {
@@ -333,7 +462,7 @@ func init() {
 	var roleFlag, kindFlag, scopeFlag, backupNameFlag, versionAtFlag, textFlag, policiesFile, permsFlag, roleIDFlag string
 	var pathFlags []string
 	var totalSizeFlag int64
-	var approveFlag, denyFlag bool
+	var approveFlag, denyFlag, yesFlag bool
 	var beforeFlag uint
 	var limitFlag int
 
@@ -357,22 +486,13 @@ func init() {
 		return writeAccountResult(out, ws, [][2]string{{"workspace", ws.Name}})
 	})
 	leave := simpleWS("leave <id>", "Leave a workspace (its team key changes for the others)", 1, func(c workspaceClient, a []string, out io.Writer) error {
-		if err := c.LeaveWorkspace(a[0]); err != nil {
-			return err
-		}
-		return writeAccountResult(out, map[string]any{"success": true, "workspaceId": a[0]}, [][2]string{{"left", a[0]}})
+		return runWorkspaceLeave(c, a[0], yesFlag, out)
 	})
 	del := simpleWS("delete <id>", "Delete a workspace (owner only)", 1, func(c workspaceClient, a []string, out io.Writer) error {
-		if err := c.DeleteWorkspace(a[0]); err != nil {
-			return err
-		}
-		return writeAccountResult(out, map[string]any{"success": true, "workspaceId": a[0]}, [][2]string{{"deleted", a[0]}})
+		return runWorkspaceDelete(c, a[0], yesFlag, out)
 	})
 	handOver := simpleWS("hand-over <id> <user-id>", "Hand workspace ownership to an active member (owner only)", 2, func(c workspaceClient, a []string, out io.Writer) error {
-		if err := c.HandOverWorkspace(a[0], a[1]); err != nil {
-			return err
-		}
-		return writeAccountResult(out, map[string]any{"success": true}, [][2]string{{"ownership handed over", "yes"}})
+		return runWorkspaceHandOver(c, a[0], a[1], yesFlag, out)
 	})
 	members := simpleWS("members <id>", "List the members of a workspace", 1, func(c workspaceClient, a []string, out io.Writer) error {
 		return runWorkspaceMembers(c, a[0], out)
@@ -390,19 +510,7 @@ func init() {
 		return writeAccountResult(out, map[string]any{"success": true}, [][2]string{{"approved", "yes"}})
 	})
 	remove := simpleWS("remove <id> <user-id>", "Remove a member; the team key changes", 2, func(c workspaceClient, a []string, out io.Writer) error {
-		removal, err := c.RemoveMember(a[0], a[1])
-		if err != nil {
-			return err
-		}
-		return writeAccountResult(out, map[string]any{
-			"success":              true,
-			"keyChangeNeeded":      removal.KeyChangeNeeded,
-			"inviteLinksTurnedOff": removal.InviteLinksTurnedOff,
-		}, [][2]string{
-			{"removed", "yes"},
-			{"team key change needed", yesNo(removal.KeyChangeNeeded)},
-			{"invite links turned off", strconv.Itoa(removal.InviteLinksTurnedOff)},
-		})
+		return runWorkspaceRemoveMember(c, a[0], a[1], yesFlag, out)
 	})
 	roles := simpleWS("roles <id>", "List the presets and custom roles of a workspace", 1, func(c workspaceClient, a []string, out io.Writer) error {
 		return runWorkspaceRoles(c, a[0], out)
@@ -421,10 +529,7 @@ func init() {
 		return writeAccountResult(out, role, [][2]string{{"role", role.Name}, {"id", role.ID}})
 	})
 	roleDelete := simpleWS("role-delete <id> <role-id>", "Delete a custom role", 2, func(c workspaceClient, a []string, out io.Writer) error {
-		if err := c.DeleteRole(a[0], a[1]); err != nil {
-			return err
-		}
-		return writeAccountResult(out, map[string]any{"success": true}, [][2]string{{"deleted", "yes"}})
+		return runWorkspaceRoleDelete(c, a[0], a[1], yesFlag, out)
 	})
 	policies := &cobra.Command{Use: "policies", Short: "Show or set a workspace's policies", Args: cobra.NoArgs}
 	policiesShow := simpleWS("show <id>", "Show the policies of a workspace (admins)", 1, func(c workspaceClient, a []string, out io.Writer) error {
@@ -536,6 +641,9 @@ func init() {
 		return writeRestore(out, r)
 	})
 
+	for _, asks := range []*cobra.Command{leave, del, handOver, remove, roleDelete} {
+		asks.Flags().BoolVar(&yesFlag, "yes", false, "do it without asking")
+	}
 	inviteLink.Flags().StringVar(&roleFlag, "role", "member", "role for the invite: owner is refused, admin, member or restore_only, or a custom role id")
 	invite.Flags().StringVar(&roleFlag, "role", "member", "role for the invite: admin, member or restore_only, or a custom role id")
 	roleSave.Flags().StringVar(&permsFlag, "permissions", "", "comma-separated permission names")

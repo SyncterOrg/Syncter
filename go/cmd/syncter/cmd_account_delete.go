@@ -8,7 +8,6 @@ import (
 	"os"
 	"strings"
 
-	"github.com/SyncterOrg/Syncter/go/internal/account"
 	"github.com/SyncterOrg/Syncter/go/internal/engine"
 	"github.com/SyncterOrg/Syncter/go/internal/session"
 	"github.com/spf13/cobra"
@@ -31,15 +30,14 @@ kept. You are asked to type the account's email; --yes skips the question for
 scripts.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		v, err := unlockVault()
-		if err != nil {
+		if _, err := unlockVault(); err != nil {
 			return err
 		}
 		return runAccountDelete(accountDeleteOptions{
 			deleteBackups: accountDeleteBackups,
 			yes:           accountDeleteYes,
 		}, os.Stdin, os.Stdout, accountDeleteEngine{email: func() (string, error) {
-			st, err := account.NewService(v).Status()
+			st, err := engine.AccountService().Status()
 			return st.Email, err
 		}})
 	},
@@ -110,7 +108,8 @@ func runAccountDelete(opt accountDeleteOptions, in io.Reader, out io.Writer, r a
 		if err != nil {
 			return err
 		}
-		fmt.Fprint(out, "Type the account email to delete the account: ")
+		// On stderr, so --json leaves only JSON on stdout.
+		fmt.Fprint(os.Stderr, "Type the account email to delete the account: ")
 		line, err := readStdinLine(in)
 		if err != nil {
 			return err

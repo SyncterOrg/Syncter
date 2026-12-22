@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"charm.land/lipgloss/v2"
 	"github.com/SyncterOrg/Syncter/go/internal/engine"
 	"github.com/spf13/cobra"
 )
@@ -25,6 +26,22 @@ var forgetCmd = &cobra.Command{
 	Short: "Remove snapshots, by id or by keep-policy",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		defer cancelOnInterrupt()()
+		for _, keep := range []struct {
+			flag  string
+			count int
+		}{
+			{"keep-last", forgetKeepLast},
+			{"keep-hourly", forgetKeepHourly},
+			{"keep-daily", forgetKeepDaily},
+			{"keep-weekly", forgetKeepWeekly},
+			{"keep-monthly", forgetKeepMonthly},
+			{"keep-yearly", forgetKeepYearly},
+		} {
+			// The policy would keep nothing for a count below 0.
+			if keep.count < 0 {
+				return fmt.Errorf("--%s must be 0 or more, got %d", keep.flag, keep.count)
+			}
+		}
 		policyMode := forgetKeepLast > 0 || forgetKeepHourly > 0 || forgetKeepDaily > 0 ||
 			forgetKeepWeekly > 0 || forgetKeepMonthly > 0 || forgetKeepYearly > 0
 
@@ -46,8 +63,10 @@ var forgetCmd = &cobra.Command{
 			if len(args) == 0 {
 				return fmt.Errorf("pass snapshot IDs or --keep-* flags")
 			}
-			if err := confirmFlag(forgetYes, "forget removes snapshots"); err != nil {
-				return err
+			if !forgetDryRun {
+				if err := confirmFlag(forgetYes, "forget removes snapshots"); err != nil {
+					return err
+				}
 			}
 		}
 
@@ -80,6 +99,15 @@ var forgetCmd = &cobra.Command{
 				return err
 			}
 			ids = append(ids, id)
+		}
+		if forgetDryRun {
+			if jsonFlag {
+				return printJSON(map[string]any{"dry_run": true, "forgotten": ids})
+			}
+			for _, id := range ids {
+				lipgloss.Println("would remove snapshot " + shortID(id))
+			}
+			return nil
 		}
 		req["snapshot_ids"] = ids
 		data, err := parseEnvelope(engine.RcloneForgetSnapshotsByBackup(mustJSON(req)))

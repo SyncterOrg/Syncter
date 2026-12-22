@@ -157,9 +157,9 @@ func TestPasswordVaultConvertsThroughCLIAndKeepsBackupKeys(t *testing.T) {
 	if !got.Unlocked || got.RepositoryKeys != len(keys) {
 		t.Errorf("vault check = %+v, want unlocked with %d repository keys", got, len(keys))
 	}
-	key := recoveryKeyFromStderr(t, stderr)
-	if strings.Contains(stdout, key) {
-		t.Error("recovery key on stdout; it must stay on stderr")
+	// Without a terminal the key would land in a log; renew shows a new one.
+	if !strings.Contains(stderr, "syncter vault recovery renew") {
+		t.Errorf("stderr = %q, want the command that makes a recovery key", stderr)
 	}
 
 	rec, err := vault.Load(path)

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"sort"
+	"strings"
 	"time"
 
 	"charm.land/huh/v2"
@@ -21,6 +22,58 @@ func confirmFlag(yes bool, what string) error {
 		return fmt.Errorf("%s; pass --yes to confirm", what)
 	}
 	return nil
+}
+
+// canAsk reports whether a person can answer a question here. Tests replace it.
+var canAsk = func() bool { return stdinIsTTY() && stderrIsTTY() }
+
+// askLine asks on the terminal and reads one line. The question goes to stderr
+// so stdout stays clean for pipes. Tests replace it.
+var askLine = func(question string) (string, error) {
+	fmt.Fprint(os.Stderr, question)
+	return readStdinLine(os.Stdin)
+}
+
+// confirmLoss asks before something is lost that cannot be brought back. --yes
+// answers it for scripts. Without a terminal and without --yes it refuses. With
+// a name, the person types that name instead of "yes".
+func confirmLoss(yes bool, lost, name string) error {
+	if yes || !canAsk() {
+		return confirmFlag(yes, lost)
+	}
+	want, question := "yes", lost+".\nType yes to go on: "
+	if name != "" {
+		want, question = name, lost+".\nType "+name+" to go on: "
+	}
+	answer, err := askLine(question)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(answer) != strings.TrimSpace(want) {
+		return errors.New("stopped; nothing was changed")
+	}
+	return nil
+}
+
+// matchID turns an ID or its unique start, as the lists print it, into the full
+// ID. kind names the thing in the error text.
+func matchID(kind, ref string, ids []string) (string, error) {
+	var matches []string
+	for _, id := range ids {
+		if id == ref {
+			return id, nil
+		}
+		if len(ref) >= 4 && strings.HasPrefix(id, ref) {
+			matches = append(matches, id)
+		}
+	}
+	switch len(matches) {
+	case 0:
+		return "", fmt.Errorf("no %s matches %q", kind, ref)
+	case 1:
+		return matches[0], nil
+	}
+	return "", fmt.Errorf("%s id %q is ambiguous; give more characters", kind, ref)
 }
 
 // printData writes an engine data payload to stdout. With --json it is the
@@ -136,10 +189,27 @@ func readNewSecret(title, envVar string) (string, error) {
 // the device key. A vault that still has a password converts once: the
 // password comes from SYNCTER_VAULT_PASSWORD, --vault-password-file or a prompt.
 func unlockVault() (*vault.Vault, error) {
+	v, recoveryKey, err := openVault()
+	if err != nil || recoveryKey == "" {
+		return v, err
+	}
+	const converted = "This vault now opens with this device's key. Its password is no longer used."
+	if stderrIsTTY() {
+		printNewRecoveryKey(recoveryKey, converted+" Save this recovery key now. It is shown once.")
+	} else {
+		// A service writes stderr to its log, where a key must not stand.
+		fmt.Fprintln(os.Stderr, converted+" Make a recovery key for it with: syncter vault recovery renew")
+	}
+	return v, nil
+}
+
+// openVault opens the vault. Opening a vault that still has a password takes the
+// password away and returns the vault's new recovery key.
+func openVault() (v *vault.Vault, recoveryKey string, err error) {
 	path := appdirs.VaultPath()
 	rec, err := vault.Load(path)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if rec.Passwordless {
 		if passwordSet() {
@@ -147,22 +217,18 @@ func unlockVault() (*vault.Vault, error) {
 		}
 		v, err := engine.OpenDeviceKeyVault(path)
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		finishRecoveryKeyRemovals(v)
-		return v, nil
+		return v, "", nil
 	}
 	pw, err := vaultPassword(vaultPasswordFile, os.Getenv,
 		stdinIsTTY() && stderrIsTTY(), promptVaultPassword)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	recoveryKey, v, err := engine.ConvertPasswordVault(path, pw, nil)
-	if err != nil {
-		return nil, err
-	}
-	printNewRecoveryKey(recoveryKey, "This vault now opens with this device's key. Its password is no longer used.")
-	return v, nil
+	recoveryKey, v, err = engine.ConvertPasswordVault(path, pw, nil)
+	return v, recoveryKey, err
 }
 
 // finishRecoveryKeyRemovals removes old recovery keys still pending, but does not hold

@@ -34,7 +34,7 @@ func repositoryLayoutJSON() string {
 	if be == nil {
 		return encodeResponseJSON(false, nil, "no backend connected", "NOT_CONNECTED")
 	}
-	ctx, cancel := operationContext()
+	ctx, cancel := connectContext()
 	defer cancel()
 	status, err := resticops.RepositoryLayout(ctx, be)
 	if err != nil {
@@ -60,7 +60,6 @@ func upgradeRepositoryLayoutFromJSON(payload string) (out string) {
 	if be == nil {
 		return encodeResponseJSON(false, nil, "no backend connected", "NOT_CONNECTED")
 	}
-	// Not operationContext: moving every pack can outlast its timeout.
 	ctx := context.Background()
 	ctx, done := cancellable(ctx, opcancel.Layout)
 	defer func() { out = done(out) }()

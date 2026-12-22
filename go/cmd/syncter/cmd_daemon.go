@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"os/signal"
@@ -11,7 +12,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/SyncterOrg/Syncter/go/internal/account"
 	"github.com/SyncterOrg/Syncter/go/internal/appdirs"
 	"github.com/SyncterOrg/Syncter/go/internal/constraints"
 	"github.com/SyncterOrg/Syncter/go/internal/engine"
@@ -46,6 +46,7 @@ var daemonCmd = &cobra.Command{
 With the desktop app installed, 'syncter daemon' starts it hidden in the menu
 bar/notification area and exits; the app runs the schedules. Use
 'syncter daemon --headless' on computers without the app or without a display.
+--once, --interval, --sync-interval and --data-dir work only with --headless.
 Only one process runs schedules: the daemon waits while the Syncter app holds
 the scheduler lock, and the app leaves schedules to a running daemon.
 The vault opens with this device's key. A vault made with a password converts
@@ -54,6 +55,13 @@ prompt, and is ignored after that.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if !daemonHeadless {
+			// The app has its own data folder and its own clock, so these flags
+			// would do nothing there.
+			for _, name := range []string{"once", "interval", "sync-interval", "data-dir"} {
+				if cmd.Flags().Changed(name) {
+					return fmt.Errorf("--%s needs --headless; without it this command only starts the Syncter app", name)
+				}
+			}
 			return launchAppHidden(appdirs.DataDir())
 		}
 		logger := log.New(os.Stderr, "syncter daemon: ", log.LstdFlags)
@@ -87,7 +95,7 @@ prompt, and is ignored after that.`,
 
 		// The account session is kept fresh by this process, so a signed-in
 		// computer stays signed in across daemon restarts.
-		accountSvc := account.NewService(v)
+		accountSvc := engine.AccountService()
 		dir := appdirs.DataDir()
 		release, err := waitForSchedulerLock(ctx, dir, logger)
 		if err != nil {
@@ -176,6 +184,19 @@ prompt, and is ignored after that.`,
 		// An absolute deadline: a wake runs an extra round but never
 		// postpones the periodic one.
 		nextRound := time.Now().Add(daemonBackupInterval)
+		// waitRound sleeps until the next round. It is false when the daemon stops.
+		waitRound := func() bool {
+			select {
+			case <-ctx.Done():
+				logger.Print("stopping")
+				return false
+			case <-wake:
+				trig.Drain(ctx)
+			case <-time.After(time.Until(nextRound)):
+				nextRound = time.Now().Add(daemonBackupInterval)
+			}
+			return true
+		}
 		for {
 			// Keys the app added or removed since the last round must be
 			// watched; pending changes run right away.
@@ -196,7 +217,15 @@ prompt, and is ignored after that.`,
 			}
 			// Keys the app added since the last round must be visible.
 			if err := v.Refresh(); err != nil {
-				return err
+				if daemonOnce {
+					return err
+				}
+				// One failed read must not end the scheduled work for good.
+				logger.Printf("read the vault: %v; trying again on the next round", err)
+				if !waitRound() {
+					return nil
+				}
+				continue
 			}
 			if time.Since(lastAccountRefresh) >= accountRefreshEvery {
 				lastAccountRefresh = time.Now()
@@ -244,17 +273,8 @@ prompt, and is ignored after that.`,
 			if ran > 0 {
 				logger.Printf("ran %d folder syncs", ran)
 			}
-			if daemonOnce {
+			if daemonOnce || !waitRound() {
 				return nil
-			}
-			select {
-			case <-ctx.Done():
-				logger.Print("stopping")
-				return nil
-			case <-wake:
-				trig.Drain(ctx)
-			case <-time.After(time.Until(nextRound)):
-				nextRound = time.Now().Add(daemonBackupInterval)
 			}
 		}
 	},
