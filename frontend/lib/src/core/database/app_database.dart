@@ -261,6 +261,20 @@ class SyncConflicts extends Table {
     SyncConflicts,
   ],
 )
+/// The database on this device was written by a newer Syncter.
+class NewerDatabaseException implements Exception {
+  const NewerDatabaseException();
+
+  static const _text = 'The database was written by a newer Syncter.';
+
+  /// Whether [error] is this one. The database runs in its own isolate, which
+  /// passes errors on wrapped.
+  static bool isCauseOf(Object error) => error.toString().contains(_text);
+
+  @override
+  String toString() => _text;
+}
+
 class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(_openConnection());
 
@@ -296,6 +310,9 @@ class AppDatabase extends _$AppDatabase {
       );
     },
     onUpgrade: (migrator, from, to) async {
+      // Without this the older number would be written into the database, and
+      // the newer app would repeat its changes on tables that have them.
+      if (from > to) throw const NewerDatabaseException();
       if (from < 2) {
         await migrator.createTable(syncSessions);
         await into(syncSessions).insert(
