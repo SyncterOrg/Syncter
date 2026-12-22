@@ -7,7 +7,6 @@ import (
 	"errors"
 	"sync"
 
-	"github.com/SyncterOrg/Syncter/go/internal/account"
 	"github.com/SyncterOrg/Syncter/go/internal/backend"
 	"github.com/SyncterOrg/Syncter/go/internal/keystore"
 )
@@ -61,6 +60,15 @@ func accountDeleteMethod(method, payload string) (out string, ok bool) {
 			}
 			return encodeResponseJSON(false, map[string]any{"workspaces": names},
 				"Hand over ownership of these workspaces first.", "owns_workspaces"), true
+		}
+		left, err := browserAccount.KeysOnlyHere()
+		if err != nil {
+			return accountFailJSON(err), true
+		}
+		if left > 0 {
+			return encodeResponseJSON(false, nil,
+				"Some backups on this device are not in your account yet. Connect to the internet, then delete the account.",
+				"keys_not_moved"), true
 		}
 		webDeleteRun.mu.Lock()
 		webDeleteRun.active = true
@@ -150,7 +158,7 @@ func webDeleteBackupAtStorage(target keystore.BackupEntry) error {
 	if err != nil {
 		return err
 	}
-	if err := account.DeleteRepositoryFiles(ctx, be, password); err != nil {
+	if err := browserAccount.DeleteBackupFiles(ctx, target.ID, be, password); err != nil {
 		return err
 	}
 	return browserKeys.ForgetDeletedBackup(target.ID)

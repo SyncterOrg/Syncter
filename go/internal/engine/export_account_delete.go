@@ -7,7 +7,6 @@ import (
 	"errors"
 	"sync"
 
-	"github.com/SyncterOrg/Syncter/go/internal/account"
 	"github.com/SyncterOrg/Syncter/go/internal/backend"
 	"github.com/SyncterOrg/Syncter/go/internal/keystore"
 )
@@ -181,7 +180,7 @@ func deleteBackupAtStorage(ctx context.Context, target keystore.BackupEntry) err
 	if err != nil {
 		return err
 	}
-	if err := account.DeleteRepositoryFiles(ctx, be, password); err != nil {
+	if err := accountService().DeleteBackupFiles(ctx, target.ID, be, password); err != nil {
 		return err
 	}
 	return keyStore().ForgetDeletedBackup(target.ID)

@@ -51,6 +51,10 @@ type state struct {
 	// AccessKeyCleanup lists backups whose access key was replaced but whose old
 	// password keys were not all removed yet. The next pass removes them.
 	AccessKeyCleanup []string `json:"accessKeyCleanup,omitempty"`
+
+	// EmptiedBackups lists backups whose files this device deleted for an account
+	// deletion.
+	EmptiedBackups []string `json:"emptiedBackups,omitempty"`
 	// PendingSignOutAt is a sign-out time this device could not write into the
 	// account bundle, because the keys were closed. The next pass writes it.
 	PendingSignOutAt int64 `json:"pendingSignOutAt,omitempty"`
