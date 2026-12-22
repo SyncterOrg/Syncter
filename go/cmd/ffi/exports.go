@@ -1190,7 +1190,7 @@ func FilesIndexPlaces() *C.char {
 }
 
 //export FilesForget
-func FilesForget(inputJSON *C.char) *C.char {
+func FilesForget(inputJSON *C.char) (out *C.char) {
 	return C.CString(engine.FilesForget(C.GoString(inputJSON)))
 }
 
