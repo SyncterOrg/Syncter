@@ -60,12 +60,12 @@ void main() {
 
   test('BackupRequest normalizes advanced backup payload', () {
     const request = BackupRequest(
-      sources: ['/data/docs', '/data/docs', ' /data/photos '],
+      sources: ['/data/docs', '/data/docs', ' ', '/data/photos '],
       backupId: 'secret',
       tags: [' nightly ', 'docs'],
       includePatterns: ['**/*.pdf', '**/*.pdf'],
       excludePatterns: ['**/*.tmp'],
-      excludePaths: ['/data/docs/cache'],
+      excludePaths: ['/data/docs/ cache', ''],
       excludeIfPresent: ['CACHEDIR.TAG'],
       skipIfUnchanged: true,
       dryRun: true,
@@ -76,11 +76,12 @@ void main() {
 
     final payload = request.toMap();
 
-    expect(payload['sources'], ['/data/docs', '/data/photos']);
+    // A folder name may end with a space.
+    expect(payload['sources'], ['/data/docs', '/data/photos ']);
     expect(payload['tags'], ['nightly', 'docs']);
     expect(payload['include_patterns'], ['**/*.pdf']);
     expect(payload['exclude_patterns'], ['**/*.tmp']);
-    expect(payload['exclude_paths'], ['/data/docs/cache']);
+    expect(payload['exclude_paths'], ['/data/docs/ cache']);
     expect(payload['exclude_if_present'], ['CACHEDIR.TAG']);
     expect(payload['skip_if_unchanged'], isTrue);
     expect(payload['dry_run'], isTrue);

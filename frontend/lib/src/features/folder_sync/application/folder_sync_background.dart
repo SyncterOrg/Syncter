@@ -22,6 +22,10 @@ const folderSyncMetadataTask = 'syncter.folderSyncMetadata';
 const _folderSyncNextTask = 'syncter.folderSyncNext';
 const _legacyFolderSyncPeriodicTask = 'syncter-folder-sync-metadata';
 
+/// Runs due folder syncs on a phone while the app is closed.
+///
+/// Not registered yet: nothing calls this file, so phones sync only while the
+/// app runs. It stays because background sync on phones builds on it.
 @pragma('vm:entry-point')
 void folderSyncBackgroundDispatcher() {
   Workmanager().executeTask((task, inputData) async {

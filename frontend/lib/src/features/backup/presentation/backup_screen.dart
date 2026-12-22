@@ -7,7 +7,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/ffi/repository.dart';
-import '../../../core/ffi/selected_repository_session.dart';
 import '../../../core/ignore/exclude_rules.dart' show slashFormPath;
 import '../../../core/platform/browser_upload_picker.dart';
 import '../../../core/platform/browser_upload_registry.dart';
@@ -69,6 +68,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   final _tagController = TextEditingController();
 
   final List<String> _sources = [];
+
+  /// The part of [_sources] that came from the plan, not from the person.
+  List<String> _planFolders = const [];
   final List<BrowserUploadFile> _browserUploadFiles = [];
   final List<String> _includePatterns = [];
   final List<String> _excludePatterns = [];
@@ -161,7 +163,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       // Compression defaults are optional; keep the current value on failure.
     }
     await _prefillPlanFolders(repository);
-    await _loadTagSuggestions(repository.id);
+    if (mounted) await _loadTagSuggestions(repository);
   }
 
   /// Starts from the location's saved plan so a one-time run needs no picking.
@@ -171,8 +173,12 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       final policy = await ref
           .read(syncPolicyServiceProvider)
           .getPolicy(repository.id);
-      if (mounted && _sources.isEmpty && hasBackupPlan(policy)) {
-        setState(() => _sources.addAll(policy.syncSources));
+      if (mounted &&
+          _resolvedRepository?.id == repository.id &&
+          _sources.isEmpty &&
+          hasBackupPlan(policy)) {
+        _planFolders = policy.syncSources;
+        setState(() => _sources.addAll(_planFolders));
       }
     } catch (_) {
       // The plan is a convenience; an empty list still works.
@@ -259,6 +265,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       _resolvedRepository = chosen;
       _repositoryResolved = true;
       _availableTags.clear();
+      // The folders of the other backup's plan are not for this one.
+      _sources.removeWhere(_planFolders.contains);
+      _planFolders = const [];
       _operationError = null;
       _operationErrorMessage = null;
       _retryAction = null;
@@ -425,47 +434,28 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     setState(() {});
   }
 
-  Future<void> _loadTagSuggestions(String backupId) async {
-    if (backupId.isEmpty || _loadingTags) return;
-
+  Future<void> _loadTagSuggestions(RepositoryConfig repository) async {
     setState(() => _loadingTags = true);
     try {
-      final repoConfig = await _getActiveRepository();
-      if (repoConfig == null) return;
-      final session = await ref
-          .read(selectedRepositorySessionFacadeProvider)
-          .connectRepository(repoConfig);
-      final repo = session.ffiRepository;
-
-      final snapshotIds = await repo.listSnapshots();
-      final foundTags = <String>{};
-      for (final snapshotId in snapshotIds) {
-        try {
-          final result = await repo.getSnapshot(snapshotId, backupId);
-          final snapshot = Map<String, dynamic>.from(
-            result['data'] as Map? ?? result,
-          );
-          for (final tag in List<String>.from(
-            snapshot['tags'] as List? ?? const [],
-          )) {
-            final value = tag.trim();
-            if (value.isNotEmpty) foundTags.add(value);
-          }
-        } catch (_) {
-          // Ignore individual snapshot read failures while collecting suggestions.
-        }
-      }
-
-      if (!mounted) return;
+      final versions = await ref.read(
+        repositorySnapshotsProvider(repository).future,
+      );
+      if (!mounted || _resolvedRepository?.id != repository.id) return;
       setState(() {
         _availableTags
           ..clear()
-          ..addAll(foundTags);
+          ..addAll([
+            for (final version in versions)
+              for (final tag in version.tags)
+                if (tag.trim().isNotEmpty) tag.trim(),
+          ]);
       });
     } catch (_) {
       // Tag suggestions are optional; the user can still create tags manually.
     } finally {
-      if (mounted) setState(() => _loadingTags = false);
+      if (mounted && _resolvedRepository?.id == repository.id) {
+        setState(() => _loadingTags = false);
+      }
     }
   }
 
@@ -1125,9 +1115,13 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
             else
               ToneLink(
                 label: 'Refresh suggestions',
-                onTap: isLoading
+                onTap: isLoading || _resolvedRepository == null
                     ? null
-                    : () => _loadTagSuggestions(_resolvedRepository?.id ?? ''),
+                    : () {
+                        final repository = _resolvedRepository!;
+                        ref.invalidate(repositorySnapshotsProvider(repository));
+                        _loadTagSuggestions(repository);
+                      },
               ),
           ],
         ),

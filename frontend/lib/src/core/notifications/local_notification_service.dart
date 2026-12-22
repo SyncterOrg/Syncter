@@ -243,6 +243,17 @@ class LocalNotificationService {
     );
   }
 
+  /// Updates its entry in the list without a banner: progress comes every
+  /// second, and Apple has no "alert only once".
+  static const _silent = DarwinNotificationDetails(
+    presentAlert: false,
+    presentBanner: false,
+    presentList: true,
+    presentSound: false,
+    presentBadge: false,
+    interruptionLevel: InterruptionLevel.passive,
+  );
+
   Future<void> showProgress({
     required int notificationId,
     required String title,
@@ -272,16 +283,8 @@ class LocalNotificationService {
           indeterminate: indeterminate,
           category: AndroidNotificationCategory.progress,
         ),
-        iOS: const DarwinNotificationDetails(
-          presentAlert: true,
-          presentSound: false,
-          presentBadge: false,
-        ),
-        macOS: const DarwinNotificationDetails(
-          presentAlert: true,
-          presentSound: false,
-          presentBadge: false,
-        ),
+        iOS: _silent,
+        macOS: _silent,
       ),
     );
   }

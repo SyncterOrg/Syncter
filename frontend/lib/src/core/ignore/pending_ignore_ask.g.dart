@@ -53,7 +53,7 @@ final class PendingIgnoreAskControllerProvider
 }
 
 String _$pendingIgnoreAskControllerHash() =>
-    r'523f9ed5a8a60cba15b8095a127372d9dad1eba6';
+    r'97dafd34f33ef24c4661f303ecf5e94bb91acc0c';
 
 /// Shows the ask-once sheet for one backup or sync pair at a time. The sheet
 /// cannot be dismissed: the returned future completes only

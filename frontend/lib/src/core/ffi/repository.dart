@@ -39,12 +39,17 @@ bool _parseBool(dynamic raw) {
   return false;
 }
 
-List<String> _normalizeStringList(Iterable<String> values) {
+/// [values] without blank ones and doubles, trimmed.
+List<String> _normalizeStringList(Iterable<String> values) =>
+    _distinct(values.map((value) => value.trim()));
+
+/// [values] without blank ones and doubles. For paths: a folder name may start
+/// or end with a space.
+List<String> _distinct(Iterable<String> values) {
   final seen = <String>{};
   final result = <String>[];
-  for (final raw in values) {
-    final value = raw.trim();
-    if (value.isEmpty || !seen.add(value)) continue;
+  for (final value in values) {
+    if (value.trim().isEmpty || !seen.add(value)) continue;
     result.add(value);
   }
   return result;
@@ -169,12 +174,12 @@ class BackupRequest {
   }
 
   Map<String, dynamic> toMap() => {
-    'sources': _normalizeStringList(sources),
+    'sources': _distinct(sources),
     'backupId': backupId.trim(),
     'tags': _normalizeStringList(tags),
     'include_patterns': _normalizeStringList(includePatterns),
     'exclude_patterns': _normalizeStringList(excludePatterns),
-    'exclude_paths': _normalizeStringList(excludePaths),
+    'exclude_paths': _distinct(excludePaths),
     'exclude_if_present': _normalizeStringList(excludeIfPresent),
     'skip_if_unchanged': skipIfUnchanged,
     'dry_run': dryRun,

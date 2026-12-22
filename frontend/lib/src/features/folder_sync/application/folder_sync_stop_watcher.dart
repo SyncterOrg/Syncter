@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:drift/drift.dart' show OrderingMode, OrderingTerm;
+import 'package:drift/drift.dart'
+    show OrderingMode, OrderingTerm, TableUpdateQuery;
 import 'package:flutter/foundation.dart';
 
 import '../../../core/database/app_database.dart';
@@ -45,9 +46,8 @@ VoidCallback startFolderSyncStopWatcher({
 }) {
   final seen = <String>{};
   final startedAtMs = DateTime.now().millisecondsSinceEpoch;
-  var seeded = false;
   var disposed = false;
-  StreamSubscription<List<SyncRunRecord>>? subscription;
+  StreamSubscription<Object?>? subscription;
 
   Future<void> evaluate() async {
     if (disposed) return;
@@ -75,10 +75,10 @@ VoidCallback startFolderSyncStopWatcher({
         continue;
       }
       if (!seen.add(row.id)) continue;
-      // A run that started before this watcher exists is history: it was
-      // reported (or deliberately not) when it finished. The bound is
-      // inclusive because a run and a watcher can share a millisecond.
-      if (!seeded && row.startedAt <= startedAtMs) continue;
+      // A run that ended before this watcher exists is history: it was
+      // reported (or deliberately not) then. The bound is inclusive because a
+      // run and a watcher can share a millisecond.
+      if ((row.finishedAt ?? row.startedAt) <= startedAtMs) continue;
       try {
         await _notify(
           pairs: pairs,
@@ -103,15 +103,13 @@ VoidCallback startFolderSyncStopWatcher({
   };
 
   subscription = database
-      .select(database.syncRuns)
-      .watch()
+      .tableUpdates(TableUpdateQuery.onTable(database.syncRuns))
       .listen((_) => unawaited(evaluate()));
 
-  unawaited(evaluate().whenComplete(() => seeded = true));
+  unawaited(evaluate());
 
   return () {
     disposed = true;
-    seeded = true;
     unawaited(subscription?.cancel());
   };
 }

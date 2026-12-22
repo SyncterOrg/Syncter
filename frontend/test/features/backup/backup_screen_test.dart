@@ -11,8 +11,10 @@ import 'package:syncter/src/core/platform/app_runtime.dart';
 import 'package:syncter/src/features/activity/application/inline_jobs.dart';
 import 'package:syncter/src/features/backup/application/backup_queue_controller.dart';
 import 'package:syncter/src/features/backup/presentation/backup_screen.dart';
+import 'package:syncter/src/features/dashboard/application/repository_browser_controller.dart';
 import 'package:syncter/src/features/dashboard/data/repository_config_service.dart';
 import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
+import 'package:syncter/src/features/dashboard/domain/snapshot_summary.dart';
 import 'package:syncter/src/features/dashboard/presentation/app_runtime_profile_provider.dart';
 import 'package:syncter/src/features/permissions/application/folder_permissions_controller.dart';
 import 'package:syncter/src/features/permissions/data/folder_permission_service.dart';
@@ -75,12 +77,17 @@ class _Picker extends FilePickerPlatform {
 
 class _Configs implements RepositoryConfigService {
 
-  _Configs(this.repository);
+  _Configs(this.repository, [this.others = const []]);
+
+  final List<RepositoryConfig> others;
 
   final RepositoryConfig repository;
 
   @override
-  Future<List<RepositoryConfig>> getRepositories() async => [repository];
+  Future<List<RepositoryConfig>> getRepositories() async => [
+    repository,
+    ...others,
+  ];
 
   @override
   Future<RepositoryConfig?> getSelectedRepository() async => repository;
@@ -106,8 +113,13 @@ class _Defaults implements BackupDefaultsService {
 }
 
 class _Policy implements SyncPolicyService {
+  _Policy([this.policies = const {}]);
+
+  final Map<String, SyncPolicy> policies;
+
   @override
-  Future<SyncPolicy> getPolicy(String repositoryId) async => const SyncPolicy();
+  Future<SyncPolicy> getPolicy(String repositoryId) async =>
+      policies[repositoryId] ?? const SyncPolicy();
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -373,6 +385,70 @@ void main() {
     expect(queue.requests.single.backupId, 'repo-1');
     expect(queue.repositories.single.id, _repository.id);
     expect(find.text('Backup queued'), findsWidgets);
+  });
+
+  testWidgets('another backup brings its own plan folders and tags', (
+    tester,
+  ) async {
+    const other = RepositoryConfig(
+      id: 'repo-2',
+      name: 'Second backup',
+      path: '/backups/two',
+    );
+    final asked = <String>[];
+    Future<List<SnapshotSummary>> versions(String id, String tag) async {
+      asked.add(id);
+      return [
+        SnapshotSummary(
+          id: id,
+          time: DateTime(2026),
+          hostname: 'mac',
+          paths: const [],
+          tags: [tag, ' '],
+        ),
+      ];
+    }
+
+    container = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(database),
+        folderPermissionServiceProvider.overrideWithValue(folderPermissions),
+        repositoryConfigServiceProvider.overrideWithValue(
+          _Configs(_repository, const [other]),
+        ),
+        backupDefaultsServiceProvider.overrideWithValue(_Defaults()),
+        syncPolicyServiceProvider.overrideWithValue(
+          _Policy({
+            'repo-1': const SyncPolicy(syncSources: ['/Users/me/Photos']),
+            'repo-2': const SyncPolicy(syncSources: ['/Users/me/Work']),
+          }),
+        ),
+        repositorySnapshotsProvider(
+          _repository,
+        ).overrideWith((ref) => versions('repo-1', 'home')),
+        repositorySnapshotsProvider(
+          other,
+        ).overrideWith((ref) => versions('repo-2', 'office')),
+        backupQueueControllerProvider.overrideWith(() => queue),
+      ],
+    );
+    await pump(tester);
+    expect(find.text('/Users/me/Photos'), findsOneWidget);
+
+    await tester.tap(find.text(_repository.name).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Second backup').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('/Users/me/Photos'), findsNothing);
+    expect(find.text('/Users/me/Work'), findsOneWidget);
+    expect(asked, ['repo-1', 'repo-2']);
+
+    await tester.ensureVisible(find.text('RUN BACKUP'));
+    await tester.tap(find.text('RUN BACKUP'));
+    await tester.pump(const Duration(milliseconds: 20));
+    expect(queue.requests.single.sources, ['/Users/me/Work']);
+    expect(queue.repositories.single.id, 'repo-2');
   });
 
   testWidgets('iOS source picker uses the permission picker path', (

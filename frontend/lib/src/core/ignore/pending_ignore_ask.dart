@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -10,6 +11,8 @@ import '../../features/folder_sync/data/sync_pair_service.dart';
 import '../../features/folder_sync/domain/sync_endpoint.dart';
 import '../../features/folder_sync/domain/sync_pair.dart';
 import '../../features/sync/data/sync_policy_service.dart';
+import '../database/app_database.dart';
+import 'exclude_rules.dart';
 import 'ignore_detection_service.dart';
 import 'ignore_problem.dart';
 
@@ -208,8 +211,8 @@ class PendingIgnoreAskController extends _$PendingIgnoreAskController {
   /// until the user answers, so the answer is asked for here and saved.
   ///
   /// Two phases: the top level of each chosen folder is asked
-  /// first. The recursive scan then runs in the background and queues any
-  /// further unanswered type it finds.
+  /// first. The recursive scan then runs in the background and queues what it
+  /// finds. Folders whose questions are answered are not read at all.
   Future<void> askPendingOnOpen({
     List<RepositoryConfig>? repositories,
     List<SyncPair>? pairs,
@@ -224,6 +227,9 @@ class PendingIgnoreAskController extends _$PendingIgnoreAskController {
     final pending = <Future<void>>[];
     for (final repository in backups) {
       try {
+        final rules = repository.excludeRules;
+        final unanswered = _unanswered(rules);
+        if (unanswered.isEmpty) continue;
         final policy = await ref
             .read(syncPolicyServiceProvider)
             .getPolicy(repository.id);
@@ -233,9 +239,7 @@ class PendingIgnoreAskController extends _$PendingIgnoreAskController {
           folders,
           recursive: false,
         );
-        final rules = repository.excludeRules;
-        for (final type in IgnoreFileType.values) {
-          if (rules.answerFor(type) != null) continue;
+        for (final type in unanswered) {
           if (!_detected(type, detection)) continue;
           if (!scheduled.add(_askKey(repository.id, false, type))) continue;
           pending.add(
@@ -255,14 +259,14 @@ class PendingIgnoreAskController extends _$PendingIgnoreAskController {
 
     for (final pair in syncPairs) {
       try {
+        final unanswered = _unanswered(pair.excludeRules);
         final folders = _localSourceFolders(pair);
-        if (folders.isEmpty) continue;
+        if (folders.isEmpty || unanswered.isEmpty) continue;
         final detection = await detectionService.detectPaths(
           folders,
           recursive: false,
         );
-        for (final type in IgnoreFileType.values) {
-          if (pair.excludeRules.answerFor(type) != null) continue;
+        for (final type in unanswered) {
           if (!_detected(type, detection)) continue;
           if (!scheduled.add(_askKey(pair.id, true, type))) continue;
           pending.add(_askPairAndPersist(pair, type, folders.first));
@@ -310,46 +314,40 @@ class PendingIgnoreAskController extends _$PendingIgnoreAskController {
     }
   }
 
+  /// Looks for a `.gitignore` deeper in the chosen folders. A `.stignore`
+  /// counts only at the top of a folder, which was read before.
   Future<void> _scanSubfolders(
     List<RepositoryConfig> backups,
     List<SyncPair> syncPairs,
     Set<String> scheduled,
   ) async {
     if (!_alive()) return;
+    const type = IgnoreFileType.gitignore;
     try {
-      final detectionService = ref.read(ignoreDetectionServiceProvider);
       final repositoryService = ref.read(repositoryConfigServiceProvider);
+      final pairService = ref.read(syncPairServiceProvider);
       for (final repository in backups) {
-        if (!_alive()) return;
+        final key = _askKey(repository.id, false, type);
+        if (scheduled.contains(key)) continue;
         try {
           final latest = await repositoryService.getRepository(repository.id);
-          if (latest == null) continue;
           if (!_alive()) return;
+          if (latest == null || latest.excludeRules.answerFor(type) != null) {
+            continue;
+          }
           final policy = await ref
               .read(syncPolicyServiceProvider)
               .getPolicy(latest.id);
-          final folders = policy.syncSources;
-          if (folders.isEmpty) continue;
-          final detection = await detectionService.detectPaths(
-            folders,
-            recursive: true,
-          );
+          final folder = await _nestedGitignore(policy.syncSources);
           if (!_alive()) return;
-          final rules = latest.excludeRules;
-          for (final type in IgnoreFileType.values) {
-            if (rules.answerFor(type) != null) continue;
-            if (!_detected(type, detection)) continue;
-            if (!scheduled.add(_askKey(latest.id, false, type))) continue;
-            unawaited(
-              askBackup(
-                repository: latest.copyWith(excludeRules: rules),
-                type: type,
-                folderPath: detection.folders.isEmpty
-                    ? ''
-                    : detection.folders.first.path,
-              ).then((_) {}),
-            );
-          }
+          if (folder == null || !scheduled.add(key)) continue;
+          unawaited(
+            askBackup(
+              repository: latest,
+              type: type,
+              folderPath: folder,
+            ).then((_) {}),
+          );
         } on Object catch (error) {
           debugPrint(
             '[PendingIgnoreAsk] subfolder backup scan skipped: $error',
@@ -357,27 +355,19 @@ class PendingIgnoreAskController extends _$PendingIgnoreAskController {
         }
       }
 
-      if (!_alive()) return;
-      final pairService = ref.read(syncPairServiceProvider);
       for (final pair in syncPairs) {
-        if (!_alive()) return;
+        final key = _askKey(pair.id, true, type);
+        if (scheduled.contains(key)) continue;
         try {
           final latest = await pairService.get(pair.id);
-          if (latest == null) continue;
-          final folders = _localSourceFolders(latest);
-          if (folders.isEmpty) continue;
-          final detection = await detectionService.detectPaths(
-            folders,
-            recursive: true,
-          );
           if (!_alive()) return;
-          final rules = latest.excludeRules;
-          for (final type in IgnoreFileType.values) {
-            if (rules.answerFor(type) != null) continue;
-            if (!_detected(type, detection)) continue;
-            if (!scheduled.add(_askKey(latest.id, true, type))) continue;
-            unawaited(_askPairAndPersist(latest, type, folders.first));
+          if (latest == null || latest.excludeRules.answerFor(type) != null) {
+            continue;
           }
+          final folder = await _nestedGitignore(_localSourceFolders(latest));
+          if (!_alive()) return;
+          if (folder == null || !scheduled.add(key)) continue;
+          unawaited(_askPairAndPersist(latest, type, folder));
         } on Object catch (error) {
           debugPrint('[PendingIgnoreAsk] subfolder pair scan skipped: $error');
         }
@@ -386,6 +376,63 @@ class PendingIgnoreAskController extends _$PendingIgnoreAskController {
       debugPrint('[PendingIgnoreAsk] subfolder scan skipped: $error');
     }
   }
+
+  static const _searchedKey = 'ignore_files_searched_v1';
+  static const _searchAgainAfter = Duration(days: 7);
+
+  /// The first of [folders] with a `.gitignore` at any depth. The search reads
+  /// every subfolder, so a folder without one is searched once a week.
+  Future<String?> _nestedGitignore(List<String> folders) async {
+    final detection = ref.read(ignoreDetectionServiceProvider);
+    final database = ref.read(appDatabaseProvider);
+    for (final folder in folders) {
+      final searched = await _searchedFolders(database);
+      final last = searched[folder];
+      final now = DateTime.now();
+      if (last is int &&
+          now.difference(DateTime.fromMillisecondsSinceEpoch(last)) <
+              _searchAgainAfter) {
+        continue;
+      }
+      if (!_alive()) return null;
+      final found = await detection.detectPaths([folder], recursive: true);
+      if (found.hasGitignore) return folder;
+      searched[folder] = now.millisecondsSinceEpoch;
+      searched.removeWhere(
+        (_, at) =>
+            at is! int ||
+            now.difference(DateTime.fromMillisecondsSinceEpoch(at)) >=
+                _searchAgainAfter,
+      );
+      await database
+          .into(database.appPreferences)
+          .insertOnConflictUpdate(
+            AppPreferencesCompanion.insert(
+              key: _searchedKey,
+              value: jsonEncode(searched),
+            ),
+          );
+    }
+    return null;
+  }
+
+  static Future<Map<String, Object?>> _searchedFolders(
+    AppDatabase database,
+  ) async {
+    final row = await (database.select(
+      database.appPreferences,
+    )..where((table) => table.key.equals(_searchedKey))).getSingleOrNull();
+    try {
+      return Map<String, Object?>.from(jsonDecode(row?.value ?? '{}') as Map);
+    } on Object {
+      return {};
+    }
+  }
+
+  static List<IgnoreFileType> _unanswered(ExcludeRules rules) => [
+    for (final type in IgnoreFileType.values)
+      if (rules.answerFor(type) == null) type,
+  ];
 
   static bool _detected(IgnoreFileType type, IgnoreDetectionResult detection) =>
       switch (type) {

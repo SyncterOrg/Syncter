@@ -266,7 +266,7 @@ void main() {
     ).savePolicy('repo-1', const SyncPolicy(syncSources: ['/data/Documents']));
     final backup = _repo();
     repositories.repositories[0] = backup;
-    detection.result = const IgnoreDetectionResult(hasGitignore: true);
+    detection.result = const IgnoreDetectionResult(hasStignore: true);
     detection.deepResult = const IgnoreDetectionResult(
       hasGitignore: true,
       hasStignore: true,
@@ -278,14 +278,14 @@ void main() {
       pairs: const [],
     );
     await Future<void>.delayed(const Duration(milliseconds: 10));
-    expect(askState().current?.type, IgnoreFileType.gitignore);
+    expect(askState().current?.type, IgnoreFileType.stignore);
     expect(detection.deepPaths, hasLength(1));
-    controller().answer(true);
+    controller().answer(false);
     await open;
     gate.complete(detection.deepResult!);
     await Future<void>.delayed(const Duration(milliseconds: 10));
-    expect(askState().current?.type, IgnoreFileType.stignore);
-    controller().answer(false);
+    expect(askState().current?.type, IgnoreFileType.gitignore);
+    controller().answer(true);
     await Future<void>.delayed(const Duration(milliseconds: 10));
     expect(repositories.repositories.single.excludeRules.followGitignore, isTrue);
     expect(repositories.repositories.single.excludeRules.followStignore, isFalse);
@@ -317,6 +317,56 @@ void main() {
       repositories.repositories.single.excludeRules.followStignore,
       isFalse,
     );
+  });
+
+  test('answered questions read no folder, open ones as few as needed', () async {
+    const sources = SyncPolicy(syncSources: ['/data/Photos', '/data/Code']);
+    await SyncPolicyService(database: database).savePolicy('repo-1', sources);
+    Future<void> openApp() async {
+      detection.paths.clear();
+      detection.deepPaths.clear();
+      await controller().askPendingOnOpen(
+        repositories: repositories.repositories,
+        pairs: await pairs.all(),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+
+    // No answer for .gitignore and none found: searched once, not each time.
+    repositories.repositories[0] = _repo(
+      rules: const ExcludeRules(followStignore: true),
+    );
+    await openApp();
+    expect(detection.deepPaths, [
+      ['/data/Photos'],
+      ['/data/Code'],
+    ]);
+    await openApp();
+    expect(detection.paths, hasLength(1));
+    expect(detection.deepPaths, isEmpty);
+
+    // A week later it looks again, and stops at the first find.
+    await database.customStatement(
+      "UPDATE app_preferences SET value = '{}' "
+      "WHERE key = 'ignore_files_searched_v1'",
+    );
+    detection.deepResult = const IgnoreDetectionResult(hasGitignore: true);
+    await openApp();
+    expect(detection.deepPaths, [
+      ['/data/Photos'],
+    ]);
+    controller().answer(true);
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+
+    // Every question answered: nothing is read.
+    await pairs.save(
+      _pair(
+        rules: const ExcludeRules(followGitignore: true, followStignore: true),
+      ),
+    );
+    await openApp();
+    expect(detection.paths, isEmpty);
+    expect(detection.deepPaths, isEmpty);
   });
 
   test('does not ask for a saved answer, true or false', () async {
