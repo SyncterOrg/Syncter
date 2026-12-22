@@ -1,13 +1,8 @@
 Syncter self-host is installed as {{ include "syncter.fullname" . }}.
 
-The recovery KMS runs INSIDE the syncter pod/process. There is no separate
-recovery-kms service. HSM/TPM-backed key material is strongly preferred;
-RECOVERY_KMS_PRIVATE_KEY_B64 is dev/small-install only.
-
 {{- if .Values.secrets.existingSecret }}
 Using existing Secret: {{ .Values.secrets.existingSecret }}. It must contain:
-  JWT_SECRET, DATA_ENCRYPTION_KEY, SMTP_PASS,
-  RECOVERY_KMS_PRIVATE_KEY_B64
+  JWT_SECRET, DATA_ENCRYPTION_KEY, SMTP_PASS
 {{- else }}
 The chart created a Secret from values. Rotate/remove those values from your
 shell history and Helm release history as soon as practical.
@@ -22,6 +17,5 @@ Port-forward for a local smoke test:
 Then:
   ./smoke.sh
 
-Read deploy/selfhost/README.md before enrolling users. Back up the SQLite DB and
-the recovery KMS key separately. Losing the KMS key makes enrolled escrow
-unrecoverable; Syncter cannot recover this instance.
+Read deploy/selfhost/README.md before you add users. Back up the SQLite DB
+(or PostgreSQL) and the secrets separately.

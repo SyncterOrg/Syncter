@@ -5,17 +5,13 @@
 #   ./smoke.sh
 #   SYNCTER_URL=https://sync.example.com ./smoke.sh
 #
-# Requires curl and jq. It:
+# Requires curl and jq. It checks the running server and creates no account:
 #   1. waits for GET /api/v1/health,
-#   2. signs up a throwaway account (or logs in if SMOKE_EMAIL exists),
-#   3. stores and reads back an opaque vault document,
-#   4. probes the recovery public-key endpoint.
+#   2. asks POST /api/v1/accounts/kdf for an address (answers the same for any address),
+#   3. refuses a sign-in to an account that does not exist,
+#   4. checks that removed password and sync routes answer 404.
 #
-# The recovery endpoint returns 503 when RECOVERY_KMS_PRIVATE_KEY_B64 is absent;
-# that is reported as a clear SKIP, not a failure.
-#
-# This creates a real account. Point it at a test instance or use a throwaway
-# address; there is no account-delete endpoint.
+# It sends no credentials and writes nothing to the server.
 # =============================================================================
 set -euo pipefail
 umask 077
@@ -23,14 +19,12 @@ umask 077
 BASE_URL="${SYNCTER_URL:-${BASE_URL:-http://127.0.0.1:8080}}"
 BASE_URL="${BASE_URL%/}"
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-60}"
-RECOVERY_PUBLIC_KEY_PATH="${RECOVERY_PUBLIC_KEY_PATH:-/api/v1/recovery/kms/public-key}"
 
 log()  { printf '[smoke] %s\n' "$*"; }
-warn() { printf '[smoke] WARNING: %s\n' "$*" >&2; }
 die()  { printf '[smoke] ERROR: %s\n' "$*" >&2; exit 1; }
 
 usage() {
-  cat <<'EOF'
+  cat <<'USAGE'
 Syncter self-host smoke test.
 
 Usage:
@@ -38,9 +32,8 @@ Usage:
   SYNCTER_URL=https://sync.example.com ./smoke.sh
 
 Required: curl, jq.
-Optional: SMOKE_EMAIL, SMOKE_PASSWORD, HEALTH_TIMEOUT,
-          RECOVERY_PUBLIC_KEY_PATH (default /api/v1/recovery/kms/public-key).
-EOF
+Optional: SYNCTER_URL (or BASE_URL), HEALTH_TIMEOUT.
+USAGE
 }
 
 if [ "$#" -gt 0 ]; then
@@ -53,16 +46,9 @@ fi
 command -v curl >/dev/null 2>&1 || die "curl is required"
 command -v jq   >/dev/null 2>&1 || die "jq is required"
 
-case "$RECOVERY_PUBLIC_KEY_PATH" in
-  /*) ;;
-  *) die "RECOVERY_PUBLIC_KEY_PATH must start with /" ;;
-esac
-
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf -- "$TMP_DIR"' EXIT
 
-EMAIL="${SMOKE_EMAIL:-smoke+$(date +%s)-$$@example.invalid}"
-PASSWORD="${SMOKE_PASSWORD:-Smoke-$(date +%s)-${RANDOM}-Aa1!}"
 DEVICE_ID="smoke-$(date +%s)-$$"
 
 wait_for_health() {
@@ -82,12 +68,9 @@ wait_for_health() {
 }
 
 http_call() {
-  # usage: http_call OUT METHOD PATH [DATA] [AUTH]
-  local out="$1" method="$2" path="$3" data="${4:-}" auth="${5:-}"
+  # usage: http_call OUT METHOD PATH [DATA]
+  local out="$1" method="$2" path="$3" data="${4:-}"
   local args=(-sS --max-time 15 -o "$out" -w '%{http_code}' -X "$method" -H "Content-Type: application/json" -H "X-Restic-Device-ID: $DEVICE_ID")
-  if [ -n "$auth" ]; then
-    args+=(-H "Authorization: Bearer $auth")
-  fi
   if [ -n "$data" ]; then
     args+=(--data "$data")
   fi
@@ -97,68 +80,29 @@ http_call() {
 
 wait_for_health
 
-log "Signing up $EMAIL"
-signup_body="$(jq -nc --arg e "$EMAIL" --arg p "$PASSWORD" '{email:$e,password:$p}')"
-signup_code="$(http_call "$TMP_DIR/signup.json" POST /api/v1/auth/signup "$signup_body" || true)"
-case "$signup_code" in
-  200|201) ;;
-  409)
-    log "Account already exists; continuing with login"
-    ;;
-  *) die "signup failed (HTTP ${signup_code:-curl-error}): $(head -c 500 "$TMP_DIR/signup.json" 2>/dev/null || true)" ;;
+log "Asking for the key derivation settings of a throwaway address"
+kdf_body="$(jq -nc --arg e "smoke+$(date +%s)-$$@example.invalid" '{email:$e}')"
+kdf_code="$(http_call "$TMP_DIR/kdf.json" POST /api/v1/accounts/kdf "$kdf_body" || true)"
+[ "$kdf_code" = "200" ] || die "kdf failed (HTTP ${kdf_code:-curl-error}): $(head -c 500 "$TMP_DIR/kdf.json" 2>/dev/null || true)"
+jq -e '.kdf.algorithm == "argon2id"' "$TMP_DIR/kdf.json" >/dev/null || die "kdf response has no argon2id settings"
+
+log "Refusing a sign-in to an account that does not exist"
+# A random 32-byte key: the server accepts the format but no account matches it.
+key="$(head -c 32 /dev/urandom | base64)"
+login_body="$(jq -nc --arg e "smoke+$(date +%s)-$$@example.invalid" --arg k "$key" '{email:$e,signInKey:$k}')"
+login_code="$(http_call "$TMP_DIR/login.json" POST /api/v1/accounts/login "$login_body" || true)"
+case "$login_code" in
+  4??) ;;
+  *) die "sign-in to a missing account was not refused (HTTP ${login_code:-curl-error})" ;;
 esac
 
-log "Logging in"
-login_body="$(jq -nc --arg e "$EMAIL" --arg p "$PASSWORD" '{email:$e,password:$p}')"
-login_code="$(http_call "$TMP_DIR/login.json" POST /api/v1/auth/login "$login_body" || true)"
-[ "$login_code" = "200" ] || die "login failed (HTTP ${login_code:-curl-error}): $(head -c 500 "$TMP_DIR/login.json" 2>/dev/null || true)"
-TOKEN="$(jq -er '.token' "$TMP_DIR/login.json")" || die "login response has no token"
-[ -n "$TOKEN" ] || die "empty token"
+log "Checking that removed password and sync routes answer 404"
+for route in "POST /api/v1/auth/signup" "POST /api/v1/auth/login" "GET /api/v1/settings" "GET /api/v1/sync/documents"; do
+  method="${route%% *}"
+  path="${route#* }"
+  code="$(http_call "$TMP_DIR/removed.json" "$method" "$path" "{}" || true)"
+  [ "$code" = "404" ] || die "$route answered HTTP ${code:-curl-error}, want 404"
+done
 
-log "Storing opaque vault document"
-vault_value="opaque-$(date +%s)-${RANDOM}-${RANDOM}"
-put_body="$(jq -nc --arg v "$vault_value" '{vault:{ciphertext:$v},generation:1}')"
-put_code="$(http_call "$TMP_DIR/put.json" PUT /api/v1/vault "$put_body" "$TOKEN" || true)"
-[ "$put_code" = "200" ] || die "vault PUT failed (HTTP ${put_code:-curl-error}): $(head -c 500 "$TMP_DIR/put.json" 2>/dev/null || true)"
-stored_generation="$(jq -er '.generation' "$TMP_DIR/put.json")" || die "vault PUT response is missing generation"
-[ "$stored_generation" -ge 1 ] || die "vault PUT returned an invalid generation"
-
-log "Reading opaque vault document"
-get_code="$(http_call "$TMP_DIR/get.json" GET /api/v1/vault "" "$TOKEN" || true)"
-[ "$get_code" = "200" ] || die "vault GET failed (HTTP ${get_code:-curl-error}): $(head -c 500 "$TMP_DIR/get.json" 2>/dev/null || true)"
-got="$(jq -er '.vault.ciphertext' "$TMP_DIR/get.json")" || die "vault GET response is missing vault.ciphertext"
-[ "$got" = "$vault_value" ] || die "vault GET returned a different ciphertext"
-
-log "Checking recovery public-key endpoint $RECOVERY_PUBLIC_KEY_PATH"
-recovery_code="$(http_call "$TMP_DIR/recovery.json" GET "$RECOVERY_PUBLIC_KEY_PATH" "" || true)"
-case "$recovery_code" in
-  200)
-    if jq -e 'if type == "string" then (length > 0) else ((.public_key // .publicKey // .recovery_public_key // .recoveryPublicKey // .key // "") | (type == "string") and (length > 0)) end' \
-        "$TMP_DIR/recovery.json" >/dev/null 2>&1; then
-      log "Recovery public key OK"
-    else
-      die "recovery public-key endpoint returned 200 but no public key field"
-    fi
-    ;;
-  401|403)
-    # Some builds protect the key endpoint. Retry with the session token; a
-    # public endpoint should not need it, but tolerate it rather than fail.
-    warn "recovery public-key endpoint requires auth (HTTP $recovery_code); retrying with session"
-    recovery_code="$(http_call "$TMP_DIR/recovery.json" GET "$RECOVERY_PUBLIC_KEY_PATH" "" "$TOKEN" || true)"
-    if [ "$recovery_code" = "200" ] && jq -e 'if type == "string" then (length > 0) else ((.public_key // .publicKey // .recovery_public_key // .recoveryPublicKey // .key // "") | (type == "string") and (length > 0)) end' "$TMP_DIR/recovery.json" >/dev/null 2>&1; then
-      log "Recovery public key OK (authenticated)"
-    else
-      die "recovery public-key endpoint failed with auth (HTTP ${recovery_code:-curl-error})"
-    fi
-    ;;
-  404|501)
-    warn "recovery public-key endpoint not implemented yet (HTTP $recovery_code); SKIPPED"
-    warn "Set RECOVERY_PUBLIC_KEY_PATH when the recovery routes are available."
-    ;;
-  *)
-    die "unexpected recovery public-key response (HTTP ${recovery_code:-curl-error}): $(head -c 500 "$TMP_DIR/recovery.json" 2>/dev/null || true)"
-    ;;
-esac
-
-log "PASS: health, signup, login, opaque-vault PUT/GET"
-printf '[smoke] PASS (recovery endpoint: %s)\n' "$recovery_code"
+log "PASS: health, key derivation, refused sign-in, removed routes"
+printf '[smoke] PASS\n'

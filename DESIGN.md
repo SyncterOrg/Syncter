@@ -2,8 +2,8 @@
 
 > Canonical visual language. The Flutter implementation lives in
 > `frontend/lib/src/core/theme/` and `frontend/lib/src/core/widgets/tone/`.
-> The design source lives in the private `syncter-design` repository, checked
-> out at `design/` locally; the design modules named below are in its `figcraft/` folder.
+> The design source is kept outside this repository; the notes below name the
+> screens and tokens it defines.
 
 **Screen tone.** Halftone dots carry the identity: illustrations, icon
 glows, button halos and the active-tab marker. Colour carries meaning
@@ -40,9 +40,9 @@ in dark and light.
 Token values come from `MonoTokens` in
 [`frontend/lib/src/core/theme/app_theme.dart`](frontend/lib/src/core/theme/app_theme.dart)
 (`AppThemeBuilder._buildMonoTokens`). They mirror the `DARK` and `LIGHT`
-tables in `design/figcraft/revamp_quiet.py`. Roles come from `ToneRole` in
+tables in the design source. Roles come from `ToneRole` in
 [`frontend/lib/src/core/widgets/tone/tone_tokens.dart`](frontend/lib/src/core/widgets/tone/tone_tokens.dart)
-and `ROLE` in `design/figcraft/revamp.py`.
+and `ROLE` in the design source.
 
 ### Base tokens
 
@@ -107,7 +107,7 @@ Inter carries the interface. JetBrains Mono carries section labels, button
 labels and the tracked wordmark. The type scale is `ToneText` in
 [`frontend/lib/src/core/widgets/tone/tone_tokens.dart`](frontend/lib/src/core/widgets/tone/tone_tokens.dart).
 The design styles are created from the `TYPE_SCALE` table in
-`design/figcraft/build_design.py`.
+the design source.
 
 | Style | Size / line / weight / tracking | Use |
 |---|---|---|
@@ -167,7 +167,6 @@ radius 24; toasts use radius 18; banners use radius 14.
 
 Component implementations live in `frontend/lib/src/core/widgets/tone/`.
 The corresponding design boards are on page `01 · Design system`
-(`design/figcraft/tone_system.py`).
 
 ### Build a new screen
 
@@ -197,8 +196,7 @@ The corresponding design boards are on page `01 · Design system`
 
 ### B7e buttons
 
-File: `frontend/lib/src/core/widgets/tone/tone_button.dart`. Design module:
-`tone.py` (`button`), `revamp_sys.py` (B7e pick).
+File: `frontend/lib/src/core/widgets/tone/tone_button.dart`.
 
 - Four kinds: `primary`, `secondary`, `danger` and `quiet`.
 - Height 50 px, or 40 px with `compact`. Radius 12. Uppercase 11.5 mono label
@@ -220,8 +218,7 @@ File: `frontend/lib/src/core/widgets/tone/tone_button.dart`. Design module:
 
 ### I3 icons and R1 tiles
 
-File: `frontend/lib/src/core/widgets/tone/tone_icon.dart`. Design modules:
-`tone.py` (`glow_icon`, `sicon`, `tile`), `revamp_sys.py` (I3, R1 picks).
+File: `frontend/lib/src/core/widgets/tone/tone_icon.dart`.
 
 - `ToneIcon` draws a Lucide glyph over a tight role-coloured dot spot in the
   role accent (style I3). The glyph fills 80% of the box. The spot is a pool
@@ -241,8 +238,7 @@ Files: `tone_row.dart`, `tone_card.dart`, `tone_section_header.dart`,
 `tone_pushed_header.dart`, `tone_field.dart`, `tone_toggle.dart`,
 `tone_toggle_row.dart`, `tone_checkbox.dart`, `tone_choice_chip.dart`,
 `tone_segmented.dart`, `tone_select_field.dart`, `tone_steps.dart` and
-`tone_code_input.dart`. Design module: `tone.py` (`list_row`, `group`, `field`,
-`toggle`, `checkbox`, `segmented`, `chip`, `steps`, `code_input`).
+`tone_code_input.dart`.
 
 - `ToneCard`, `ToneGroupCard` / `ToneGroup` are in `tone_card.dart`;
   `ToneListRow` is in `tone_row.dart`; `ToneSectionHeader` and
@@ -273,8 +269,7 @@ Files: `tone_row.dart`, `tone_card.dart`, `tone_section_header.dart`,
 
 ### P1 progress
 
-File: `frontend/lib/src/core/widgets/tone/tone_progress.dart`. Design module:
-`tone.py` (`bar`), `revamp_sys.py` (P1 pick).
+File: `frontend/lib/src/core/widgets/tone/tone_progress.dart`.
 
 - `ToneProgressBar` is a 4 px determinate bar (6 px in hero cards) in the role
   accent on a `track` or `mono.tab` track. Its leading edge dissolves into a
@@ -288,8 +283,7 @@ File: `frontend/lib/src/core/widgets/tone/tone_progress.dart`. Design module:
 
 ### G1 glow
 
-Files: `tone_glow_card.dart` and `halftone_painter.dart`. Design module:
-`tone.py` (`art`, `card`), `revamp_sys.py` (G1 pick).
+Files: `tone_glow_card.dart` and `halftone_painter.dart`.
 
 `ToneGlowCard` is a hairline card on the tone surface with a role-coloured
 halftone dot glow. The glow is a radial dot field (`HalftoneKind.radialGlow`)
@@ -302,9 +296,7 @@ The glow sits on the art side of a status card (default alignment
 ### Illustrations
 
 File: `frontend/lib/src/core/widgets/tone/tone_illustration.dart`; assets in
-`frontend/assets/illustrations/`. Design modules: `tone_art.py` (17 H3
-scenes), `tone.py` (`art`), `export_flutter_art.py` (writes the app SVGs),
-and `tp_handoff.py` (HO-7 illustration list).
+`frontend/assets/illustrations/`.
 
 There are 17 H3 halftone subjects: `protected`, `first`, `restore`, `offline`,
 `sync`, `error`, `conflict`, `files`, `search`, `share`, `signin`, `recovery`,
@@ -316,8 +308,7 @@ asset from the theme brightness and draws it at a 4:3 box
 
 ### Banners
 
-File: `frontend/lib/src/core/widgets/tone/tone_banner.dart`. Design module:
-`tone.py` (`banner`), `tp_states.py`.
+File: `frontend/lib/src/core/widgets/tone/tone_banner.dart`.
 
 `ToneBanner` is an inline status card: a tinted hairline card with a role
 tint, a halftone edge fade on the left, an I3 icon, a 14 / 600 title, an
@@ -328,9 +319,7 @@ the action does not fit, it stacks below the text. Related notice text uses
 
 ### Toasts with the 5-second undo
 
-File: `frontend/lib/src/core/widgets/tone/tone_toast.dart`. Design modules:
-`tone.py` (`toast`), `tp_states.py` (A3 toast types and placement),
-`tp_handoff.py` (HO-4 message copy).
+File: `frontend/lib/src/core/widgets/tone/tone_toast.dart`.
 
 - `ToneToast` is a floating blurred surface (tab fill, hairline, 30 px blur,
   floating shadow, radius 18) with an R1 role tile, a title, an optional second
@@ -358,8 +347,7 @@ File: `frontend/lib/src/core/widgets/tone/tone_toast.dart`. Design modules:
 
 ### Sheets and side panels
 
-File: `frontend/lib/src/core/widgets/tone/tone_sheet.dart`. Design modules:
-`tone.py` (`sheet`, `side_panel`), `tp_states.py` (input and review sheets).
+File: `frontend/lib/src/core/widgets/tone/tone_sheet.dart`.
 
 - `showToneSheet` opens a modal bottom sheet below 760 px: radius 28 on the
   top corners, a grabber, a sheet surface, the theme scrim (`mono.scrim`), an
@@ -383,9 +371,6 @@ Files: `frontend/lib/src/features/activity/presentation/activity_widgets.dart`,
 `frontend/lib/src/features/activity/application/job_results.dart`,
 `frontend/lib/src/features/activity/application/activity_history.dart`,
 `frontend/lib/src/features/dashboard/presentation/activity_screen.dart`.
-Design modules: `tone.py` (`pill`, `activity_list`, `activity_view`,
-`JOBS`, `PAUSED_RESTORE`, `PAUSED_BACKUP`, `job_paused`, `job_pausable`),
-`tp_states.py` (N1, N1+, N2, N3).
 
 - **N1 pill** (`ActivityPill`): a 58 px floating pill with a 34 px role tile,
   the job title, the percentage or `· Paused`, a `+N` count when more jobs are
@@ -443,9 +428,7 @@ Design modules: `tone.py` (`pill`, `activity_list`, `activity_view`,
 
 Files: `frontend/lib/src/core/widgets/three_tab_shell.dart` (shell and rail),
 `frontend/lib/src/core/widgets/desktop_title_bar.dart` (title bar),
-`frontend/lib/src/core/widgets/quiet_ui.dart` (`QuietPage`). Design modules:
-`tone.py` (`desktop`, `rail`), `tp_desktop_account.py`,
-`tp_desktop_backup.py`, `tp_desktop_files.py`.
+`frontend/lib/src/core/widgets/quiet_ui.dart` (`QuietPage`).
 
 - Below 760 px the shell uses the floating T6 tab bar: 64 px high, radius 32,
   blur 30 px, hairline, floating shadow, three icon + label tabs (`Files`,
@@ -474,16 +457,13 @@ Files: `frontend/lib/src/core/widgets/three_tab_shell.dart` (shell and rail),
 
 ### App icon and launch screens
 
-Design modules: `tp_platform.py` (PL-1 board), `brand_mark.py` (the one source
-of the Syncter mark), `export_app_icons.py` (writes every platform file).
-Assets: `frontend/assets/brand/syncter-logo.svg` and
-`design/figcraft/assets/logos/`.
+Assets: `frontend/assets/brand/syncter-logo.svg`.
 
 - **Icon art**: the picked M1h "Refined stage" — the clean round Syncter mark
   over a blue-to-violet dot pool (`#7DB2FF` to `#7C3AED`) on the black stage.
   The mark shape is the same round mark the app draws.
-  `export_app_icons.py` rasterises every size from one 1024 px master through
-  the FigCraft renderer and ImageMagick.
+  Every size is rasterised from one 1024 px master through the design
+  renderer and ImageMagick.
 - **Platform icons**: iOS `AppIcon.appiconset` (including dark and tinted
   1024 px variants), macOS `AppIcon.appiconset`, Android adaptive icon layers
   (`ic_launcher_background`, `ic_launcher_foreground`,
@@ -515,7 +495,6 @@ Assets: `frontend/assets/brand/syncter-logo.svg` and
 
 File: `frontend/lib/src/core/theme/app_tokens.dart` (`AppMotion`,
 `AppShadows`) and `frontend/lib/src/core/widgets/tone/`.
-Design modules: `tone.py`, `tp_handoff.py` (motion notes).
 
 - Tokens: `fast` 90 ms, `standard` 160 ms, `slow` 240 ms, one curve
   `Curves.easeOutCubic`.
@@ -523,25 +502,21 @@ Design modules: `tone.py`, `tp_handoff.py` (motion notes).
   values over 400 ms; indeterminate bars sweep over 1400 ms; `ToneLoader`
   rotates in 900 ms. Toasts time out over their lifetime and animate the undo
   countdown bar.
-- Page transitions use one fade-through builder for every platform
-  (`AppPageTransitionsBuilder`: fade plus 1.2% vertical slide, outgoing route
-  fades under). The command palette fades over 120 ms.
-- Reduced motion: `MediaQuery.disableAnimationsOf` returns the page child
-  unchanged, skips palette fade, stops progress sweep and draws a static run,
-  and removes surface hover animation.
+- The command palette fades over 120 ms.
+- Reduced motion: `MediaQuery.disableAnimationsOf` skips palette fade, stops
+  progress sweep and draws a static run, and removes surface hover animation.
 - Do not animate layout on first paint.
 
-#### Motion system (agreed 2026-12-19, to build)
-
-This replaces the page-transition rule above once built.
+#### Motion system
 
 - **Feel: calm.** Smooth ease-out, no bounce or overshoot anywhere. Larger
-  moves take 240–280 ms; small state changes 160 ms; tints 90 ms. Add a
-  `page` token of 280 ms to `AppMotion`; keep `Curves.easeOutCubic` as the
-  one curve. Exits run at about three quarters of the enter time.
+  moves take 240–280 ms; small state changes 160 ms; tints 90 ms.
+  `AppMotion.page` is 280 ms; keep `Curves.easeOutCubic` as the one curve.
+  Exits run at about three quarters of the enter time.
 - **Pushed pages: slide with depth.** The new page slides in from the
   trailing edge over the old one; the old page drifts back about 30% and dims.
-  The back swipe follows the finger on every touch platform. 280 ms.
+  The back swipe follows the finger on iOS and Android; desktop and web keep
+  keyboard and button back. 280 ms.
 - **Card to detail: container transform.** When a backup, sync pair or file
   card opens its detail, the card grows into the page and the page content
   fades in over it; closing shrinks it back into the card. 280 ms.
@@ -561,9 +536,6 @@ This replaces the page-transition rule above once built.
   a fade adds nothing. The back swipe still works.
 
 ### Accessibility
-
-Design reference: `design/figcraft/tp_handoff.py` (HO-1 tokens, HO-2
-components, HO-4 copy).
 
 - WCAG 2.2 AA is the baseline. Ink steps and the danger colour are chosen for
   contrast in both themes (`#C55454` dark / `#B94545` light for errors).
@@ -620,8 +592,5 @@ components, HO-4 copy).
 | Clear history cutoffs and undo | `frontend/lib/src/features/activity/application/activity_history.dart` |
 | Activity screen (N3) | `frontend/lib/src/features/dashboard/presentation/activity_screen.dart` |
 | Sign-out undo window | `frontend/lib/src/features/settings/application/pending_sign_out_provider.dart` |
-| App icons and launch exports | `design/figcraft/export_app_icons.py`, `design/figcraft/tp_platform.py` |
-| Clean Syncter mark source | `design/figcraft/brand_mark.py` |
-| Illustration SVG export | `design/figcraft/export_flutter_art.py` |
 | Icon assets and sources | `frontend/assets/icons/README.md` |
 | Design preview harness | `frontend/tool/design_preview/main.dart` |

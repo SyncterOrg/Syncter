@@ -71,3 +71,59 @@ the emulator.
 ## Windows/Linux
 
 Desktop signing was not tested; only macOS is available in this workspace.
+
+## Passkey association files
+
+Native passkeys for Apple and Android use the relying-party domain
+`syncter.com` (the Syncter password works on every platform). The apps are
+switched to that domain, but the two association files are **not** published
+yet and must not contain made-up values. Native passkeys stay off on Apple and
+Android until both files are published at `https://syncter.com` with these
+shapes.
+
+### Apple: `site/public/.well-known/apple-app-site-association`
+
+```json
+{
+  "webcredentials": {
+    "apps": [
+      "<APPLE_TEAM_ID>.org.syncter.app"
+    ]
+  }
+}
+```
+
+`<APPLE_TEAM_ID>` is the missing Apple Developer Team ID. The user has no
+Apple Developer account yet. Replace the placeholder with the real team ID,
+keep the file at that path with no `.json` suffix and serve it as
+`application/json`. The signed Apple build also needs the Associated Domains
+capability with `webcredentials:syncter.com`
+(`macos/Runner/ReleasePasskeys.entitlements` already carries that value; use
+it for a passkey-signed macOS release).
+
+### Android: `site/public/.well-known/assetlinks.json`
+
+```json
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls",
+      "delegate_permission/common.get_login_creds"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "org.syncter.app",
+      "sha256_cert_fingerprints": [
+        "<ANDROID_RELEASE_KEY_SHA256>"
+      ]
+    }
+  }
+]
+```
+
+`<ANDROID_RELEASE_KEY_SHA256>` is the missing SHA-256 fingerprint of the
+release signing certificate (for example from
+`apksigner verify --print-certs <apk>`). The debug key is not a substitute.
+
+Do not publish placeholders. Passkeys on Apple and Android stay off until both
+values are known and both files are live for `syncter.com`.

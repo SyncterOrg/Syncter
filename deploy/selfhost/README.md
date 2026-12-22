@@ -1,45 +1,13 @@
 # Syncter self-host
 
-Single-host deployment assets for Syncter: one `syncter` container, one SQLite
-database, and a recovery KMS that runs **inside the same server process**. No
-Syncter Cloud account, service, key, or telemetry endpoint is involved.
+Single-host deployment assets for Syncter: one `syncter` container and one
+SQLite database (or PostgreSQL through `DATABASE_URL`). No Syncter Cloud
+account, service, key, or telemetry endpoint is involved.
 
-> **Status:** the server now implements the vault, optional MFA, email
-> verification/reset, social sign-in, and Cloud Recovery/KMS routes. The
-> remaining gaps are HSM/TPM key custody, some reserved instance-policy
-> variables, and the embedded Flutter web bundle. See
+> **Status:** the server implements accounts, device sessions, key bundles,
+> optional MFA, email verification/reset, social sign-in, workspaces and the
+> embedded Flutter web placeholder. The remaining gaps are listed in
 > [Current server gaps](#current-server-gaps).
-
-## Design: one process, no `recovery-kms` service
-
-```
-┌──────────────────────────────── syncter container ───────────────────────────────┐
-│  Go HTTP server :8080                                                            │
-│    ├─ auth / sync / settings / embedded web placeholder                          │
-│    ├─ SQLite  /data/sync.db                                                      │
-│    └─ recovery KMS (in-process)                                                   │
-│         ├─ root key: HSM / TPM-sealed file / sealed key file / inline env (dev)  │
-│         ├─ per-account escrow wrap/unwrap                                        │
-│         └─ public key derivation, audit                                          │
-└──────────────────────────────────────────────────────────────────────────────────┘
-                                   │
-                          reverse proxy + TLS
-                                   │
-                                users
-```
-
-There is deliberately **no `recovery-kms` service in `docker-compose.yml` or the
-Helm chart**. Earlier design notes sketched a separate KMS process/container;
-this self-host profile folds it into the server to keep one deployable unit.
-The trade-off is explicit: code running in the server process can invoke escrow
-operations, so an HSM/TPM protects the key from export but does not by itself
-separate “DB reader” from “KMS caller”. HSM policy, audit, least privilege, and
-host hardening are the compensating controls. If you need process isolation,
-that is a different deployment profile, not this one.
-
-**Syncter upstream has no access to this instance.** The operator is the data
-controller and, when Cloud Recovery is enabled, the escrow provider. Users must
-trust the operator for provider-assisted recovery.
 
 ## Files
 
@@ -48,10 +16,10 @@ trust the operator for provider-assisted recovery.
 | `docker-compose.yml` | One `syncter` service, loopback port 8080, `/data` volume, healthcheck, read-only root |
 | `Dockerfile` | Multi-stage Go build (`golang:1.26-alpine` → `alpine:3.22`), non-root uid 10001 |
 | `Dockerfile.dockerignore` | Keeps `.env`, backups, and data out of the Docker build context |
-| `.env.example` | All configuration, with secret/KMS warnings |
-| `backup.sh` | Stop, copy SQLite + KMS key, verify sizes/checksums, restart |
-| `restore.sh` | Verify, stop, restore DB + key, fix ownership, start |
-| `smoke.sh` | Health → signup → login → opaque-vault PUT/GET → recovery public key (404 tolerant) |
+| `.env.example` | All configuration, with secret warnings |
+| `backup.sh` | Stop, copy SQLite, verify sizes/checksums, restart |
+| `restore.sh` | Verify, stop, restore DB, fix ownership, start |
+| `smoke.sh` | Health → signup → login |
 | `helm/syncter/` | Minimal Deployment/Service/PVC/Secret/ConfigMap/probes chart |
 
 Build with BuildKit (modern Docker Compose does this by default) so
@@ -63,7 +31,7 @@ architecture; use Buildx if you need a multi-architecture image.
 
 Requirements: Docker Engine + Compose v2, `openssl` for secrets, `curl` and
 `jq` for smoke, a domain + TLS reverse proxy for production, and SMTP for
-recovery email. The build uses the `restic-fork` submodule, so clone with
+email codes. The build uses the `restic-fork` submodule, so clone with
 submodules or run `git submodule update --init --recursive` first.
 
 ## Quickstart (single host, evaluation)
@@ -76,7 +44,6 @@ chmod 600 .env
 # Generate each secret separately and paste it into .env. Do not reuse them.
 openssl rand -base64 32        # JWT_SECRET
 openssl rand -base64 32        # DATA_ENCRYPTION_KEY
-openssl rand -base64 32        # RECOVERY_KMS_PRIVATE_KEY_B64 (dev-only, see KMS)
 
 $EDITOR .env
 ```
@@ -86,7 +53,6 @@ Minimum values to change:
 ```dotenv
 JWT_SECRET=<generated>
 DATA_ENCRYPTION_KEY=<generated>
-RECOVERY_KMS_PRIVATE_KEY_B64=<generated>
 SYNC_SERVER_PUBLIC_URL=https://sync.example.com
 INSTANCE_NAME="Example Syncter"
 SMTP_HOST=smtp.example.com
@@ -94,10 +60,6 @@ SMTP_USER=...
 SMTP_PASS=...
 SMTP_FROM="Syncter <noreply@example.com>"
 ```
-
-Leave `RECOVERY_KMS_KEY_FILE` empty for this inline quickstart. For a
-file/HSM-backed key, set `RECOVERY_KMS_KEY_FILE` and leave
-`RECOVERY_KMS_PRIVATE_KEY_B64` empty instead. Use exactly one key source.
 
 Then:
 
@@ -108,13 +70,11 @@ curl -fsS http://127.0.0.1:8080/api/v1/health
 ./smoke.sh
 ```
 
-`smoke.sh` creates a real throwaway account (there is no delete endpoint). Use
-`SMOKE_EMAIL`/`SMOKE_PASSWORD` to control it, or point it at a test instance.
+`smoke.sh` creates no account. It checks health, key derivation, a refused
+sign-in, and that removed routes answer 404.
 
 The default bind is `127.0.0.1:8080`. Put a TLS reverse proxy on the same host,
-or set `SYNCTER_HTTP_BIND=0.0.0.0` only behind a firewall. The inline KMS key in
-this quickstart is **dev/small-install only**; move to HSM/TPM before enrolling
-real users. See [KMS key ceremony](#kms-key-ceremony).
+or set `SYNCTER_HTTP_BIND=0.0.0.0` only behind a firewall.
 
 `DB_PATH` is set to `/data/sync.db`, and the container's working directory is
 `/data`. The current server opens `sync.db` relative to `/data`, so the same
@@ -161,19 +121,26 @@ Notes:
 
 - `SYNC_SERVER_PUBLIC_URL` must be the exact external origin, e.g.
   `https://sync.example.com` with no trailing slash.
+- Passkeys use the host of `SYNC_SERVER_PUBLIC_URL` as the RP ID. Set
+  `WEBAUTHN_RP_ID` or `WEBAUTHN_ORIGINS` only when the apps use other origins.
 - Register OAuth redirect URIs against that origin (web uses the deployed
   origin, usually with a trailing `/`; native apps keep their own schemes).
+  Social sign-in callbacks are `<origin>/api/v1/accounts/social/{provider}/callback`
+  for `google`, `apple`, `microsoft` and `github`. Only providers with
+  `*_CLIENT_ID` and `*_CLIENT_SECRET` set are offered.
+- Sign in with Apple keeps Apple's token encrypted only to revoke it when an account is
+  deleted. Renew `APPLE_CLIENT_SECRET` before it expires (at most six months), or the
+  revocation stays pending.
 - Set `TRUST_PROXY=true` only when a trusted proxy overwrites the forwarded
   headers. Never trust client-supplied forwarding headers directly.
 - Do not expose port 8080 directly to the internet without TLS and a firewall.
 - The current server reserves `TRUST_PROXY`; forwarded-header handling lands
   with the proxy-aware server change. Configure the proxy correctly now.
 
-## SMTP and recovery email
+## SMTP and email codes
 
-Cloud Recovery uses an **8-digit email OTP, single-use, 10-minute expiry, 5
-attempts**, plus the waiting period. No magic links. The OTP is not the vault
-key; it authorizes a recovery request. See the escrow spec for the full flow.
+Sign-up, password reset, start-over and device-approval mail carry one-time
+codes. The codes are not key material.
 
 | Variable | Meaning |
 |---|---|
@@ -188,116 +155,24 @@ Operational checklist:
   providers.
 - Use a dedicated app password, not the operator's primary mailbox password.
 - Rate-limit at the MTA as well as the application.
-- Test with a real recovery request after enabling Cloud Recovery for a test
-  account. Confirm every device gets the notification and the cancel path works.
-- Do not put OTPs, recovery links, escrow blobs, or keys in logs or tickets.
-- If SMTP is down, Cloud Recovery fails closed. The recovery key / trusted
-  device paths must remain usable.
+- Test a password reset on a test account. Confirm the alert reaches the
+  other signed-in devices.
+- Do not put codes, reset links or keys in logs or tickets.
 
 The server sends OTP and verification email through these variables. In
 `APP_ENV=dev/test` it logs codes instead of requiring SMTP; never use that mode
 in production.
 
-## KMS key ceremony
-
-### Where the key lives
-
-The recovery root key wraps per-account escrow keys. It must never appear in
-source, Git, logs, crash dumps, or an unsealed database. Preferred backends,
-from strongest to weakest:
-
-1. **PKCS#11 HSM** (recommended): YubiHSM 2 for a small install, network HSM for
-   production. Generate the root key inside the HSM; the private key is
-   non-exportable. Grant only wrap/unwrap to the server workload. Back up the
-   wrapped key with vendor tooling.
-2. **TPM 2.0 sealed key**: seal the key file to the host TPM, unseal into a
-   tmpfs/`/run` path at boot, and give the container `RECOVERY_KMS_KEY_FILE`
-   pointing at that path. A typical pattern is `tpm2_createprimary` +
-   `tpm2_create`/`tpm2_unseal` (or `systemd-creds encrypt --with-key=tpm2`),
-   producing a sealed blob that is unsealed to `/run/syncter/recovery-kms.key`
-   at boot. Never unseal it onto persistent disk. A disk snapshot alone must
-   not reveal the key. Test recovery after a reboot and after a TPM clear.
-3. **Sealed key file** (small install, explicitly accepted risk): `0600`, owned
-   by uid 10001, on the `/data` volume or an encrypted host volume. Root on the
-   host can read it; a disk snapshot can too. This is weaker than HSM/TPM and
-   should be treated as dev/small-install.
-4. **Inline `RECOVERY_KMS_PRIVATE_KEY_B64`** (dev-only): visible in `.env`,
-   `docker inspect`, shell history, and any config backup. Use only to bring up
-   a test instance.
-
-The server reads `RECOVERY_KMS_PRIVATE_KEY_B64` first, then
-`RECOVERY_KMS_KEY_FILE` (a base64 32-byte X25519 key). Use exactly one. Native
-PKCS#11 is not built into the stock image; TPM sealing can unseal a key file at
-boot and point `RECOVERY_KMS_KEY_FILE` at it. An HSM deployment needs a derived
-image with the vendor module/library and device or network access.
-
-### Ceremony
-
-1. Choose the backend and a key ID/version (e.g. `recovery-root-2026-10`).
-2. Generate the root key **inside** the HSM/TPM, or offline with a trusted
-   machine. Never generate it on the public server with the service running.
-3. Record the public key and key ID. The server derives the public key from the
-   configured private key; fetch it from
-   `/api/v1/recovery/kms/public-key` and compare fingerprints.
-4. Place/wire the private key:
-   - HSM: install the vendor PKCS#11 module and expose the device/socket to the
-     container (example below); pass the PIN via a file/secret, not a command
-     line.
-   - TPM: seal the key and make the unsealed file available read-only at the
-     configured path.
-   - File: `install -m 0600 -o 10001 -g 10001 root.key /path/syncter/recovery-kms.key`.
-5. The current policy is 24h default, 12–72h per account, snapshotted when a
-   request is created. `RECOVERY_DELAY_*` variables are reserved for an
-   instance-level policy; do not lower the minimum below 12h.
-6. Start the server and verify `/api/v1/health`. When the recovery routes are
-   present, fetch the public key and compare its fingerprint with the HSM/key
-   ceremony record.
-7. Enroll a test account, run a dry-run recovery, wait out the delay in the test
-   environment, and verify audit events and notifications.
-8. Back up the wrapped/ sealed key with vendor tooling. Store it separately from
-   DB backups, test a restore, and document who can unseal it.
-9. Rotate on a schedule and after any suspected compromise. Retain old key
-   versions until every escrow blob has been re-wrapped.
-
-Example HSM device mapping (only if the server build supports PKCS#11):
-
-```yaml
-# docker-compose.hsm.override.yml
-services:
-  syncter:
-    devices:
-      - /dev/bus/usb:/dev/bus/usb
-    group_add:
-      - "plugdev"
-```
-
-```bash
-docker compose -f docker-compose.yml -f docker-compose.hsm.override.yml up -d
-```
-
-Do not add a second `recovery-kms` container to “fix” this; the server process
-is the KMS.
-
-### Failure behavior
-
-- HSM/TPM unavailable → recovery fails closed. No key release.
-- KMS key lost → enrolled escrow is unrecoverable. The recovery key/trusted
-  device paths still work for users who kept them.
-- DB restored without the matching key → escrow blobs are unreadable.
-- `backup.sh --skip-kms` exists for non-exportable HSM/TPM keys; you must have a
-  current vendor backup.
-
 ## Backup and restore
 
 `backup.sh` stops the service for a consistent SQLite copy, copies the DB
-(+ `-wal`/`-shm` if present) and the KMS key material, verifies the SQLite
-header and sizes, writes `SHA256SUMS` + `manifest.txt`, restarts the service,
-and leaves old backups alone.
+(+ `-wal`/`-shm` if present), verifies the SQLite header and sizes, writes
+`SHA256SUMS` + `manifest.txt`, restarts the service, and leaves old backups
+alone.
 
 ```bash
 ./backup.sh
 ./backup.sh --keep-stopped     # leave it down for maintenance
-./backup.sh --skip-kms         # HSM/TPM key backed up separately
 ```
 
 Result:
@@ -305,7 +180,6 @@ Result:
 ```
 backups/20261026T120000Z/
 ├── sync.db
-├── recovery-kms.key       # or recovery-kms.key.b64 in dev env mode
 ├── SHA256SUMS
 └── manifest.txt
 ```
@@ -316,30 +190,21 @@ Restore:
 ./restore.sh backups/20261026T120000Z
 # interactive: type RESTORE
 ./restore.sh backups/20261026T120000Z --yes
-./restore.sh backups/20261026T120000Z --yes --skip-kms
 ./restore.sh backups/20261026T120000Z --yes --no-start
 ```
 
 The restore script verifies checksums, stops the service, copies into the
-`/data` volume, fixes ownership to `10001:10001`, and starts it again. If the
-backup contains only `recovery-kms.key.b64` (inline env mode), the script
-refuses and asks you to restore `RECOVERY_KMS_PRIVATE_KEY_B64` into `.env`
-manually, then run with `--skip-kms`.
+`/data` volume, fixes ownership to `10001:10001`, and starts it again.
 
-If `DB_PATH` or `RECOVERY_KMS_KEY_FILE` is not the default, pass
-`DB_PATH_IN_CONTAINER` / `KMS_KEY_FILE_IN_CONTAINER` to `backup.sh`. `restore.sh`
-writes the database to `/data/sync.db` and the key to
-`/data/secrets/recovery-kms.key`; for a custom path, use `--no-start` and place
-the file yourself before starting the service.
+If `DB_PATH` is not the default, pass `DB_PATH_IN_CONTAINER` to `backup.sh`.
+`restore.sh` writes the database to `/data/sync.db`.
 
 Rules:
 
 - Encrypt backups at rest and keep at least one copy off-host.
-- Store the KMS key backup in a **different** failure domain from the DB
-  backup. Together they can unwrap enrolled escrow.
 - Run a restore drill quarterly on a separate host.
 - `docker compose down -v` deletes the `syncter-data` volume. Never use `-v`
-  unless you intend to destroy the database and key.
+  unless you intend to destroy the database.
 - `restore.sh` does not delete backups and does not remove the volume.
 
 ## Health, logs, and operations
@@ -353,7 +218,7 @@ docker inspect --format '{{.State.Health.Status}}' \
 ```
 
 - Health endpoint: `GET /api/v1/health` → `{"status":"ok",...}`.
-- SQLite and the in-process KMS are single-writer. Run exactly **one** replica;
+- SQLite is single-writer. Run exactly **one** replica;
   never scale horizontally behind a load balancer.
 - Read-only root filesystem; the only writable paths are `/data` and the `/tmp`
   tmpfs. If a future feature needs another scratch path, add a tmpfs explicitly.
@@ -388,8 +253,7 @@ docker compose ps
 ## Helm
 
 The chart is a minimal single-replica Deployment + Service + PVC + Secret +
-ConfigMap with health probes and a read-only root filesystem. It deliberately
-contains **no recovery-kms workload**.
+ConfigMap with health probes and a read-only root filesystem.
 
 ```bash
 kubectl create namespace syncter
@@ -397,8 +261,7 @@ kubectl create namespace syncter
 kubectl -n syncter create secret generic syncter-secrets \
   --from-literal=JWT_SECRET="$(openssl rand -base64 32)" \
   --from-literal=DATA_ENCRYPTION_KEY="$(openssl rand -base64 32)" \
-  --from-literal=SMTP_PASS='...' \
-  --from-literal=RECOVERY_KMS_PRIVATE_KEY_B64=''
+  --from-literal=SMTP_PASS='...'
 
 helm upgrade --install syncter ./helm/syncter \
   --namespace syncter \
@@ -414,11 +277,6 @@ helm upgrade --install syncter ./helm/syncter \
   leaves the data volume. Delete it explicitly only after a verified backup.
 - Ingress/TLS and HSM device plugins are not included; use your cluster's
   ingress/cert-manager and the HSM vendor's device setup.
-- For a key file, populate `/data/secrets/recovery-kms.key` in the PVC (e.g. a
-  one-off Job or `kubectl cp`) before enabling recovery. The inline
-  `RECOVERY_KMS_PRIVATE_KEY_B64` Secret key is dev/small-install only; if you
-  use it, also set `config.RECOVERY_KMS_KEY_FILE=""` so the server has exactly
-  one key source.
 - The chart refuses `replicaCount != 1` and refuses to render without either an
   existing Secret or `secrets.create=true`.
 
@@ -426,40 +284,28 @@ helm upgrade --install syncter ./helm/syncter \
 
 When you run this instance:
 
-- You are the **data controller**, the **escrow provider**, and the operator of
-  the KMS. You must publish your own recovery, retention, legal-access, and
-  transparency policies.
-- Syncter upstream does **not** have your KMS key, admin credentials, database,
-  or a recovery backdoor. It cannot reset a user's password, shorten a recovery
-  delay, or recover this instance's escrow. Do not promise otherwise.
-- Users must trust **you** when they enable Cloud Recovery. They are accepting
-  provider-assisted recovery, not zero knowledge. Keep the opt-in checkbox
-  unchecked by default and record the consent version.
-- Cloud Recovery is off by default. Accounts that never enroll remain
-  end-to-end encrypted; the operator cannot decrypt their vault.
+- You are the operator of the instance. You must publish your own retention
+  and transparency policies.
+- Syncter upstream does **not** have your admin credentials, database or
+  secrets. It cannot reset a user's password or recover this instance's data.
+  Do not promise otherwise.
+- Backups are end-to-end encrypted with keys the server cannot open. The
+  operator cannot decrypt users' backups.
 - Support is community/best-effort unless you have a separate paid agreement.
   No remote administration without explicit, documented consent.
-- You are responsible for SMTP, TLS, HSM/TPM operations, backups, restore
-  drills, key rotation, audit review, and incident response.
-- Never bypass 2FA or the waiting period for a recovery request. A support
-  person can cancel a suspicious request; they cannot shorten it.
+- You are responsible for SMTP, TLS, backups, restore drills, key rotation,
+  audit review and incident response.
 - No Syncter Cloud calls are made for core functionality. The only expected
-  outbound connections are your SMTP relay and any OAuth providers you
-  configure. `TELEMETRY` is forced `off` in Compose and Helm.
+  outbound connections are your SMTP relay, any OAuth providers you
+  configure, and the SSO issuers you configure. `TELEMETRY` is forced `off` in
+  Compose and Helm.
 
 ## Current server gaps
 
-- `RECOVERY_DELAY_*`, `TRUST_PROXY`, `TELEMETRY`, and `INSTANCE_NAME` are
-  reserved instance-policy variables; the server currently uses fixed
-  12–72h/default-24h bounds and does not emit telemetry.
-- HSM/TPM (PKCS#11) custody is not built into the server binary. `RECOVERY_KMS_*`
-  is a software X25519 key in process memory; treat it as a root secret, keep it
-  out of `.env` in production, and plan an HSM/TPM-backed provider. A
-  TPM-unsealed key file + `RECOVERY_KMS_KEY_FILE` is supported today.
+- `TRUST_PROXY`, `TELEMETRY`, and `INSTANCE_NAME` are reserved
+  instance-policy variables; the server does not emit telemetry.
 - The embedded web UI is `placeholder.html` unless you separately build the
   Flutter `web_embedded` assets into `go/cmd/server/embedded_web`. The Dockerfile
   does not build Flutter and makes no CDN assumptions.
-- Recovery audit writes are best-effort, not an external WORM log. Ship audit
-  events to your SIEM if you need tamper evidence.
 - Rate limits are per-process. Multi-replica deployments need edge limits and
   trusted proxy configuration (not yet implemented).

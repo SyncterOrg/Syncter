@@ -53,27 +53,44 @@ This is **not implemented**.
 ### Constraint
 
 Folder sync encrypts destinations with rclone crypt keys stored in the vault.
-Workmanager/BGTaskScheduler run a separate Flutter engine without the user's
-unlocked vault. A background task cannot decrypt the destination.
+A background worker cannot read the user's unlocked vault, so it cannot decrypt
+a destination on its own. This is why the background key exists: a copy of the
+key Syncter needs, kept in the platform's secure storage, on by default.
 
-### Options
+### What was decided
 
-1. **Metadata-only background** (safe, limited)
-   - sync cloud pair/repository metadata and settings
-   - no file transfer
-2. **Background key in secure storage** (weaker)
-   - store a wrapped background key in Keychain/Keystore
-   - permits file sync after device first unlock
-   - increases attack surface; requires explicit opt-in
-3. **Foreground-only file sync** (current)
-   - guaranteed behavior; no background file transfers
+- **Backups while the app is closed are built now, not later**, with one
+  architecture: the scheduler inside the engine — the code of `syncter daemon` —
+  runs in the app's own process. There is no separate helper program.
+- **Computers** keep a menu bar / notification area app: closing the window
+  hides Syncter and says so once, and **Keep running in the menu bar** is on from
+  the first start, with **Start at login** beside it in Settings.
+  Login shows only the icon. After a crash the system starts Syncter again
+  and the interrupted backup continues; Quit never restarts it.
+  **Quit Syncter** stops everything and asks first while any job runs, with
+  the job's name. Windows and Linux get system notifications from an
+  existing library.
+- **Phones** take the short-run path: short background runs always, a
+  longer run on Android only after **Allow background use**, with a progress
+  notification, and on iOS 26 a backup the user started continues after
+  they leave the app. iPhone files that live only in iCloud are downloaded first
+  and a failed download is listed as skipped. Notification permission is
+  asked after the first finished backup and again before the first long
+  background run.
+- **The background key** is on for everyone with no opt-in; turning it off
+  lets the running backup finish, then wipes the key. There are no
+  existing users, so the old opt-in path is removed rather than migrated.
+  On Linux, Syncter never uses the system keyring: every value it would keep in
+  secure storage (the background key, the sharing identity, backup defaults,
+  repository config) lives in a private 0600 file in Syncter's data folder,
+  written atomically and never logged. There is no notice; the Background sync
+  key row reads "Kept in a private file on this device."
 
-Recommended: implement option 1 now, make option 2 an explicit security setting,
-never silently store the vault key.
+### Where this is written for users
 
-`workmanager` was evaluated but the dependency was reverted because option 1
-does not yet have a safe pair-metadata path independent of repository/vault
-state.
+[Backups while Syncter is closed](/docs/consumer/background-backups) in the
+consumer docs, and the background key section of
+[Security &amp; privacy](/security/).
 
 ## VSS
 

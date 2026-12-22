@@ -5,13 +5,13 @@
 | Component | Version |
 |---|---|
 | Flutter | 3.47.7 stable (Dart 3.13.5) |
-| Android Gradle Plugin | 9.1.0 |
+| Android Gradle Plugin | 9.1.1 |
 | Gradle wrapper | 9.3.1 |
 | Kotlin | 2.4.0 (AGP built-in Kotlin; no standalone `kotlin-android` plugin) |
 | Java | 17 bytecode target, JDK 21 runtime (Homebrew OpenJDK) |
-| Android SDK | 37.0.0 installed; app uses Flutter's `compileSdk`/`targetSdk` (36) and `minSdk` (24) |
+| Android SDK | 37.0.0 installed; app uses `compileSdk` 37, `targetSdk` 36 and `minSdk` 24 |
 | Android NDK | whatever `flutter.ndkVersion` resolves to (27/28/30 are installed locally) |
-| Xcode | 27.1 · macOS deployment target 12.0 |
+| Xcode | 27.3 · macOS deployment target 13.5 · iOS deployment target 15.0 |
 
 `flutter doctor` is clean on this machine. The Android SDK licences were accepted
 with `yes | flutter doctor --android-licenses`.
@@ -191,4 +191,4 @@ The project has been renamed to Syncter across runtime surfaces:
 - iOS bundle URL scheme: `syncter://oauth/callback`
 - macOS bundle identifier: `org.syncter.app`
 - Linux application ID: `org.syncter.app`
-- Web app title: `Syncter`
+- Web app title: `Syncter — Private backup`

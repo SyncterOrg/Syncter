@@ -80,7 +80,7 @@ go/tests/integration/
 
 **Not yet implemented** (future phases):
 ```
-├── ffi_adapter_test.go         # FFI export tests (RcloneConnect, RcloneInit, etc.)
+├── ffi_adapter_test.go         # FFI export tests (RcloneConnect, RcloneInitForBackup, etc.)
 ├── concurrent_test.go          # Concurrent access tests
 ├── error_handling_test.go      # Error handling and recovery tests
 └── performance_test.go         # Benchmark tests
@@ -97,7 +97,6 @@ services:
   # ── MinIO (S3-compatible) ──
   minio:
     image: minio/minio:latest
-    container_name: syncter-test-minio
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: minioadmin
@@ -118,7 +117,6 @@ services:
     build:
       context: ./docker/sftp
       dockerfile: Dockerfile
-    container_name: syncter-test-sftp
     ports:
       - "2222:22"
     volumes:
@@ -134,7 +132,6 @@ services:
     build:
       context: ./docker/webdav
       dockerfile: Dockerfile
-    container_name: syncter-test-webdav
     ports:
       - "8080:80"
     volumes:
@@ -150,7 +147,6 @@ services:
     build:
       context: ./docker/smb
       dockerfile: Dockerfile
-    container_name: syncter-test-smb
     ports:
       - "445:445"
       - "139:139"
@@ -169,7 +165,6 @@ services:
   # ── rest-server (for REST protocol tests) ──
   restserver:
     image: restic/rest-server:latest
-    container_name: syncter-test-restserver
     command: rest-server --no-auth --path /data --listen :8000
     ports:
       - "8000:8000"
@@ -851,7 +846,7 @@ These test the C-exported functions that Flutter/Dart calls via `dart:ffi`.
 | FFI-007 | `TestRcloneConnectInvalidPath` | Call with empty path | Error |
 | FFI-008 | `TestRcloneDisconnect` | Connect → Disconnect → Connect again | State properly cleaned up |
 | FFI-009 | `TestRcloneDisconnectNotConnected` | Disconnect without connecting | No error |
-| FFI-010 | `TestRcloneInitMinIO` | `RcloneInit("s3testminio", "prefix/test", "password")` | Repository initialized |
+| FFI-010 | `TestRcloneInitMinIO` | `RcloneInitForBackup("s3testminio", "prefix/test", "backup-id")` | Repository initialized, key stored under `backup-id` |
 | FFI-011 | `TestRcloneInitTwice` | Init twice on same path | Error second time |
 | FFI-012 | `TestRcloneInitWrongPassword` | Init then try to open with wrong password | Authentication error |
 | FFI-013 | `TestRcloneRegisterRemote` | Register S3 remote via JSON | Remote usable after registration |
@@ -1133,12 +1128,12 @@ func TestFFIRcloneConnect(t *testing.T) {
 func TestFFIRcloneInit(t *testing.T) {
     remoteName := C.CString("test-minio")
     path := C.CString("syncter-test-repo-init")
-    password := C.CString("test-password-123")
+    backupID := C.CString("test-backup-id")
     defer C.free(unsafe.Pointer(remoteName))
     defer C.free(unsafe.Pointer(path))
-    defer C.free(unsafe.Pointer(password))
+    defer C.free(unsafe.Pointer(backupID))
 
-    result := C.RcloneInit(remoteName, path, password)
+    result := C.RcloneInitForBackup(remoteName, path, backupID)
     // Parse result, verify success...
 }
 ```

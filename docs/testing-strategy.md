@@ -136,8 +136,8 @@ WebDriver for Android, macOS, and web (Chromium lane). Verified results:
 | Windows | ✅ local `flutter test` (no CI lane) | ⛔ no Appium Windows Flutter driver |
 | Web | ✅ chromedriver | ✅ Chromium lane |
 
-`.github/workflows/self-hosted.yml` runs on the dedicated Linux runner at
-`user@192.0.2.17` (labels `self-hosted, Linux, X64, syncter-linux`).
+`.github/workflows/self-hosted.yml` runs on the dedicated Linux runner
+(labels `self-hosted, Linux, X64, syncter-linux`).
 It regenerates FFI/codegen, runs analyze, unit/widget tests, Go tests, the Linux
 desktop smoke journey, Android emulator journeys, and builds split release APKs
 on every push/PR. macOS, iOS, Windows, and web are **not** part of that workflow:

@@ -6,6 +6,9 @@ through dart:ffi) against real remotes and times every user-facing action.
 No Flutter, no fakes: each step is one or more real FFI calls with the request
 JSON the app sends.
 
+Each run makes a throwaway vault in a temporary data folder, so the app's own
+vault, database and keychain are never read or changed.
+
 Usage (from the repo root):
 
   python3 tool/perf/engine_bench.py --target local
@@ -19,6 +22,8 @@ to print the change against an earlier run.
 """
 
 import argparse
+import base64
+import contextlib
 import ctypes
 import json
 import os
@@ -32,7 +37,6 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PASSWORD = "perf-bench-password-123"
 
 PROFILES = {
     # files, small file size range, large files, large size
@@ -74,6 +78,34 @@ class Ffi:
         return self.call(name, json.dumps(payload))
 
 
+@contextlib.contextmanager
+def throwaway_vault(lib):
+    """Points the engine at a temporary data folder with a new vault and yields its FFI.
+
+    SYNCTER_DATA_DIR moves the engine's vault, database and cache into the folder.
+    The vault key is random and never printed; it reaches only the relaunch child, over stdin. The
+    recovery key the engine returns is dropped. The folder is deleted on exit.
+    """
+    folder = Path(tempfile.mkdtemp(prefix="syncter-perf-app-"))
+    previous = os.environ.get("SYNCTER_DATA_DIR")
+    os.environ["SYNCTER_DATA_DIR"] = str(folder)
+    try:
+        vault = folder / "syncter-vault.json"
+        if folder.resolve() not in vault.resolve().parents:
+            raise SystemExit("refusing to create the vault outside the throwaway folder")
+        ffi = Ffi(lib)
+        # Kept so the relaunch step's child process can open the same vault.
+        ffi.vault_spec = {"vaultPath": str(vault), "vaultKeyB64": base64.b64encode(os.urandom(32)).decode()}
+        ffi.call_json("VaultCreateLocal", ffi.vault_spec)
+        yield ffi
+    finally:
+        if previous is None:
+            os.environ.pop("SYNCTER_DATA_DIR", None)
+        else:
+            os.environ["SYNCTER_DATA_DIR"] = previous
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 # ---------------------------------------------------------------------------
 # Targets
 # ---------------------------------------------------------------------------
@@ -92,7 +124,7 @@ def load_env_files():
 def target_config(name, run_id, workdir):
     """Returns (remote_name, remote_config or None, repo_path)."""
     env = os.environ.get
-    host = env("PERF_HOST", "192.0.2.17")
+    host = env("PERF_HOST", "127.0.0.1")
     if name == "local":
         return "local", None, str(workdir / "repo")
     if name == "sftp":
@@ -188,11 +220,11 @@ class Recorder:
         return value
 
 
-def first_file(ffi, snap, directory):
+def first_file(ffi, snap, directory, backup_id):
     """Walks down listDir until a file is found; returns its path."""
     path = directory.rstrip("/") or "/"
     for _ in range(12):
-        entries = ffi.call("RcloneListDir", snap, path, PASSWORD)["entries"]
+        entries = ffi.call("RcloneListDirByBackup", snap, path, backup_id)["entries"]
         files = [e for e in entries if e["type"] == "file"]
         if files:
             return f"{path.rstrip('/')}/{files[0]['name']}"
@@ -213,75 +245,82 @@ def run_target(args, target):
     total_bytes, file_count = make_dataset(data_dir, args.profile)
     print(f"  dataset: {file_count} files, {total_bytes / 1e6:.1f} MB", flush=True)
 
-    env = os.environ.copy()
+    backup_id = f"bench-{target}"
+    with throwaway_vault(args.lib) as ffi:
+        ffi.call_json("SyncterConfigure", {"cache_dir": str(cache_dir), "debug_logging": bool(args.debug)})
+        remote, config, repo_path = target_config(target, run_id, workdir)
+        if config:
+            ffi.call_json("RcloneRegisterRemote", {"remoteName": remote, "config": config})
 
-    ffi = Ffi(args.lib)
-    ffi.call_json("SyncterConfigure", {"cache_dir": str(cache_dir), "debug_logging": bool(args.debug)})
-    remote, config, repo_path = target_config(target, run_id, workdir)
-    if config:
-        ffi.call_json("RcloneRegisterRemote", {"remoteName": remote, "config": config})
+        rec = Recorder()
+        backup_req = {"sources": [str(data_dir)], "backupId": backup_id, "tags": [], "include_patterns": [],
+                      "exclude_patterns": [], "exclude_paths": [], "exclude_if_present": [], "compression": "auto"}
 
-    rec = Recorder()
-    backup_req = {"sources": [str(data_dir)], "password": PASSWORD, "tags": [], "include_patterns": [],
-                  "exclude_patterns": [], "exclude_paths": [], "exclude_if_present": [], "compression": "auto"}
+        rec.time("init (create location)", lambda: ffi.call("RcloneInitForBackup", remote, repo_path, backup_id))
+        rec.time("connect", lambda: ffi.call("RcloneConnect", remote, repo_path))
+        rec.time("prepare (open repo)", lambda: ffi.call("RclonePrepareRepositoryByBackup", backup_id))
 
-    rec.time("init (create location)", lambda: ffi.call("RcloneInit", remote, repo_path, PASSWORD))
-    rec.time("connect", lambda: ffi.call("RcloneConnect", remote, repo_path))
-    rec.time("prepare (open repo)", lambda: ffi.call("RclonePrepareRepository", PASSWORD))
+        first = rec.time("backup: first", lambda: ffi.call_json("RcloneBackupAdvancedByBackup", backup_req))
+        snap1 = first["snapshot_id"]
+        rec.results[-1]["mb_per_s"] = round(total_bytes / 1e6 / (rec.results[-1]["ms"] / 1000), 2)
+        rec.time("backup: unchanged", lambda: ffi.call_json("RcloneBackupAdvancedByBackup", backup_req),
+                 repeat=args.repeat)
+        mutate_dataset(data_dir)
+        changed = rec.time("backup: 15 files changed",
+                           lambda: ffi.call_json("RcloneBackupAdvancedByBackup", backup_req))
+        snap2 = changed["snapshot_id"]
 
-    first = rec.time("backup: first", lambda: ffi.call_json("RcloneBackupAdvanced", backup_req))
-    snap1 = first["snapshot_id"]
-    rec.results[-1]["mb_per_s"] = round(total_bytes / 1e6 / (rec.results[-1]["ms"] / 1000), 2)
-    rec.time("backup: unchanged", lambda: ffi.call_json("RcloneBackupAdvanced", backup_req), repeat=args.repeat)
-    mutate_dataset(data_dir)
-    changed = rec.time("backup: 15 files changed", lambda: ffi.call_json("RcloneBackupAdvanced", backup_req))
-    snap2 = changed["snapshot_id"]
+        snaps = rec.time("list snapshots", lambda: ffi.call("RcloneListSnapshots"), repeat=args.repeat)
+        ids = [s["id"] if isinstance(s, dict) else s for s in (snaps or [])]
+        rec.time("snapshot summaries (batch)", lambda: ffi.call_json(
+            "RcloneGetSnapshotSummariesBatchByBackup", {"snapshotIDs": ids, "backupId": backup_id}),
+            repeat=args.repeat)
+        rec.time("get snapshot", lambda: ffi.call("RcloneGetSnapshotByBackup", snap2, backup_id), repeat=args.repeat)
+        rec.time("list dir: root", lambda: ffi.call("RcloneListDirByBackup", snap2, "/", backup_id),
+                 repeat=args.repeat)
+        deep = str(data_dir / "dir001" / "sub1")
+        rec.time("list dir: deep", lambda: ffi.call("RcloneListDirByBackup", snap2, deep, backup_id),
+                 repeat=args.repeat)
+        small = first_file(ffi, snap2, deep, backup_id)
+        rec.time("extract: small file", lambda: ffi.call("RcloneExtractFileByBackup", snap2, small, backup_id))
+        large = str(data_dir / "media" / "video0.bin")
+        rec.time("extract: large file", lambda: ffi.call_json("RcloneExtractFileWithProgressByBackup", {
+            "snapshot_id": snap2, "file_path": large, "backupId": backup_id}))
+        rec.results[-1]["mb_per_s"] = round(PROFILES[args.profile]["large_size"] / 1e6 / (rec.results[-1]["ms"] / 1000), 2)
+        rec.time("diff snapshots", lambda: ffi.call_json("RcloneDiffSnapshotsByBackup", {
+            "snapshot_id_1": snap1, "snapshot_id_2": snap2, "backupId": backup_id}))
+        rec.time("repo stats", lambda: ffi.call_json("RcloneGetRepoStatsByBackup", {"backupId": backup_id}))
 
-    snaps = rec.time("list snapshots", lambda: ffi.call("RcloneListSnapshots"), repeat=args.repeat)
-    ids = [s["id"] if isinstance(s, dict) else s for s in (snaps or [])]
-    rec.time("snapshot summaries (batch)", lambda: ffi.call_json(
-        "RcloneGetSnapshotSummariesBatch", {"snapshotIDs": ids, "password": PASSWORD}), repeat=args.repeat)
-    rec.time("get snapshot", lambda: ffi.call("RcloneGetSnapshot", snap2, PASSWORD), repeat=args.repeat)
-    rec.time("list dir: root", lambda: ffi.call("RcloneListDir", snap2, "/", PASSWORD), repeat=args.repeat)
-    deep = str(data_dir / "dir001" / "sub1")
-    rec.time("list dir: deep", lambda: ffi.call("RcloneListDir", snap2, deep, PASSWORD), repeat=args.repeat)
-    small = first_file(ffi, snap2, deep)
-    rec.time("extract: small file", lambda: ffi.call("RcloneExtractFile", snap2, small, PASSWORD))
-    large = str(data_dir / "media" / "video0.bin")
-    rec.time("extract: large file", lambda: ffi.call_json("RcloneExtractFileWithProgress", {
-        "snapshot_id": snap2, "file_path": large, "password": PASSWORD}))
-    rec.results[-1]["mb_per_s"] = round(PROFILES[args.profile]["large_size"] / 1e6 / (rec.results[-1]["ms"] / 1000), 2)
-    rec.time("diff snapshots", lambda: ffi.call_json("RcloneDiffSnapshots", {
-        "snapshot_id_1": snap1, "snapshot_id_2": snap2, "password": PASSWORD}))
-    rec.time("repo stats", lambda: ffi.call_json("RcloneGetRepoStats", {"password": PASSWORD}))
+        restore_dir = workdir / "restore"
+        rec.time("restore: full snapshot", lambda: ffi.call_json("RcloneRestoreAdvancedByBackup", {
+            "snapshot_id": snap2, "destination": str(restore_dir), "backupId": backup_id, "overwrite": "always"}))
+        rec.results[-1]["mb_per_s"] = round(total_bytes / 1e6 / (rec.results[-1]["ms"] / 1000), 2)
 
-    restore_dir = workdir / "restore"
-    rec.time("restore: full snapshot", lambda: ffi.call_json("RcloneRestoreAdvanced", {
-        "snapshot_id": snap2, "destination": str(restore_dir), "password": PASSWORD, "overwrite": "always"}))
-    rec.results[-1]["mb_per_s"] = round(total_bytes / 1e6 / (rec.results[-1]["ms"] / 1000), 2)
+        rec.time("forget (keep last 1)", lambda: ffi.call_json("RcloneForgetByPolicyByBackup", {
+            "backupId": backup_id, "policy": {"last": 1}, "group_by": {"host": True, "path": True}}))
+        rec.time("prune", lambda: ffi.call_json("ResticPruneAdvancedByBackup",
+                                                {"backupId": backup_id, "unused_percent": "5"}))
+        rec.time("check (metadata)", lambda: ffi.call_json("ResticCheckAdvancedByBackup", {"backupId": backup_id}))
+        ffi.call("RcloneDisconnect")
 
-    rec.time("forget (keep last 1)", lambda: ffi.call_json("RcloneForgetByPolicy", {
-        "password": PASSWORD, "policy": {"last": 1}, "group_by": {"host": True, "path": True}}))
-    rec.time("prune", lambda: ffi.call_json("ResticPruneAdvanced", {"password": PASSWORD, "unused_percent": "5"}))
-    rec.time("check (metadata)", lambda: ffi.call_json("ResticCheckAdvanced", {"password": PASSWORD}))
-    ffi.call("RcloneDisconnect")
+        # App relaunch: a fresh process with the on-disk cache from this run. The spec
+        # carries the vault key, so it goes over stdin, never the command line.
+        reopen = subprocess.run([sys.executable, __file__, "--reopen"], input=json.dumps({
+            "lib": str(args.lib), "cache": str(cache_dir), "remote": remote, "config": config, "path": repo_path,
+            "snap": snap2, "dir": deep, "debug": bool(args.debug), "backupId": backup_id,
+            "vault": ffi.vault_spec}), capture_output=True, text=True)
+        sys.stderr.write(reopen.stderr)  # keeps the child's [storage-op] trace in --debug logs
+        if reopen.returncode != 0:
+            raise SystemExit("reopen step failed")
+        for entry in json.loads(reopen.stdout.strip().splitlines()[-1]):
+            rec.results.append(entry)
+            print(f"  {entry['step']:<34} {entry['ms']:>10.1f} ms", flush=True)
 
-    # App relaunch: a fresh process with the on-disk cache from this run.
-    reopen = subprocess.run([sys.executable, __file__, "--reopen", json.dumps({
-        "lib": str(args.lib), "cache": str(cache_dir), "remote": remote, "config": config, "path": repo_path,
-        "snap": snap2, "dir": deep, "debug": bool(args.debug)})], env=env, capture_output=True, text=True)
-    sys.stderr.write(reopen.stderr)  # keeps the child's [storage-op] trace in --debug logs
-    if reopen.returncode != 0:
-        raise SystemExit("reopen step failed")
-    for entry in json.loads(reopen.stdout.strip().splitlines()[-1]):
-        rec.results.append(entry)
-        print(f"  {entry['step']:<34} {entry['ms']:>10.1f} ms", flush=True)
-
-    # Folder sync (copy) local -> remote and an unchanged re-run.
-    sync_dest = {"remote": remote, "path": (repo_path + "-sync") if config else str(workdir / "sync-dest")}
-    for label in ("folder sync: copy first", "folder sync: copy unchanged"):
-        rec.time(label, lambda: run_sync(ffi, {"mode": "copy", "sources": [{"remote": "", "path": str(data_dir)}],
-                                               "destinations": [sync_dest]}))
+        # Folder sync (copy) local -> remote and an unchanged re-run.
+        sync_dest = {"remote": remote, "path": (repo_path + "-sync") if config else str(workdir / "sync-dest")}
+        for label in ("folder sync: copy first", "folder sync: copy unchanged"):
+            rec.time(label, lambda: run_sync(ffi, {"mode": "copy", "sources": [{"remote": "", "path": str(data_dir)}],
+                                                   "destinations": [sync_dest]}))
 
     if not args.keep:
         shutil.rmtree(workdir, ignore_errors=True)
@@ -301,24 +340,6 @@ def run_sync(ffi, request):
         time.sleep(0.05)
 
 
-def reopen_main(spec):
-    """Child process: measures an app relaunch (warm disk cache, cold memory)."""
-    spec = json.loads(spec)
-    ffi = Ffi(spec["lib"])
-    ffi.call_json("SyncterConfigure", {"cache_dir": spec["cache"], "debug_logging": spec["debug"]})
-    # rclone's config lives in the library's memory, so a new process registers again.
-    if spec["config"]:
-        ffi.call_json("RcloneRegisterRemote", {"remoteName": spec["remote"], "config": spec["config"]})
-    rec = Recorder()
-    sys.stdout = sys.stderr  # keep stdout for the JSON result
-    rec.time("relaunch: connect", lambda: ffi.call("RcloneConnect", spec["remote"], spec["path"]))
-    rec.time("relaunch: prepare (open repo)", lambda: ffi.call("RclonePrepareRepository", PASSWORD))
-    rec.time("relaunch: list snapshots", lambda: ffi.call("RcloneListSnapshots"))
-    rec.time("relaunch: list dir", lambda: ffi.call("RcloneListDir", spec["snap"], spec["dir"], PASSWORD))
-    sys.stdout = sys.__stdout__
-    print(json.dumps(rec.results))
-
-
 def median_run(runs):
     """Merges repeated runs of one target: each step reports its median."""
     if len(runs) == 1:
@@ -334,9 +355,30 @@ def median_run(runs):
     return merged
 
 
+def reopen_main():
+    """Child process: measures an app relaunch (warm disk cache, cold memory)."""
+    spec = json.loads(sys.stdin.read())
+    ffi = Ffi(spec["lib"])
+    ffi.call_json("SyncterConfigure", {"cache_dir": spec["cache"], "debug_logging": spec["debug"]})
+    # The app opens its vault with the key from secure storage on start; untimed, as before.
+    ffi.call_json("AccountOpenVault", spec["vault"])
+    # rclone's config lives in the library's memory, so a new process registers again.
+    if spec["config"]:
+        ffi.call_json("RcloneRegisterRemote", {"remoteName": spec["remote"], "config": spec["config"]})
+    rec = Recorder()
+    backup_id = spec["backupId"]
+    sys.stdout = sys.stderr  # keep stdout for the JSON result
+    rec.time("relaunch: connect", lambda: ffi.call("RcloneConnect", spec["remote"], spec["path"]))
+    rec.time("relaunch: prepare (open repo)", lambda: ffi.call("RclonePrepareRepositoryByBackup", backup_id))
+    rec.time("relaunch: list snapshots", lambda: ffi.call("RcloneListSnapshots"))
+    rec.time("relaunch: list dir", lambda: ffi.call("RcloneListDirByBackup", spec["snap"], spec["dir"], backup_id))
+    sys.stdout = sys.__stdout__
+    print(json.dumps(rec.results))
+
+
 def main():
-    if len(sys.argv) == 3 and sys.argv[1] == "--reopen":
-        return reopen_main(sys.argv[2])
+    if sys.argv[1:] == ["--reopen"]:
+        return reopen_main()
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--target", default="local", help="comma list: local,sftp,minio,r2")
     parser.add_argument("--profile", default="quick", choices=sorted(PROFILES))

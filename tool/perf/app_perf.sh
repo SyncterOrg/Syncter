@@ -56,7 +56,7 @@ for f in "$HOME/.config/syncter-perf/r2.env" "$HOME/.config/syncter-perf/targets
   # shellcheck disable=SC1090
   [ -f "$f" ] && set -a && . "$f" && set +a
 done
-HOST="${PERF_HOST:-192.0.2.17}"
+HOST="${PERF_HOST:-127.0.0.1}"
 
 DEFINES=("PERF_SMALL_FILES=$FILES" "PERF_LARGE_MIB=$LARGE_MIB"
   "SYNC_SERVER_URL=${PERF_SYNC_SERVER_URL:-https://api.syncter.com}")

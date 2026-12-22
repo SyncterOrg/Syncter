@@ -39,7 +39,7 @@ RUN CGO_ENABLED=1 go build \
 FROM alpine:${ALPINE_VERSION}
 
 # wget is used by HEALTHCHECK / compose healthcheck. tzdata keeps log
-# timestamps and recovery deadlines sane when TZ is set.
+# timestamps sane when TZ is set.
 RUN apk add --no-cache ca-certificates tzdata wget \
  && addgroup -S -g 10001 syncter \
  && adduser -S -D -H -u 10001 -G syncter -s /sbin/nologin syncter \

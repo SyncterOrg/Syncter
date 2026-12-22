@@ -1,10 +1,9 @@
 apiVersion: v2
 name: syncter
-description: Single-container Syncter sync server with the recovery KMS inside the same process
+description: Single-container Syncter sync server
 type: application
 version: 0.1.0
 appVersion: "0.1.0"
 kubeVersion: ">=1.25.0-0"
 annotations:
-  syncter.io/recovery-kms: in-process
   syncter.io/telemetry: "off"

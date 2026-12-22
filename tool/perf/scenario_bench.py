@@ -8,6 +8,9 @@ changing its middle, renaming a folder, deleting files). Every step reports
 time, MB/s where it moves data, bytes uploaded (to see deduplication work)
 and the process's peak memory.
 
+Each run makes a throwaway vault in a temporary data folder, so the app's own
+vault, database and keychain are never read or changed.
+
   python3 tool/perf/scenario_bench.py --target sftp --scenario many-small,mixed,large
   python3 tool/perf/scenario_bench.py --target r2 --scenario mixed --scale 0.3
   python3 tool/perf/scenario_bench.py --target sftp --scenario large \\
@@ -136,86 +139,87 @@ def run_scenario(args, target, name):
     count, total, bigs = make_tree(data, spec, args.scale)
     print(f"  dataset: {count} files, {total / 1e6:.1f} MB", flush=True)
 
-    ffi = eb.Ffi(args.lib)
-    ffi.call_json("SyncterConfigure", {"cache_dir": str(workdir / "cache"), "temp_dir": str(workdir / "tmp")})
-    remote, config, repo_path = eb.target_config(target, run_id, workdir)
-    if config:
-        for option in args.rclone_option:
-            key, value = option.split("=", 1)
-            config[key] = value
-        ffi.call_json("RcloneRegisterRemote", {"remoteName": remote, "config": config})
-    req = {"sources": [str(data)], "password": eb.PASSWORD, "compression": "auto", "skip_if_unchanged": True}
-    backup = lambda: ffi.call_json("RcloneBackupAdvanced", req)  # noqa: E731
-    s = Steps()
+    backup_id = f"bench-{target}"
+    with eb.throwaway_vault(args.lib) as ffi:
+        ffi.call_json("SyncterConfigure", {"cache_dir": str(workdir / "cache"), "temp_dir": str(workdir / "tmp")})
+        remote, config, repo_path = eb.target_config(target, run_id, workdir)
+        if config:
+            for option in args.rclone_option:
+                key, value = option.split("=", 1)
+                config[key] = value
+            ffi.call_json("RcloneRegisterRemote", {"remoteName": remote, "config": config})
+        req = {"sources": [str(data)], "backupId": backup_id, "compression": "auto", "skip_if_unchanged": True}
+        backup = lambda: ffi.call_json("RcloneBackupAdvancedByBackup", req)  # noqa: E731
+        s = Steps()
 
-    s.run("init", lambda: ffi.call("RcloneInit", remote, repo_path, eb.PASSWORD))
-    first = s.run("backup: first", backup, moved_bytes=total)
-    s.run("backup: unchanged", backup)
+        s.run("init", lambda: ffi.call("RcloneInitForBackup", remote, repo_path, backup_id))
+        first = s.run("backup: first", backup, moved_bytes=total)
+        s.run("backup: unchanged", backup)
 
-    rng = random.Random(7)
-    small = sorted(p for p in data.rglob("f*.bin"))
-    edited = rng.sample(small, max(10, len(small) // 100)) if small else []
-    for p in edited:
-        write_random(p, p.stat().st_size)
-    for i in range(50):
-        write_random(data / "d00" / f"new{i}.bin", log_uniform(rng, 64, 64 * 1024))
-    s.run(f"backup: {len(edited)} edited + 50 new", backup)
+        rng = random.Random(7)
+        small = sorted(p for p in data.rglob("f*.bin"))
+        edited = rng.sample(small, max(10, len(small) // 100)) if small else []
+        for p in edited:
+            write_random(p, p.stat().st_size)
+        for i in range(50):
+            write_random(data / "d00" / f"new{i}.bin", log_uniform(rng, 64, 64 * 1024))
+        s.run(f"backup: {len(edited)} edited + 50 new", backup)
 
-    if bigs:
-        big = max(bigs, key=lambda p: p.stat().st_size)
-        with open(big, "ab") as f:
-            f.write(os.urandom(16 * MiB))
-        s.run("backup: 16 MiB appended to biggest", backup)
-        with open(big, "r+b") as f:
-            f.seek(big.stat().st_size // 2)
-            f.write(os.urandom(MiB))
-        s.run("backup: 1 MiB changed mid biggest", backup)
+        if bigs:
+            big = max(bigs, key=lambda p: p.stat().st_size)
+            with open(big, "ab") as f:
+                f.write(os.urandom(16 * MiB))
+            s.run("backup: 16 MiB appended to biggest", backup)
+            with open(big, "r+b") as f:
+                f.seek(big.stat().st_size // 2)
+                f.write(os.urandom(MiB))
+            s.run("backup: 1 MiB changed mid biggest", backup)
 
-    folders = sorted(p for p in data.iterdir() if p.is_dir() and p.name.startswith("d"))
-    if folders:
-        folders[0].rename(folders[0].with_name(folders[0].name + "-renamed"))
-        s.run("backup: folder renamed", backup)
-    remaining = sorted(p for p in data.rglob("f*.bin"))
-    for p in rng.sample(remaining, len(remaining) // 10):
-        p.unlink()
-    last = s.run("backup: 10% deleted", backup)
-    snap = last.get("snapshot_id") or first["snapshot_id"]
+        folders = sorted(p for p in data.iterdir() if p.is_dir() and p.name.startswith("d"))
+        if folders:
+            folders[0].rename(folders[0].with_name(folders[0].name + "-renamed"))
+            s.run("backup: folder renamed", backup)
+        remaining = sorted(p for p in data.rglob("f*.bin"))
+        for p in rng.sample(remaining, len(remaining) // 10):
+            p.unlink()
+        last = s.run("backup: 10% deleted", backup)
+        snap = last.get("snapshot_id") or first["snapshot_id"]
 
-    # Reads.
-    deep = next(p for p in data.rglob("*") if p.is_dir() and any(c.is_file() for c in p.iterdir()))
-    s.run("list folder", lambda: ffi.call("RcloneListDir", snap, str(deep), eb.PASSWORD))
-    smallest = min((p for p in deep.iterdir() if p.is_file()), key=lambda p: p.stat().st_size)
-    s.run("open smallest file", lambda: ffi.call("RcloneExtractFile", snap, str(smallest), eb.PASSWORD))
-    biggest = max((p for p in data.rglob("*") if p.is_file()), key=lambda p: p.stat().st_size)
-    size = biggest.stat().st_size
-    s.run(f"open biggest file ({size / 1e6:.0f} MB)", lambda: ffi.call_json("RcloneExtractFileWithProgress", {
-        "snapshot_id": snap, "file_path": str(biggest), "password": eb.PASSWORD}), moved_bytes=size)
-    subset = sorted(p for p in data.iterdir() if p.is_dir())[0]
-    subset_bytes = tree_bytes(subset)
-    s.run(f"restore one folder ({subset_bytes / 1e6:.0f} MB)", lambda: ffi.call_json("RcloneExtractSelection", {
-        "snapshot_id": snap, "paths": [str(subset)], "dest_path": str(workdir / "subset"), "password": eb.PASSWORD}),
-        moved_bytes=subset_bytes)
-    restored = tree_bytes(data)
-    s.run("restore everything", lambda: ffi.call_json("RcloneRestoreAdvanced", {
-        "snapshot_id": snap, "destination": str(workdir / "restore"), "password": eb.PASSWORD,
-        "overwrite": "always"}), moved_bytes=restored)
-    shutil.rmtree(workdir / "restore", ignore_errors=True)
-    shutil.rmtree(workdir / "subset", ignore_errors=True)
+        # Reads.
+        deep = next(p for p in data.rglob("*") if p.is_dir() and any(c.is_file() for c in p.iterdir()))
+        s.run("list folder", lambda: ffi.call("RcloneListDirByBackup", snap, str(deep), backup_id))
+        smallest = min((p for p in deep.iterdir() if p.is_file()), key=lambda p: p.stat().st_size)
+        s.run("open smallest file", lambda: ffi.call("RcloneExtractFileByBackup", snap, str(smallest), backup_id))
+        biggest = max((p for p in data.rglob("*") if p.is_file()), key=lambda p: p.stat().st_size)
+        size = biggest.stat().st_size
+        s.run(f"open biggest file ({size / 1e6:.0f} MB)", lambda: ffi.call_json("RcloneExtractFileWithProgressByBackup", {
+            "snapshot_id": snap, "file_path": str(biggest), "backupId": backup_id}), moved_bytes=size)
+        subset = sorted(p for p in data.iterdir() if p.is_dir())[0]
+        subset_bytes = tree_bytes(subset)
+        s.run(f"restore one folder ({subset_bytes / 1e6:.0f} MB)", lambda: ffi.call_json("RcloneExtractSelectionByBackup", {
+            "snapshot_id": snap, "paths": [str(subset)], "dest_path": str(workdir / "subset"), "backupId": backup_id}),
+            moved_bytes=subset_bytes)
+        restored = tree_bytes(data)
+        s.run("restore everything", lambda: ffi.call_json("RcloneRestoreAdvancedByBackup", {
+            "snapshot_id": snap, "destination": str(workdir / "restore"), "backupId": backup_id,
+            "overwrite": "always"}), moved_bytes=restored)
+        shutil.rmtree(workdir / "restore", ignore_errors=True)
+        shutil.rmtree(workdir / "subset", ignore_errors=True)
 
-    # Maintenance.
-    s.run("forget (keep last 1)", lambda: ffi.call_json("RcloneForgetByPolicy", {
-        "password": eb.PASSWORD, "policy": {"last": 1}, "group_by": {"host": True, "path": True}}))
-    s.run("prune", lambda: ffi.call_json("ResticPruneAdvanced", {"password": eb.PASSWORD, "unused_percent": "5"}))
-    s.run("check", lambda: ffi.call_json("ResticCheckAdvanced", {"password": eb.PASSWORD}))
+        # Maintenance.
+        s.run("forget (keep last 1)", lambda: ffi.call_json("RcloneForgetByPolicyByBackup", {
+            "backupId": backup_id, "policy": {"last": 1}, "group_by": {"host": True, "path": True}}))
+        s.run("prune", lambda: ffi.call_json("ResticPruneAdvancedByBackup", {"backupId": backup_id, "unused_percent": "5"}))
+        s.run("check", lambda: ffi.call_json("ResticCheckAdvancedByBackup", {"backupId": backup_id}))
 
-    # Folder sync of the same tree.
-    if not args.skip_sync:
-        dest = {"remote": remote, "path": (repo_path + "-sync") if config else str(workdir / "sync")}
-        request = {"mode": "copy", "sources": [{"remote": "", "path": str(data)}], "destinations": [dest]}
-        s.run("folder sync: first copy", lambda: eb.run_sync(ffi, request), moved_bytes=restored)
-        s.run("folder sync: unchanged", lambda: eb.run_sync(ffi, request))
+        # Folder sync of the same tree.
+        if not args.skip_sync:
+            dest = {"remote": remote, "path": (repo_path + "-sync") if config else str(workdir / "sync")}
+            request = {"mode": "copy", "sources": [{"remote": "", "path": str(data)}], "destinations": [dest]}
+            s.run("folder sync: first copy", lambda: eb.run_sync(ffi, request), moved_bytes=restored)
+            s.run("folder sync: unchanged", lambda: eb.run_sync(ffi, request))
 
-    ffi.call("RcloneDisconnect")
+        ffi.call("RcloneDisconnect")
     if not args.keep:
         shutil.rmtree(workdir, ignore_errors=True)
     return {"target": target, "scenario": name, "files": count, "bytes": total, "results": s.results}

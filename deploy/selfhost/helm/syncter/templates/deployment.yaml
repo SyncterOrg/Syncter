@@ -1,5 +1,5 @@
 {{- if ne (int .Values.replicaCount) 1 }}
-{{- fail "replicaCount must be 1: SQLite and the in-process recovery KMS are single-writer" }}
+{{- fail "replicaCount must be 1: SQLite is single-writer" }}
 {{- end }}
 {{- if and (not .Values.secrets.existingSecret) (not .Values.secrets.create) }}
 {{- fail "set secrets.existingSecret or secrets.create=true" }}

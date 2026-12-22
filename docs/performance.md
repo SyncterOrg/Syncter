@@ -54,6 +54,13 @@ summaries, browse, open a small and a large file, diff, stats, full restore,
 forget, prune, check, an app relaunch (new process, warm disk cache), and a
 folder sync copy. Results land in `build/perf/` (git-ignored).
 
+Both benchmark scripts make a throwaway vault. Each run points
+`SYNCTER_DATA_DIR` at a new temporary folder, creates a vault there with a
+random key, and deletes the folder at the end. The relaunch step's new process
+opens the same vault with that key, passed on its standard input. They never read or change the
+app's vault, database or keychain entry, so nothing else changes for the
+person running them.
+
 Request trace: add `--debug` and send stderr to a file. Every storage request
 is logged as `[storage-op] <kind> <path> <ms>` (debug logging only), and
 `tool/perf/trace_summary.py` sums them per action:
@@ -123,21 +130,21 @@ restic fork → `internal/backend` → `internal/adapter` → rclone.
 
 | User action | Dart entry point | Go export | Storage requests (R2, after) |
 | --- | --- | --- | --- |
-| Add location (create) | `RepositorySetupController`, `OAuthController` → `initRepository` | `RcloneInit` | put config, put key, list snapshots, list keys; scrypt calibration (~3 s CPU) |
-| Add location (connect existing) | same → `connect` + `check` | `RcloneConnect`, `ResticCheckAdvanced` | see open + check |
-| Open a location (Files tab, dashboard) | `RepositoryBrowserController`, `repositorySnapshotsProvider` → `prepareRepository`, `listSnapshots`, `getSnapshotSummariesBatch` | `RclonePrepareRepository`, `RcloneListSnapshots`, `RcloneGetSnapshotSummariesBatch` | list keys, get key, scrypt (~0.5 s CPU), get config, list index, get index files |
-| Back up now / scheduled backup | `BackupQueueController._runJob` → `backup`, `getBackupProgress` (500 ms poll), `getSnapshotSummariesBatch` | `RcloneBackupAdvanced`, `RcloneGetBackupProgress` | put lock, 200 ms wait, list locks ×2, list index, put data packs, put index, put snapshot, delete lock |
-| Browse versions and folders | `SnapshotBrowserScreen` → `listDir` (Drift tree cache first) | `RcloneListDir` | none once open (tree packs in restic's disk cache) |
-| Open / preview a file | `SnapshotBrowserScreen._openFile` → `extractFileWithProgress` | `RcloneExtractFileWithProgress` | get pack ranges (parallel when ≥ 2 MiB) |
-| Download a selection / folder | `_extractSelected` → `extractSelection` | `RcloneExtractSelection` | get pack ranges |
-| Restore | `RestoreController` → `restore`, `restoreSnapshotToDirectory`, `extractSnapshotArchive`, `exportSnapshotArchive` | `RcloneRestoreAdvanced`, `RcloneExportSnapshotArchive` | get packs (parallel ranges) |
-| Compare versions | `SnapshotVersionController` → `diffSnapshots` | `RcloneDiffSnapshots` | none once open |
-| Forget versions | `SnapshotManageScreen`, `MaintenanceRunner` → `forgetSnapshots`, `forgetByPolicy` | `RcloneForgetSnapshots`, `RcloneForgetByPolicy` | lock, list snapshots, delete snapshots |
-| Rewrite a version | `SnapshotManageScreen` → `rewriteSnapshot` | `RcloneRewriteSnapshot` | lock, put tree/snapshot |
-| Prune / check / repair / unlock | `RepositorySettingsScreen`, `MaintenanceRunner` | `ResticPruneAdvanced`, `ResticCheckAdvanced`, `ResticRepairIndex`, `ResticRepairSnapshots`, `ResticUnlock` | lock, list packs, put/delete index and packs |
-| Stats | `repositoryStatsProvider` → `getRepoStats` | `RcloneGetRepoStats` | list snapshots |
-| Copy to another location | `RepositorySettingsScreen` → `copySnapshots` | `ResticCopy`, `ResticCopyProgress` | reads source packs, writes target packs |
-| Keys, layout upgrade, WebDAV, share link | `RepositorySettingsScreen`, `RcloneShareScreen` | `ResticListKeys`/`AddKey`/`RemoveKey`, `ResticUpgradeRepositoryLayout`, `WebDAVStart`, `RclonePublicShareLink` | per action |
+| Add location (create) | `RepositorySetupController`, `OAuthController` → `initRepository` | `RcloneInitForBackup` | put config, put key, list snapshots, list keys; scrypt calibration (~3 s CPU) |
+| Add location (connect existing) | same → `connect` + `check` | `RcloneConnect`, `ResticCheckAdvancedByBackup` | see open + check |
+| Open a location (Files tab, dashboard) | `RepositoryBrowserController`, `repositorySnapshotsProvider` → `prepareRepository`, `listSnapshots`, `getSnapshotSummariesBatch` | `RclonePrepareRepositoryByBackup`, `RcloneListSnapshots`, `RcloneGetSnapshotSummariesBatchByBackup` | list keys, get key, scrypt (~0.5 s CPU), get config, list index, get index files |
+| Back up now / scheduled backup | `BackupQueueController._runJob` → `backup`, `getBackupProgress` (500 ms poll), `getSnapshotSummariesBatch` | `RcloneBackupAdvancedByBackup`, `RcloneGetBackupProgress` | put lock, 200 ms wait, list locks ×2, list index, put data packs, put index, put snapshot, delete lock |
+| Browse versions and folders | `SnapshotBrowserScreen` → `listDir` (Drift tree cache first) | `RcloneListDirByBackup` | none once open (tree packs in restic's disk cache) |
+| Open / preview a file | `SnapshotBrowserScreen._openFile` → `extractFileWithProgress` | `RcloneExtractFileWithProgressByBackup` | get pack ranges (parallel when ≥ 2 MiB) |
+| Download a selection / folder | `_extractSelected` → `extractSelection` | `RcloneExtractSelectionByBackup` | get pack ranges |
+| Restore | `RestoreController` → `restore`, `restoreSnapshotToDirectory`, `extractSnapshotArchive`, `exportSnapshotArchive` | `RcloneRestoreAdvancedByBackup`, `RcloneExportSnapshotArchiveByBackup` | get packs (parallel ranges) |
+| Compare versions | `SnapshotVersionController` → `diffSnapshots` | `RcloneDiffSnapshotsByBackup` | none once open |
+| Forget versions | `SnapshotManageScreen`, `MaintenanceRunner` → `forgetSnapshots`, `forgetByPolicy` | `RcloneForgetSnapshotsByBackup`, `RcloneForgetByPolicyByBackup` | lock, list snapshots, delete snapshots |
+| Rewrite a version | `SnapshotManageScreen` → `rewriteSnapshot` | `RcloneRewriteSnapshotByBackup` | lock, put tree/snapshot |
+| Prune / check / repair / unlock | `RepositorySettingsScreen`, `MaintenanceRunner` | `ResticPruneAdvancedByBackup`, `ResticCheckAdvancedByBackup`, `ResticRepairIndexByBackup`, `ResticRepairSnapshotsByBackup`, `ResticUnlockByBackup` | lock, list packs, put/delete index and packs |
+| Stats | `repositoryStatsProvider` → `getRepoStats` | `RcloneGetRepoStatsByBackup` | list snapshots |
+| Copy to another location | `RepositorySettingsScreen` → `copySnapshots` | `ResticCopyByBackups`, `ResticCopyProgress` | reads source packs, writes target packs |
+| Keys, layout upgrade, WebDAV, share link | `RepositorySettingsScreen`, `RcloneShareScreen` | `ResticListKeysByBackup`/`AddKey`/`RemoveKey`, `ResticUpgradeRepositoryLayoutByBackup`, `WebDAVStart`, `RclonePublicShareLink` | per action |
 | Folder sync | `FolderSyncRunner` → `FFIBridge.syncStart` / `syncPoll` (500 ms) | `SyncStart`, `SyncPoll`, `SyncCancel` | rclone copy/sync/bisync (one PUT per new file) |
 
 ## What changed

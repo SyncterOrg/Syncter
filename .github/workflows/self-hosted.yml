@@ -1,6 +1,6 @@
 name: Self-hosted CI
 
-# All jobs run on the dedicated Linux runner at user@192.0.2.17.
+# All jobs run on the dedicated Linux runner.
 # See docs/self-hosted-runner.md for host setup, labels, and platform gaps.
 on:
   push:
@@ -93,8 +93,8 @@ jobs:
       - name: Go server tests and vet
         working-directory: go
         run: |
-          go test ./cmd/server ./internal/recoverykms
-          go vet ./cmd/server ./internal/recoverykms
+          go test ./cmd/server
+          go vet ./cmd/server
 
       - name: Linux desktop integration smoke
         working-directory: frontend
@@ -151,8 +151,9 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      # Deploy api.syncter.com (ubuntu@192.0.2.12, arm64) after every green
-      # push to main. See docs/sync-server.md "Production deployment".
+      # Deploy api.syncter.com (arm64) after every green push to main. The
+      # DEPLOY_HOST secret holds user@host. See docs/sync-server.md
+      # "Production deployment".
       - name: Build embedded web client
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: ./build_variants.sh web-embedded
@@ -166,6 +167,8 @@ jobs:
 
       - name: Deploy api.syncter.com
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
         run: |
           deploy/api/deploy.sh "${GITHUB_SHA::12}"
           docker image rm "syncter-api:${GITHUB_SHA::12}" || true

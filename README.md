@@ -122,11 +122,11 @@ The daemon (and the app, when it holds the schedules) also:
   backup policy turns them on;
 - backs up or syncs shortly after files change, for policies and pairs set
   to "File change" / `onChange` (not with `--once`);
-- skips automatic runs on a low battery (below 20%) or away from a charger
-  when the policy says so. "Wi-Fi only" waits only when the sole connection
+- skips automatic runs on a low battery (below 20%, not charging) when the
+  policy says so. "Wi-Fi only" waits only when the sole connection
   is cellular. Manual runs are never held back.
 
-Cancel and resume:
+Pause, resume and cancel:
 
 - Ctrl-C on `syncter backup` stops reading files, saves what was already
   uploaded and releases the repository lock. Run the same command again to
@@ -140,13 +140,19 @@ Cancel and resume:
 - Stopping the daemon (Ctrl-C or SIGTERM) interrupts the running backup or
   sync. It is not counted as a failure, and resumes on the next start. A
   second Ctrl-C exits at once.
-- `syncter jobs list` shows scheduled jobs. `syncter jobs cancel <id>` stops
-  one, whether the app or the daemon runs it. `syncter jobs resume <id>`
-  queues a cancelled or failed job again.
-- The app has Cancel and Resume on its backup queue, and Cancel on
-  restores, downloads, health checks, cleanups, repairs, format upgrades,
-  copies and version removal. A backup cut short by quitting or a crash
-  resumes on the next launch.
+- `syncter jobs list` shows scheduled jobs.
+- `syncter jobs pause <id>` pauses a queued or running job; `syncter jobs
+  pause --all` pauses every queued or running job. A paused job resumes on
+  the next app or daemon start, or at once with `syncter jobs resume <id>`
+  (which also resumes a failed or dead job).
+- `syncter jobs cancel <id>` drops a queued, running or paused job for good.
+  It stops gracefully, never resumes, and the next backup still reuses the
+  data already uploaded.
+- The app has Pause, Resume and Cancel on its backup queue, and Pause,
+  Resume and Cancel on restores and downloads. Cancel stays on health checks,
+  cleanups, repairs, format upgrades, copies and version removal. A paused
+  backup, restore or download resumes on the next launch; one cut short by
+  quitting or a crash resumes too.
 
 Failures that usually clear up on their own (network drops, sleep and wake,
 a busy repository, an unplugged backup drive) retry with backoff for about
@@ -173,3 +179,21 @@ about to expire are refreshed through the Syncter server and saved back.
 - [Architecture](docs/architecture.md)
 - [Build And Run](docs/build-and-run.md)
 - [Sync Server](docs/sync-server.md)
+
+## Licence
+
+Syncter is licensed under the GNU Affero General Public License v3.0
+(`SPDX-License-Identifier: AGPL-3.0-only`); see [LICENSE](LICENSE).
+Copyright © 2026 SyncterOrg.
+
+Bundled third-party code keeps its own licence:
+
+- `restic-fork/`: BSD 2-Clause (see `restic-fork/LICENSE`)
+- `forks/appium-flutter-integration-driver/`: MIT (see its `LICENSE`)
+
+Contributions are accepted under the
+[Contributor License Agreement](CLA.md); see [CONTRIBUTING](CONTRIBUTING.md).
+
+## Credits
+
+IP geolocation by DB-IP (https://db-ip.com).

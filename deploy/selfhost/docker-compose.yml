@@ -1,16 +1,8 @@
 # =============================================================================
 # Syncter self-host — single service, single container.
 #
-# IMPORTANT: There is deliberately NO `recovery-kms` service in this file.
-# The recovery KMS is self-contained INSIDE the `syncter` server process. One
-# process/container owns:
-#   - the sync/auth API and embedded web placeholder,
-#   - the SQLite database,
-#   - the recovery KMS root key and escrow wrapping operations.
-#
-# HSM/TPM-backed key storage is the recommended production configuration. A
-# key file or RECOVERY_KMS_PRIVATE_KEY_B64 is acceptable only for development
-# or a small, explicitly accepted-risk deployment. See README.md.
+# One container runs the sync/auth API, the embedded web placeholder and the
+# SQLite database. See README.md.
 #
 # No Syncter Cloud service is required or contacted for core functionality.
 # Telemetry is forced off below.
@@ -59,7 +51,7 @@ services:
       - "${SYNCTER_HTTP_BIND:-127.0.0.1}:${SYNCTER_HTTP_PORT:-8080}:8080"
 
     volumes:
-      # SQLite DB, recovery KMS key file, and any sealed key material live here.
+      # SQLite DB lives here.
       # This is a named volume so a non-root container works without host chown.
       - syncter-data:/data
 
