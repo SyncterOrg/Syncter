@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:syncter/src/core/database/app_database.dart';
+import 'package:syncter/src/features/auth/data/sync_client_service.dart';
 
 import '../auth_test_environment.dart';
 
@@ -93,6 +94,53 @@ void main() {
       ('/api/v1/oauth/start', null),
       ('/api/v1/oauth/exchange', null),
     ]);
+  });
+
+  test('a session that cannot be renewed never signs in as nobody', () async {
+    var sent = 0;
+    final client = MockClient((_) async {
+      sent++;
+      return jsonResponse({}, 200);
+    });
+    final service = authTestService(
+      database,
+      client,
+      accessTokenSource: () async => accessTokenFrom({
+        'success': false,
+        'error': 'This session ended. Sign in again.',
+        'code': 'session_ended',
+      }),
+    );
+
+    await expectLater(
+      service.startOAuth(provider: 'google', redirectUri: 'app://back'),
+      throwsA(
+        isA<SyncServerException>().having(
+          (e) => e.code,
+          'code',
+          'session_ended',
+        ),
+      ),
+    );
+    expect(sent, 0);
+    expect(
+      accessTokenFrom({'success': false, 'code': 'NOT_SIGNED_IN'}),
+      isNull,
+    );
+  });
+
+  test('a refused request keeps the code of the server', () async {
+    final service = authTestService(
+      database,
+      MockClient(
+        (_) async => jsonResponse({'error': 'Busy', 'code': 'busy'}, 503),
+      ),
+    );
+
+    await expectLater(
+      service.startOAuth(provider: 'google', redirectUri: 'app://back'),
+      throwsA(isA<SyncServerException>().having((e) => e.code, 'code', 'busy')),
+    );
   });
 
   test('signed out: an authorized call fails before any request', () async {

@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:http/http.dart' as http;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -158,13 +158,39 @@ class _DatabaseAuthSessionStore implements AuthSessionStore {
   }
 }
 
+/// A request the server refused, or a session the engine could not renew.
+/// [code] is the machine-readable reason when there is one.
+class SyncServerException implements Exception {
+  const SyncServerException(this.message, {this.code});
+
+  final String message;
+  final String? code;
+
+  @override
+  String toString() => message;
+}
+
 /// The account's access token from the engine, read for one request. Null when
-/// signed out or when the engine has no session.
+/// signed out. Throws a [SyncServerException] when there is a session that
+/// could not be renewed: without its token a request would silently become one
+/// of nobody.
 typedef AccessTokenSource = Future<String?> Function();
 
-Future<String?> _engineAccessToken() async {
-  final result = await FFIBridge.accountCall('AccountAccessToken', const {});
-  if (result['success'] != true) return null;
+Future<String?> _engineAccessToken() async => accessTokenFrom(
+  await FFIBridge.accountCall('AccountAccessToken', const {}),
+);
+
+/// The token in the engine's answer; see [AccessTokenSource].
+@visibleForTesting
+String? accessTokenFrom(Map<String, dynamic> result) {
+  if (result['success'] != true) {
+    final code = result['code'] as String?;
+    if (code == 'NOT_SIGNED_IN') return null;
+    throw SyncServerException(
+      (result['error'] as String?) ?? 'The account request failed.',
+      code: code,
+    );
+  }
   final data = result['data'];
   final token = data is Map ? data['accessToken'] : null;
   return token is String && token.isNotEmpty ? token : null;
@@ -417,8 +443,7 @@ class SyncClientService {
     String path,
     Map<String, dynamic> body,
   ) async {
-    await _ensureInitialized();
-    final token = await _accessTokenSource();
+    final token = await getAuthToken();
     final response = await _http.post(
       Uri.parse('$serverUrl$path'),
       headers: {
@@ -464,7 +489,10 @@ class SyncClientService {
     }
 
     final message = (payload['error'] as String?)?.trim();
-    throw Exception(message?.isNotEmpty == true ? message : response.body);
+    throw SyncServerException(
+      message?.isNotEmpty == true ? message! : response.body,
+      code: payload['code'] as String?,
+    );
   }
 
   Future<void> _upsertSession({String? serverUrl}) async {

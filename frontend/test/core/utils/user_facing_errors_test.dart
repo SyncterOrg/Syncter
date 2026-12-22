@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/ffi/repository.dart';
 import 'package:syncter/src/core/utils/user_facing_errors.dart';
+import 'package:syncter/src/features/auth/data/sync_client_service.dart';
 import 'package:syncter/src/features/folder_sync/application/folder_sync_runner.dart';
 
 void main() {
@@ -486,6 +487,21 @@ void main() {
       ]) {
         expect(storageNeedsSignIn(error), isFalse, reason: '$error');
       }
+    });
+
+    test('answers of the Syncter server say what to do', () {
+      String text(String message, [String? code]) =>
+          uiErrorMessage(SyncServerException(message, code: code));
+
+      for (final code in ['invalid_token', 'session_ended']) {
+        expect(text('x', code), contains('Sign in to your account again'));
+      }
+      expect(text('x', 'busy'), contains('Wait a few minutes'));
+      expect(text('x', 'network_error'), contains('Check your connection'));
+      expect(
+        text('your own app could not be read; save it again in Settings'),
+        contains('Enter its client ID and secret again'),
+      );
     });
 
     test('the skipped line helpers never say backed up on a sync state', () {

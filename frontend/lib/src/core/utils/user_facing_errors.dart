@@ -674,6 +674,34 @@ UiErrorCopy? _copyForCode(
         tone: UiErrorTone.error,
         details: details,
       );
+    // Answers of the Syncter server, and of the engine that renews the session.
+    case 'invalid_token':
+    case 'session_ended':
+    case 'device_wipe_required':
+      return UiErrorCopy(
+        code: code,
+        title: 'Your sign-in to Syncter has ended',
+        message: 'Sign in to your account again, then try once more.',
+        tone: UiErrorTone.error,
+        details: details,
+      );
+    case 'busy':
+    case 'rate_limited':
+      return UiErrorCopy(
+        code: code,
+        title: 'Too many attempts right now',
+        message: 'Wait a few minutes, then try again.',
+        tone: UiErrorTone.error,
+        details: details,
+      );
+    case 'network_error':
+      return UiErrorCopy(
+        code: code,
+        message:
+            'Could not reach the service. Check your connection and try again.',
+        tone: UiErrorTone.error,
+        details: details,
+      );
     case 'permission_denied':
       return UiErrorCopy(
         code: code,
@@ -808,6 +836,9 @@ String _legacyMessage(Object error, String fallback) {
       text.contains('access denied') ||
       text.contains('forbidden')) {
     return 'Access was denied. Check the credentials or permissions and try again.';
+  }
+  if (text.contains('your own app could not be read')) {
+    return 'Your own OAuth app could not be read. Enter its client ID and secret again, then connect.';
   }
   if (text.contains('no space') ||
       text.contains('disk full') ||
