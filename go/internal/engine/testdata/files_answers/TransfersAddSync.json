@@ -1,0 +1,19 @@
+{
+  "data": {
+    "job": {
+      "bytes_done": 0,
+      "bytes_total": 0,
+      "created_at": "2026-12-22T05:28:09.411244Z",
+      "dest": "pair:pair-answers/b",
+      "id": "2d6fc9f5773ea5fd",
+      "items_done": 0,
+      "items_total": 0,
+      "kind": "sync",
+      "source": "pair:pair-answers/a",
+      "state": "queued",
+      "updated_at": "2026-12-22T05:28:09.411244Z"
+    }
+  },
+  "exit_code": 0,
+  "success": true
+}

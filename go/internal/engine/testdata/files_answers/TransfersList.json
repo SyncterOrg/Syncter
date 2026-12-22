@@ -1,0 +1,101 @@
+{
+  "data": {
+    "jobs": [
+      {
+        "bytes_done": 0,
+        "bytes_total": 11,
+        "clash": {
+          "more": 0,
+          "name": "report.txt",
+          "replace_loses_old": false,
+          "source_modified": "2026-12-22T05:28:05Z",
+          "source_size": 11,
+          "target": "local:documents/report.txt",
+          "target_modified": "2026-12-22T05:28:05Z",
+          "target_size": 3
+        },
+        "created_at": "2026-12-22T05:28:09.377957Z",
+        "dest": "local:documents",
+        "id": "fd8f207559c3a2d7",
+        "items_done": 0,
+        "items_total": 1,
+        "kind": "copy",
+        "mode": "stream",
+        "source": "conn:7c17991a4324c42c/report.txt",
+        "state": "needs_answer",
+        "updated_at": "2026-12-22T05:28:09.430297Z"
+      },
+      {
+        "bytes_done": 0,
+        "bytes_total": 0,
+        "created_at": "2026-12-22T05:28:09.374264Z",
+        "dest": "pin:pf55348b98939",
+        "id": "930ed9f20144d2f7",
+        "items_done": 0,
+        "items_total": 0,
+        "kind": "pin",
+        "source": "conn:7c17991a4324c42c/trip/a.jpg",
+        "state": "done",
+        "updated_at": "2026-12-22T05:28:09.449421Z"
+      },
+      {
+        "bytes_done": 1,
+        "bytes_total": 1,
+        "created_at": "2026-12-22T05:28:09.393337Z",
+        "current": "x.txt",
+        "dest": "conn:7c17991a4324c42c",
+        "id": "c18df3b8f49ac4ad",
+        "items_done": 1,
+        "items_total": 1,
+        "kind": "upload",
+        "mode": "stream",
+        "source": "local:p4efe3413a11b/x.txt",
+        "state": "done",
+        "updated_at": "2026-12-22T05:28:09.480766Z"
+      },
+      {
+        "bytes_done": 1,
+        "bytes_total": 1,
+        "created_at": "2026-12-22T05:28:09.406861Z",
+        "current": "a.jpg",
+        "dest": "local:pd623f671c534",
+        "id": "de4b073f46564978",
+        "items_done": 1,
+        "items_total": 1,
+        "kind": "download",
+        "mode": "stream",
+        "source": "conn:7c17991a4324c42c/trip/a.jpg",
+        "state": "done",
+        "updated_at": "2026-12-22T05:28:09.504234Z"
+      },
+      {
+        "bytes_done": 3,
+        "bytes_total": 3,
+        "created_at": "2026-12-22T05:28:09.409278Z",
+        "dest": "local:documents",
+        "id": "5d7c917b6c2dc5c5",
+        "items_done": 9,
+        "items_total": 1,
+        "kind": "restore",
+        "source": "snap:3b8c40a0c98f6c26/2cbbd183f7cb7d0c6e3487c00137a6969ebcc0ab96fc320a32bdb2b3399e1b4c/home/ada/Documents/report.txt",
+        "state": "done",
+        "updated_at": "2026-12-22T05:28:09.44056Z"
+      },
+      {
+        "bytes_done": 0,
+        "bytes_total": 0,
+        "created_at": "2026-12-22T05:28:09.411244Z",
+        "dest": "pair:pair-answers/b",
+        "id": "2d6fc9f5773ea5fd",
+        "items_done": 0,
+        "items_total": 0,
+        "kind": "sync",
+        "source": "pair:pair-answers/a",
+        "state": "done",
+        "updated_at": "2026-12-22T05:28:09.421156Z"
+      }
+    ]
+  },
+  "exit_code": 0,
+  "success": true
+}

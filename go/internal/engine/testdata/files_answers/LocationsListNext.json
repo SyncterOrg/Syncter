@@ -1,0 +1,20 @@
+{
+  "data": {
+    "done": true,
+    "items": [
+      {
+        "id": "conn:7c17991a4324c42c/trip/a.jpg",
+        "name": "a.jpg",
+        "path": "trip/a.jpg",
+        "is_folder": false,
+        "size": 1,
+        "modified": "2026-12-22T05:28:05Z",
+        "mime": "image/jpeg",
+        "pinned": true,
+        "present": true
+      }
+    ]
+  },
+  "exit_code": 0,
+  "success": true
+}

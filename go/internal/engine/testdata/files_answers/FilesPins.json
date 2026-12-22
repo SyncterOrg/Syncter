@@ -1,0 +1,21 @@
+{
+  "data": {
+    "free_bytes": 16544010240,
+    "limit_bytes": 5368709120,
+    "low_space": false,
+    "pins": [
+      {
+        "bytes": 1,
+        "created_at": "2026-12-22T05:28:09.372589Z",
+        "id": "pf55348b98939",
+        "kind": "file",
+        "location": "conn:7c17991a4324c42c/trip/a.jpg",
+        "pinned_at": "2026-12-22T05:28:09.448218Z",
+        "state": "pinned"
+      }
+    ],
+    "used_bytes": 1
+  },
+  "exit_code": 0,
+  "success": true
+}

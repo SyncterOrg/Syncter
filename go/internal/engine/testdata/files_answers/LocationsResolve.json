@@ -1,0 +1,24 @@
+{
+  "data": {
+    "backend": "webdav",
+    "capabilities": {
+      "read": true,
+      "write": true,
+      "rename": true,
+      "move": true,
+      "delete": true,
+      "delete_forever": true,
+      "server_copy": false,
+      "system_trash": false,
+      "own_trash": false,
+      "versioning": false,
+      "public_link": false,
+      "needs_network": true
+    },
+    "id": "conn:7c17991a4324c42c",
+    "kind": "conn",
+    "rel": ""
+  },
+  "exit_code": 0,
+  "success": true
+}

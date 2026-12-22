@@ -1,0 +1,22 @@
+{
+  "data": {
+    "jobs": [
+      {
+        "bytes_done": 0,
+        "bytes_total": 0,
+        "created_at": "2026-12-22T05:28:09.406861Z",
+        "dest": "local:pd623f671c534",
+        "id": "de4b073f46564978",
+        "items_done": 0,
+        "items_total": 0,
+        "kind": "download",
+        "mode": "stream",
+        "source": "conn:7c17991a4324c42c/trip/a.jpg",
+        "state": "queued",
+        "updated_at": "2026-12-22T05:28:09.406861Z"
+      }
+    ]
+  },
+  "exit_code": 0,
+  "success": true
+}
