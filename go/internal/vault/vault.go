@@ -1,7 +1,6 @@
-// Package vault implements the Syncter encrypted vault file format: an
-// Argon2id-wrapped AES-256-GCM vault key, an encrypted JSON data envelope,
-// and an optional recovery-code envelope. It is byte-compatible with the Dart
-// implementation in frontend/lib/src/core/vault.
+// Package vault implements the Syncter encrypted vault file: JSON data sealed with
+// a random vault key (AES-256-GCM), and the same key wrapped under the recovery key.
+// The vault key itself is never in the file; the device keeps it.
 package vault
 
 import (
@@ -9,22 +8,15 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
-	"strings"
 	"sync"
 	"time"
-	"unicode"
-	"unicode/utf8"
-
-	"golang.org/x/crypto/argon2"
 )
 
 // Error is the error type returned by this package. Code is a stable
@@ -46,36 +38,16 @@ type Envelope struct {
 	Mac        string `json:"mac"`
 }
 
-// Passkey stores a passkey-wrapped vault key.
-type Passkey struct {
-	CredentialID string   `json:"credentialId"`
-	RPID         string   `json:"rpId"`
-	PRFSalt      string   `json:"prfSalt"`
-	Envelope     Envelope `json:"envelope"`
-}
-
 // Record is the serialized vault file. Only envelopes and ciphertext are
 // stored on disk.
 type Record struct {
-	Version          int       `json:"version"`
-	Generation       int       `json:"generation"`
-	KDF              string    `json:"kdf"`
-	MemoryKiB        int       `json:"memoryKib"`
-	Iterations       int       `json:"iterations"`
-	Parallelism      int       `json:"parallelism"`
-	Salt             string    `json:"salt"`
-	RecoverySalt     string    `json:"recoverySalt,omitempty"`
-	PasswordEnvelope Envelope  `json:"passwordEnvelope"`
-	DataEnvelope     Envelope  `json:"dataEnvelope"`
-	RecoveryEnvelope *Envelope `json:"recoveryEnvelope,omitempty"`
-	Passkey          *Passkey  `json:"passkey,omitempty"`
-	PasskeyOnly      bool      `json:"passkeyOnly,omitempty"`
-	// Passwordless vaults have no password envelope: the vault key comes from
-	// the OS secure storage. DeviceRecovery wraps the same key under the
-	// recovery key, so the vault reopens on a new device.
-	Passwordless   bool      `json:"passwordless,omitempty"`
-	DeviceRecovery *Envelope `json:"deviceRecovery,omitempty"`
-	UpdatedAt      string    `json:"updatedAt,omitempty"`
+	Version      int      `json:"version"`
+	Generation   int      `json:"generation"`
+	DataEnvelope Envelope `json:"dataEnvelope"`
+	// RecoveryEnvelope wraps the vault key under the recovery key, so the vault
+	// reopens on a device that lost its key.
+	RecoveryEnvelope Envelope `json:"recoveryEnvelope"`
+	UpdatedAt        string   `json:"updatedAt"`
 }
 
 // Data is the decrypted vault payload. It is never written to disk in
@@ -85,32 +57,18 @@ type Data struct {
 	Settings   map[string]any    `json:"settings"`
 }
 
-// KDFParams are the Argon2id parameters used to derive key-encryption keys.
-type KDFParams struct {
-	MemoryKiB   int
-	Iterations  int
-	Parallelism int
-}
-
-// DefaultKDF matches the Dart defaults: 19 MiB, 2 iterations, 1 thread.
-var DefaultKDF = KDFParams{19456, 2, 1}
-
-// TestKDF are fast settings for tests only.
-var TestKDF = KDFParams{64, 1, 1}
-
 const (
-	crockfordAlphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
-	updatedAtLayout   = "2006-01-02T15:04:05.000Z"
-	gcmNonceSize      = 12
-	gcmTagSize        = 16
+	// recordVersion is the only vault file version this build reads and writes.
+	recordVersion   = 1
+	updatedAtLayout = "2006-01-02T15:04:05.000Z"
+	gcmNonceSize    = 12
+	gcmTagSize      = 16
 )
-
-var recoveryPattern = regexp.MustCompile(`^[0-9A-HJKMNP-TV-Z]{36}$`)
 
 func errBadCredentials() *Error {
 	return &Error{
 		Code:    "vault_bad_credentials",
-		Message: "That password or recovery code is incorrect.",
+		Message: "That key does not open this vault.",
 	}
 }
 
@@ -132,6 +90,13 @@ func errUninitialized() *Error {
 	}
 }
 
+func errNewer() *Error {
+	return &Error{
+		Code:    "vault_newer_version",
+		Message: "A newer version of Syncter was used on this device. Update Syncter to open the vault. Your data has not been changed.",
+	}
+}
+
 func randomBytes(n int) []byte {
 	b := make([]byte, n)
 	if _, err := rand.Read(b); err != nil {
@@ -140,8 +105,7 @@ func randomBytes(n int) []byte {
 	return b
 }
 
-// marshalJSON encodes v the way Dart's jsonEncode does: no HTML escaping and
-// no trailing newline.
+// marshalJSON encodes v without HTML escaping and without a trailing newline.
 func marshalJSON(v any) ([]byte, error) {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
@@ -150,17 +114,6 @@ func marshalJSON(v any) ([]byte, error) {
 		return nil, err
 	}
 	return bytes.TrimRight(buf.Bytes(), "\n"), nil
-}
-
-func deriveKek(password string, salt []byte, params KDFParams) []byte {
-	return argon2.IDKey(
-		[]byte(password),
-		salt,
-		uint32(params.Iterations),
-		uint32(params.MemoryKiB),
-		uint8(params.Parallelism),
-		32,
-	)
 }
 
 func encrypt(key, plainText []byte) (Envelope, error) {
@@ -242,128 +195,52 @@ func decryptData(vaultKey []byte, envelope *Envelope) (*Data, error) {
 	return data, nil
 }
 
-func encodeCrockford(data []byte) string {
-	var buf strings.Builder
-	var value uint64
-	var bits uint
-	for _, b := range data {
-		value = (value << 8) | uint64(b)
-		bits += 8
-		for bits >= 5 {
-			bits -= 5
-			buf.WriteByte(crockfordAlphabet[(value>>bits)&31])
-		}
-	}
-	if bits > 0 {
-		buf.WriteByte(crockfordAlphabet[(value<<(5-bits))&31])
-	}
-	return buf.String()
-}
-
-func formatCode(code string) string {
-	groups := make([]string, 0, (len(code)+3)/4)
-	for i := 0; i < len(code); i += 4 {
-		end := i + 4
-		if end > len(code) {
-			end = len(code)
-		}
-		groups = append(groups, code[i:end])
-	}
-	return strings.Join(groups, "-")
-}
-
-// NewRecoveryCode returns a 32-character Crockford code plus a 4-character
-// checksum, grouped by 4.
-func NewRecoveryCode() string {
-	raw := encodeCrockford(randomBytes(20))
-	sum := sha256.Sum256([]byte(raw))
-	checksum := encodeCrockford(sum[:])[:4]
-	return formatCode(raw + checksum)
-}
-
-// NormalizeRecoveryCode accepts dashes, spaces, lower case and common
-// Crockford substitutions. It returns the code grouped by 4.
-func NormalizeRecoveryCode(input string) (string, error) {
-	var buf strings.Builder
-	for _, r := range strings.ToUpper(input) {
-		if r == '-' || unicode.IsSpace(r) {
-			continue
-		}
-		buf.WriteRune(r)
-	}
-	normalized := buf.String()
-	normalized = strings.ReplaceAll(normalized, "O", "0")
-	normalized = strings.ReplaceAll(normalized, "I", "1")
-	normalized = strings.ReplaceAll(normalized, "L", "1")
-	normalized = strings.ReplaceAll(normalized, "U", "V")
-	if !recoveryPattern.MatchString(normalized) {
-		return "", &Error{
-			Code:    "recovery_bad_code",
-			Message: "That recovery code is not valid.",
-		}
-	}
-	raw := normalized[:32]
-	checksum := normalized[32:]
-	sum := sha256.Sum256([]byte(raw))
-	expected := encodeCrockford(sum[:])[:4]
-	if checksum != expected {
-		return "", &Error{
-			Code:    "recovery_bad_checksum",
-			Message: "That recovery code is not valid.",
-		}
-	}
-	return formatCode(normalized), nil
-}
-
 // GenerateBackupKey returns a fresh random 256-bit restic password.
 func GenerateBackupKey() string {
 	return base64.RawURLEncoding.EncodeToString(randomBytes(32))
 }
 
-// DecodeRecord parses a vault record and applies the Dart fromJson defaults
-// for missing or zero fields.
+// DecodeRecord parses a vault record. A record of a newer version is refused with
+// its own error: it is a good vault that only a newer Syncter can read.
 func DecodeRecord(raw []byte) (*Record, error) {
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 || trimmed[0] != '{' {
-		return nil, fmt.Errorf("vault: record is not a JSON object")
+	// The version is read on its own: the other fields of a newer record may have
+	// types this build does not know.
+	var head struct {
+		Version int `json:"version"`
 	}
-	rec := &Record{}
-	if err := json.Unmarshal(trimmed, rec); err != nil {
+	if err := json.Unmarshal(raw, &head); err != nil {
 		return nil, fmt.Errorf("vault: decode record: %w", err)
 	}
-	if rec.Version == 0 {
-		rec.Version = 1
+	if head.Version > recordVersion {
+		return nil, errNewer()
 	}
-	if rec.Generation == 0 {
-		rec.Generation = 1
+	rec := &Record{}
+	if err := json.Unmarshal(raw, rec); err != nil {
+		return nil, fmt.Errorf("vault: decode record: %w", err)
 	}
-	if rec.KDF == "" {
-		rec.KDF = "argon2id"
-	}
-	if rec.MemoryKiB == 0 {
-		rec.MemoryKiB = 19456
-	}
-	if rec.Iterations == 0 {
-		rec.Iterations = 2
-	}
-	if rec.Parallelism == 0 {
-		rec.Parallelism = 1
+	if rec.Version != recordVersion {
+		return nil, errCorrupt()
 	}
 	return rec, nil
 }
 
 // Load reads the vault record at path, falling back to the previous
-// generation at path+".bak". When neither decodes it reports the vault as
-// uninitialized.
+// generation at path+".bak" when the vault file is missing or damaged. When neither
+// decodes it reports the vault as uninitialized. A vault of a newer version ends the
+// search: its backup copy may still have this version, and must not replace it.
 func Load(path string) (*Record, error) {
-	if raw, err := os.ReadFile(path); err == nil {
-		if rec, decodeErr := DecodeRecord(raw); decodeErr == nil {
+	for _, name := range []string{path, path + ".bak"} {
+		raw, err := os.ReadFile(name)
+		if err != nil {
+			continue
+		}
+		rec, err := DecodeRecord(raw)
+		if err == nil {
 			return rec, nil
 		}
-	}
-	if raw, err := os.ReadFile(path + ".bak"); err == nil {
-		if rec, decodeErr := DecodeRecord(raw); decodeErr == nil {
-			return rec, nil
+		var verr *Error
+		if errors.As(err, &verr) && verr.Code == errNewer().Code {
+			return nil, err
 		}
 	}
 	return nil, errUninitialized()
@@ -421,9 +298,9 @@ func replaceFile(tmp, path string) error {
 	return err
 }
 
-// Vault is a local encrypted vault. One password (or a recovery code) unlocks
-// it; the vault holds the random per-backup restic passwords and other
-// secrets. It is safe for use from several goroutines.
+// Vault is a local encrypted vault. The device's vault key unlocks it; the vault
+// holds the random per-backup restic passwords and other secrets. It is safe for use
+// from several goroutines.
 type Vault struct {
 	Path string
 
@@ -435,146 +312,23 @@ type Vault struct {
 	data   *Data
 }
 
-// Open loads the vault at path. The Load error is returned unchanged.
-func Open(path string) (*Vault, error) {
-	rec, err := Load(path)
+// openRecord opens a loaded record with the raw 32-byte vault key, of which the vault
+// keeps a copy.
+func openRecord(path string, rec *Record, vaultKey []byte) (*Vault, error) {
+	if len(vaultKey) != 32 {
+		return nil, errCorrupt()
+	}
+	data, err := decryptData(vaultKey, &rec.DataEnvelope)
 	if err != nil {
 		return nil, err
 	}
-	return &Vault{Path: path, record: rec}, nil
-}
-
-// Create makes a new vault at path and leaves it unlocked. It refuses to
-// overwrite an existing file. The returned string is the recovery code, or ""
-// when withRecovery is false.
-func Create(path, password string, withRecovery bool, params KDFParams) (*Vault, string, error) {
-	unlock, err := lockVault(path)
-	if err != nil {
-		return nil, "", err
-	}
-	defer unlock()
-	if _, err := os.Stat(path); err == nil {
-		return nil, "", &Error{
-			Code:    "vault_exists",
-			Message: "A vault already exists on this device.",
-		}
-	}
-	if err := validatePassword(password); err != nil {
-		return nil, "", err
-	}
-	salt := randomBytes(16)
-	kek := deriveKek(password, salt, params)
-	vaultKey := randomBytes(32)
-	data := &Data{
-		BackupKeys: map[string]string{},
-		Settings:   map[string]any{},
-	}
-	passwordEnvelope, err := encrypt(kek, vaultKey)
-	if err != nil {
-		return nil, "", err
-	}
-	dataJSON, err := marshalJSON(data)
-	if err != nil {
-		return nil, "", err
-	}
-	dataEnvelope, err := encrypt(vaultKey, dataJSON)
-	if err != nil {
-		return nil, "", err
-	}
-	rec := &Record{
-		Version:          1,
-		Generation:       1,
-		KDF:              "argon2id",
-		MemoryKiB:        params.MemoryKiB,
-		Iterations:       params.Iterations,
-		Parallelism:      params.Parallelism,
-		Salt:             base64.StdEncoding.EncodeToString(salt),
-		PasswordEnvelope: passwordEnvelope,
-		DataEnvelope:     dataEnvelope,
-		UpdatedAt:        time.Now().UTC().Format(updatedAtLayout),
-	}
-	recoveryCode := ""
-	if withRecovery {
-		recoverySalt := randomBytes(16)
-		code := NewRecoveryCode()
-		normalized, err := NormalizeRecoveryCode(code)
-		if err != nil {
-			return nil, "", err
-		}
-		recoveryKek := deriveKek(normalized, recoverySalt, params)
-		recoveryEnvelope, err := encrypt(recoveryKek, vaultKey)
-		if err != nil {
-			return nil, "", err
-		}
-		rec.RecoverySalt = base64.StdEncoding.EncodeToString(recoverySalt)
-		rec.RecoveryEnvelope = &recoveryEnvelope
-		recoveryCode = code
-	}
-	if err := Save(path, rec); err != nil {
-		return nil, "", err
-	}
-	return &Vault{Path: path, record: rec, key: vaultKey, data: data}, recoveryCode, nil
-}
-
-// Unlock derives the key-encryption key from the password and decrypts the
-// vault.
-func (v *Vault) Unlock(password string) error {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	if v.record == nil {
-		return errUninitialized()
-	}
-	salt, err := base64.StdEncoding.DecodeString(v.record.Salt)
-	if err != nil {
-		return errCorrupt()
-	}
-	kek := deriveKek(password, salt, paramsOf(v.record))
-	vaultKey, err := decrypt(kek, &v.record.PasswordEnvelope)
-	if err != nil {
-		return err
-	}
-	data, err := decryptData(vaultKey, &v.record.DataEnvelope)
-	if err != nil {
-		return err
-	}
-	v.key = vaultKey
-	v.data = data
-	return nil
-}
-
-// UnlockWithKey unlocks an already loaded record with the raw 32-byte vault
-// key. It never logs the key.
-func (v *Vault) UnlockWithKey(vaultKey []byte) error {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	if v.record == nil {
-		return errUninitialized()
-	}
-	if len(vaultKey) != 32 {
-		return errCorrupt()
-	}
-	data, err := decryptData(vaultKey, &v.record.DataEnvelope)
-	if err != nil {
-		return err
-	}
-	keyCopy := append([]byte(nil), vaultKey...)
-	if v.key != nil {
-		for i := range v.key {
-			v.key[i] = 0
-		}
-	}
-	v.key = keyCopy
-	v.data = data
-	return nil
+	return &Vault{Path: path, record: rec, key: append([]byte(nil), vaultKey...), data: data}, nil
 }
 
 // UnlockWithKey loads the vault at path under the cross-process vault file
 // lock and unlocks it with the raw 32-byte vault key. The key and plaintext
 // live only in memory.
 func UnlockWithKey(path string, vaultKey []byte) (*Vault, error) {
-	if len(vaultKey) != 32 {
-		return nil, errCorrupt()
-	}
 	unlock, err := lockVault(path)
 	if err != nil {
 		return nil, err
@@ -584,11 +338,7 @@ func UnlockWithKey(path string, vaultKey []byte) (*Vault, error) {
 	if err != nil {
 		return nil, err
 	}
-	v := &Vault{Path: path, record: rec}
-	if err := v.UnlockWithKey(vaultKey); err != nil {
-		return nil, err
-	}
-	return v, nil
+	return openRecord(path, rec, vaultKey)
 }
 
 // KeyCopy returns a copy of the in-memory vault key, or nil when locked.
@@ -603,42 +353,6 @@ func (v *Vault) KeyCopy() []byte {
 		return nil
 	}
 	return append([]byte(nil), v.key...)
-}
-
-// UnlockWithRecovery unlocks the vault with the recovery code.
-func (v *Vault) UnlockWithRecovery(code string) error {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	if v.record == nil {
-		return errUninitialized()
-	}
-	envelope := v.record.RecoveryEnvelope
-	if envelope == nil || v.record.RecoverySalt == "" {
-		return &Error{
-			Code:    "recovery_not_configured",
-			Message: "No recovery code is set up for this vault.",
-		}
-	}
-	normalized, err := NormalizeRecoveryCode(code)
-	if err != nil {
-		return err
-	}
-	salt, err := base64.StdEncoding.DecodeString(v.record.RecoverySalt)
-	if err != nil {
-		return errCorrupt()
-	}
-	kek := deriveKek(normalized, salt, paramsOf(v.record))
-	vaultKey, err := decrypt(kek, envelope)
-	if err != nil {
-		return err
-	}
-	data, err := decryptData(vaultKey, &v.record.DataEnvelope)
-	if err != nil {
-		return err
-	}
-	v.key = vaultKey
-	v.data = data
-	return nil
 }
 
 // Unlocked reports whether the vault key and data are held in memory.
@@ -745,56 +459,6 @@ func (v *Vault) SetSetting(key string, value any) error {
 	})
 }
 
-// ChangePassword re-wraps the vault key under a new password.
-func (v *Vault) ChangePassword(newPassword string) error {
-	if err := validatePassword(newPassword); err != nil {
-		return err
-	}
-	return v.update(func(rec *Record, data *Data, key []byte) (bool, error) {
-		salt := randomBytes(16)
-		envelope, err := encrypt(deriveKek(newPassword, salt, paramsOf(rec)), key)
-		if err != nil {
-			return false, err
-		}
-		rec.Salt = base64.StdEncoding.EncodeToString(salt)
-		rec.PasswordEnvelope = envelope
-		rec.PasskeyOnly = false
-		return false, nil
-	})
-}
-
-// EnableRecovery creates or replaces the recovery envelope. It returns the
-// new recovery code once.
-func (v *Vault) EnableRecovery() (string, error) {
-	code := NewRecoveryCode()
-	normalized, err := NormalizeRecoveryCode(code)
-	if err != nil {
-		return "", err
-	}
-	if err := v.update(func(rec *Record, data *Data, key []byte) (bool, error) {
-		salt := randomBytes(16)
-		envelope, err := encrypt(deriveKek(normalized, salt, paramsOf(rec)), key)
-		if err != nil {
-			return false, err
-		}
-		rec.RecoverySalt = base64.StdEncoding.EncodeToString(salt)
-		rec.RecoveryEnvelope = &envelope
-		return false, nil
-	}); err != nil {
-		return "", err
-	}
-	return code, nil
-}
-
-// DisableRecovery removes the recovery envelope.
-func (v *Vault) DisableRecovery() error {
-	return v.update(func(rec *Record, data *Data, key []byte) (bool, error) {
-		rec.RecoverySalt = ""
-		rec.RecoveryEnvelope = nil
-		return false, nil
-	})
-}
-
 // Refresh re-reads the vault so keys another process (the desktop app) wrote
 // since this one unlocked it become visible. A long-running daemon calls it
 // before each round of work.
@@ -812,9 +476,6 @@ func (v *Vault) Refresh() error {
 // replacement vault can start at the same generation; its data envelope
 // still has a different nonce. The caller holds v.mu.
 func (v *Vault) reload() error {
-	if v.record == nil {
-		return errUninitialized()
-	}
 	if !v.unlocked() {
 		return errLocked()
 	}
@@ -981,25 +642,6 @@ func (v *Vault) update(mutate func(rec *Record, data *Data, key []byte) (dataCha
 	v.record = &next
 	v.data = data
 	return nil
-}
-
-func validatePassword(password string) error {
-	// Dart counts UTF-16 units; counting bytes would accept 6 CJK characters.
-	if utf8.RuneCountInString(strings.TrimSpace(password)) < 12 {
-		return &Error{
-			Code:    "password_too_short",
-			Message: "Use at least 12 characters for your Syncter password.",
-		}
-	}
-	return nil
-}
-
-func paramsOf(rec *Record) KDFParams {
-	return KDFParams{
-		MemoryKiB:   rec.MemoryKiB,
-		Iterations:  rec.Iterations,
-		Parallelism: rec.Parallelism,
-	}
 }
 
 // Clone copies the two maps. The values of settings are shared, so they are

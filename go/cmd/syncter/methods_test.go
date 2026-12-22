@@ -105,7 +105,7 @@ func TestDispatchRefusesSecretReplies(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "one-time secret") {
 		t.Fatalf("AccountStartOver error = %v", err)
 	}
-	for _, method := range []string{"AccountSignIn", "AccountSignInMFA", "VaultCreateLocal", "VaultConvertPasswordVault", "VaultRenewRecoveryKey"} {
+	for _, method := range []string{"AccountSignIn", "AccountSignInMFA", "VaultCreateLocal", "VaultRenewRecoveryKey"} {
 		_, err = dispatchMethod(method, `{}`)
 		if err == nil || !strings.Contains(err.Error(), "one-time secret") {
 			t.Fatalf("%s error = %v", method, err)
@@ -140,14 +140,12 @@ var removedPasswordExports = []string{
 }
 
 // passwordExceptions are the public calls that still take a secret the person
-// types, and not a restic password: a backup key typed once to connect a backup,
-// the local WebDAV server's password, and the vault conversion of a password
-// vault. Account calls take account passwords and are exempt by prefix in
-// passwordFieldViolations.
+// types, and not a restic password: a backup key typed once to connect a backup, and
+// the local WebDAV server's password. Account calls take account passwords and are
+// exempt by prefix in passwordFieldViolations.
 var passwordExceptions = map[string]bool{
-	"KeyStoreConnectBackup":     true,
-	"WebDAVStart":               true,
-	"VaultConvertPasswordVault": true,
+	"KeyStoreConnectBackup": true,
+	"WebDAVStart":           true,
 }
 
 // passwordFieldViolations returns the names of engine request fields that
@@ -322,7 +320,6 @@ func TestRepoTargetCarriesBackupIDNotPassword(t *testing.T) {
 func TestRepoFlagRunsStatsThroughBackupID(t *testing.T) {
 	newSandboxDB(t)
 	useDeviceKeyStore(t)
-	t.Setenv("SYNCTER_VAULT_PASSWORD", "")
 	if _, err := engine.CreateDeviceKeyVault(appdirs.VaultPath()); err != nil {
 		t.Fatalf("create vault: %v", err)
 	}

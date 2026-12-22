@@ -33,7 +33,6 @@ func TestDaemonRefusesHeadlessFlagsWithoutHeadless(t *testing.T) {
 
 func TestHeadlessDaemonSurvivesAFailedVaultRead(t *testing.T) {
 	newSandboxDB(t)
-	t.Setenv("SYNCTER_VAULT_PASSWORD", "")
 	mustRunCLI(t, "vault", "init")
 	logFile := filepath.Join(t.TempDir(), "log")
 	stderr, err := os.Create(logFile)

@@ -35,6 +35,7 @@ var messages = map[string]string{
 	"vault_key_invalid":          "The vault key does not open this vault.",
 	"bundle_locked":              "Unlock your keys first.",
 	"bundle_tampered":            "The encrypted keys could not be read.",
+	"bundle_version_unsupported": "A newer version of Syncter saved your keys. Update Syncter on this device to open them.",
 	"password_too_short":         "Use at least 12 characters for your Syncter password.",
 	"password_required":          "Enter your password.",
 	"password_wrong":             "That password is incorrect.",

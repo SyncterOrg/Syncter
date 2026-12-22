@@ -20,7 +20,6 @@ import (
 func newLocalRepo(t *testing.T, n int) (repoDir, src string) {
 	t.Helper()
 	newSandboxDB(t)
-	t.Setenv("SYNCTER_VAULT_PASSWORD", "")
 	repoDir, src = filepath.Join(t.TempDir(), "repo"), t.TempDir()
 	mustRunCLI(t, "vault", "init")
 	mustRunCLI(t, "repo", "add", "--name", "r", "--path", repoDir, "--init")

@@ -314,7 +314,7 @@ func normalizeEmail(raw string) (string, error) {
 	return e, nil
 }
 
-// checkPassword applies the vault's length rule to the trimmed password. The
+// checkPassword applies the length rule to the trimmed password. The
 // key itself is derived from the password as typed.
 func checkPassword(password string) error {
 	if utf8.RuneCountInString(strings.TrimSpace(password)) < 12 {

@@ -1,6 +1,7 @@
 package vault
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,12 +11,15 @@ import (
 	"time"
 )
 
-const concurrentPassword = "vault password for tests"
+var (
+	testKey      = bytes.Repeat([]byte{1}, 32)
+	testRecovery = bytes.Repeat([]byte{2}, 32)
+)
 
-func newConcurrentVault(t *testing.T) (*Vault, string) {
+func newTestVault(t *testing.T) (*Vault, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "vault.json")
-	v, _, err := Create(path, concurrentPassword, false, TestKDF)
+	v, err := CreateWithKey(path, testKey, testRecovery, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,10 +28,7 @@ func newConcurrentVault(t *testing.T) (*Vault, string) {
 
 func reopen(t *testing.T, path string) *Vault {
 	t.Helper()
-	v, err := Open(path)
-	if err == nil {
-		err = v.Unlock(concurrentPassword)
-	}
+	v, err := UnlockWithKey(path, testKey)
 	if err != nil {
 		t.Fatalf("the vault does not open: %v", err)
 	}
@@ -40,7 +41,7 @@ func reopen(t *testing.T, path string) *Vault {
 func TestConcurrentWritesAllLand(t *testing.T) {
 	for _, handles := range []int{1, 2} {
 		t.Run(fmt.Sprintf("%d handles", handles), func(t *testing.T) {
-			v, path := newConcurrentVault(t)
+			v, path := newTestVault(t)
 			open := []*Vault{v}
 			for len(open) < handles {
 				open = append(open, reopen(t, path))
@@ -74,7 +75,7 @@ func TestConcurrentWritesAllLand(t *testing.T) {
 
 // A new backup key is saved while something else, such as a status, is saved.
 func TestKeySavedWhileStateIsSaved(t *testing.T) {
-	v, path := newConcurrentVault(t)
+	v, path := newTestVault(t)
 	for i := range 100 {
 		id := fmt.Sprintf("backup-%d", i)
 		var wg sync.WaitGroup
@@ -94,7 +95,7 @@ func TestKeySavedWhileStateIsSaved(t *testing.T) {
 
 // Changes made from the stored value at the same time all count.
 func TestEditDataSeesEveryEarlierChange(t *testing.T) {
-	v, path := newConcurrentVault(t)
+	v, path := newTestVault(t)
 	w := reopen(t, path)
 	const n = 30
 	var wg sync.WaitGroup
@@ -119,7 +120,7 @@ func TestEditDataSeesEveryEarlierChange(t *testing.T) {
 }
 
 func TestEditDataWithNothingToChangeWritesNothing(t *testing.T) {
-	v, path := newConcurrentVault(t)
+	v, path := newTestVault(t)
 	before, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -145,7 +146,7 @@ func TestEditDataWithNothingToChangeWritesNothing(t *testing.T) {
 // A damaged vault file never becomes the backup copy, which is then the only
 // readable one.
 func TestSaveKeepsLastGoodBackupCopy(t *testing.T) {
-	v, path := newConcurrentVault(t)
+	v, path := newTestVault(t)
 	if err := v.SetBackupKey("backup", "pw"); err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +178,7 @@ func TestSaveKeepsLastGoodBackupCopy(t *testing.T) {
 // Setting a vault aside keeps both files under a new name and makes room for a
 // new vault.
 func TestSetAsideKeepsBothFiles(t *testing.T) {
-	v, path := newConcurrentVault(t)
+	v, path := newTestVault(t)
 	if err := v.SetBackupKey("backup", "pw"); err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +208,7 @@ func TestSetAsideKeepsBothFiles(t *testing.T) {
 	if kept != 2 {
 		t.Fatalf("%d files kept, want the vault and its backup copy: %v", kept, entries)
 	}
-	if _, _, err := Create(path, concurrentPassword, false, TestKDF); err != nil {
+	if _, err := CreateWithKey(path, testKey, testRecovery, nil); err != nil {
 		t.Fatalf("a new vault after setting the old one aside: %v", err)
 	}
 }

@@ -19,7 +19,6 @@ import (
 func TestCLIUsesTheStoredLoginOfARow(t *testing.T) {
 	_, dbPath := newSandboxDB(t)
 	useDeviceKeyStore(t)
-	t.Setenv("SYNCTER_VAULT_PASSWORD", "")
 	stdinFrom(t, "")
 	if _, _, err := runCLICapture(t, "vault", "init"); err != nil {
 		t.Fatal(err)

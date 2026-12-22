@@ -94,7 +94,7 @@ func (b *browserStub) stateSent() string {
 
 func newBrowserTestService(t *testing.T, serverURL string) *Service {
 	t.Helper()
-	v, _, err := vault.Create(filepath.Join(t.TempDir(), "vault.json"), testVaultPW, false, vault.TestKDF)
+	v, err := vault.CreateWithKey(filepath.Join(t.TempDir(), "vault.json"), testVaultKey, testVaultKey, nil)
 	if err != nil {
 		t.Fatalf("create vault: %v", err)
 	}

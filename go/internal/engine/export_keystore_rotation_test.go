@@ -15,10 +15,9 @@ import (
 	"github.com/SyncterOrg/Syncter/go/internal/devicekey"
 	"github.com/SyncterOrg/Syncter/go/internal/keystore"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
-	"github.com/SyncterOrg/Syncter/go/internal/vault"
 )
 
-// rotationEnv is a password-free vault with two backups in the test app
+// rotationEnv is a vault with two backups in the test app
 // database. Each backup got the recovery key when it was made.
 type rotationEnv struct {
 	t        *testing.T
@@ -270,59 +269,6 @@ func keyStoreTestPassword(t *testing.T, id string) string {
 	return pw
 }
 
-// TestConvertKeepsPasswordWhenABackupFails: a failure while the password vault
-// is converted leaves the vault as it was: the password still opens it, and no
-// recovery key is left on any backup.
-func TestConvertKeepsPasswordWhenABackupFails(t *testing.T) {
-	dbPath := keyTestAppDB(t)
-	vaultPath := filepath.Join(t.TempDir(), "vault.json")
-	if _, _, err := vault.Create(vaultPath, "old-password", false, vault.TestKDF); err != nil {
-		t.Fatal(err)
-	}
-	v, err := vault.Open(vaultPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := v.Unlock("old-password"); err != nil {
-		t.Fatal(err)
-	}
-	setKeyVault(v)
-	e := &rotationEnv{t: t, dbPath: dbPath}
-	e.idA, e.repoA = e.addBackup("a")
-	e.idB, e.repoB = e.addBackup("b")
-	beforeA, beforeB := e.keyCount(e.idA, e.repoA), e.keyCount(e.idB, e.repoB)
-	setKeyVault(nil)
-
-	restore := failAddOn(2)
-	out := VaultConvertPasswordVault(jsonOf(map[string]any{
-		"vaultPath":       vaultPath,
-		"accountPassword": "old-password",
-		"newVaultKeyB64":  keyTestKey(),
-	}))
-	restore()
-	if keyTestEnvelope(t, out)["code"] != "RECOVERY_SLOT_FAILED" {
-		t.Fatalf("convert with a failing backup: %s", out)
-	}
-
-	reopened, err := vault.Open(vaultPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := reopened.Unlock("old-password"); err != nil {
-		t.Fatalf("the password no longer opens the vault: %v", err)
-	}
-	if rec, err := vault.Load(vaultPath); err != nil || rec.Passwordless {
-		t.Fatal("the vault changed to password-free after a failed convert")
-	}
-	setKeyVault(reopened)
-	if got := e.keyCount(e.idA, e.repoA); got != beforeA {
-		t.Fatalf("backup A has %d keys after failed convert, had %d", got, beforeA)
-	}
-	if got := e.keyCount(e.idB, e.repoB); got != beforeB {
-		t.Fatalf("backup B has %d keys after failed convert, had %d", got, beforeB)
-	}
-}
-
 // TestDeviceKeyVaultRoundTrip covers the desktop path: the engine makes the
 // device key, the vault opens with it, a lost device key is reported, and the
 // recovery key opens the vault again on a device that stores a new device key.
@@ -343,7 +289,7 @@ func TestDeviceKeyVaultRoundTrip(t *testing.T) {
 	status := VaultStatus(jsonOf(map[string]any{"vaultPath": vaultPath}))
 	mustEnvelope(t, status)
 	st := keyTestEnvelope(t, status)["data"].(map[string]any)
-	if st["exists"] != true || st["kind"] != "passwordless" || st["open"] != true ||
+	if st["exists"] != true || st["open"] != true ||
 		st["deviceKeyPresent"] != true || st["recoveryKeyUnconfirmed"] != true || st["pendingRemovals"] != float64(0) {
 		t.Fatalf("status after create: %v", st)
 	}
@@ -410,7 +356,7 @@ func TestVaultStatusWithoutVault(t *testing.T) {
 	out := VaultStatus(jsonOf(map[string]any{"vaultPath": filepath.Join(t.TempDir(), "none.json")}))
 	mustEnvelope(t, out)
 	data := keyTestEnvelope(t, out)["data"].(map[string]any)
-	if data["exists"] != false || data["kind"] != "" || data["open"] != false {
+	if data["exists"] != false || data["open"] != false {
 		t.Fatalf("status without vault: %v", data)
 	}
 }
@@ -459,18 +405,24 @@ func TestResticAddKeyByBackupReportsAfterSuccess(t *testing.T) {
 	}
 }
 
-// TestVaultStatusOfPasswordVault checks that an old password vault reports its
-// kind and no recovery state while closed.
-func TestVaultStatusOfPasswordVault(t *testing.T) {
+// TestNewerVaultSaysSo: a vault of a newer version is reported as that on every way
+// in, never as a missing or wrong key.
+func TestNewerVaultSaysSo(t *testing.T) {
 	restore := devicekey.Use(devicekey.NewMemoryCredentials(), false)
 	defer restore()
 	vaultPath := filepath.Join(t.TempDir(), "vault.json")
-	if _, _, err := vault.Create(vaultPath, "old-password", false, vault.TestKDF); err != nil {
+	recovery := keyTestDataString(t, VaultCreateLocal(jsonOf(map[string]any{"vaultPath": vaultPath})), "recoveryKey")
+	setKeyVault(nil)
+	if err := os.WriteFile(vaultPath, []byte(`{"version":2}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	st := keyTestEnvelope(t, VaultStatus(jsonOf(map[string]any{"vaultPath": vaultPath})))["data"].(map[string]any)
-	if st["exists"] != true || st["kind"] != "password" || st["open"] != false ||
-		st["deviceKeyPresent"] != false || st["recoveryKeyUnconfirmed"] != nil || st["pendingRemovals"] != nil {
-		t.Fatalf("status of password vault: %v", st)
+	for name, out := range map[string]string{
+		"device key":   VaultOpenWithDeviceKey(jsonOf(map[string]any{"vaultPath": vaultPath})),
+		"phone key":    AccountOpenVault(jsonOf(map[string]any{"vaultPath": vaultPath, "vaultKeyB64": keyTestKey()})),
+		"recovery key": VaultReopenWithRecoveryKey(jsonOf(map[string]any{"vaultPath": vaultPath, "recoveryKey": recovery})),
+	} {
+		if code := keyTestEnvelope(t, out)["code"]; code != "vault_newer_version" {
+			t.Errorf("open with the %s: code %v", name, code)
+		}
 	}
 }

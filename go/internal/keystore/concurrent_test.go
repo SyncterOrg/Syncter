@@ -10,23 +10,19 @@ import (
 	"github.com/SyncterOrg/Syncter/go/internal/vault"
 )
 
-const concurrentPassword = "vault password for tests"
-
 // vaultOnDisk makes a vault and a second handle on it, as the CLI or the
 // scheduler has while the app runs.
 func vaultOnDisk(t *testing.T) (app, other *Store, reopen func() *Store) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "vault.json")
-	v, _, err := vault.Create(path, concurrentPassword, false, vault.TestKDF)
+	key := make([]byte, 32)
+	v, err := vault.CreateWithKey(path, key, key, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	open := func() *vault.Vault {
 		t.Helper()
-		w, err := vault.Open(path)
-		if err == nil {
-			err = w.Unlock(concurrentPassword)
-		}
+		w, err := vault.UnlockWithKey(path, key)
 		if err != nil {
 			t.Fatal(err)
 		}

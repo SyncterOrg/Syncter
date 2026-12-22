@@ -12,7 +12,7 @@ import (
 // ============================================================================
 
 // AccountDocumentGet returns one synced document from the key bundle. Kinds are
-// settings, sync_preferences, appearance_settings, global_backup_defaults and
+// sync_preferences, appearance_settings, global_backup_defaults and
 // folder_sync_pairs. exists is false when the document was never set.
 func AccountDocumentGet(inputJSON string) string {
 	var in struct {

@@ -6,11 +6,9 @@ import (
 	"time"
 )
 
-// documentKinds are the app documents kept in the key bundle. The server
-// stored them before, so it could read them (decision 261 keeps them locked).
-// The server keeps its routes until the app switch; it reads none of these.
+// documentKinds are the app documents kept in the key bundle, where the server cannot
+// read them.
 var documentKinds = map[string]bool{
-	"settings":               true,
 	"sync_preferences":       true,
 	"appearance_settings":    true,
 	"global_backup_defaults": true,

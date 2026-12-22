@@ -13,11 +13,11 @@ import (
 func TestDocumentsMergeKeepsNewestPerDocument(t *testing.T) {
 	now := time.Now()
 	local := Bundle{Documents: keystore.Entries{}}
-	local.Documents.Put("settings", json.RawMessage(`{"theme":"light"}`), now.UnixMilli())
+	local.Documents.Put("appearance_settings", json.RawMessage(`{"theme":"light"}`), now.UnixMilli())
 	local.Documents.Put("sync_preferences", json.RawMessage(`{"v":"old"}`), now.Add(-time.Hour).UnixMilli())
 
 	remote := Bundle{Documents: keystore.Entries{}}
-	remote.Documents.Put("settings", json.RawMessage(`{"theme":"dark"}`), now.Add(-time.Minute).UnixMilli())
+	remote.Documents.Put("appearance_settings", json.RawMessage(`{"theme":"dark"}`), now.Add(-time.Minute).UnixMilli())
 	remote.Documents.Put("sync_preferences", json.RawMessage(`{"v":"new"}`), now.UnixMilli())
 	remote.Documents.Put("folder_sync_pairs", json.RawMessage(`{"pairs":[]}`), now.UnixMilli())
 
@@ -25,8 +25,8 @@ func TestDocumentsMergeKeepsNewestPerDocument(t *testing.T) {
 		t.Fatal(err)
 	}
 	live := keystore.Live(remote.Documents)
-	if string(live["settings"]) != `{"theme":"light"}` {
-		t.Fatalf("settings = %s, want the newer local change", live["settings"])
+	if string(live["appearance_settings"]) != `{"theme":"light"}` {
+		t.Fatalf("settings = %s, want the newer local change", live["appearance_settings"])
 	}
 	if string(live["sync_preferences"]) != `{"v":"new"}` {
 		t.Fatalf("sync_preferences = %s, want the newer remote change", live["sync_preferences"])

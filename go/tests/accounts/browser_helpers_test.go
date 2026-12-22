@@ -234,5 +234,4 @@ func wantNoPassword(t *testing.T, d device) {
 	t.Helper()
 	wantCode(t, d.svc.UnlockWithPassword(accountPassword), "no_password")
 	wantCode(t, d.svc.ChangePassword(accountPassword, accountPassword+" changed"), "no_password")
-	wantCode(t, d.svc.SetPasswordCopy(accountPassword), "no_password")
 }

@@ -24,9 +24,9 @@ const appOpenPolicy = `{"mode":"backup","trigger":"onAppOpen","cronExpression":"
 func makeTestVault(t *testing.T) (string, []byte) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "vault.json")
-	v, _, err := vault.Create(path, "test vault password", false, vault.TestKDF)
+	v, err := vault.CreateWithKey(path, make([]byte, 32), make([]byte, 32), nil)
 	if err != nil {
-		t.Fatalf("vault.Create: %v", err)
+		t.Fatalf("vault.CreateWithKey: %v", err)
 	}
 	return path, v.KeyCopy()
 }

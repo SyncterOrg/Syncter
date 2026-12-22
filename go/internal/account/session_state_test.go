@@ -201,9 +201,8 @@ func TestOfflineKeyLookupsAreQuick(t *testing.T) {
 // to the app.
 func secondProcess(t *testing.T, v *vault.Vault) *Service {
 	t.Helper()
-	w, err := vault.Open(v.Path)
+	w, err := vault.UnlockWithKey(v.Path, testVaultKey)
 	mustOK(t, err)
-	mustOK(t, w.Unlock(testVaultPW))
 	s := NewService(w)
 	s.retryEvery, s.retryFor = 5*time.Millisecond, time.Second
 	return s

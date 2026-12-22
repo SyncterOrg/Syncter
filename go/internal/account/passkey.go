@@ -6,8 +6,7 @@ import (
 	"strings"
 )
 
-// Passkeys and security keys (decisions 243, 255, 257, 474). A passkey is a second
-// sign-in step. One that returns the WebAuthn PRF output can also open the keys:
+// Passkeys and security keys. A passkey is a second sign-in step. One that returns the WebAuthn PRF output can also open the keys:
 // the engine locks a copy of the bundle key with a key derived from that output.
 // The PRF output and the derived key never leave the engine. The server gets the
 // WebAuthn JSON with the PRF result taken out.

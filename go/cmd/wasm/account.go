@@ -417,15 +417,6 @@ func accountMethod(method, payload string) (out string, ok bool) {
 		}
 		err := svc.SetPasswordAfterNotMe(in.NewAccountPassword)
 		return accountOKJSON(map[string]bool{"success": true}, err), true
-	case "accountSetPasswordCopy":
-		var in struct {
-			AccountPassword string `json:"accountPassword"`
-		}
-		if err := accountInputJSON(payload, &in); err != nil {
-			return accountBadJSON(err), true
-		}
-		err := svc.SetPasswordCopy(in.AccountPassword)
-		return accountOKJSON(map[string]bool{"success": true}, err), true
 	case "accountRequestPasswordReset":
 		var in struct {
 			Email     string `json:"email"`

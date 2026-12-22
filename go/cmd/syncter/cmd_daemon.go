@@ -49,9 +49,7 @@ bar/notification area and exits; the app runs the schedules. Use
 --once, --interval, --sync-interval and --data-dir work only with --headless.
 Only one process runs schedules: the daemon waits while the Syncter app holds
 the scheduler lock, and the app leaves schedules to a running daemon.
-The vault opens with this device's key. A vault made with a password converts
-once: the password comes from SYNCTER_VAULT_PASSWORD, --vault-password-file or a
-prompt, and is ignored after that.`,
+The vault opens with this device's key.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if !daemonHeadless {

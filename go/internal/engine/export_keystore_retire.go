@@ -9,7 +9,7 @@ import (
 
 // RetireLocalRecoveryKey removes the local recovery key from every backup once
 // the account's recovery key is confirmed saved. The key stops working for the
-// person's backups at that point (decision 419). The old restic keys are listed
+// person's backups at that point. The old restic keys are listed
 // as pending before their slots are forgotten, so an interrupted run removes
 // them on the next call. It does nothing until the account is signed in, its
 // recovery key is confirmed and this device can open the account's keys.

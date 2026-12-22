@@ -1,4 +1,4 @@
-// Package devicekey holds the device key that opens a password-free vault on
+// Package devicekey holds the device key that opens the vault on
 // this machine. The key lives in the OS credential store where one exists,
 // and in a file readable only by the user otherwise. The engine reads and
 // writes it itself; the app never receives it on desktop.

@@ -371,7 +371,7 @@ func TestDriveBackupsReadSnapshots(t *testing.T) {
 	}
 
 	insertRow(t, `INSERT INTO repositories (id, name, path, password) VALUES ('repo-drive', 'Laptop', ?, '')`, repoDir)
-	v, _, err := vault.Create(filepath.Join(t.TempDir(), "vault.json"), "vault password for test", false, vault.TestKDF)
+	v, err := vault.CreateWithKey(filepath.Join(t.TempDir(), "vault.json"), make([]byte, 32), make([]byte, 32), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -982,16 +982,12 @@ func (s *Service) finishSetup(st *state) (recovery string, done bool, err error)
 			return "", false, err
 		}
 	}
-	switch {
-	case existing && resumed && st.RecoveryUnconfirmed:
+	if existing && resumed && st.RecoveryUnconfirmed {
 		// Nobody has seen the key of the copy that is there: the reply to its write was
 		// lost.
-		recovery, err = s.renewRecoveryCopyLocked(st, key)
-	case existing:
-		recovery, err = s.ensureRecoveryCopy(st, key, resp)
-	}
-	if err != nil {
-		return "", false, err
+		if recovery, err = s.renewRecoveryCopyLocked(st, key); err != nil {
+			return "", false, err
+		}
 	}
 	return recovery, true, nil
 }
@@ -1115,21 +1111,6 @@ func (s *Service) ensurePasswordCopy(st *state, key []byte) error {
 	st.PendingPasswordKey = nil
 	st.PendingKDF = nil
 	return s.saveState(st)
-}
-
-// ensureRecoveryCopy makes the recovery copy when the bundle has none, for a
-// bundle written before the recovery copy was part of the first write. It
-// returns the new recovery key, or "" when a copy already exists.
-func (s *Service) ensureRecoveryCopy(st *state, key []byte, cur bundleResp) (string, error) {
-	_, err := s.getCopy(st, "recovery", "")
-	if err == nil {
-		return "", nil
-	}
-	if codeOf(err) != "copy_not_found" {
-		return "", err
-	}
-	recovery, _, err := s.writeRecoveryCopy(st, key, cur)
-	return recovery, err
 }
 
 // recoveryCopyFor makes a recovery key and the bundle key locked under it. The
