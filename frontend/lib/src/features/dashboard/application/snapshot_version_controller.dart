@@ -1,17 +1,21 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../core/ffi/repository.dart';
 import '../../../core/ffi/selected_repository_session.dart';
 import '../../../core/ffi/transfer_journal.dart';
 import '../../../core/platform/extracted_file_actions.dart';
+import '../../../core/platform/folder_display.dart';
+import '../../../core/platform/selection_download.dart';
 import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/tone/tone_toast.dart';
 import '../../activity/application/job_results.dart';
 import '../../activity/application/pending_transfer_store.dart';
+import '../../restore/domain/incomplete_restore.dart';
 import '../data/repository_config_service.dart';
 import '../domain/diff_result.dart';
 import '../domain/extract_progress.dart';
@@ -73,14 +77,60 @@ Future<DiffResult> snapshotDiff(
   return DiffResult.fromFfiData(data);
 }
 
-/// Opens or saves the result of an extract selection, the same way for a
-/// download that was never paused and one resumed after Pause. Returns the
-/// error message, or null on success.
+/// Hands the result of an extract selection to the person, the same way for a
+/// download that was never paused and one resumed after Pause: a browser
+/// download on the web, the picked folder on a computer, the save dialog on a
+/// phone. Returns the error message, or null on success. Closing the save
+/// dialog counts as a Cancel.
 Future<String?> downloadExtractedResult(Map<String, dynamic> result) async {
-  final localPath = (result['local_path'] as String?)?.trim() ?? '';
-  final archiveName = (result['archive_name'] as String?)?.trim();
-  if (localPath.isEmpty) return null;
-  return downloadExtractedFile(localPath, downloadName: archiveName);
+  if (kIsWeb) {
+    final link = (result['local_path'] as String?)?.trim() ?? '';
+    if (link.isEmpty) return _nothingSaved;
+    return downloadExtractedFile(
+      link,
+      downloadName: (result['archive_name'] as String?)?.trim(),
+    );
+  }
+  final folder = (result['dest_path'] as String?)?.trim() ?? '';
+  if (folder.isEmpty) return _nothingSaved;
+  if (isDownloadFolder(folder)) {
+    await finishDownloadFolder(folder);
+  } else if (!await saveDownloadWithDialog(folder)) {
+    throw const FfiException('save dialog closed', code: 'CANCELLED');
+  }
+  return null;
+}
+
+const _nothingSaved = "Couldn't save the files. Try again.";
+
+/// What the person reads when a download of [count] files ended: where the
+/// files are, and which ones are missing. [destPath] is the folder the
+/// download wrote into, empty when it had none.
+({String message, String? sub, ToneToastType type}) downloadOutcome(
+  int count,
+  Map<String, dynamic> result, {
+  String destPath = '',
+}) {
+  final incomplete = IncompleteRestore.from(result);
+  if (incomplete != null) {
+    return (
+      message: '${incomplete.failedCount} of $count files could not be saved',
+      sub: incomplete.names.isEmpty ? null : 'Missing: ${incomplete.names}',
+      type: ToneToastType.warning,
+    );
+  }
+  final files = '$count file${count == 1 ? '' : 's'}';
+  final link = (result['local_path'] as String?) ?? '';
+  return (
+    message: isDownloadFolder(destPath)
+        ? '$files saved to ${friendlyFolderName(p.dirname(destPath))}'
+        // A browser says itself where it puts a download.
+        : kIsWeb || link.startsWith('blob:')
+        ? 'Prepared download for $files'
+        : '$files saved',
+    sub: null,
+    type: ToneToastType.success,
+  );
 }
 
 /// Delivers a resumed download's result to the user: a browser download on
@@ -118,6 +168,9 @@ class ExtractProgressController extends _$ExtractProgressController {
 
   /// True when the user cancelled the current download (not paused it).
   bool get wasCancelRequested => _cancelRequested;
+
+  /// Whether a download runs, so another one has to wait.
+  bool get isBusy => _activeEntry != null || _timer != null;
 
   @override
   ExtractProgress build() {
@@ -266,6 +319,7 @@ class ExtractProgressController extends _$ExtractProgressController {
       final active = _activeEntry;
       if (paused != null && active != null && paused.id != active.id) {
         await _store.remove(paused.id);
+        await discardDownloadFolder(paused.destPath);
         if (ref.read(extractPausedProvider)?.id == paused.id) {
           ref.read(extractPausedProvider.notifier).set(null);
         }
@@ -273,6 +327,7 @@ class ExtractProgressController extends _$ExtractProgressController {
       }
       if (paused != null && active == null) {
         await _store.remove(paused.id);
+        await discardDownloadFolder(paused.destPath);
         if (ref.read(extractPausedProvider)?.id == paused.id) {
           ref.read(extractPausedProvider.notifier).set(null);
         }
@@ -359,6 +414,7 @@ class ExtractProgressController extends _$ExtractProgressController {
         if (repository == null) {
           await _serialized(() async {
             await _store.remove(entry.id);
+            await discardDownloadFolder(entry.destPath);
             if (ref.read(extractPausedProvider)?.id == entry.id) {
               ref.read(extractPausedProvider.notifier).set(null);
             }
@@ -408,6 +464,7 @@ class ExtractProgressController extends _$ExtractProgressController {
     try {
       errorMessage = await ref.read(extractResultDelivererProvider)(result);
     } on Object catch (error) {
+      if (isCancelledError(error)) return;
       errorMessage = uiErrorMessage(error, fallback: _downloadFailureMessage);
     }
     if (errorMessage != null) {
@@ -423,13 +480,14 @@ class ExtractProgressController extends _$ExtractProgressController {
           );
       return;
     }
-    final count = entry.paths.length;
+    final outcome = downloadOutcome(
+      entry.paths.length,
+      result,
+      destPath: entry.destPath,
+    );
     await ref
         .read(jobResultsProvider.notifier)
-        .report(
-          message: 'Prepared download for $count file${count == 1 ? '' : 's'}',
-          type: ToneToastType.success,
-        );
+        .report(message: outcome.message, sub: outcome.sub, type: outcome.type);
   }
 
   static const _downloadFailureMessage =
@@ -471,6 +529,7 @@ class ExtractProgressController extends _$ExtractProgressController {
     if (lookupFailure == null && repository == null) {
       await _serialized(() async {
         await _store.remove(entry.id);
+        await discardDownloadFolder(entry.destPath);
         if (ref.read(extractPausedProvider)?.id == entry.id) {
           ref.read(extractPausedProvider.notifier).set(null);
         }
@@ -569,6 +628,7 @@ class ExtractProgressController extends _$ExtractProgressController {
     } on Object catch (error) {
       final active = _activeEntry;
       final cancelled = error is FfiException && error.isCancelled;
+      var kept = false;
       await _serialized(() async {
         final current = _activeEntry ?? active;
         if (cancelled && _cancelRequested) {
@@ -586,6 +646,7 @@ class ExtractProgressController extends _$ExtractProgressController {
             ref.read(extractPausedProvider.notifier).set(null);
           } else if (_activeEntry?.id == current.id) {
             ref.read(extractPausedProvider.notifier).set(current);
+            kept = true;
           } else {
             await _store.remove(current.id);
           }
@@ -612,6 +673,7 @@ class ExtractProgressController extends _$ExtractProgressController {
         _running = null;
         stopPolling();
       });
+      if (!kept) await discardDownloadFolder(entry.destPath);
       rethrow;
     }
   }

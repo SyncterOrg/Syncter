@@ -11,7 +11,7 @@ import 'package:syncter/src/features/sharing/presentation/share_file_screen.dart
 /// Device-level E2E for the folder-share path.
 ///
 /// It intentionally exercises the real archive encoder on the device and opens
-/// the real ShareFileScreen with the resulting ZIP bytes. The FFI extraction
+/// the real ShareFileScreen with the resulting ZIP. The FFI extraction
 /// step still needs a real repository fixture; when one is available, the same
 /// flow can be used after `extractFileWithProgress`.
 void main() {
@@ -27,11 +27,12 @@ void main() {
     Directory('${folder.path}/nested').createSync();
     File('${folder.path}/nested/data.bin').writeAsBytesSync([7, 8, 9]);
 
-    final bytes = await zipExtractedFolder(
+    final zip = await zipExtractedFolder(
       folder.path,
       archiveName: 'Projects.zip',
     );
-    final archive = ZipDecoder().decodeBytes(bytes);
+    addTearDown(() => deleteShareFolderOf(zip));
+    final archive = ZipDecoder().decodeBytes(File(zip).readAsBytesSync());
     expect(
       archive.files.map((file) => file.name),
       containsAll(['Projects/notes.txt', 'Projects/nested/data.bin']),
@@ -40,10 +41,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         child: MaterialApp(
-          home: ShareFileScreen(
-            initialName: 'Projects.zip',
-            initialBytes: bytes,
-          ),
+          home: ShareFileScreen(initialName: 'Projects.zip', initialPath: zip),
         ),
       ),
     );

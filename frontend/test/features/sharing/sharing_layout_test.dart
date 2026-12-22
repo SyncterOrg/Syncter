@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:drift/native.dart';
@@ -5,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/database/app_database.dart' hide Connection;
+import 'package:syncter/src/features/account/application/account_status_provider.dart';
+import 'package:syncter/src/features/account/data/engine_account.dart';
 import 'package:syncter/src/features/auth/data/sync_client_service.dart';
 import 'package:syncter/src/features/connections/data/connection_service.dart';
 import 'package:syncter/src/features/connections/domain/connection.dart';
@@ -29,22 +32,25 @@ class _FakeSharing extends SharingService {
   final List<Map<String, dynamic>> rows;
 
   @override
+  Future<void> publishIdentity() async {}
+
+  @override
   Future<List<Map<String, dynamic>>> listShares() async => rows;
 
   @override
   Future<List<int>> newContentKey() async => List.filled(32, 7);
 
   @override
-  Future<String> encryptBytes(List<int> bytes, List<int> key) async =>
-      '{"nonce":"","cipher":"","mac":""}';
+  Future<Uint8List> sealFile(ShareSource file, List<int> key) async =>
+      Uint8List(1);
 
   @override
-  Future<String> fetchRecipientKey(String email) async => 'recipient-key';
+  Future<List<String>> fetchRecipientKeys(String email) async => ['key'];
 
   @override
   Future<String> wrapForRecipient(
     List<int> contentKey,
-    String recipientPublicKey,
+    List<String> recipientKeys,
   ) async => 'wrapped-key';
 
   @override
@@ -77,6 +83,27 @@ class _Connections extends ConnectionService {
   ];
 }
 
+const _signedIn = EngineAccountStatus(
+  vaultOpen: true,
+  signedIn: true,
+  email: 'user@example.com',
+  emailVerified: true,
+  bundleOpen: true,
+  setupPending: false,
+  mfaPending: false,
+  recoveryKeyUnconfirmed: false,
+);
+
+/// The size of the file is read from the disk, which takes real time.
+Future<void> createShare(WidgetTester tester) async {
+  await tester.tap(find.text('CREATE SHARE'));
+  await tester.runAsync(
+    () => Future<void>.delayed(const Duration(milliseconds: 50)),
+  );
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 50));
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -90,6 +117,16 @@ void main() {
       tester.platformDispatcher.clearTextScaleFactorTestValue();
     });
   }
+
+  late Directory folder;
+  late File file;
+
+  setUp(() {
+    folder = Directory.systemTemp.createTempSync('syncter-share-test-');
+    file = File('${folder.path}/IMG_2041.HEIC')..writeAsBytesSync([1, 2, 3]);
+  });
+
+  tearDown(() => folder.deleteSync(recursive: true));
 
   testWidgets('sharing screens fit 320px at 1.3x text scale', (tester) async {
     final database = AppDatabase.test(NativeDatabase.memory());
@@ -138,11 +175,12 @@ void main() {
           sharingServiceProvider.overrideWithValue(
             _FakeSharing(database, token: 'token'),
           ),
+          engineAccountStatusProvider.overrideWith((ref) async => _signedIn),
         ],
         child: MaterialApp(
           home: ShareFileScreen(
             initialName: 'IMG_2041.HEIC',
-            initialBytes: Uint8List.fromList([1, 2, 3]),
+            initialPath: file.path,
           ),
         ),
       ),
@@ -198,11 +236,12 @@ void main() {
           sharingServiceProvider.overrideWithValue(
             _FakeSharing(database, token: 'token'),
           ),
+          engineAccountStatusProvider.overrideWith((ref) async => _signedIn),
         ],
         child: MaterialApp(
           home: ShareFileScreen(
             initialName: 'IMG_2041.HEIC',
-            initialBytes: Uint8List.fromList([1, 2, 3]),
+            initialPath: file.path,
           ),
         ),
       ),
@@ -210,9 +249,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
 
-    await tester.tap(find.text('CREATE SHARE'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 50));
+    await createShare(tester);
     expect(
       find.textContaining(
         'https://sync.syncter.app/api/v1/shares/share-1/download#key=',
@@ -226,9 +263,7 @@ void main() {
     await tester.tap(find.text('Syncter account').last);
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).last, 'sam@example.com');
-    await tester.tap(find.text('CREATE SHARE'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 50));
+    await createShare(tester);
     expect(find.text('Shared'), findsOneWidget);
     expect(find.text('With sam@example.com'), findsOneWidget);
     semantics.dispose();

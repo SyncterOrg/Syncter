@@ -1,9 +1,9 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
 
 import '../../../core/ffi/selected_repository_session.dart';
-import '../../../core/platform/extracted_file_actions.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/quiet_ui.dart';
@@ -36,6 +36,9 @@ class _RcloneShareScreenState extends ConsumerState<RcloneShareScreen> {
   PlatformFile? _file;
   bool _busy = false;
   String? _url;
+
+  /// The name the file got when the typed one was taken.
+  String? _savedAs;
   String? _error;
 
   @override
@@ -86,10 +89,25 @@ class _RcloneShareScreenState extends ConsumerState<RcloneShareScreen> {
       setState(() => _error = 'Choose a file, connection and path.');
       return;
     }
+    final days = int.tryParse(_expire.text.trim()) ?? 0;
+    if (days < 1) {
+      setState(() => _error = 'Enter at least 1 day.');
+      return;
+    }
+    // A browser gives no path the engine could read the file from.
+    final localPath = _file!.path;
+    if (localPath == null) {
+      setState(
+        () =>
+            _error = 'Public links can be made in the desktop and mobile apps.',
+      );
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
       _url = null;
+      _savedAs = null;
     });
     try {
       final connection = _connections.firstWhere((c) => c.id == _connectionId);
@@ -99,17 +117,21 @@ class _RcloneShareScreenState extends ConsumerState<RcloneShareScreen> {
             missingRepositoryMessage: 'Choose a backup first.',
           );
       await session.ffiRepository.registerRemoteFromLogin(connection.id);
-      final bytes = await _file!.readAsBytes();
-      final localPath = await writeShareTempFile(bytes, _file!.name);
-      final days = int.tryParse(_expire.text.trim()) ?? 7;
+      final path = _path.text.trim();
       final result = await session.ffiRepository.rclonePublicShareLink(
         remote: connection.id,
-        path: _path.text.trim(),
+        path: path,
         localPath: localPath,
         expireSeconds: days * 86400,
       );
       if (!mounted) return;
-      setState(() => _url = (result['url'] ?? '').toString());
+      final savedPath = result['remote_path'] as String? ?? path;
+      setState(() {
+        _url = (result['url'] ?? '').toString();
+        _savedAs = p.posix.basename(savedPath) == p.posix.basename(path)
+            ? null
+            : p.posix.basename(savedPath);
+      });
     } on Object catch (error) {
       if (mounted) {
         setState(
@@ -135,9 +157,9 @@ class _RcloneShareScreenState extends ConsumerState<RcloneShareScreen> {
         children: [
           TonePushedHeader(
             title: 'rclone public link',
-            subtitle: wide
-                ? 'Upload an encrypted file and create a backend public link.'
-                : 'Upload an encrypted file and create a\nbackend public link.',
+            subtitle:
+                'Anyone with the link can open this file.'
+                '${wide ? ' ' : '\n'}It is not encrypted.',
             onBack: () => Navigator.of(context).maybePop(),
             wideTitleSize: 32,
           ),
@@ -235,6 +257,13 @@ class _RcloneShareScreenState extends ConsumerState<RcloneShareScreen> {
         if (_url != null) ...[
           SizedBox(height: MediaQuery.sizeOf(context).width >= 760 ? 24 : 16),
           ToneLinkBox(url: _url!),
+          if (_savedAs != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              'That name was taken. The file is saved as $_savedAs.',
+              style: context.toneBody.copyWith(fontSize: 12.5),
+            ),
+          ],
         ],
       ],
     );

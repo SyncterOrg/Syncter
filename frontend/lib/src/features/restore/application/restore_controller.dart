@@ -7,6 +7,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import '../../../core/ffi/repository.dart';
 import '../../../core/ffi/selected_repository_session.dart';
 import '../../../core/ffi/transfer_journal.dart';
+import '../../../core/platform/extracted_file_actions.dart';
 import '../../../core/platform/folder_display.dart';
 import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/tone/tone_toast.dart';
@@ -601,10 +602,7 @@ class RestoreController extends _$RestoreController {
         try {
           error = localPath.isEmpty
               ? 'The browser did not receive a download URL for the archive.'
-              : await ref.read(extractResultDelivererProvider)({
-                  ...result,
-                  'archive_name': name,
-                });
+              : await downloadExtractedFile(localPath, downloadName: name);
         } on Object catch (e) {
           error = uiErrorMessage(e, fallback: 'Could not save $name.');
         }

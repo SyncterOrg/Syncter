@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 // ignore: depend_on_referenced_packages
@@ -40,9 +41,9 @@ class _SlowSharing extends SharingService {
   Future<List<int>> newContentKey() async => List.filled(32, 7);
 
   @override
-  Future<String> encryptBytes(List<int> bytes, List<int> key) async {
+  Future<Uint8List> sealFile(ShareSource file, List<int> key) async {
     await gate.future;
-    return '{"nonce":"","cipher":"","mac":"cipher"}';
+    return Uint8List(1);
   }
 
   @override
@@ -60,14 +61,16 @@ class _SlowSharing extends SharingService {
 }
 
 base class _PickedFile extends PlatformFile {
-  _PickedFile(this.name, this.bytes);
+  _PickedFile(this.name, this.bytes, {String? path}) : _path = path;
+
+  final String? _path;
 
   @override
   final String name;
   final Uint8List bytes;
 
   @override
-  Uri get uri => Uri.file(name);
+  Uri get uri => Uri.file(_path ?? name);
 
   @override
   XFile get xFile => XFile(name);
@@ -126,6 +129,7 @@ class _FakeFfi implements FFIRepository {
   final Completer<Map<String, dynamic>> shareGate =
       Completer<Map<String, dynamic>>();
   bool shareCalled = false;
+  String? sharedPath;
 
   @override
   Future<String> registerRemote(
@@ -160,6 +164,7 @@ class _FakeFfi implements FFIRepository {
     int expireSeconds = 0,
   }) {
     shareCalled = true;
+    sharedPath = localPath;
     return shareGate.future;
   }
 
@@ -192,6 +197,17 @@ class _Facade implements SelectedRepositorySessionFacade {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+const _signedIn = EngineAccountStatus(
+  vaultOpen: true,
+  signedIn: true,
+  email: 'user@example.com',
+  emailVerified: true,
+  bundleOpen: true,
+  setupPending: false,
+  mfaPending: false,
+  recoveryKeyUnconfirmed: false,
+);
+
 Finder _fieldInput(String label) => find.descendant(
   of: find.byWidgetPredicate(
     (widget) => widget is ToneField && widget.label == label,
@@ -205,7 +221,12 @@ void main() {
   late AppDatabase database;
   late FilePickerPlatform previousPicker;
 
+  late Directory folder;
+  late File file;
+
   setUp(() {
+    folder = Directory.systemTemp.createTempSync('syncter-share-test-');
+    file = File('${folder.path}/IMG_2041.HEIC')..writeAsBytesSync([1, 2, 3]);
     database = AppDatabase.test(NativeDatabase.memory());
     previousPicker = FilePickerPlatform.instance;
   });
@@ -213,17 +234,21 @@ void main() {
   tearDown(() async {
     FilePickerPlatform.instance = previousPicker;
     await database.close();
+    folder.deleteSync(recursive: true);
   });
 
   testWidgets('busy keeps the label and a loader', (tester) async {
     final sharing = _SlowSharing(database);
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [sharingServiceProvider.overrideWithValue(sharing)],
+        overrides: [
+          sharingServiceProvider.overrideWithValue(sharing),
+          engineAccountStatusProvider.overrideWith((ref) async => _signedIn),
+        ],
         child: MaterialApp(
           home: ShareFileScreen(
             initialName: 'IMG_2041.HEIC',
-            initialBytes: Uint8List.fromList([1, 2, 3]),
+            initialPath: file.path,
           ),
         ),
       ),
@@ -233,12 +258,17 @@ void main() {
     expect(find.text('CREATE SHARE'), findsOneWidget);
     expect(
       find.text(
-        "Encrypted on this device before upload.\nThe server can't read it.",
+        'Encrypted on this device before upload.\n'
+        "The server sees only the file's name.",
       ),
       findsOneWidget,
     );
 
     await tester.tap(find.text('CREATE SHARE'));
+    // The size of the file is read from the disk, which takes real time.
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
     await tester.pump();
     expect(find.text('CREATE SHARE'), findsOneWidget);
     expect(find.byType(ToneLoader), findsOneWidget);
@@ -262,7 +292,11 @@ void main() {
   ) async {
     final ffi = _FakeFfi();
     FilePickerPlatform.instance = _Picker(
-      _PickedFile('IMG_2041.HEIC', Uint8List.fromList([1, 2, 3])),
+      _PickedFile(
+        'IMG_2041.HEIC',
+        Uint8List.fromList([1, 2, 3]),
+        path: '/photos/IMG_2041.HEIC',
+      ),
     );
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(390, 844);
@@ -281,7 +315,9 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
     expect(
-      find.text('Upload an encrypted file and create a\nbackend public link.'),
+      find.text(
+        'Anyone with the link can open this file.\nIt is not encrypted.',
+      ),
       findsOneWidget,
     );
     await tester.tap(find.text('Choose file'));
@@ -305,6 +341,11 @@ void main() {
       await tester.pump();
     }
     expect(ffi.shareCalled, isTrue);
+    expect(
+      ffi.sharedPath,
+      '/photos/IMG_2041.HEIC',
+      reason: 'the picked file goes up as it is, without a plain copy',
+    );
 
     expect(find.text('CREATE LINK'), findsOneWidget);
     expect(find.byType(ToneLoader), findsOneWidget);
@@ -318,6 +359,7 @@ void main() {
 
     ffi.shareGate.complete(const {
       'url': 'https://cdn.workfiles.r2.dev/d/8f3a2b/IMG_2041.HEIC',
+      'remote_path': 'shares/IMG_2041 (2).HEIC',
     });
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
@@ -325,6 +367,10 @@ void main() {
       find.textContaining(
         'https://cdn.workfiles.r2.dev/d/8f3a2b/IMG_2041.HEIC',
       ),
+      findsOneWidget,
+    );
+    expect(
+      find.text('That name was taken. The file is saved as IMG_2041 (2).HEIC.'),
       findsOneWidget,
     );
   });
@@ -355,7 +401,7 @@ void main() {
             child: MaterialApp(
               home: ShareFileScreen(
                 initialName: 'IMG_2041.HEIC',
-                initialBytes: Uint8List.fromList([1, 2, 3]),
+                initialPath: file.path,
               ),
             ),
           ),
@@ -387,7 +433,9 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
     expect(
-      find.text('Upload an encrypted file and create a backend public link.'),
+      find.text(
+        'Anyone with the link can open this file. It is not encrypted.',
+      ),
       findsOneWidget,
     );
   });

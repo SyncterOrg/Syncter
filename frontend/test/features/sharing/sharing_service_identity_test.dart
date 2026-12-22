@@ -232,8 +232,8 @@ void main() {
     expect(raw[_publicKey], public);
 
     final contentKey = List<int>.generate(32, (index) => index + 1);
-    final wrapped = await service.wrapForRecipient(contentKey, public);
-    expect(await service.unwrapForRecipient(wrapped, public), contentKey);
+    final wrapped = await service.wrapForRecipient(contentKey, [public]);
+    expect(await service.unwrapForRecipient(wrapped), contentKey);
     expect(keyring.calls, 0, reason: 'wrap and unwrap read the file only');
   });
 
@@ -275,11 +275,11 @@ void main() {
 
     final contentKey = List<int>.filled(32, 1);
     await expectLater(
-      service.wrapForRecipient(contentKey, 'recipient-key'),
+      service.wrapForRecipient(contentKey, ['recipient-key']),
       throwsIdentityMissing(),
     );
     await expectLater(
-      service.unwrapForRecipient('{}', 'sender-key'),
+      service.unwrapForRecipient('{"sender":""}'),
       throwsIdentityMissing(),
     );
 
@@ -315,8 +315,8 @@ void main() {
     expect(raw[_publicKey], public);
 
     final contentKey = List<int>.filled(32, 7);
-    final wrapped = await service.wrapForRecipient(contentKey, public);
-    expect(await service.unwrapForRecipient(wrapped, public), contentKey);
+    final wrapped = await service.wrapForRecipient(contentKey, [public]);
+    expect(await service.unwrapForRecipient(wrapped), contentKey);
   });
 
   test('off Linux a read that fails never generates a new identity', () async {
@@ -333,11 +333,11 @@ void main() {
     final service = keyringService(_LockedSecureStorage());
 
     await expectLater(
-      service.wrapForRecipient(List<int>.filled(32, 1), 'recipient-key'),
+      service.wrapForRecipient(List<int>.filled(32, 1), ['recipient-key']),
       throwsIdentityMissing(),
     );
     await expectLater(
-      service.unwrapForRecipient('{}', 'sender-key'),
+      service.unwrapForRecipient('{"sender":""}'),
       throwsIdentityMissing(),
     );
     expect(identityFile().existsSync(), isFalse);

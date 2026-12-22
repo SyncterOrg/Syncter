@@ -36,7 +36,9 @@ void main() {
 
     expect(find.text('rclone public link'), findsOneWidget);
     expect(
-      find.text('Upload an encrypted file and create a backend public link.'),
+      find.text(
+        'Anyone with the link can open this file. It is not encrypted.',
+      ),
       findsOneWidget,
     );
     expect(find.text('Choose file'), findsOneWidget);

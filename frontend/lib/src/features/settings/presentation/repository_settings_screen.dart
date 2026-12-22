@@ -443,7 +443,8 @@ class _RepositorySettingsScreenState
             ToneListRow(
               title: 'Create rclone public link',
               subtitle:
-                  'Upload an encrypted file and use the backend public link.',
+                  'Upload a file to a connection. Anyone with the link can '
+                  'open it.',
               onTap: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
                   builder: (_) => const RcloneShareScreen(),

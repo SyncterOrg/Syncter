@@ -4,10 +4,12 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' show ImageFilter;
 
-import 'package:flutter/foundation.dart' show debugPrint, kDebugMode, kIsWeb;
+import 'package:flutter/foundation.dart'
+    show debugPrint, defaultTargetPlatform, kDebugMode, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
 
 import '../../../core/ffi/repository.dart';
 import '../../../core/ffi/selected_repository_session.dart';
@@ -17,6 +19,7 @@ import '../../../core/platform/extracted_file_actions.dart';
 import '../../../core/platform/folder_archive.dart';
 import '../../../core/platform/folder_display.dart';
 import '../../../core/platform/repository_capabilities.dart';
+import '../../../core/platform/selection_download.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/transfer_formatters.dart';
 import '../../../core/utils/user_facing_errors.dart';
@@ -49,6 +52,8 @@ import '../../activity/application/job_results.dart';
 import '../../dashboard/data/repository_metadata_cache_service.dart';
 import '../../dashboard/domain/extract_progress.dart';
 import '../../dashboard/domain/repository_config.dart';
+import '../../files/application/files_providers.dart';
+import '../../restore/domain/incomplete_restore.dart';
 import '../../restore/presentation/restore_screen.dart';
 import '../../setup/presentation/setup_screen.dart';
 import '../../sharing/presentation/share_file_screen.dart';
@@ -732,10 +737,10 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     String fullPath,
     Map<String, dynamic> entry,
   ) async {
-    if (_disposed) return;
-    // On the web a file opened here is a download, which copies it out.
-    if (kIsWeb && !await _copyOutApproved([fullPath])) return;
-    if (_disposed) return;
+    if (_disposed || _extracting.contains(fullPath)) return;
+    final progressController = ref.read(
+      extractProgressControllerProvider.notifier,
+    );
     final progressWatch = ref.listenManual(
       extractProgressControllerProvider,
       (_, _) {},
@@ -745,24 +750,12 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       _detailsPaneOpen = true;
       _extracting.add(fullPath);
     });
-    ref.read(extractProgressControllerProvider.notifier).startPolling();
+    progressController.startPolling();
 
     try {
-      await _ensureConnected();
-      if (_disposed) return;
-      final parentTreeId = await _resolveParentTreeIdForEntry(
-        _currentPath,
-        entry,
-      );
-      final localPath = await _ffiRepository.extractFileWithProgress(
-        snapshotId: widget.snapshotID,
-        filePath: fullPath,
-        backupId: widget.repository.id,
-        parentTreeId: parentTreeId,
-      );
-
-      if (!mounted) return;
-      ref.read(extractProgressControllerProvider.notifier).stopPolling();
+      final localPath = await _extractOne(fullPath, entry);
+      if (localPath == null || !mounted) return;
+      progressController.stopPolling();
       setState(() => _extracting.remove(fullPath));
 
       final ext = name.contains('.') ? name.split('.').last.toLowerCase() : '';
@@ -770,9 +763,13 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         await _showImagePreview(
           localPath,
           name,
+          fullPath,
           _entrySubtitle(entry, withYear: true),
         );
       } else {
+        // Another app gets the file here. Asked only now, so an approval is
+        // not spent on a file that cannot be read.
+        if (!await _copyOutApproved([fullPath]) || !mounted) return;
         final errorMessage = await openExtractedFile(localPath);
         if (errorMessage != null && mounted) {
           showToneToast(
@@ -792,8 +789,16 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
           );
         }
       }
-    } on Exception catch (error) {
+    } on Object catch (error) {
       if (!mounted) return;
+      if (_isCancelledTransfer(error)) {
+        showToneToast(
+          context,
+          message: 'Download cancelled',
+          type: ToneToastType.info,
+        );
+        return;
+      }
       showToneToast(
         context,
         message: uiErrorMessage(
@@ -810,11 +815,39 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       );
     } finally {
       progressWatch.close();
-      ref.read(extractProgressControllerProvider.notifier).stopPolling();
+      progressController.stopPolling();
       if (mounted) {
         setState(() => _extracting.remove(fullPath));
       }
     }
+  }
+
+  /// Reads one file out of the version and returns where its copy is on this
+  /// device, or null when the screen was closed meanwhile.
+  Future<String?> _extractOne(
+    String fullPath,
+    Map<String, dynamic> entry,
+  ) async {
+    await _ensureConnected();
+    if (_disposed) return null;
+    // The entry can be in another folder than the one on screen: the columns
+    // and the details pane show several.
+    final parentTreeId = await _resolveParentTreeIdForEntry(
+      _parentPath(fullPath),
+      entry,
+    );
+    if (_disposed) return null;
+    return _ffiRepository.extractFileWithProgress(
+      snapshotId: widget.snapshotID,
+      filePath: fullPath,
+      backupId: widget.repository.id,
+      parentTreeId: parentTreeId,
+    );
+  }
+
+  String _parentPath(String fullPath) {
+    final slash = fullPath.lastIndexOf('/');
+    return slash <= 0 ? '/' : fullPath.substring(0, slash);
   }
 
   bool _isImage(String ext) {
@@ -1084,6 +1117,23 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     });
   }
 
+  /// The files of a folder that pass the search and the type filter.
+  List<Map<String, dynamic>> _visibleEntries(
+    List<Map<String, dynamic>> entries,
+  ) => _searchMatches(_sortedEntries(entries)).where(_matchesFilter).toList();
+
+  List<Map<String, dynamic>> _searchMatches(
+    List<Map<String, dynamic>> entries,
+  ) => _searchQuery.isEmpty
+      ? entries
+      : entries
+            .where(
+              (entry) => (entry['name'] as String? ?? '')
+                  .toLowerCase()
+                  .contains(_searchQuery),
+            )
+            .toList();
+
   void _exitSelectMode() {
     setState(() {
       _selectMode = false;
@@ -1093,9 +1143,11 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     });
   }
 
+  /// Selects the files the person can see: a search or type filter leaves the
+  /// others out.
   void _selectAll(List<Map<String, dynamic>> entries) {
     setState(() {
-      for (final e in entries) {
+      for (final e in _visibleEntries(entries)) {
         final name = e['name'] as String? ?? '';
         final type = e['type'] as String? ?? '';
         if (type != 'dir') {
@@ -1135,37 +1187,119 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     }
   }
 
-  Future<void> _extractSelected({List<String>? pathsOverride}) async {
+  /// The most a phone saves at once: the save dialog takes the whole file
+  /// from memory.
+  static const _maxPhoneDownloadBytes = 200 << 20;
+
+  bool get _savesWithDialog =>
+      defaultTargetPlatform == TargetPlatform.iOS ||
+      defaultTargetPlatform == TargetPlatform.android;
+
+  int _sizeOf(List<String> paths) {
+    final wanted = paths.toSet();
+    var total = 0;
+    for (final folder in {...paths.map(_parentPath)}) {
+      for (final entry in _loadedEntriesByPath[_cacheKey(folder)] ?? const []) {
+        if (wanted.contains(
+          _joinPath(folder, entry['name'] as String? ?? ''),
+        )) {
+          total += _entrySize(entry);
+        }
+      }
+    }
+    return total;
+  }
+
+  void _downloadNotStarted(String message) {
+    if (!mounted) return;
+    showToneToast(context, message: message, type: ToneToastType.warning);
+  }
+
+  /// Downloads [retryPaths], or the selection. A computer asks for the folder
+  /// first; a retry goes to the [folder] the person already picked, under the
+  /// approval it already has.
+  Future<void> _extractSelected({
+    List<String>? retryPaths,
+    String? folder,
+  }) async {
+    if (_extractingSelection) return;
     final paths = List<String>.unmodifiable(
-      pathsOverride ?? _selectedPaths.toList(),
+      retryPaths ?? _selectedPaths.toList(),
     );
     if (paths.isEmpty) return;
-    if (!await _copyOutApproved(paths)) return;
     final repository = _repository;
     final extractSupport = RepositoryCapabilities.operationsFor(repository)
         .multiExtract;
     if (!extractSupport.isAvailable) {
-      if (!mounted) return;
-      showToneToast(
-        context,
-        message:
-            extractSupport.unavailableReason ??
+      _downloadNotStarted(
+        extractSupport.unavailableReason ??
             RepositoryCapabilities.unsupportedMutationReason,
-        type: ToneToastType.warning,
       );
       return;
     }
-    final snapshotId = widget.snapshotID;
-    final backupId = widget.repository.id;
-    final countLabel = _selectionCountLabel(paths.length);
-    final progressWatch = ref.listenManual(
-      extractProgressControllerProvider,
-      (_, _) {},
+    final progressController = ref.read(
+      extractProgressControllerProvider.notifier,
     );
+    if (progressController.isBusy) {
+      _downloadNotStarted(uiErrorMessage(transferBusy));
+      return;
+    }
+    if (!widget.isWeb &&
+        _savesWithDialog &&
+        _sizeOf(paths) > _maxPhoneDownloadBytes) {
+      _downloadNotStarted(
+        'Too large to save at once. Choose fewer files, or recover this '
+        'version to a folder.',
+      );
+      return;
+    }
     setState(() {
       _extractingSelection = true;
       _activeSelectionCount = paths.length;
     });
+    try {
+      var destPath = '';
+      if (!widget.isWeb && !_savesWithDialog) {
+        folder ??= await ref.read(downloadFolderPickerProvider)();
+        if (folder == null || folder.trim().isEmpty || !mounted) return;
+        destPath = newDownloadFolder(folder);
+      }
+      if (retryPaths == null) {
+        // The approval is good for one download, so it comes last.
+        try {
+          await _ensureConnected();
+        } on Object catch (error) {
+          _downloadNotStarted(uiErrorMessage(error, fallback: _downloadFailed));
+          return;
+        }
+        if (!mounted || !await _copyOutApproved(paths) || !mounted) return;
+      }
+      await _runSelectionDownload(repository, paths, destPath, folder);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _extractingSelection = false;
+          _activeSelectionCount = 0;
+        });
+      }
+    }
+  }
+
+  static const _downloadFailed =
+      'Could not prepare the download. Check the connection and try again.';
+
+  Future<void> _runSelectionDownload(
+    RepositoryConfig repository,
+    List<String> paths,
+    String destPath,
+    String? folder,
+  ) async {
+    final snapshotId = widget.snapshotID;
+    final backupId = widget.repository.id;
+    final progressWatch = ref.listenManual(
+      extractProgressControllerProvider,
+      (_, _) {},
+    );
     final progressController = ref.read(
       extractProgressControllerProvider.notifier,
     );
@@ -1181,35 +1315,38 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         snapshotId: snapshotId,
         paths: paths,
         backupId: backupId,
+        destPath: destPath.isEmpty ? null : destPath,
       );
       final openError = await deliverResult(result);
+      final outcome = openError == null
+          ? downloadOutcome(paths.length, result, destPath: destPath)
+          : (message: openError, sub: null, type: ToneToastType.error);
       if (!mounted) {
         await jobResults.report(
-          message: openError ?? 'Prepared download for $countLabel',
-          type: openError == null ? ToneToastType.success : ToneToastType.error,
+          message: outcome.message,
+          sub: outcome.sub,
+          type: outcome.type,
         );
         return;
       }
-      if (openError != null) {
-        showToneToast(context, message: openError, type: ToneToastType.error);
-      } else {
-        showToneToast(
-          context,
-          message: 'Prepared download for $countLabel',
-          type: ToneToastType.success,
-        );
-      }
+      showToneToast(
+        context,
+        message: outcome.message,
+        sub: outcome.sub,
+        type: outcome.type,
+      );
       if (openError == null) {
         setState(() {
           _selectMode = false;
           _selectedPaths.clear();
         });
       }
-    } on Exception catch (e) {
+    } on Object catch (e) {
       // Pause and Cancel both stop the engine as cancelled; the paused state
       // takes over the selection bar. A real Cancel still reports its toast.
       if (_isCancelledTransfer(e)) {
         if (progressController.wasCancelRequested) {
+          await discardDownloadFolder(destPath);
           if (mounted) {
             showToneToast(
               context,
@@ -1225,10 +1362,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         }
         return;
       }
-      final message = uiErrorMessage(
-        e,
-        fallback: 'Could not prepare the download. Check the connection and try again.',
-      );
+      final message = uiErrorMessage(e, fallback: _downloadFailed);
       if (!mounted) {
         final retryEntry = TransferRequest(
           id: 'extract-retry-${DateTime.now().microsecondsSinceEpoch}',
@@ -1239,9 +1373,11 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
           ),
           path: repository.path,
           snapshotId: snapshotId,
+          destPath: destPath,
           paths: paths,
           createdAtMillis: DateTime.now().millisecondsSinceEpoch,
         );
+        await discardDownloadFolder(destPath);
         await jobResults.report(
           message: message,
           type: ToneToastType.error,
@@ -1254,26 +1390,22 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         );
         return;
       }
+      await discardDownloadFolder(destPath);
+      if (!mounted) return;
       showToneToast(
         context,
         message: message,
         type: ToneToastType.error,
         actionLabel: 'Retry',
         onAction: () {
-          if (mounted && !_extractingSelection) {
-            _extractSelected(pathsOverride: paths);
+          if (mounted) {
+            _extractSelected(retryPaths: paths, folder: folder);
           }
         },
       );
     } finally {
       progressWatch.close();
       progressController.stopPolling();
-      if (mounted) {
-        setState(() {
-          _extractingSelection = false;
-          _activeSelectionCount = 0;
-        });
-      }
     }
   }
 
@@ -1344,9 +1476,10 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
 
   Future<void> _showImagePreview(
     String localPath,
-    String name, [
-    String? subtitle,
-  ]) async {
+    String name,
+    String fullPath,
+    String subtitle,
+  ) async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
         builder: (viewerContext) => CallbackShortcuts(
@@ -1398,7 +1531,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                             ),
                             onPressed: () {
                               Navigator.of(viewerContext).pop();
-                              unawaited(_sharePreviewImage(localPath, name));
+                              unawaited(_openShare(localPath, name, fullPath));
                             },
                           ),
                         ],
@@ -1441,19 +1574,18 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                         ),
                       ),
                     ),
-                    if (subtitle != null)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: Text(
-                          subtitle,
-                          style: const TextStyle(
-                            fontFamily: 'Inter',
-                            fontSize: 12,
-                            height: 16 / 12,
-                            color: Color(0xFF8A8A8A),
-                          ),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Text(
+                        subtitle,
+                        style: const TextStyle(
+                          fontFamily: 'Inter',
+                          fontSize: 12,
+                          height: 16 / 12,
+                          color: Color(0xFF8A8A8A),
                         ),
                       ),
+                    ),
                   ],
                 ),
               ),
@@ -1464,30 +1596,37 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     );
   }
 
-  Future<void> _sharePreviewImage(String localPath, String name) async {
-    try {
-      final bytes = await readExtractedFileBytes(localPath);
-      if (!mounted) return;
-      await Navigator.of(context).push<void>(
-        MaterialPageRoute(
-          builder: (_) => ShareFileScreen(
-            initialName: name,
-            initialBytes: bytes,
-            snapshotId: widget.snapshotID,
-          ),
-        ),
-      );
-    } on Object catch (error) {
-      if (!mounted) return;
-      showToneToast(
-        context,
-        message: uiErrorMessage(
-          error,
-          fallback: 'Could not prepare file for sharing.',
-        ),
-        type: ToneToastType.error,
-      );
+  /// Opens the share screen for a copy on this device. Sharing takes the item
+  /// out of the backup, so it asks like a copy out.
+  Future<void> _openShare(
+    String localPath,
+    String name,
+    String fullPath,
+  ) async {
+    if (widget.isWeb) {
+      _sharingNeedsApp();
+      return;
     }
+    if (!await _copyOutApproved([fullPath]) || !mounted) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => ShareFileScreen(
+          initialName: name,
+          initialPath: localPath,
+          snapshotId: widget.snapshotID,
+          filePath: fullPath,
+        ),
+      ),
+    );
+  }
+
+  void _sharingNeedsApp() {
+    showToneToast(
+      context,
+      message: 'Sharing works in the desktop and mobile apps.',
+      type: ToneToastType.warning,
+      icon: 'share-2',
+    );
   }
 
   String? _fmtEntryDate(Map<String, dynamic> entry, {bool withYear = false}) {
@@ -1994,6 +2133,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
           child: _buildExtractingRow(
             entry,
             name,
+            fullPath,
             thumbSide: thumbSide,
             wide: wide,
           ),
@@ -2011,7 +2151,12 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         : SizedBox(
             width: thumbSide,
             height: thumbSide,
-            child: _buildPreviewBox(entry, height: thumbSide, tiny: true),
+            child: _buildPreviewBox(
+              entry,
+              fullPath,
+              height: thumbSide,
+              tiny: true,
+            ),
           );
     final nameSub = Column(
       mainAxisAlignment: MainAxisAlignment.center,
@@ -2236,7 +2381,8 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
 
   Widget _buildExtractingRow(
     Map<String, dynamic> entry,
-    String name, {
+    String name,
+    String fullPath, {
     required double thumbSide,
     required bool wide,
   }) {
@@ -2256,7 +2402,12 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
               SizedBox(
                 width: thumbSide,
                 height: thumbSide,
-                child: _buildPreviewBox(entry, height: thumbSide, tiny: true),
+                child: _buildPreviewBox(
+                  entry,
+                  fullPath,
+                  height: thumbSide,
+                  tiny: true,
+                ),
               ),
               SizedBox(width: wide ? 16 : 12),
               Expanded(
@@ -2517,10 +2668,11 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     };
   }
 
-  Future<Uint8List?>? _thumbnailFor(Map<String, dynamic> entry) {
+  Future<Uint8List?>? _thumbnailFor(
+    Map<String, dynamic> entry,
+    String fullPath,
+  ) {
     if (kIsWeb || !_isImageEntry(entry)) return null;
-    final name = entry['name'] as String? ?? '';
-    final fullPath = _currentPath == '/' ? '/$name' : '$_currentPath/$name';
     final size = (entry['size'] as num?)?.toInt() ?? 0;
     // Bigger images were downloaded in full and then not shown.
     if (size <= 0 || size > _maxThumbnailBytes) return null;
@@ -2601,7 +2753,8 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
   }
 
   Widget _buildPreviewBox(
-    Map<String, dynamic> entry, {
+    Map<String, dynamic> entry,
+    String fullPath, {
     required double height,
     bool tiny = false,
   }) {
@@ -2613,7 +2766,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       height: height,
       radius: radius,
     );
-    final thumb = _thumbnailFor(entry);
+    final thumb = _thumbnailFor(entry, fullPath);
     final Widget visual;
     if (thumb == null) {
       visual = fallback;
@@ -2719,7 +2872,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         }
       case 'share':
         if (isDir) {
-          await _shareFolder(name, fullPath, entry);
+          await _shareFolder(name, fullPath);
         } else {
           await _shareFile(name, fullPath, entry);
         }
@@ -2761,138 +2914,103 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     String name,
     String fullPath,
     Map<String, dynamic> entry,
-  ) async {
-    if (widget.isWeb) {
-      showToneToast(
-        context,
-        message: 'Sharing works in the desktop and mobile apps.',
-        type: ToneToastType.warning,
-        icon: 'share-2',
-      );
-      return;
-    }
-    if (_disposed) return;
-    // Sharing takes the item out of the backup, so it asks like a copy out.
-    if (!await _copyOutApproved([fullPath])) return;
-    if (_disposed) return;
-    final progressWatch = ref.listenManual(
-      extractProgressControllerProvider,
-      (_, _) {},
-    );
-    setState(() => _extracting.add(fullPath));
-    ref.read(extractProgressControllerProvider.notifier).startPolling();
+  ) => _prepareShare(
+    fullPath,
+    failed: 'Could not prepare file for sharing.',
+    share: () async {
+      final localPath = await _extractOne(fullPath, entry);
+      if (localPath == null || !mounted) return;
+      _shareReady(fullPath);
+      await _openShare(localPath, name, fullPath);
+    },
+  );
 
-    try {
+  Future<void> _shareFolder(String name, String fullPath) => _prepareShare(
+    fullPath,
+    failed: 'The folder could not be prepared for sharing.',
+    share: () async {
       await _ensureConnected();
       if (_disposed) return;
-      final parentTreeId = await _resolveParentTreeIdForEntry(
-        _currentPath,
-        entry,
-      );
-      final localPath = await _ffiRepository.extractFileWithProgress(
+      final result = await _ffiRepository.extractSelection(
         snapshotId: widget.snapshotID,
-        filePath: fullPath,
+        paths: [fullPath],
         backupId: widget.repository.id,
-        parentTreeId: parentTreeId,
       );
-      final bytes = await readExtractedFileBytes(localPath);
-      if (!mounted) return;
-      ref.read(extractProgressControllerProvider.notifier).stopPolling();
-      setState(() => _extracting.remove(fullPath));
-      await Navigator.of(context).push<void>(
-        MaterialPageRoute(
-          builder: (_) => ShareFileScreen(
-            initialName: name,
-            initialBytes: bytes,
-            snapshotId: widget.snapshotID,
-            filePath: fullPath,
-          ),
-        ),
-      );
-    } on Object catch (error) {
-      if (!mounted) return;
-      showToneToast(
-        context,
-        message: uiErrorMessage(
-          error,
-          fallback: 'Could not prepare file for sharing.',
-        ),
-        type: ToneToastType.error,
-      );
-    } finally {
-      progressWatch.close();
-      ref.read(extractProgressControllerProvider.notifier).stopPolling();
-      if (mounted) setState(() => _extracting.remove(fullPath));
-    }
+      // The engine writes the folder below its own temporary folder, under
+      // the whole path it has in the version.
+      final extracted = result['dest_path'] as String? ?? '';
+      if (extracted.isEmpty) throw StateError('no extracted folder');
+      final String zip;
+      try {
+        final incomplete = IncompleteRestore.from(result);
+        if (incomplete != null) {
+          if (mounted) {
+            showToneToast(
+              context,
+              message: incomplete.title,
+              sub: 'Missing: ${incomplete.names}',
+              type: ToneToastType.warning,
+            );
+          }
+          return;
+        }
+        zip = await zipExtractedFolder(
+          p.joinAll([extracted, ...fullPath.split('/').skip(1)]),
+          archiveName: '$name.zip',
+        );
+      } finally {
+        await discardExtractedFolder(extracted);
+      }
+      try {
+        _shareReady(fullPath);
+        if (mounted) await _openShare(zip, '$name.zip', fullPath);
+      } finally {
+        await deleteShareFolderOf(zip);
+      }
+    },
+  );
+
+  void _shareReady(String fullPath) {
+    if (!mounted) return;
+    ref.read(extractProgressControllerProvider.notifier).stopPolling();
+    setState(() => _extracting.remove(fullPath));
   }
 
-  Future<void> _shareFolder(
-    String name,
-    String fullPath,
-    Map<String, dynamic> entry,
-  ) async {
+  /// Shows the item as downloading while [share] gets it out of the version.
+  Future<void> _prepareShare(
+    String fullPath, {
+    required String failed,
+    required Future<void> Function() share,
+  }) async {
     if (widget.isWeb) {
-      showToneToast(
-        context,
-        message: 'Sharing works in the desktop and mobile apps.',
-        type: ToneToastType.warning,
-        icon: 'share-2',
-      );
+      _sharingNeedsApp();
       return;
     }
-    if (_disposed) return;
-    if (!await _copyOutApproved([fullPath])) return;
-    if (_disposed) return;
+    if (_disposed || _extracting.contains(fullPath)) return;
+    final progressController = ref.read(
+      extractProgressControllerProvider.notifier,
+    );
     final progressWatch = ref.listenManual(
       extractProgressControllerProvider,
       (_, _) {},
     );
     setState(() => _extracting.add(fullPath));
-    ref.read(extractProgressControllerProvider.notifier).startPolling();
-
+    progressController.startPolling();
     try {
-      await _ensureConnected();
-      if (_disposed) return;
-      final parentTreeId = await _resolveParentTreeIdForEntry(
-        _currentPath,
-        entry,
-      );
-      final localPath = await _ffiRepository.extractFileWithProgress(
-        snapshotId: widget.snapshotID,
-        filePath: fullPath,
-        backupId: widget.repository.id,
-        parentTreeId: parentTreeId,
-      );
-      final bytes = await zipExtractedFolder(
-        localPath,
-        archiveName: '$name.zip',
-      );
-      if (!mounted) return;
-      ref.read(extractProgressControllerProvider.notifier).stopPolling();
-      setState(() => _extracting.remove(fullPath));
-      await Navigator.of(context).push<void>(
-        MaterialPageRoute(
-          builder: (_) => ShareFileScreen(
-            initialName: '$name.zip',
-            initialBytes: bytes,
-            snapshotId: widget.snapshotID,
-            filePath: fullPath,
-          ),
-        ),
-      );
+      await share();
     } on Object catch (error) {
       if (!mounted) return;
+      final cancelled = _isCancelledTransfer(error);
       showToneToast(
         context,
-        message: uiErrorMessage(
-          error,
-          fallback: 'The folder could not be prepared for sharing.',
-        ),
-        type: ToneToastType.error,
+        message: cancelled
+            ? 'Download cancelled'
+            : uiErrorMessage(error, fallback: failed),
+        type: cancelled ? ToneToastType.info : ToneToastType.error,
       );
     } finally {
       progressWatch.close();
-      ref.read(extractProgressControllerProvider.notifier).stopPolling();
+      progressController.stopPolling();
       if (mounted) setState(() => _extracting.remove(fullPath));
     }
   }
@@ -2921,7 +3039,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
             child: SizedBox(
               height: thumbHeight,
               width: double.infinity,
-              child: _buildPreviewBox(entry, height: thumbHeight),
+              child: _buildPreviewBox(entry, fullPath, height: thumbHeight),
             ),
           ),
           const SizedBox(height: 8),
@@ -3396,6 +3514,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                                   height: 32,
                                   child: _buildPreviewBox(
                                     entry,
+                                    fullPath,
                                     height: 32,
                                     tiny: true,
                                   ),
@@ -3762,7 +3881,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                   SizedBox(
                     height: 150,
                     width: double.infinity,
-                    child: _buildPreviewBox(entry, height: 150),
+                    child: _buildPreviewBox(entry, fullPath, height: 150),
                   ),
                   const SizedBox(height: 12),
                   Text(
@@ -3894,25 +4013,16 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       );
     }
 
-    var sorted = _sortedEntries(entries);
-    if (_searchQuery.isNotEmpty) {
-      sorted = sorted
-          .where(
-            (entry) => (entry['name'] as String? ?? '').toLowerCase().contains(
-              _searchQuery,
-            ),
-          )
-          .toList();
-      if (sorted.isEmpty) {
-        return withDetailsPane(
-          emptyState(
-            subject: ToneIllustrationSubject.search,
-            title: 'No files match',
-            body: 'Try a different name or clear the search.',
-          ),
-          entries,
-        );
-      }
+    final sorted = _searchMatches(_sortedEntries(entries));
+    if (sorted.isEmpty) {
+      return withDetailsPane(
+        emptyState(
+          subject: ToneIllustrationSubject.search,
+          title: 'No files match',
+          body: 'Try a different name or clear the search.',
+        ),
+        entries,
+      );
     }
 
     var visible = sorted.where(_matchesFilter).toList();
