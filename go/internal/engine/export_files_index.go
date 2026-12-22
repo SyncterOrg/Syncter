@@ -274,7 +274,7 @@ func indexNewerSnapshot(r locations.Resolved) {
 		if err != nil {
 			return
 		}
-		snaps, err := repositorySnapshots(ctx, repo)
+		snaps, _, err := repositorySnapshots(ctx, repo)
 		if err != nil || !slices.ContainsFunc(newestOfSeries(snaps), func(s snapshotInfo) bool { return s.id.String() == r.ID.Snapshot }) {
 			return
 		}
@@ -312,7 +312,7 @@ func backupNames(ctx context.Context, r locations.Resolved) ([]store.NameRow, st
 	if err != nil {
 		return nil, "", repoError("open", err)
 	}
-	snaps, err := repositorySnapshots(ctx, repo)
+	snaps, _, err := repositorySnapshots(ctx, repo)
 	if err != nil {
 		return nil, "", repoError("list snapshots", err)
 	}

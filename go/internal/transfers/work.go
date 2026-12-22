@@ -58,6 +58,7 @@ type cursor struct {
 	Name       string            `json:"name,omitempty"`
 	Replace    bool              `json:"replace,omitempty"`
 	DryRun     bool              `json:"dry_run,omitempty"`
+	Missing    string            `json:"missing,omitempty"`
 }
 
 // readDryRun reports whether a sync job was queued as a dry run.

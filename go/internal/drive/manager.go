@@ -41,8 +41,9 @@ type Options struct {
 	// Catalog overrides the database catalog; tests use it. Nil reads the app
 	// database and the vault.
 	Catalog Catalog
-	// List reads one repository's snapshots with its password.
-	List    func(ctx context.Context, repo store.Repository, password string) ([]Snapshot, error)
+	// List reads one repository's snapshots with its password. unreadable
+	// counts the snapshots that it had to leave out.
+	List    func(ctx context.Context, repo store.Repository, password string) (snaps []Snapshot, unreadable int, err error)
 	Secrets Secrets
 	// WorkspaceBackup reports whether a backup belongs to a workspace. The
 	// drive does not list those until it checks restore approval itself.
@@ -59,6 +60,9 @@ type Status struct {
 	PortChanged bool   `json:"port_changed"`
 	Waiting     bool   `json:"waiting"`
 	LastError   string `json:"last_error,omitempty"`
+	// UnreadableCount is how many backup versions the drive does not show,
+	// because they cannot be read. It covers the backups opened so far.
+	UnreadableCount int `json:"unreadable_count"`
 }
 
 // Drive runs the WebDAV server while the scheduler lock is held by this
@@ -84,6 +88,8 @@ type Drive struct {
 	names []string
 	// snaps keeps each backup's snapshot list for a few seconds.
 	snaps map[string]snapshotList
+	// unreadable counts, by backup ID, the versions left out of its list.
+	unreadable map[string]int
 	// mountOS is the desktop side of Mount and Stop; tests replace it.
 	mountOS mountFuncs
 }
@@ -154,6 +160,9 @@ func (d *Drive) Status() (Status, error) {
 	out.Port = d.port
 	out.PortChanged = d.portChanged
 	out.LastError = d.lastErr
+	for _, n := range d.unreadable {
+		out.UnreadableCount += n
+	}
 	if out.Port == 0 {
 		_ = d.withStore(func(st *store.Store) error {
 			out.Port = savedPort(st)

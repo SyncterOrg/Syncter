@@ -178,22 +178,23 @@ type snapshotInfo struct {
 }
 
 // repositorySnapshots lists every snapshot of the open repository, newest
-// first. shortcut: reads each snapshot file on every call; upgrade: keep the
+// first, and counts those that cannot be read. shortcut: reads each snapshot file on every call; upgrade: keep the
 // newest snapshot per repository generation.
-func repositorySnapshots(ctx context.Context, repo *client_adapter.Repository) ([]snapshotInfo, error) {
-	var out []snapshotInfo
-	err := client_adapter.ForAllSnapshots(ctx, repo, nil, func(id client_adapter.ID, sn *client_adapter.Snapshot, err error) error {
+func repositorySnapshots(ctx context.Context, repo *client_adapter.Repository) (out []snapshotInfo, unreadable int, err error) {
+	err = client_adapter.ForAllSnapshots(ctx, repo, nil, func(id client_adapter.ID, sn *client_adapter.Snapshot, err error) error {
 		if err != nil || sn == nil {
+			debuglog.Printf("[Files] a backup version cannot be read: %v", err)
+			unreadable++
 			return nil
 		}
 		out = append(out, snapshotInfo{id: id, sn: sn, time: sn.Time})
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	sortSnapshotsNewestFirst(out)
-	return out, nil
+	return out, unreadable, nil
 }
 
 func sortSnapshotsNewestFirst(s []snapshotInfo) {
@@ -232,7 +233,7 @@ func newestOfSeries(snaps []snapshotInfo) []snapshotInfo {
 // when snapID is that newest one: nothing has been deleted since it. An error
 // means that nothing can be said.
 func snapshotGone(ctx context.Context, repo *client_adapter.Repository, snapID, absDir string) (func(name string) bool, error) {
-	snaps, err := repositorySnapshots(ctx, repo)
+	snaps, _, err := repositorySnapshots(ctx, repo)
 	if err != nil {
 		return nil, err
 	}
@@ -300,28 +301,29 @@ func FilesVersions(inputJSON string) string {
 	}
 	ctx, done := opcancel.StartOwned(context.Background(), versionsKind, req.RequestID)
 	defer done()
-	versions, err := findVersions(ctx, r, pwd, req.RequestID)
+	versions, unreadable, err := findVersions(ctx, r, pwd, req.RequestID)
 	if err != nil {
 		if ctx.Err() != nil {
 			return encodeResponse(false, nil, "the version search was cancelled", "CANCELLED")
 		}
 		return locationsFailure(err)
 	}
-	return encodeResponse(true, map[string]any{"versions": versions}, "", "")
+	return encodeResponse(true, map[string]any{"versions": versions, "unreadable_count": unreadable}, "", "")
 }
 
 // findVersions returns every snapshot version of r's path, newest first. Only
-// snapshots the cached index has not read are opened. request names the search
-// in FilesVersionsProgress.
-func findVersions(ctx context.Context, r locations.Resolved, pwd, request string) ([]locations.Version, error) {
+// snapshots the cached index has not read are opened. unreadable counts the
+// snapshots that cannot be read at all. request names the search in
+// FilesVersionsProgress.
+func findVersions(ctx context.Context, r locations.Resolved, pwd, request string) (versions []locations.Version, unreadable int, err error) {
 	ctx = repoTarget{Remote: r.Repo.Remote, Path: r.Repo.Path}.context(ctx)
 	repo, err := initRepo(ctx, pwd)
 	if err != nil {
-		return nil, repoError("open", err)
+		return nil, 0, repoError("open", err)
 	}
-	snaps, err := repositorySnapshots(ctx, repo)
+	snaps, unreadable, err := repositorySnapshots(ctx, repo)
 	if err != nil {
-		return nil, repoError("list snapshots", err)
+		return nil, 0, repoError("list snapshots", err)
 	}
 	repoTok := locations.RepositoryToken(r.Repo.Remote, r.Repo.Path)
 	file := locations.VersionIndexPath(versionsDir(), repoTok, r.ID.Rel)
@@ -360,11 +362,11 @@ func findVersions(ctx context.Context, r locations.Resolved, pwd, request string
 			continue
 		}
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		v, found, err := versionAt(ctx, repo, s, r, repoTok)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		if found {
 			idx.Versions = append(idx.Versions, v)
@@ -374,7 +376,7 @@ func findVersions(ctx context.Context, r locations.Resolved, pwd, request string
 		scan.scanned++
 		versionScans.Unlock()
 	}
-	versions := append([]locations.Version(nil), idx.Versions...)
+	versions = append([]locations.Version(nil), idx.Versions...)
 	// Version times are whole seconds; the snapshot list keeps the full time,
 	// so two backups in the same second still come out newest first.
 	rank := make(map[string]int, len(snaps))
@@ -384,7 +386,7 @@ func findVersions(ctx context.Context, r locations.Resolved, pwd, request string
 	sort.SliceStable(versions, func(i, j int) bool {
 		return rank[versions[i].Snapshot] < rank[versions[j].Snapshot]
 	})
-	return versions, nil
+	return versions, unreadable, nil
 }
 
 // pruneVersionIndex drops the versions and reads of snapshots that the

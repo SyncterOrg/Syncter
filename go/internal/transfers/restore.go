@@ -38,6 +38,10 @@ type Staging struct {
 	Progress func(bytesDone, bytesTotal, itemsDone, itemsTotal int64)
 }
 
+// codeIncomplete is the code of a restore that could not read every file. Stage
+// answers it together with the item when the rest of the item is there.
+const codeIncomplete = "INCOMPLETE_RESTORE"
+
 // AddRestore queues a restore. The item is staged first. On this device it
 // then takes its place with one rename; to a storage it is copied as an upload.
 func (m *Manager) AddRestore(ctx context.Context, req Restore) (store.TransferJob, error) {
@@ -133,12 +137,23 @@ func (m *Manager) restoreWork(ctx context.Context, j store.TransferJob) outcome 
 		m.dropStaged(j.ID) // half a copy is of no use to another try
 		return m.failure(ctx, err)
 	}
+	if pos.Missing != "" && pos.Replace {
+		m.dropStaged(j.ID)
+		return m.failure(ctx, fail(codeIncomplete, pos.Missing+"; the current item stays as it is"))
+	}
+	// What could be read has its place now. The job says what is missing.
+	placed := func() outcome {
+		m.dropStaged(j.ID)
+		if pos.Missing != "" {
+			return outcome{state: StateFailed, code: codeIncomplete, msg: pos.Missing}
+		}
+		return outcome{state: StateDone}
+	}
 	to := dst.At(childRel(dst.ID.Rel, pos.Name))
 	if dst.Remote == "local" {
 		err := locations.PutInPlace(ctx, m.sources, pos.Picked, to, pos.Replace)
 		if err == nil {
-			m.dropStaged(j.ID)
-			return outcome{state: StateDone}
+			return placed()
 		}
 		if code, _ := errorCode(err); code != "NAME_EXISTS" {
 			return m.failure(ctx, err)
@@ -151,7 +166,7 @@ func (m *Manager) restoreWork(ctx context.Context, j store.TransferJob) outcome 
 	}
 	o := m.copyWork(ctx, j.ID, KindUpload)
 	if o.state == StateDone {
-		m.dropStaged(j.ID)
+		return placed()
 	}
 	return o
 }
@@ -166,6 +181,7 @@ func (m *Manager) stage(ctx context.Context, j store.TransferJob, pos *cursor, d
 		}
 		pos.Picked = "" // the system emptied the cache
 	}
+	pos.Missing = ""
 	if m.hooks.Stage == nil {
 		return fail("IO_ERROR", "the transfer did not complete")
 	}
@@ -195,7 +211,11 @@ func (m *Manager) stage(ctx context.Context, j store.TransferJob, pos *cursor, d
 		},
 	})
 	if err != nil {
-		return err
+		code, msg := errorCode(err)
+		if item == "" || code != codeIncomplete {
+			return err
+		}
+		pos.Missing = msg
 	}
 	pos.Picked, pos.Name = item, filepath.Base(item)
 	return m.savePlace(j.ID, *pos)

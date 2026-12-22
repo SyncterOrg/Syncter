@@ -274,3 +274,46 @@ func TestRestoreCheckOnly(t *testing.T) {
 		t.Fatalf("a check queued %d jobs", len(jobs))
 	}
 }
+
+// A restore that could not read every file brings the rest and does not end as
+// done, also when it stopped at a clash in between.
+func TestIncompleteRestoreIsNotDone(t *testing.T) {
+	b := newBackupFixture(t)
+	stage := b.m.hooks.Stage
+	b.m.hooks.Stage = func(ctx context.Context, j store.TransferJob, dst locations.Resolved, s Staging) (string, error) {
+		at, err := stage(ctx, j, dst, s)
+		if err != nil {
+			return "", err
+		}
+		return at, &locations.Error{Code: "INCOMPLETE_RESTORE", Message: "2 files could not be restored"}
+	}
+	ended := func(id, message string) {
+		t.Helper()
+		b.waitState(id, StateFailed)
+		if j := b.job(id); j.ErrorCode != "INCOMPLETE_RESTORE" || j.ErrorMessage != message {
+			t.Fatalf("the job ended with %s: %s", j.ErrorCode, j.ErrorMessage)
+		}
+	}
+
+	ended(b.restore("local:b", ""), "2 files could not be restored")
+	at := filepath.Join(b.b, "notes.txt")
+	if got := readFile(t, at); got != "from the backup" {
+		t.Fatalf("what could be read is not there: %q", got)
+	}
+
+	// The name is taken: the job asks first.
+	writeFile(t, at, "today's text")
+	id := b.restore("local:b", "")
+	b.waitState(id, StateNeedsAnswer)
+	if err := b.m.Answer(id, "keep", false, ""); err != nil {
+		t.Fatal(err)
+	}
+	ended(id, "2 files could not be restored")
+
+	// It never takes the place of a good item.
+	ended(b.restore("local:b", "local:b/notes.txt"), "2 files could not be restored; the current item stays as it is")
+	if got := readFile(t, at); got != "today's text" {
+		t.Fatalf("the current item holds %q", got)
+	}
+	b.assertNames(b.b, "notes (2).txt", "notes.txt")
+}

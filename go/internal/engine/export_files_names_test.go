@@ -393,3 +393,58 @@ func TestChangesDropTheStoredListing(t *testing.T) {
 		t.Errorf("after a move out of it: %q", got)
 	}
 }
+
+// A version that cannot be read is left out, and the answer says how many are.
+func TestUnreadableVersionsAreCounted(t *testing.T) {
+	filesEnv(t)
+	root := b7Repo(t)
+	docs := filepath.Join(t.TempDir(), "docs")
+	writeTestFile(t, filepath.Join(docs, "a.txt"), "one")
+	b7Backup(t, docs)
+	writeTestFile(t, filepath.Join(docs, "a.txt"), "second")
+	b7Backup(t, docs)
+	snaps := b7Snapshots(t, root)
+	damaged := filepath.Join(root, "snapshots", snaps[1].id.String())
+	if err := os.Chmod(damaged, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(damaged, []byte("damaged"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	item := b7SnapLocation(root, snaps[0].id.String(), b7SnapPath(docs, "a.txt"))
+	env := decodeLocations(t, FilesVersions(filesJSON(t, map[string]any{"id": item, "request_id": "u"})))
+	var out struct {
+		Versions   []locations.Version `json:"versions"`
+		Unreadable int                 `json:"unreadable_count"`
+	}
+	if err := json.Unmarshal(env.Data, &out); err != nil {
+		t.Fatalf("%s (%s): %v", env.Error, env.Code, err)
+	}
+	if len(out.Versions) != 1 || out.Unreadable != 1 {
+		t.Errorf("versions = %+v, unreadable = %d", out.Versions, out.Unreadable)
+	}
+	listed, unreadable, err := driveSnapshotList(context.Background(), store.Repository{Path: root, Type: "local"}, "pw")
+	if err != nil || len(listed) != 1 || unreadable != 1 {
+		t.Errorf("drive: %d versions, %d unreadable, %v", len(listed), unreadable, err)
+	}
+}
+
+// Sharing by a public link uploads the file first. A backup repository takes
+// no such file.
+func TestPublicLinkDoesNotWriteIntoABackup(t *testing.T) {
+	home, _ := filesEnv(t)
+	root := b7Repo(t)
+	const remote = "syncter-link"
+	fsconfig.FileSetValue(remote, "type", "local")
+	t.Cleanup(func() { fsconfig.LoadedData().DeleteSection(remote) })
+	file := filepath.Join(home, "a.txt")
+	writeTestFile(t, file, "a")
+	env := decodeLocations(t, RclonePublicShareLink(filesJSON(t, map[string]any{
+		"remote": remote, "path": filepath.ToSlash(filepath.Join(root, "data", "a.txt")), "local_path": file})))
+	if env.Code != "REPOSITORY_WRITE_BLOCKED" {
+		t.Errorf("code = %q (%s)", env.Code, env.Error)
+	}
+	if _, err := os.Stat(filepath.Join(root, "data", "a.txt")); !os.IsNotExist(err) {
+		t.Errorf("the file is in the repository: %v", err)
+	}
+}

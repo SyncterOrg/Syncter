@@ -455,23 +455,21 @@ func driveRcloneError(err error) error {
 }
 
 // driveSnapshotList lists one repository's snapshots, oldest first, with the
-// repository password from the vault. The caller passes the stored row.
-func driveSnapshotList(ctx context.Context, repo store.Repository, password string) ([]drive.Snapshot, error) {
+// repository password from the vault, and counts those that cannot be read. The
+// caller passes the stored row.
+func driveSnapshotList(ctx context.Context, repo store.Repository, password string) ([]drive.Snapshot, int, error) {
 	ctx = repoTarget{Remote: repo.RemoteName, Path: repo.Path}.context(ctx)
 	r, err := initRepo(ctx, password)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	var out []drive.Snapshot
-	err = client_adapter.ForAllSnapshots(ctx, r, nil, func(id client_adapter.ID, sn *client_adapter.Snapshot, err error) error {
-		if err != nil || sn == nil {
-			return nil
-		}
-		out = append(out, drive.Snapshot{ID: id.String(), Time: sn.Time})
-		return nil
-	})
+	snaps, unreadable, err := repositorySnapshots(ctx, r)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
+	}
+	out := make([]drive.Snapshot, 0, len(snaps))
+	for _, s := range snaps {
+		out = append(out, drive.Snapshot{ID: s.id.String(), Time: s.time})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Time.Equal(out[j].Time) {
@@ -479,7 +477,7 @@ func driveSnapshotList(ctx context.Context, repo store.Repository, password stri
 		}
 		return out[i].Time.Before(out[j].Time)
 	})
-	return out, nil
+	return out, unreadable, nil
 }
 
 // pairSideIDs returns the Location IDs of a pair's two sides, for the generic

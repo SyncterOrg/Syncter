@@ -33,7 +33,7 @@ func LocationsBackupToken(inputJSON string) string {
 	}
 	st, err := openDriveStore()
 	if err != nil {
-		return encodeResponse(false, nil, err.Error(), "STORE_ERROR")
+		return encodeResponse(false, nil, "the database could not be opened", "STORE_ERROR")
 	}
 	defer st.Close()
 	repo, err := st.Repository(req.Backup)
@@ -87,7 +87,7 @@ func LocationsLiveItem(inputJSON string) string {
 	if err != nil {
 		return none
 	}
-	snaps, err := repositorySnapshots(ctx, repo)
+	snaps, _, err := repositorySnapshots(ctx, repo)
 	if err != nil {
 		return none
 	}

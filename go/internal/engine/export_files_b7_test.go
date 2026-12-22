@@ -65,7 +65,7 @@ func b7Snapshots(t *testing.T, root string) []snapshotInfo {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snaps, err := repositorySnapshots(ctx, repo)
+	snaps, _, err := repositorySnapshots(ctx, repo)
 	if err != nil {
 		t.Fatal(err)
 	}
