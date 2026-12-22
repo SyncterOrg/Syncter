@@ -80,6 +80,19 @@ build_macos() {
     exit 1
   fi
   ensure_flutter
+  if [ -n "${APPLE_TEAM_ID:-}" ]; then
+    # Flutter hands FLUTTER_XCODE_<SETTING> to Xcode. Notarization needs the
+    # hardened runtime, a signed time and no debugging entitlement. An ad-hoc
+    # build gets none of this: with the hardened runtime it could not load the
+    # engine.
+    info "Signing with the Developer ID of team $APPLE_TEAM_ID"
+    export FLUTTER_XCODE_DEVELOPMENT_TEAM="$APPLE_TEAM_ID"
+    export FLUTTER_XCODE_CODE_SIGN_STYLE=Manual
+    export FLUTTER_XCODE_CODE_SIGN_IDENTITY="Developer ID Application"
+    export FLUTTER_XCODE_CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO
+    export FLUTTER_XCODE_ENABLE_HARDENED_RUNTIME=YES
+    export FLUTTER_XCODE_OTHER_CODE_SIGN_FLAGS=--timestamp
+  fi
   "$SCRIPT_DIR/build_ffi.sh" macos
   (cd "$FRONTEND_DIR" && flutter build macos --dart-define=APP_VARIANT=native)
 }
@@ -123,6 +136,7 @@ build_ios() {
     exit 1
   fi
   ensure_flutter
+  "$SCRIPT_DIR/build_ios_ffi.sh"
   (cd "$FRONTEND_DIR" && flutter build ios --dart-define=APP_VARIANT=native --no-codesign)
 }
 
@@ -183,6 +197,8 @@ Targets:
   all-web             Build standalone web, embedded web, and the Go server
 
 Environment:
+  APPLE_TEAM_ID       macos: sign with this team's Developer ID, ready to
+                      notarize (docs/signing.md)
   Copy go/.env.server.example to your deployment environment and set
   JWT_SECRET, DATA_ENCRYPTION_KEY, and any server-managed OAuth app credentials.
 EOF

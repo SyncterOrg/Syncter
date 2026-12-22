@@ -1,6 +1,6 @@
 # Test automation strategy: native `integration_test` vs Appium
 
-**Date:** 2026-10-23 · **Flutter:** 3.47.7 (Dart 3.13.5) · **Appium:** 3.8.0
+**Date:** 2026-10-23 · **Tested with:** Flutter 3.47.7 (Dart 3.13.5) · **Appium:** 3.8.0
 **Decision:** the Appium Flutter **Integration** driver is the automation
 harness (used by `tool/automation`), with a local fork that fixes macOS. Native
 `integration_test` remains the fast Dart-level gate and the fallback for any

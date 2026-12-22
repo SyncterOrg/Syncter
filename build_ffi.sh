@@ -9,7 +9,8 @@
 #   ./build_ffi.sh ios          # build iOS static archives for Xcode
 #   ./build_ffi.sh macos        # build macOS .dylib + universal syncter CLI
 #   ./build_ffi.sh windows      # build Windows .dll + syncter CLI
-#   ./build_ffi.sh web          # build Go wasm module for Flutter web
+#   ./build_ffi.sh web          # build Go wasm module for Flutter web and
+#                               # download the web database files
 #
 # Desktop targets (linux, macos, windows) also build the `syncter` CLI binary
 # and place it inside the app bundle so it ships with the desktop app.
@@ -35,6 +36,40 @@ copy_to() {
   mkdir -p "$dst_dir"
   cp "$src" "$dst_dir/$dst_name"
   info "  Copied → $dst_dir/$dst_name"
+}
+
+sha256_of() {
+  if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d ' ' -f 1
+}
+
+# fetch_web_database_file PACKAGE VERSION SHA256 URL NAME — put one file of the
+# web database into frontend/web. VERSION must be the one in pubspec.lock.
+fetch_web_database_file() {
+  local package="$1" version="$2" sha256="$3" url="$4" out="$FRONTEND_DIR/web/$5"
+  local locked
+  locked="$(awk -v key="  $package:" \
+    '$0 == key { found = 1 } found && $1 == "version:" { gsub(/"/, "", $2); print $2; exit }' \
+    "$FRONTEND_DIR/pubspec.lock")"
+  if [ "$locked" != "$version" ]; then
+    error "pubspec.lock has $package $locked, but this script knows the web file of $version."
+    error "Set the version and the SHA-256 of its release file in build_web (build_ffi.sh)."
+    return 1
+  fi
+  if [ -f "$out" ] && [ "$(sha256_of "$out")" = "$sha256" ]; then
+    info "  $5 is the one of $package $version"
+    return 0
+  fi
+  info "  Downloading $5 of $package $version …"
+  if ! curl --fail --silent --show-error --location -o "$out.download" "$url"; then
+    error "Could not download $url"
+    return 1
+  fi
+  if [ "$(sha256_of "$out.download")" != "$sha256" ]; then
+    rm -f "$out.download"
+    error "$url does not have the expected SHA-256."
+    return 1
+  fi
+  mv "$out.download" "$out"
 }
 
 # build_cli GOOS GOARCH OUTPUT [CC] — the syncter CLI (cgo: it links SQLite).
@@ -137,7 +172,7 @@ build_android() {
   fi
   if [ -z "$ndk" ]; then
     error "No Android NDK found. Install one or set ANDROID_NDK_HOME."
-    return 1
+    return 3 # regen_all.sh skips Android on this status
   fi
   info "  NDK: $ndk"
 
@@ -227,6 +262,17 @@ build_web() {
 
   cp "$wasm_exec_src" "$FRONTEND_DIR/web/wasm_exec.js"
   info "  Copied → $FRONTEND_DIR/web/wasm_exec.js"
+
+  # The two files belong together: a worker of an older drift cannot load a
+  # newer SQLite module, and the web app then has no database.
+  fetch_web_database_file sqlite3 3.7.1 \
+    87c1869b533ea4b6daa1f4dc6aa7e9cf3dae6e6ea53f8ed57080c08eb5f64303 \
+    https://github.com/simolus3/sqlite3.dart/releases/download/sqlite3-3.7.1/sqlite3.wasm \
+    sqlite3.wasm
+  fetch_web_database_file drift 2.35.2 \
+    191fc9db018d2bbecb1723e81118fcf2c5c094df8644c2fcba2ed51df061e90a \
+    https://github.com/simolus3/drift/releases/download/drift-2.35.2/drift_worker.js \
+    drift_worker.dart.js
 }
 
 # ── Regenerate C header ────────────────────────────────────────────────────────

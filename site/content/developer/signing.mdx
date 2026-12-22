@@ -34,7 +34,32 @@ codesign --verify --deep --strict --verbose=2 build/macos/Build/Products/Release
 
 Both are valid ad-hoc signatures; `flutter run -d macos` launches.
 
-### Distribution and passkey release
+### Release outside the App Store
+
+A Mac opens a downloaded app without a warning only when Apple has notarized it.
+That needs an Apple Developer account and a "Developer ID Application"
+certificate in the keychain of the build machine.
+
+```bash
+APPLE_TEAM_ID=<team ID> ./build_variants.sh macos
+app=frontend/build/macos/Build/Products/Release/Syncter.app
+codesign --verify --deep --strict --verbose=2 "$app"
+ditto -c -k --keepParent "$app" Syncter.zip
+xcrun notarytool submit Syncter.zip --keychain-profile <profile> --wait
+xcrun stapler staple "$app"
+```
+
+`xcrun notarytool store-credentials <profile>` saves the login once. With
+`APPLE_TEAM_ID` the build signs with that certificate, turns on the hardened
+runtime, asks Apple for a signed time and leaves the debugging entitlement out.
+Without it the app is ad-hoc signed and has no hardened runtime, because it
+could not load the ad-hoc signed engine with it. These steps are not tested yet:
+there is no certificate.
+
+The App Store needs more. It refuses a program inside the app without its own
+sandbox entitlement, and the `syncter` CLI in `Contents/Helpers` has none.
+
+### Passkey release
 
 - The default `macos/Runner/Release.entitlements` deliberately omits Associated
   Domains so ad-hoc release builds work without a certificate.
