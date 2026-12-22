@@ -30,7 +30,6 @@ const browserUploadReadChunkSize = 512 << 10
 var (
 	browserUploadSessionsMu sync.RWMutex
 	browserUploadSessions   = map[string]*browserUploadSession{}
-	browserUploadBuilds     = map[string]*browserUploadBuildSession{}
 	browserUploadSessionSeq uint64
 	backupMu                sync.Mutex
 	backupProgressMu        sync.RWMutex
@@ -80,40 +79,6 @@ type browserUploadFileInput struct {
 
 type stageBrowserBackupUploadInput struct {
 	Files []browserUploadFileInput `json:"files"`
-}
-
-type appendBrowserBackupUploadChunkInput struct {
-	SessionID        string `json:"session_id"`
-	FileID           string `json:"file_id"`
-	Name             string `json:"name"`
-	RelativePath     string `json:"relativePath"`
-	Size             int64  `json:"size"`
-	ModifiedAtMillis int64  `json:"modifiedAtMillis"`
-	Offset           int64  `json:"offset"`
-	BytesBase64      string `json:"bytesBase64"`
-	FinalChunk       bool   `json:"finalChunk"`
-}
-
-type browserUploadBuildSessionIDInput struct {
-	SessionID string `json:"session_id"`
-}
-
-type browserUploadBuildSession struct {
-	ID         string
-	CreatedAt  time.Time
-	Files      map[string]*browserUploadBuildFile
-	Order      []string
-	SeenPaths  map[string]struct{}
-	TotalBytes uint64
-}
-
-type browserUploadBuildFile struct {
-	FileID       string
-	Path         string
-	ExpectedSize int64
-	ModifiedAt   time.Time
-	Content      []byte
-	Finalized    bool
 }
 
 type browserUploadSession struct {
@@ -303,166 +268,6 @@ func stageBackupUploadSessionFromJSON(payload string) string {
 		"total_files": session.TotalFiles,
 		"total_bytes": session.TotalBytes,
 	}, "", "")
-}
-
-func createBackupUploadSessionFromJSON(payload string) string {
-	build := &browserUploadBuildSession{
-		CreatedAt: time.Now().UTC(),
-		Files:     map[string]*browserUploadBuildFile{},
-		SeenPaths: map[string]struct{}{},
-	}
-	storeBrowserUploadBuildSession(build)
-	return encodeResponseJSON(true, map[string]interface{}{
-		"session_id": build.ID,
-	}, "", "")
-}
-
-func appendBackupUploadChunkFromJSON(payload string) string {
-	var req appendBrowserBackupUploadChunkInput
-	if err := json.Unmarshal([]byte(payload), &req); err != nil {
-		return encodeResponseJSON(false, nil, fmt.Sprintf("invalid upload chunk request: %v", err), "INVALID_INPUT")
-	}
-	if strings.TrimSpace(req.SessionID) == "" {
-		return encodeResponseJSON(false, nil, "session_id is required", "INVALID_INPUT")
-	}
-	if strings.TrimSpace(req.FileID) == "" {
-		return encodeResponseJSON(false, nil, "file_id is required", "INVALID_INPUT")
-	}
-	if req.Offset < 0 {
-		return encodeResponseJSON(false, nil, "offset must be non-negative", "INVALID_INPUT")
-	}
-
-	decoded, err := base64.StdEncoding.DecodeString(strings.TrimSpace(req.BytesBase64))
-	if err != nil {
-		return encodeResponseJSON(false, nil, fmt.Sprintf("decode upload chunk: %v", err), "INVALID_INPUT")
-	}
-
-	browserUploadSessionsMu.Lock()
-	build, ok := browserUploadBuilds[strings.TrimSpace(req.SessionID)]
-	if !ok {
-		browserUploadSessionsMu.Unlock()
-		return encodeResponseJSON(false, nil, "selected browser files are no longer available; choose them again and retry", "UPLOAD_SESSION_EXPIRED")
-	}
-
-	file, ok := build.Files[req.FileID]
-	if !ok {
-		if req.Offset != 0 {
-			browserUploadSessionsMu.Unlock()
-			return encodeResponseJSON(false, nil, "first chunk offset must be zero", "INVALID_INPUT")
-		}
-		normalizedPath, err := normalizeBrowserUploadPath(req.RelativePath, req.Name)
-		if err != nil {
-			browserUploadSessionsMu.Unlock()
-			return encodeResponseJSON(false, nil, err.Error(), "INVALID_INPUT")
-		}
-		uniquePath := uniqueBrowserUploadPath(normalizedPath, build.SeenPaths)
-		modifiedAt := build.CreatedAt
-		if req.ModifiedAtMillis > 0 {
-			modifiedAt = time.UnixMilli(req.ModifiedAtMillis).UTC()
-		}
-		file = &browserUploadBuildFile{
-			FileID:       req.FileID,
-			Path:         uniquePath,
-			ExpectedSize: req.Size,
-			ModifiedAt:   modifiedAt,
-		}
-		build.Files[req.FileID] = file
-		build.Order = append(build.Order, req.FileID)
-	} else {
-		if file.Finalized {
-			browserUploadSessionsMu.Unlock()
-			return encodeResponseJSON(false, nil, "file upload is already complete", "INVALID_INPUT")
-		}
-		if file.ExpectedSize != req.Size {
-			browserUploadSessionsMu.Unlock()
-			return encodeResponseJSON(false, nil, "file size changed while uploading; please choose it again", "SIZE_MISMATCH")
-		}
-	}
-
-	if req.Offset != int64(len(file.Content)) {
-		browserUploadSessionsMu.Unlock()
-		return encodeResponseJSON(false, nil, "upload chunk offset is out of sync; please retry the backup", "INVALID_INPUT")
-	}
-
-	file.Content = append(file.Content, decoded...)
-	build.TotalBytes += uint64(len(decoded))
-	if file.ExpectedSize >= 0 && int64(len(file.Content)) > file.ExpectedSize {
-		browserUploadSessionsMu.Unlock()
-		return encodeResponseJSON(false, nil, "file grew while uploading; please choose it again", "SIZE_MISMATCH")
-	}
-	if req.FinalChunk {
-		if file.ExpectedSize >= 0 && int64(len(file.Content)) != file.ExpectedSize {
-			browserUploadSessionsMu.Unlock()
-			return encodeResponseJSON(false, nil, "file changed while uploading; please choose it again", "SIZE_MISMATCH")
-		}
-		file.Finalized = true
-	}
-	currentBytes := len(file.Content)
-	finalized := file.Finalized
-	browserUploadSessionsMu.Unlock()
-
-	return encodeResponseJSON(true, map[string]interface{}{
-		"session_id":     strings.TrimSpace(req.SessionID),
-		"file_id":        strings.TrimSpace(req.FileID),
-		"received_bytes": currentBytes,
-		"finalized":      finalized,
-	}, "", "")
-}
-
-func finishBackupUploadSessionFromJSON(payload string) string {
-	var req browserUploadBuildSessionIDInput
-	if err := json.Unmarshal([]byte(payload), &req); err != nil {
-		return encodeResponseJSON(false, nil, fmt.Sprintf("invalid upload finalize request: %v", err), "INVALID_INPUT")
-	}
-	if strings.TrimSpace(req.SessionID) == "" {
-		return encodeResponseJSON(false, nil, "session_id is required", "INVALID_INPUT")
-	}
-
-	browserUploadSessionsMu.Lock()
-	build, ok := browserUploadBuilds[strings.TrimSpace(req.SessionID)]
-	if !ok {
-		browserUploadSessionsMu.Unlock()
-		return encodeResponseJSON(false, nil, "selected browser files are no longer available; choose them again and retry", "UPLOAD_SESSION_EXPIRED")
-	}
-	delete(browserUploadBuilds, strings.TrimSpace(req.SessionID))
-	browserUploadSessionsMu.Unlock()
-
-	finalSession := newBrowserUploadSession()
-	finalSession.CreatedAt = build.CreatedAt
-	for _, fileID := range build.Order {
-		file := build.Files[fileID]
-		if file == nil {
-			continue
-		}
-		if !file.Finalized {
-			return encodeResponseJSON(false, nil, fmt.Sprintf("selected file %q did not finish uploading", file.Path), "UPLOAD_INCOMPLETE")
-		}
-		finalSession.TotalBytes += uint64(len(file.Content))
-		finalSession.addFile(file.Path, file.Content, file.ModifiedAt)
-	}
-
-	if finalSession.TotalFiles == 0 {
-		return encodeResponseJSON(false, nil, "Select at least one file to upload.", "INVALID_INPUT")
-	}
-
-	storeBrowserUploadSession(finalSession)
-	return encodeResponseJSON(true, map[string]interface{}{
-		"session_id":  finalSession.ID,
-		"sources":     finalSession.Sources,
-		"total_files": finalSession.TotalFiles,
-		"total_bytes": finalSession.TotalBytes,
-	}, "", "")
-}
-
-func discardBackupUploadSessionFromJSON(payload string) string {
-	var req browserUploadBuildSessionIDInput
-	if err := json.Unmarshal([]byte(payload), &req); err != nil {
-		return encodeResponseJSON(false, nil, fmt.Sprintf("invalid upload discard request: %v", err), "INVALID_INPUT")
-	}
-	browserUploadSessionsMu.Lock()
-	delete(browserUploadBuilds, strings.TrimSpace(req.SessionID))
-	browserUploadSessionsMu.Unlock()
-	return encodeResponseJSON(true, map[string]bool{"discarded": true}, "", "")
 }
 
 func backupFromJSON(payload string) string {
@@ -879,7 +684,8 @@ func (session *browserUploadSession) addFile(relPath string, content []byte, mod
 				Info:    newBrowserExtendedFileInfo(part, mode, size, modifiedAt, session.nextNodeInode()),
 			}
 			session.Nodes[nextPath] = node
-			currentNode.addChild(part)
+			// A new path is a new child; storing the session sorts them.
+			currentNode.Children = append(currentNode.Children, part)
 		}
 		currentPath = nextPath
 		currentNode = node
@@ -923,23 +729,14 @@ func (session *browserUploadSession) addBrowserFile(relPath string, browserFileT
 				Info:             newBrowserExtendedFileInfo(part, mode, nodeSize, modifiedAt, session.nextNodeInode()),
 			}
 			session.Nodes[nextPath] = node
-			currentNode.addChild(part)
+			// A new path is a new child; storing the session sorts them.
+			currentNode.Children = append(currentNode.Children, part)
 		}
 		currentPath = nextPath
 		currentNode = node
 	}
 	session.Sources = append(session.Sources, relPath)
 	session.TotalFiles++
-}
-
-func (node *browserUploadNode) addChild(name string) {
-	for _, existing := range node.Children {
-		if existing == name {
-			return
-		}
-	}
-	node.Children = append(node.Children, name)
-	sort.Strings(node.Children)
 }
 
 func newBrowserExtendedFileInfo(name string, mode os.FileMode, size int64, modTime time.Time, inode uint64) *client_adapter.ExtendedFileInfo {
@@ -966,19 +763,14 @@ func newBrowserExtendedFileInfo(name string, mode os.FileMode, size int64, modTi
 }
 
 func storeBrowserUploadSession(session *browserUploadSession) {
+	for _, node := range session.Nodes {
+		sort.Strings(node.Children)
+	}
 	browserUploadSessionsMu.Lock()
 	defer browserUploadSessionsMu.Unlock()
 	browserUploadSessionSeq++
 	session.ID = fmt.Sprintf("browser-upload-%d-%d", time.Now().UnixNano(), browserUploadSessionSeq)
 	browserUploadSessions[session.ID] = session
-}
-
-func storeBrowserUploadBuildSession(session *browserUploadBuildSession) {
-	browserUploadSessionsMu.Lock()
-	defer browserUploadSessionsMu.Unlock()
-	browserUploadSessionSeq++
-	session.ID = fmt.Sprintf("browser-upload-build-%d-%d", time.Now().UnixNano(), browserUploadSessionSeq)
-	browserUploadBuilds[session.ID] = session
 }
 
 func loadBrowserUploadSession(sessionID string) (*browserUploadSession, bool) {
@@ -994,12 +786,13 @@ func removeBrowserUploadSession(sessionID string) {
 	browserUploadSessionsMu.Unlock()
 }
 
+// normalizeBrowserUploadPath keeps every name as the person's computer has it.
+// The browser separates folders with "/"; a backslash or a space belongs to the name.
 func normalizeBrowserUploadPath(relativePath, fallbackName string) (string, error) {
-	value := strings.TrimSpace(relativePath)
+	value := relativePath
 	if value == "" {
-		value = strings.TrimSpace(fallbackName)
+		value = fallbackName
 	}
-	value = strings.ReplaceAll(value, "\\", "/")
 	value = strings.TrimPrefix(value, "./")
 	value = strings.TrimLeft(value, "/")
 	if value == "" {

@@ -14,7 +14,6 @@ import (
 	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
 	"github.com/SyncterOrg/Syncter/go/internal/rclone"
 	"github.com/SyncterOrg/Syncter/go/internal/resticops"
-	fsconfig "github.com/rclone/rclone/fs/config"
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
@@ -192,14 +191,6 @@ func invoke(method, payload string) (result string) {
 		return listSnapshotsJSON()
 	case "prepareRepository":
 		return prepareRepositoryFromJSON(payload)
-	case "createBackupUploadSession":
-		return createBackupUploadSessionFromJSON(payload)
-	case "appendBackupUploadChunk":
-		return appendBackupUploadChunkFromJSON(payload)
-	case "finishBackupUploadSession":
-		return finishBackupUploadSessionFromJSON(payload)
-	case "discardBackupUploadSession":
-		return discardBackupUploadSessionFromJSON(payload)
 	case "stageBackupUploadSession":
 		return stageBackupUploadSessionFromJSON(payload)
 	case "backup":
@@ -232,8 +223,6 @@ func invoke(method, payload string) (result string) {
 		return upgradeRepositoryLayoutFromJSON(payload)
 	case "disconnect":
 		return disconnectJSON()
-	case "registerRemote":
-		return registerRemoteFromJSON(payload)
 	case "initRepository":
 		return initRepositoryFromJSON(payload)
 	case "listDir":
@@ -433,25 +422,6 @@ func checkFromJSON(payload string) (out string) {
 func disconnectJSON() string {
 	disconnectBackend()
 	return encodeResponseJSON(true, nil, "", "")
-}
-
-func registerRemoteFromJSON(payload string) string {
-	var input registerRemoteInput
-	if err := json.Unmarshal([]byte(payload), &input); err != nil {
-		return encodeResponseJSON(false, nil, "invalid JSON: "+err.Error(), "INVALID_INPUT")
-	}
-	if strings.TrimSpace(input.RemoteName) == "" {
-		return encodeResponseJSON(false, nil, "remoteName is required", "INVALID_INPUT")
-	}
-	if len(input.Config) == 0 {
-		return encodeResponseJSON(false, nil, "config map must not be empty", "INVALID_INPUT")
-	}
-
-	for key, value := range input.Config {
-		fsconfig.FileSetValue(input.RemoteName, key, value)
-	}
-
-	return encodeResponseJSON(true, map[string]string{"remote": input.RemoteName}, "", "")
 }
 
 func initRepositoryFromJSON(payload string) string {
