@@ -2,6 +2,7 @@ package account
 
 import (
 	"errors"
+	"os"
 	"reflect"
 	"testing"
 	"time"
@@ -126,6 +127,33 @@ func TestMissingKeyInFreshCopyReadsServerOnce(t *testing.T) {
 	}
 	if n := keyReadCount(f) - before; n != 1 {
 		t.Fatalf("lookup of a missing key made %d server reads, want 1", n)
+	}
+}
+
+// A vault file that cannot be read for a moment does not make this a device without
+// an account: a key asked for then is an error, never "there is none", and no new key
+// lands in the vault beside the account's keys.
+func TestUnreadableVaultIsNotADeviceWithoutAccount(t *testing.T) {
+	f := newFakeServer(t)
+	a, va := newTestDevice(t, f)
+	signUpAndSetup(t, f, a, "unreadable@example.com")
+	store := keystore.NewWithSource(func() *vault.Vault { return va }, KeySource(a))
+	mustOK(t, store.PutLogin("pair", map[string]string{"password": "first"}))
+
+	// A folder at the path stands for a file that another program holds.
+	held := va.Path + ".held"
+	mustOK(t, os.Rename(va.Path, held))
+	mustOK(t, os.Mkdir(va.Path, 0o700))
+	if _, err := store.Login("pair"); err == nil || errors.Is(err, keystore.ErrNoLogin) {
+		t.Fatalf("login error = %v, want the vault's read error", err)
+	}
+	mustOK(t, os.Remove(va.Path))
+	mustOK(t, os.Rename(held, va.Path))
+
+	cfg, err := store.Login("pair")
+	mustOK(t, err)
+	if cfg["password"] != "first" {
+		t.Fatalf("password = %q, want first", cfg["password"])
 	}
 }
 

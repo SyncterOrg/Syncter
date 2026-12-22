@@ -2,6 +2,7 @@ package vault
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -172,6 +173,64 @@ func TestSaveKeepsLastGoodBackupCopy(t *testing.T) {
 	}
 	if _, ok := reopen(t, path).BackupKey("backup"); !ok {
 		t.Fatal("the key is gone")
+	}
+}
+
+// A vault file that is there but cannot be read for a moment is no missing vault:
+// a write must not go on from the backup copy, which lacks the last change.
+func TestWriteNeverGoesOnFromTheBackupCopy(t *testing.T) {
+	writer, path := newTestVault(t)
+	other := reopen(t, path)
+	if err := writer.SetBackupKey("first", "pw"); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.SetBackupKey("last", "pw"); err != nil {
+		t.Fatal(err)
+	}
+
+	// A folder at the path stands for a file that another program holds.
+	held := path + ".held"
+	if err := os.Rename(path, held); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := other.SetSetting("state", 1); err == nil {
+		t.Fatal("a write went on without reading the vault")
+	}
+	if err := writer.Refresh(); err == nil {
+		t.Fatal("a refresh answered from the backup copy")
+	}
+	if err := errors.Join(os.Remove(path), os.Rename(held, path)); err != nil {
+		t.Fatal(err)
+	}
+	if err := other.SetSetting("state", 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := reopen(t, path).BackupKey("last"); !ok {
+		t.Fatal("the last key is gone")
+	}
+}
+
+// When the vault file is damaged, a process that holds the newest data keeps it
+// and does not go back to the backup copy.
+func TestDamagedVaultFileKeepsNewerMemory(t *testing.T) {
+	v, path := newTestVault(t)
+	if err := v.SetBackupKey("first", "pw"); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.SetBackupKey("last", "pw"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("{damaged"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.SetSetting("state", 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := reopen(t, path).BackupKey("last"); !ok {
+		t.Fatal("the last key is gone")
 	}
 }
 
