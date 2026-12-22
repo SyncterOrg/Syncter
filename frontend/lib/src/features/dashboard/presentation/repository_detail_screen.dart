@@ -373,24 +373,29 @@ class _ActivitySection extends ConsumerWidget {
             for (final item in items.take(3))
               ToneListRow(
                 leading: ToneTile(
-                  role: item.bad
-                      ? ToneRole.rose
-                      : switch (item.kind) {
-                          ActivityKind.backup => ToneRole.green,
-                          ActivityKind.recovery => ToneRole.teal,
-                          ActivityKind.sync => ToneRole.violet,
-                          ActivityKind.folderSync => ToneRole.violet,
-                          ActivityKind.maintenance => ToneRole.green,
-                        },
-                  icon: item.bad
-                      ? 'circle-alert'
-                      : switch (item.kind) {
-                          ActivityKind.backup => 'circle-check',
-                          ActivityKind.recovery => 'rotate-ccw',
-                          ActivityKind.sync => 'refresh-cw',
-                          ActivityKind.folderSync => 'folders',
-                          ActivityKind.maintenance => 'brush-cleaning',
-                        },
+                  // A run with warnings brings its own amber tile.
+                  role:
+                      item.role ??
+                      (item.bad
+                          ? ToneRole.rose
+                          : switch (item.kind) {
+                              ActivityKind.backup => ToneRole.green,
+                              ActivityKind.recovery => ToneRole.teal,
+                              ActivityKind.sync => ToneRole.violet,
+                              ActivityKind.folderSync => ToneRole.violet,
+                              ActivityKind.maintenance => ToneRole.green,
+                            }),
+                  icon:
+                      item.icon ??
+                      (item.bad
+                          ? 'circle-alert'
+                          : switch (item.kind) {
+                              ActivityKind.backup => 'circle-check',
+                              ActivityKind.recovery => 'rotate-ccw',
+                              ActivityKind.sync => 'refresh-cw',
+                              ActivityKind.folderSync => 'folders',
+                              ActivityKind.maintenance => 'brush-cleaning',
+                            }),
                   size: 36,
                 ),
                 title: item.title,

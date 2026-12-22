@@ -146,6 +146,48 @@ void main() {
     expect(await pack.readAsString(), 'stored versions');
   });
 
+  test('a removed backup leaves no names on this device', () async {
+    final calls = <(String, Object?)>[];
+    var fails = false;
+    service = RepositoryConfigService(
+      database,
+      storage,
+      engine: (method, payload) async {
+        final request = jsonDecode(payload) as Map;
+        final rows = await database.select(database.repositories).get();
+        calls.add((method, request['backup'] ?? request['place']));
+        if (method == 'backupToken') {
+          // The engine reads the token from the backup's row.
+          final known = rows.any((row) => row.id == request['backup']);
+          return {
+            'success': known,
+            'code': known ? '' : 'NOT_FOUND',
+            'data': {'token': 'token-${request['backup']}'},
+          };
+        }
+        return {'success': !fails, 'code': fails ? 'IO_ERROR' : ''};
+      },
+    );
+    for (final id in ['one', 'two', 'three']) {
+      await service.addRepository(
+        RepositoryConfig(id: id, name: id, path: '/tmp/$id'),
+      );
+    }
+
+    await service.removeRepository('one');
+    await service.forgetRepositories({'two'});
+    expect(calls, [
+      ('backupToken', 'one'),
+      ('forget', 'snap:token-one'),
+      ('backupToken', 'two'),
+      ('forget', 'snap:token-two'),
+    ]);
+
+    fails = true;
+    await service.removeRepository('three');
+    expect(await service.getRepositories(), isEmpty);
+  });
+
   test('two changes made at the same time are both kept', () async {
     await service.addRepository(
       const RepositoryConfig(id: 'one', name: 'One', path: '/tmp/one'),

@@ -9,9 +9,13 @@ import 'package:path/path.dart' as p;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../core/database/app_database.dart';
+import '../../../core/ffi/locations_bridge.dart';
 import '../../../core/ignore/exclude_rules.dart';
 import '../../../core/platform/folder_display.dart';
 import '../../../core/vault/secure_storage.dart';
+import '../../files/data/backup_versions_service.dart';
+import '../../files/data/engine_call.dart';
+import '../../files/data/locations_service.dart';
 import '../domain/repository_config.dart';
 
 part 'repository_config_service.g.dart';
@@ -24,6 +28,7 @@ RepositoryConfigService repositoryConfigService(Ref ref) {
     // keyring values the migration below looks for never lived, so it finds
     // nothing and deletes nothing.
     createSecureStorage(),
+    engine: invokeLocations,
   );
 }
 
@@ -35,12 +40,19 @@ RepositoryConfigService repositoryConfigService(Ref ref) {
 class RepositoryConfigService {
   final AppDatabase _database;
   final FlutterSecureStorage _storage;
+
+  /// Forgets the names in a removed backup; null leaves them.
+  final LocationsInvoker? _engine;
   static const _key = 'syncter_repositories';
   static const _legacyKey = 'restic_repositories';
   static const _selectedRepositoryKey = 'selected_repository_id';
   Future<void>? _migrationFuture;
 
-  RepositoryConfigService(this._database, this._storage);
+  RepositoryConfigService(
+    this._database,
+    this._storage, {
+    LocationsInvoker? engine,
+  }) : _engine = engine;
 
   Future<List<RepositoryConfig>> getRepositories() async {
     await _ensureMigrated();
@@ -131,10 +143,12 @@ class RepositoryConfigService {
   /// local disk too, so it can be connected again.
   Future<void> removeRepository(String id) async {
     await _ensureMigrated();
+    final places = await _placesOf({id});
     if (await _deleteRow(id) == 0) {
       throw Exception('Repository not found: $id');
     }
     await _ensureSelectedRepositoryId(await getRepositories());
+    await _forgetPlaces(places);
   }
 
   /// Drops the rows for [ids] from the app's list without touching any files:
@@ -142,11 +156,41 @@ class RepositoryConfigService {
   Future<void> forgetRepositories(Set<String> ids) async {
     if (ids.isEmpty) return;
     await _ensureMigrated();
+    final places = await _placesOf(ids);
     final removed = await (_database.delete(
       _database.repositories,
     )..where((table) => table.id.isIn(ids))).go();
     if (removed == 0) return;
     await _ensureSelectedRepositoryId(await getRepositories());
+    await _forgetPlaces(places);
+  }
+
+  /// The names the engine uses for the backups [ids]. It reads them from their
+  /// rows, so this runs before those go.
+  Future<List<String>> _placesOf(Set<String> ids) async {
+    final engine = _engine;
+    if (engine == null || kIsWeb) return const [];
+    final places = <String>[];
+    for (final id in ids) {
+      try {
+        final token = await BackupVersionsService(engine).backupToken(id);
+        if (token.isNotEmpty) places.add('snap:$token');
+      } on Object catch (error) {
+        debugPrint('[RepositoryConfig] no place name: ${error.runtimeType}');
+      }
+    }
+    return places;
+  }
+
+  /// The backup is gone from the list either way, so a failure is only logged.
+  Future<void> _forgetPlaces(List<String> places) async {
+    for (final place in places) {
+      try {
+        await LocationsService(_engine!).forgetPlace(place);
+      } on Object catch (error) {
+        debugPrint('[RepositoryConfig] not forgotten: ${error.runtimeType}');
+      }
+    }
   }
 
   Future<RepositoryConfig?> getRepository(String id) async {

@@ -623,6 +623,8 @@ ActivityFeedItem _ledgerActivity(ActivityLedgerEntry event) {
       );
     }
   }
+  // Done, but not all of it: a recovery that could not write every file.
+  final warning = event.status == 'warning';
   return ActivityFeedItem(
     id: 'ledger-${event.id}',
     kind: kind,
@@ -630,6 +632,8 @@ ActivityFeedItem _ledgerActivity(ActivityLedgerEntry event) {
     detail: event.detail,
     time: event.occurredAt,
     bad: event.status == 'error',
+    role: warning ? ToneRole.amber : null,
+    icon: warning ? 'file-warning' : null,
   );
 }
 
