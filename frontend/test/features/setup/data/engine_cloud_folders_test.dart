@@ -1,7 +1,8 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:syncter/src/features/files/data/file_actions_service.dart';
+import 'package:syncter/src/core/ffi/repository.dart';
+import 'package:syncter/src/core/utils/user_facing_errors.dart';
 import 'package:syncter/src/features/files/data/locations_service.dart';
 import 'package:syncter/src/features/files/domain/location_models.dart';
 import 'package:syncter/src/features/setup/data/engine_cloud_folders.dart';
@@ -19,8 +20,7 @@ class _FakeEngine {
     return replies[method] ?? {'success': true, 'data': <String, dynamic>{}};
   }
 
-  EngineCloudFolders folders() =>
-      EngineCloudFolders(LocationsService(call), FileActionsService(call));
+  EngineCloudFolders folders() => EngineCloudFolders(LocationsService(call));
 }
 
 Map<String, dynamic> _ok(Map<String, dynamic> data) => {
@@ -79,7 +79,6 @@ void main() {
           'done': page == 2,
         });
       }),
-      FileActionsService(engine.call),
     );
 
     final listed = await folders.listFolders('c1');
@@ -114,46 +113,56 @@ void main() {
     },
   );
 
-  test('creates a folder at the top of the login through the engine', () async {
-    final engine = _FakeEngine({
+  group('checking a new login', () {
+    Map<String, dynamic> refused(String message) => {
+      'success': false,
+      'code': 'LISTING_FAILED',
+      'error': message,
+    };
+
+    _FakeEngine answering(Map<String, dynamic> next) => _FakeEngine({
       'connectionId': _ok({'id': 'conn:abc'}),
-      'newFolder': _ok({
-        'id': 'f9',
-        'name': 'Photos',
-        'path': 'Photos',
-        'is_folder': true,
-        'size': 0,
-      }),
+      'listStart': _ok({'listing_id': 'L1'}),
+      'listNext': next,
     });
 
-    final created = await engine.folders().createFolder('c1', 'Photos');
+    test('opens the storage once and ends the listing', () async {
+      final engine = answering(
+        _ok({
+          'items': [_item('notes.txt', folder: false)],
+          'done': false,
+        }),
+      );
 
-    expect(created.name, 'Photos');
-    expect(created.path, 'Photos');
-    final newFolder = engine.calls.last;
-    expect(newFolder.$1, 'newFolder');
-    expect(jsonDecode(newFolder.$2), {'parent': 'conn:abc', 'name': 'Photos'});
-  });
+      await engine.folders().checkAccess('c1');
 
-  test('a failed create throws the engine error', () async {
-    final engine = _FakeEngine({
-      'connectionId': _ok({'id': 'conn:abc'}),
-      'newFolder': {
-        'success': false,
-        'code': 'FOLDER_EXISTS',
-        'error': 'A folder with that name already exists.',
-      },
+      expect(engine.calls.map((call) => call.$1), [
+        'connectionId',
+        'listStart',
+        'listNext',
+        'listCancel',
+      ]);
     });
 
-    await expectLater(
-      engine.folders().createFolder('c1', 'Photos'),
-      throwsA(
-        isA<LocationsException>().having(
-          (error) => error.code,
-          'code',
-          'FOLDER_EXISTS',
+    test('names the cause of a login that does not work', () async {
+      final engine = answering(refused('ssh: unable to authenticate'));
+
+      await expectLater(
+        engine.folders().checkAccess('c1'),
+        throwsA(
+          isA<FfiException>().having(
+            uiErrorMessage,
+            'text',
+            'The storage refused the sign-in. Check the user name, password or keys and try again.',
+          ),
         ),
-      ),
-    );
+      );
+    });
+
+    test('accepts a key that may only open its own bucket', () async {
+      final engine = answering(refused('AccessDenied: Access Denied'));
+
+      await engine.folders().checkAccess('c1');
+    });
   });
 }

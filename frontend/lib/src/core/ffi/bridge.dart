@@ -1582,6 +1582,7 @@ class FFIBridge {
     required String recoveryKey,
     required String remote,
     required String path,
+    String workspaceId = '',
   }) async {
     _ffiLogCall('KeyStoreConnectWithRecoveryKey', {
       'backupId': backupId,
@@ -1594,6 +1595,7 @@ class FFIBridge {
         'recoveryKey': recoveryKey,
         'remote': remote,
         'path': path,
+        if (workspaceId.isNotEmpty) 'workspaceId': workspaceId,
       }),
     );
     _ffiLogResult('KeyStoreConnectWithRecoveryKey', result);
@@ -1604,15 +1606,20 @@ class FFIBridge {
   /// The key is never returned.
   static Future<Map<String, dynamic>> keyStoreConnectBackup(
     String backupId,
-    String password,
-  ) async {
+    String password, {
+    String workspaceId = '',
+  }) async {
     _ffiLogCall('KeyStoreConnectBackup', {
       'backupId': backupId,
       'password': '***',
     });
     final result = _callSyncFFI(
       'KeyStoreConnectBackup',
-      jsonEncode({'backupId': backupId, 'password': password}),
+      jsonEncode({
+        'backupId': backupId,
+        'password': password,
+        if (workspaceId.isNotEmpty) 'workspaceId': workspaceId,
+      }),
     );
     _ffiLogResult('KeyStoreConnectBackup', result);
     return result;

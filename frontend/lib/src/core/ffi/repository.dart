@@ -1210,8 +1210,13 @@ class FFIRepository {
   Future<void> connectBackupKey({
     required String backupId,
     required String password,
+    String workspaceId = '',
   }) async {
-    final result = await FFIBridge.keyStoreConnectBackup(backupId, password);
+    final result = await FFIBridge.keyStoreConnectBackup(
+      backupId,
+      password,
+      workspaceId: workspaceId,
+    );
     _require(result, 'connectBackupKey');
   }
 
@@ -1222,12 +1227,14 @@ class FFIRepository {
     required String recoveryKey,
     required String remote,
     required String path,
+    String workspaceId = '',
   }) async {
     final result = await FFIBridge.keyStoreConnectWithRecoveryKey(
       backupId: backupId,
       recoveryKey: recoveryKey,
       remote: remote,
       path: path,
+      workspaceId: workspaceId,
     );
     _require(result, 'connectBackupWithRecoveryKey');
   }

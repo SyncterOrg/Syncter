@@ -210,28 +210,18 @@ void main() {
   );
 
   testWidgets(
-    'a cloud Create that the engine refuses for an existing backup offers Connect existing',
+    'choosing cloud storage in the sheet opens the page that connects it',
     (tester) async {
-      await pumpCreateSheet(
-        tester,
-        overrides: [
-          ffiRepositoryProvider.overrideWithValue(_ExistingBackupRepository()),
-        ],
-      );
+      await pumpCreateSheet(tester);
+
       await tester.tap(find.text('This device').last);
       await tester.pump(const Duration(milliseconds: 300));
-      await tester.tap(find.text('Backblaze B2').last);
-      await tester.pump(const Duration(milliseconds: 300));
-      // The bucket path is the last text field of the form.
-      await tester.enterText(find.byType(EditableText).last, 'syncter-backups');
-      await tester.pump();
+      await tester.tap(find.text('Cloud or remote storage').last);
+      await tester.pumpAndSettle();
 
-      await tester.tap(find.text('CREATE'));
-      await tester.pump(const Duration(milliseconds: 300));
-
-      expect(find.text('This folder already holds a backup'), findsOneWidget);
-      expect(find.text('CONNECT EXISTING BACKUP'), findsOneWidget);
-      expect(find.text('CREATE'), findsNothing);
+      expect(find.text('Use cloud storage'), findsOneWidget);
+      expect(find.text('SFTP'), findsOneWidget);
+      expect(find.text('Create backup location'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );

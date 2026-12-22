@@ -411,14 +411,20 @@ class SyncClientService {
     return _decodeResponse(response);
   }
 
+  /// Works without an account. A signed-in account is named, so the server can
+  /// use the person's own OAuth app.
   Future<Map<String, dynamic>> _postPublic(
     String path,
     Map<String, dynamic> body,
   ) async {
     await _ensureInitialized();
+    final token = await _accessTokenSource();
     final response = await _http.post(
       Uri.parse('$serverUrl$path'),
-      headers: const {'Content-Type': 'application/json'},
+      headers: {
+        'Content-Type': 'application/json',
+        if (token != null) 'Authorization': 'Bearer $token',
+      },
       body: jsonEncode(body),
     );
     if (response.statusCode == 204) return const <String, dynamic>{};

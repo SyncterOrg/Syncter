@@ -636,6 +636,17 @@ UiErrorCopy? _copyForCode(
         tone: UiErrorTone.error,
         details: details,
       );
+    case 'HOST_KEY_CHANGED':
+      return UiErrorCopy(
+        code: code,
+        title: 'This server shows a new identity',
+        message:
+            'It was set up again, or another computer answers in its place. '
+            'If you know why, choose Reconnect and sign in again.',
+        actionLabel: 'Reconnect',
+        tone: UiErrorTone.warning,
+        details: details,
+      );
     case 'LOGIN_OTHER_SPACE':
       return UiErrorCopy(
         code: code,
@@ -711,12 +722,20 @@ String _legacyMessage(Object error, String fallback) {
   if (text.contains('timeout') || text.contains('timed out')) {
     return 'That took too long and timed out. Check your connection and try again.';
   }
+  // The storage's own sign-in, not the key of the backup.
+  if (text.contains('unable to authenticate') ||
+      text.contains('invalidaccesskeyid') ||
+      text.contains('signaturedoesnotmatch') ||
+      text.contains('attempted logon is invalid') ||
+      text.contains('logon failure') ||
+      text.contains('authentication failed')) {
+    return 'The storage refused the sign-in. Check the user name, password or keys and try again.';
+  }
   if (text.contains('wrong_password') ||
       text.contains('wrong password') ||
       text.contains('invalid password') ||
       text.contains('incorrect password') ||
-      text.contains('auth_error') ||
-      text.contains('authentication failed')) {
+      text.contains('auth_error')) {
     return 'That password is incorrect for this repository.';
   }
   if (text.contains('repository_locked') ||
@@ -766,6 +785,8 @@ String _legacyMessage(Object error, String fallback) {
       text.contains('connection refused') ||
       text.contains('connection failed') ||
       text.contains('failed to connect') ||
+      text.contains('no such host') ||
+      text.contains('no route to host') ||
       text.contains('host unreachable')) {
     return 'Could not reach the service. Check your connection and try again.';
   }

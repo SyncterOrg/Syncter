@@ -60,6 +60,41 @@ void main() {
     expect(store.data?.serverUrl, authTestServerUrl);
   });
 
+  test('a storage sign-in names the account, and works without one', () async {
+    String? token = 'engine-token';
+    final seen = <(String, String?)>[];
+    final client = MockClient((request) async {
+      seen.add((request.url.path, request.headers['Authorization']));
+      return jsonResponse({'error': 'stop here'}, 400);
+    });
+    final service = authTestService(
+      database,
+      client,
+      accessTokenSource: () async => token,
+    );
+    Future<void> signIn() async {
+      await expectLater(
+        service.startOAuth(provider: 'google', redirectUri: 'app://back'),
+        throwsA(isA<Exception>()),
+      );
+      await expectLater(
+        service.exchangeOAuthCode(provider: 'google', state: 's', code: 'c'),
+        throwsA(isA<Exception>()),
+      );
+    }
+
+    await signIn();
+    token = null;
+    await signIn();
+
+    expect(seen, [
+      ('/api/v1/oauth/start', 'Bearer engine-token'),
+      ('/api/v1/oauth/exchange', 'Bearer engine-token'),
+      ('/api/v1/oauth/start', null),
+      ('/api/v1/oauth/exchange', null),
+    ]);
+  });
+
   test('signed out: an authorized call fails before any request', () async {
     var sent = 0;
     final client = MockClient((_) async {

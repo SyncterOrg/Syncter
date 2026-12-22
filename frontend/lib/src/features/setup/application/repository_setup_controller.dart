@@ -10,10 +10,10 @@ import '../../../core/widgets/tone/tone_tokens.dart';
 import '../../account/application/workspace_providers.dart';
 import '../../activity/application/activity_jobs.dart';
 import '../../connections/domain/connection.dart';
-import '../../backup/data/backup_settings_writer.dart';
+import '../../dashboard/application/repository_browser_controller.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/domain/repository_config.dart';
-import '../../sync/domain/sync_types.dart';
+import '../data/backup_location_setup.dart';
 import '../data/engine_cloud_folders.dart';
 import '../domain/cloud_folder.dart';
 
@@ -34,7 +34,6 @@ enum RepoSetupStep {
   initializingRepository,
   savingRepository,
   done,
-  error,
 }
 
 class RepoSetupProgressState {
@@ -46,6 +45,10 @@ class RepoSetupProgressState {
   final bool isBusy;
   final String? actionError;
 
+  /// The path that turned out to hold a backup already: the form offers to
+  /// connect it.
+  final String? holdsBackupAt;
+
   const RepoSetupProgressState({
     required this.step,
     required this.title,
@@ -54,9 +57,9 @@ class RepoSetupProgressState {
     required this.totalStages,
     this.isBusy = false,
     this.actionError,
-  });
+  }) : holdsBackupAt = null;
 
-  const RepoSetupProgressState.idle()
+  const RepoSetupProgressState.idle({this.holdsBackupAt})
     : step = RepoSetupStep.idle,
       title = '',
       detail = '',
@@ -72,64 +75,59 @@ class RepoSetupProgressState {
 
 @riverpod
 class RepositorySetupController extends _$RepositorySetupController {
-  String? _pendingConnectionId;
+  /// Counts the runs. A step that belongs to an older run changes nothing any
+  /// more: the person cancelled or started again.
+  int _run = 0;
 
-  /// The backup password or recovery key the person typed to connect an
-  /// existing backup. Null when a new backup is created: the engine makes its key.
-  String? _pendingPassword;
-  bool _pendingUsesRecoveryKey = false;
-  String? _pendingPath;
   // A double click on a folder must not create the repository twice (the
   // second init fails with "already initialized").
-  bool _selectingFolder = false;
-  List<CloudFolder> _pendingFolders = [];
+  bool _creating = false;
+
+  /// The backup is being written on the storage; it is finished and saved even
+  /// when the person cancels now.
+  bool _finishing = false;
+
+  // What the folder picker is choosing for.
+  Connection? _pickerConnection;
+  String _pickerFolderName = 'restic-backups';
+  List<CloudFolder> _pendingFolders = const [];
 
   void _log(String message) {
     debugPrint('[RepositorySetupController] $message');
   }
-
-  Connection? _cachedConnection;
 
   @override
   AsyncValue<RepoSetupProgressState> build() {
     return const AsyncData(RepoSetupProgressState.idle());
   }
 
-  void cancel() {
-    _cachedConnection = null;
-    _pendingConnectionId = null;
-    _pendingPassword = null;
-    _pendingUsesRecoveryKey = false;
-    _pendingPath = null;
-    _pendingFolders = [];
+  /// Stops the set-up. True when the backup is already being written: it is
+  /// then finished in the background and appears in the list.
+  bool cancel() {
+    _run++;
     state = const AsyncData(RepoSetupProgressState.idle());
+    return _finishing;
   }
 
   // --------------------------------------------------------------------------
-  // Public API: set up connection and fetch folders
+  // Public API: list the folders of a cloud drive
   // --------------------------------------------------------------------------
 
-  Future<void> setup({
-    required Connection connection,
-    String? password,
-    String? path,
-  }) async {
-    _cachedConnection = connection;
-    _pendingConnectionId = connection.id;
-    _pendingPassword = password;
-    _pendingUsesRecoveryKey = false;
-    // The folder name typed on the create screen; it was dropped before, so
-    // every cloud-drive backup was named "restic-backups".
-    _pendingPath = path;
-
+  /// Shows the folders of a cloud drive to put the folder [path] into. Other
+  /// storage has no picker.
+  Future<void> setup({required Connection connection, String? path}) async {
     final provider = connection.provider;
     if (provider != 'google' &&
         provider != 'onedrive' &&
         provider != 'dropbox') {
       return;
     }
+    final run = ++_run;
+    _pickerConnection = connection;
+    _pickerFolderName = path ?? 'restic-backups';
 
     _setProgress(
+      run,
       RepoSetupStep.fetchingFolders,
       title: 'Loading your folders',
       detail: 'Fetching top-level folders from ${connection.displayName}.',
@@ -137,23 +135,24 @@ class RepositorySetupController extends _$RepositorySetupController {
 
     try {
       final remoteName = connection.id;
+      final cloudFolders = ref.read(engineCloudFoldersProvider);
       await ref
           .read(ffiRepositoryProvider)
           .registerRemoteFromLogin(
             remoteName,
             workspaceId: ref.read(activeSpaceProvider),
           );
-      final folders = await ref
-          .read(engineCloudFoldersProvider)
-          .listFolders(remoteName);
+      if (run != _run) return;
+      final folders = await cloudFolders.listFolders(remoteName);
+      if (run != _run) return;
 
       _pendingFolders = folders;
       _log('Fetched ${folders.length} folders for provider=$provider');
 
-      _showFolderPicker();
+      _showFolderPicker(run);
     } catch (e, st) {
       _log('Folder fetch failed error=$e');
-      state = AsyncError(e, st);
+      if (run == _run && ref.mounted) state = AsyncError(e, st);
     }
   }
 
@@ -163,7 +162,7 @@ class RepositorySetupController extends _$RepositorySetupController {
 
   List<CloudFolder> get pendingFolders => List.unmodifiable(_pendingFolders);
 
-  String get pendingRepoName => _pendingPath ?? 'restic-backups';
+  String get pendingRepoName => _pickerFolderName;
 
   /// Select a folder by its provider-neutral path.
   ///
@@ -172,222 +171,205 @@ class RepositorySetupController extends _$RepositorySetupController {
   /// a Google Drive/OneDrive display path can never accidentally be sent to
   /// rclone as an opaque API id.
   Future<void> selectFolder(String? parentPath) async {
-    if (_selectingFolder) {
+    final connection = _pickerConnection;
+    if (_creating || connection == null) {
       _log('selectFolder ignored: a selection is already in progress');
       return;
     }
-    _selectingFolder = true;
-    _log('selectFolder parentPath=$parentPath');
+    final run = _run;
+    final path = parentPath != null
+        ? CloudFolder.joinPath(parentPath, _pickerFolderName)
+        : _pickerFolderName;
+    _log('selectFolder path=$path');
+    _showFolderPicker(
+      run,
+      detail: 'Creating the backup in “$path”.',
+      isBusy: true,
+    );
     try {
-      await _completeFolderSelection(parentPath);
+      await _createBackup(run, connection, path);
+    } on SetupCancelled {
+      _log('selectFolder cancelled');
     } catch (e, st) {
       _log('selectFolder failed error=$e');
-      _showFolderPicker(
-        detail: 'Select where to store the repository.',
-        actionError: _describeError(e),
-      );
       debugPrintStack(stackTrace: st);
-    } finally {
-      _selectingFolder = false;
-    }
-  }
-
-  Future<void> createFolder(String folderName) async {
-    final normalizedName = folderName.trim();
-    if (normalizedName.isEmpty) {
-      _showFolderPicker(actionError: 'Folder name is required.');
-      return;
-    }
-
-    final connection = _cachedConnection;
-    if (connection == null) {
-      _showFolderPicker(actionError: 'Connection not available.');
-      return;
-    }
-
-    final provider = connection.provider;
-    _log('createFolder name=$normalizedName provider=$provider');
-    _showFolderPicker(detail: 'Creating "$normalizedName".', isBusy: true);
-
-    try {
-      final folder = await ref
-          .read(engineCloudFoldersProvider)
-          .createFolder(connection.id, normalizedName);
-
-      _pendingFolders = [..._pendingFolders, folder]
-        ..sort(
-          (left, right) =>
-              left.name.toLowerCase().compareTo(right.name.toLowerCase()),
-        );
-      _log('Created folder id=${folder.id} name=${folder.name}');
-
-      await _completeFolderSelection(folder.path);
-    } catch (e, st) {
-      _log('createFolder failed error=$e');
-      _showFolderPicker(actionError: _describeError(e));
-      debugPrintStack(stackTrace: st);
+      if (run != _run || !ref.mounted) return;
+      if (e is FfiException && e.code == 'REPOSITORY_EXISTS') {
+        state = AsyncData(RepoSetupProgressState.idle(holdsBackupAt: path));
+        return;
+      }
+      // UI-bound: friendly copy only. Raw restic/FFI detail stays in logs.
+      _showFolderPicker(run, actionError: uiErrorMessage(e));
     }
   }
 
   // --------------------------------------------------------------------------
-  // Public API: repo creation from static config (non-OAuth backends)
+  // Public API: a backup at a typed path
   // --------------------------------------------------------------------------
 
-  Future<RepositoryConfig> createFromConnection({
+  /// Creates the backup at [path], or opens the one already there with
+  /// [password], a password or a recovery key. Create on a location that holds
+  /// a backup fails with REPOSITORY_EXISTS: the screen offers Connect existing
+  /// backup instead of connecting silently.
+  ///
+  /// Null when the person cancelled first.
+  Future<RepositoryConfig?> createFromConnection({
     required Connection connection,
     required String path,
     String? password,
     bool connectExisting = false,
     bool usesRecoveryKey = false,
   }) async {
-    _cachedConnection = connection;
-    _pendingConnectionId = connection.id;
-    _pendingPassword = password;
-    _pendingUsesRecoveryKey = usesRecoveryKey;
-    _pendingPath = path;
-    return _registerRemote(connectExisting: connectExisting);
-  }
-
-  // --------------------------------------------------------------------------
-  // Internal: folder selection completion
-  // --------------------------------------------------------------------------
-
-  Future<void> _completeFolderSelection(String? parentPath) async {
-    _showFolderPicker(
-      detail: 'Connecting and preparing the repository.',
-      isBusy: true,
-    );
-    await _withCreateJob(() async {
-      final connection = _cachedConnection!;
-      final provider = connection.provider;
-      final typedPassword = _pendingPassword;
-      final backupId = const Uuid().v4();
-      final repoName = _pendingPath ?? 'restic-backups';
-      final effectivePath = parentPath != null
-          ? CloudFolder.joinPath(parentPath, repoName)
-          : repoName;
-      // The connection's login is named after the connection (its token).
-      final remoteName = connection.id;
-
-      _log(
-        'Using login remote=$remoteName path=$effectivePath provider=$provider',
-      );
-      final repository = ref.read(ffiRepositoryProvider);
-      final workspaceId = ref.read(activeSpaceProvider);
-      await repository.registerRemoteFromLogin(
-        remoteName,
-        workspaceId: workspaceId,
-      );
-      // Settings name the workspace, so a workspace backup is listed in its
-      // space and its key lands in the workspace bundle.
-      await writeBackupSettings(
-        repository: repository,
-        backupId: backupId,
-        name: '$remoteName:$effectivePath',
-        policy: const SyncPolicy(),
-        storedConfig: connection.rcloneConfig,
-        storageName: connection.displayName,
-        path: effectivePath,
-        workspaceId: workspaceId,
-      );
-
-      final connectedExistingRepository = await _initializeOrConnectRepository(
-        repository: repository,
-        remoteName: remoteName,
-        path: effectivePath,
-        backupId: backupId,
-        password: typedPassword,
-        usesRecoveryKey: _pendingUsesRecoveryKey,
-      );
-
-      await _persistRepositoryConfig(
-        backupId: backupId,
-        remoteName: remoteName,
-        path: effectivePath,
-        storedConfig: connection.rcloneConfig,
-        connectedExistingRepository: connectedExistingRepository,
-        doneTitle: 'Backup ready',
-        doneDetail: connectedExistingRepository
-            ? 'The existing backup was connected and is ready to use.'
-            : 'The connection succeeded and the backup is available to use.',
-      );
-    });
-  }
-
-  // --------------------------------------------------------------------------
-  // Internal: register remote and create repo
-  // --------------------------------------------------------------------------
-
-  Future<RepositoryConfig> _registerRemote({
-    bool connectExisting = false,
-  }) async {
-    return _withCreateJob(() async {
-      final connection = _cachedConnection!;
-      final typedPassword = _pendingPassword;
-      final backupId = const Uuid().v4();
-      final rawPath = _pendingPath ?? '';
-
-      // The connection's login is named after the connection (its token).
-      final remoteName = connection.id;
-      final effectivePath = rawPath;
-
+    final run = ++_run;
+    try {
       _setProgress(
+        run,
         RepoSetupStep.registeringRemote,
         title: 'Connecting cloud backend',
         detail: 'Using the saved sign-in for this storage.',
       );
+      return connectExisting
+          ? await _connectBackup(
+              run,
+              connection,
+              path,
+              secret: password ?? '',
+              usesRecoveryKey: usesRecoveryKey,
+            )
+          : await _createBackup(run, connection, path);
+    } on SetupCancelled {
+      return null;
+    } catch (_) {
+      if (run != _run) return null;
+      // The form is back with what was typed; the screen says what failed.
+      if (ref.mounted) state = const AsyncData(RepoSetupProgressState.idle());
+      rethrow;
+    }
+  }
 
-      final repository = ref.read(ffiRepositoryProvider);
-      await repository.registerRemoteFromLogin(
-        remoteName,
-        workspaceId: ref.read(activeSpaceProvider),
-      );
-      if (!connectExisting) {
-        await writeBackupSettings(
-          repository: repository,
-          backupId: backupId,
-          name: '$remoteName:$effectivePath',
-          policy: const SyncPolicy(),
-          storedConfig: connection.rcloneConfig,
-          storageName: connection.displayName,
-          path: effectivePath,
-          workspaceId: ref.read(activeSpaceProvider),
-        );
-      }
+  // --------------------------------------------------------------------------
+  // Internal: create or connect, then save
+  // --------------------------------------------------------------------------
 
-      _setProgress(
-        RepoSetupStep.initializingRepository,
-        title: 'Creating encrypted backup',
-        detail: 'Preparing the encrypted backup in cloud storage.',
-      );
+  Future<RepositoryConfig> _createBackup(
+    int run,
+    Connection connection,
+    String path,
+  ) => _withCreateJob(() async {
+    final repository = ref.read(ffiRepositoryProvider);
+    final configs = ref.read(repositoryConfigServiceProvider);
+    final container = ref.container;
+    final workspaceId = ref.read(activeSpaceProvider);
+    final backup = _backupRow(connection, path);
 
-      final connectedExistingRepository = await _initializeOrConnectRepository(
+    await repository.registerRemoteFromLogin(
+      connection.id,
+      workspaceId: workspaceId,
+    );
+    if (run != _run) throw const SetupCancelled();
+
+    _setProgress(
+      run,
+      RepoSetupStep.initializingRepository,
+      title: 'Creating encrypted backup',
+      detail: 'Preparing the encrypted backup in cloud storage.',
+    );
+    _finishing = true;
+    try {
+      await createBackupAt(
         repository: repository,
-        remoteName: remoteName,
-        path: effectivePath,
-        backupId: backupId,
-        password: typedPassword,
-        connectExisting: connectExisting,
-        usesRecoveryKey: _pendingUsesRecoveryKey,
+        backup: backup,
+        storageName: connection.displayName,
+        workspaceId: workspaceId,
       );
-
-      final repositoryConfig = await _persistRepositoryConfig(
-        backupId: backupId,
-        remoteName: remoteName,
-        path: effectivePath,
-        storedConfig: connection.rcloneConfig,
-        connectedExistingRepository: connectedExistingRepository,
-        doneTitle: 'Backup ready',
-        doneDetail: connectedExistingRepository
-            ? 'The existing backup was connected and is ready to use.'
-            : 'The connection succeeded and the backup is available to use.',
+      _setProgress(
+        run,
+        RepoSetupStep.savingRepository,
+        title: 'Saving backup settings',
+        detail: 'Storing the backup configuration locally.',
       );
+      await configs.addRepository(backup);
+    } finally {
+      _finishing = false;
+    }
+    // Also when the screen is gone: the new backup must show up in the list.
+    container.invalidate(repositoriesProvider);
+    _setProgress(
+      run,
+      RepoSetupStep.done,
+      title: 'Backup ready',
+      detail: 'The connection succeeded and the backup is available to use.',
+    );
+    return backup;
+  });
 
-      return repositoryConfig;
-    });
+  Future<RepositoryConfig> _connectBackup(
+    int run,
+    Connection connection,
+    String path, {
+    required String secret,
+    required bool usesRecoveryKey,
+  }) async {
+    final repository = ref.read(ffiRepositoryProvider);
+    final configs = ref.read(repositoryConfigServiceProvider);
+    final container = ref.container;
+    final workspaceId = ref.read(activeSpaceProvider);
+
+    await repository.registerRemoteFromLogin(
+      connection.id,
+      workspaceId: workspaceId,
+    );
+    if (run != _run) throw const SetupCancelled();
+
+    _setProgress(
+      run,
+      RepoSetupStep.initializingRepository,
+      title: 'Opening the backup',
+      detail: 'Checking its key. A large backup takes a moment.',
+    );
+    final saved = await connectBackupAt(
+      repository: repository,
+      configs: configs,
+      backup: _backupRow(connection, path),
+      secret: secret,
+      secretIsRecoveryKey: usesRecoveryKey,
+      storageName: connection.displayName,
+      workspaceId: workspaceId,
+      isCancelled: () => run != _run,
+    );
+    await configs.addRepository(saved);
+    container.invalidate(repositoriesProvider);
+    _setProgress(
+      run,
+      RepoSetupStep.done,
+      title: 'Backup ready',
+      detail: 'The existing backup was connected and is ready to use.',
+    );
+    return saved;
+  }
+
+  RepositoryConfig _backupRow(Connection connection, String path) {
+    // The last folder names the backup, as for one on this device. The
+    // suggested folder says nothing, so the storage does.
+    final folder = path
+        .split('/')
+        .lastWhere((part) => part.isNotEmpty, orElse: () => '');
+    return RepositoryConfig(
+      id: const Uuid().v4(),
+      name: folder.isEmpty || folder == 'restic-backups'
+          ? connection.displayName
+          : folder,
+      path: path,
+      rcloneConfig: connection.rcloneConfig,
+      type: 'rclone',
+      // The connection's login is named after the connection (its token).
+      remoteName: connection.id,
+      connectionId: connection.id,
+    );
   }
 
   Future<T> _withCreateJob<T>(Future<T> Function() action) async {
+    _creating = true;
     final jobs = ref.read(activityJobsProvider.notifier);
     jobs.register(
       const ActivityJob(
@@ -401,98 +383,23 @@ class RepositorySetupController extends _$RepositorySetupController {
     try {
       return await action();
     } finally {
+      _creating = false;
       jobs.remove(creatingBackupLocationJobId);
     }
-  }
-
-  /// Creates the repository, or checks the one already there when
-  /// [connectExisting]. Create on a location that already holds a backup
-  /// fails with REPOSITORY_EXISTS: the screen offers Connect existing backup
-  /// instead of connecting silently.
-  Future<bool> _initializeOrConnectRepository({
-    required FFIRepository repository,
-    required String remoteName,
-    required String path,
-    required String backupId,
-    String? password,
-    bool connectExisting = false,
-    bool usesRecoveryKey = false,
-  }) async {
-    if (connectExisting) {
-      _log('Connecting existing repository remoteName=$remoteName path=$path');
-      final typed = password;
-      if (typed == null || typed.isEmpty) {
-        throw StateError('A backup password or recovery key is needed.');
-      }
-      if (usesRecoveryKey) {
-        await repository.connectBackupWithRecoveryKey(
-          backupId: backupId,
-          recoveryKey: typed,
-          remote: remoteName,
-          path: path,
-        );
-      } else {
-        await repository.connectBackupKey(backupId: backupId, password: typed);
-      }
-      // Bound handle: the shared instance can be switched by another screen
-      // between connecting and checking.
-      final connected = await repository.connectedHandle(remoteName, path);
-      await connected.check(backupId);
-      _log('Existing repository connected successfully remoteName=$remoteName');
-      return true;
-    }
-    _log('Initializing restic repository remoteName=$remoteName path=$path');
-    await repository.initRepository(remoteName, path, backupId);
-    _log('Restic repository initialized remoteName=$remoteName');
-    return false;
-  }
-
-  Future<RepositoryConfig> _persistRepositoryConfig({
-    required String backupId,
-    required String remoteName,
-    required String path,
-    required String storedConfig,
-    required bool connectedExistingRepository,
-    required String doneTitle,
-    required String doneDetail,
-  }) async {
-    _setProgress(
-      RepoSetupStep.savingRepository,
-      title: connectedExistingRepository
-          ? 'Saving existing backup'
-          : 'Saving backup settings',
-      detail: connectedExistingRepository
-          ? 'The existing backup was verified and is being stored locally.'
-          : 'Storing the backup configuration locally.',
-    );
-
-    final repoConfig = RepositoryConfig(
-      id: backupId,
-      name: '$remoteName:$path',
-      path: path,
-      rcloneConfig: storedConfig,
-      type: 'rclone',
-      remoteName: remoteName,
-      connectionId: _pendingConnectionId,
-    );
-    await ref.read(repositoryConfigServiceProvider).addRepository(repoConfig);
-
-    _log('Repository config stored remoteName=$remoteName');
-
-    _setProgress(RepoSetupStep.done, title: doneTitle, detail: doneDetail);
-    return repoConfig;
   }
 
   // --------------------------------------------------------------------------
   // Helpers
   // --------------------------------------------------------------------------
 
-  void _showFolderPicker({
+  void _showFolderPicker(
+    int run, {
     String? detail,
     bool isBusy = false,
     String? actionError,
   }) {
     _setProgress(
+      run,
       RepoSetupStep.selectFolder,
       title: 'Choose a folder',
       detail: detail ?? 'Select where to store the repository.',
@@ -501,12 +408,8 @@ class RepositorySetupController extends _$RepositorySetupController {
     );
   }
 
-  String _describeError(Object error) {
-    // UI-bound: friendly copy only. Raw restic/FFI detail stays in logs.
-    return uiErrorMessage(error);
-  }
-
   void _setProgress(
+    int run,
     RepoSetupStep step, {
     required String title,
     required String detail,
@@ -514,7 +417,7 @@ class RepositorySetupController extends _$RepositorySetupController {
     String? actionError,
   }) {
     // The setup screen may close while a step is still running.
-    if (!ref.mounted) return;
+    if (run != _run || !ref.mounted) return;
     state = AsyncData(
       RepoSetupProgressState(
         step: step,
@@ -544,8 +447,6 @@ class RepositorySetupController extends _$RepositorySetupController {
         return 5;
       case RepoSetupStep.done:
         return 6;
-      case RepoSetupStep.error:
-        return 0;
     }
   }
 }
