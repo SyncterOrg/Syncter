@@ -3,6 +3,7 @@ package keystore
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"sort"
 	"time"
 )
@@ -10,6 +11,17 @@ import (
 // ErrOffline means the account server is not reachable and this device has no
 // copy of the bundle to read or change.
 var ErrOffline = errors.New("keystore: the account server is not reachable and this device has no copy of the keys")
+
+// ClosedError means the server lets this account read nothing in a workspace for now,
+// because the workspace asks for two-step sign-in.
+type ClosedError struct {
+	// BackupIDs are the workspace's backups that this device knows.
+	BackupIDs []string
+	Err       error
+}
+
+func (e *ClosedError) Error() string { return e.Err.Error() }
+func (e *ClosedError) Unwrap() error { return e.Err }
 
 // ErrNotOwner means another device owns the backup's settings. Only the owning
 // device writes them; other devices read them.
@@ -57,14 +69,17 @@ type BackupSettings struct {
 	Path string `json:"path,omitempty"`
 	// StorageType and StorageName say where the backup lives, for other devices
 	// to show. The app writes them; the engine reads them only for the list.
-	StorageType   string          `json:"storageType,omitempty"`
-	StorageName   string          `json:"storageName,omitempty"`
+	StorageType string `json:"storageType,omitempty"`
+	StorageName string `json:"storageName,omitempty"`
+	// WorkspaceID names the workspace whose bundle holds the entry. A caller sets it
+	// only to say where a new entry goes.
 	WorkspaceID   string          `json:"workspaceId,omitempty"`
 	SourceFolders []string        `json:"sourceFolders"`
 	Schedule      json.RawMessage `json:"schedule,omitempty"`
 	Retention     json.RawMessage `json:"retention,omitempty"`
-	ExcludeRules  []string        `json:"excludeRules"`
-	LastStatus    *LastStatus     `json:"lastStatus,omitempty"`
+	// ExcludeRules is the app's rules object. The engine keeps it as it is.
+	ExcludeRules json.RawMessage `json:"excludeRules,omitempty"`
+	LastStatus   *LastStatus     `json:"lastStatus,omitempty"`
 }
 
 // LastStatus is the summary of the backup's last run.
@@ -86,6 +101,22 @@ func hasID(k Keys, id string) bool {
 	_, keyOK := k.BackupKeys[id]
 	_, settingsOK := k.BackupSettings[id]
 	return keyOK || settingsOK
+}
+
+// maybeElsewhere returns an error when backupID, which no readable bundle has, may be
+// in a workspace that cannot be read now. An entry made in scope would then hide the
+// backup's real one. A closed workspace other than scope is in the way only when this
+// device knows that it has the backup.
+func maybeElsewhere(src Source, backupID, scope string) error {
+	for _, ws := range src.Workspaces() {
+		_, err := src.Read(ws, false)
+		var closed *ClosedError
+		if err == nil || ws != scope && errors.As(err, &closed) && !slices.Contains(closed.BackupIDs, backupID) {
+			continue
+		}
+		return err
+	}
+	return nil
 }
 
 // readUntil reads one bundle. A copy that has no entry for hit is read again

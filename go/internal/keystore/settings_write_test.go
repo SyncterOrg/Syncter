@@ -2,6 +2,7 @@ package keystore
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -37,7 +38,7 @@ func settingsFixture() BackupSettings {
 		Path:          "backups/docs",
 		StorageType:   "webdav",
 		SourceFolders: []string{"/home/a"},
-		ExcludeRules:  []string{"*.tmp"},
+		ExcludeRules:  json.RawMessage(`["*.tmp"]`),
 		LastStatus:    &LastStatus{At: 1000, Size: 42, Result: "ok"},
 	}
 }
@@ -134,5 +135,77 @@ func TestSettingsListCarriesPathAndNoSecret(t *testing.T) {
 	}
 	if strings.Contains(string(raw), key) || strings.Contains(string(raw), login) {
 		t.Fatal("the backups list carries a key or a login")
+	}
+}
+
+// A workspace backup stays in its workspace when the caller names none, which is what
+// the app sends for a saved backup.
+func TestSavedWorkspaceBackupStaysInItsWorkspace(t *testing.T) {
+	src := newFakeSource("device-a", "ws-1")
+	s := newSourceStore(src)
+	set := settingsFixture()
+	set.Connection, set.WorkspaceID = "", "ws-1"
+	if err := s.PutSettings("team", set); err != nil {
+		t.Fatal(err)
+	}
+	for _, named := range []string{"", "ws-other"} {
+		set.Name, set.WorkspaceID = "Renamed "+named, named
+		if err := s.PutSettings("team", set); err != nil {
+			t.Fatal(err)
+		}
+		got, found, err := s.Settings("team")
+		if err != nil || !found || got.Name != set.Name || got.WorkspaceID != "ws-1" {
+			t.Fatalf("settings = %+v, %v, %v; want the change in ws-1", got, found, err)
+		}
+	}
+	var stored BackupSettings
+	if err := json.Unmarshal(src.scopes["ws-1"].BackupSettings["team"].Value, &stored); err != nil || stored.WorkspaceID != "ws-1" {
+		t.Fatalf("the workspace's entry names %q, %v", stored.WorkspaceID, err)
+	}
+	if len(src.scopes[""].BackupSettings) != 0 {
+		t.Fatal("an entry was written to the personal bundle")
+	}
+}
+
+// closedSource is a source with one workspace that lets this account read nothing.
+type closedSource struct {
+	*fakeSource
+	closed string
+	err    error
+}
+
+func (c *closedSource) Read(scope string, fresh bool) (Keys, error) {
+	if scope == c.closed {
+		return Keys{}, c.err
+	}
+	return c.fakeSource.Read(scope, fresh)
+}
+
+// While a workspace cannot be read, a backup that may be in it gets no second entry in
+// the personal bundle.
+func TestBackupOfAnUnreadableWorkspaceGetsNoPersonalEntry(t *testing.T) {
+	set := settingsFixture()
+	set.Connection = ""
+	closed := &ClosedError{BackupIDs: []string{"team"}, Err: errors.New("closed")}
+	for name, c := range map[string]struct {
+		err      error
+		id       string
+		wantFail bool
+	}{
+		"offline, any backup":        {ErrOffline, "new", true},
+		"closed, its own backup":     {closed, "team", true},
+		"closed, another new backup": {closed, "new", false},
+	} {
+		src := &closedSource{fakeSource: newFakeSource("device-a", "ws-1"), closed: "ws-1", err: c.err}
+		s := newSourceStore(src)
+		if err := s.PutSettings(c.id, set); (err != nil) != c.wantFail {
+			t.Errorf("%s: settings write gave %v", name, err)
+		}
+		if err := s.CreatePassword(c.id); (err != nil) != c.wantFail {
+			t.Errorf("%s: a new key gave %v", name, err)
+		}
+		if err := s.PutPassword(c.id, "pw"); (err != nil) != c.wantFail {
+			t.Errorf("%s: a known key gave %v", name, err)
+		}
 	}
 }

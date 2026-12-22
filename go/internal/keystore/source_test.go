@@ -154,7 +154,7 @@ func TestBundleLoginsAndSettingsInPersonalBundle(t *testing.T) {
 		Name:          "Photos",
 		Connection:    "conn-1",
 		SourceFolders: []string{"/home/me/Pictures"},
-		ExcludeRules:  []string{"*.tmp"},
+		ExcludeRules:  json.RawMessage(`["*.tmp"]`),
 		Schedule:      json.RawMessage(`{"every":"1h"}`),
 	}
 	if err := s.PutSettings("repo-1", settings); err != nil {

@@ -218,7 +218,8 @@ func (s *Store) putPassword(backupID, password, workspaceID string, create bool)
 }
 
 // scopeFor returns the bundle a backup belongs in: where it already is, else
-// the given workspace, else the personal bundle.
+// the given workspace, else the personal bundle. It is an error while a workspace that
+// may hold the backup cannot be read (see maybeElsewhere).
 func (s *Store) scopeFor(src Source, backupID, workspaceID string) (string, error) {
 	scope, _, found, err := locate(src, backupID)
 	if err != nil {
@@ -227,7 +228,7 @@ func (s *Store) scopeFor(src Source, backupID, workspaceID string) (string, erro
 	if found {
 		return scope, nil
 	}
-	return workspaceID, nil
+	return workspaceID, maybeElsewhere(src, backupID, workspaceID)
 }
 
 // CreatePassword makes a new random access key for a new backup.
@@ -237,16 +238,7 @@ func (s *Store) CreatePassword(backupID string) error {
 
 // CreatePasswordIn makes a new random access key for a new backup in the bundle
 // of workspaceID ("" for the personal bundle). With no account it is the vault.
-// It is refused while a workspace bundle cannot be read: the backup's key may be
-// there, and a second key would hide it.
 func (s *Store) CreatePasswordIn(backupID, workspaceID string) error {
-	if src := s.bundle(); src != nil {
-		for _, ws := range src.Workspaces() {
-			if _, err := src.Read(ws, false); err != nil {
-				return err
-			}
-		}
-	}
 	return s.putPassword(backupID, vault.GenerateBackupKey(), workspaceID, true)
 }
 
@@ -335,9 +327,9 @@ func loginIn(k Keys, token string) (map[string]string, bool) {
 // PutSettings stores a backup's settings entry. The owning device writes it:
 // a new entry is owned by this device, and an entry another device owns is
 // refused. A new entry goes to the workspace named in settings.WorkspaceID,
-// else the personal bundle. With no account it is kept in the vault. Settings
-// equal to the stored ones write nothing. A LastStatus or Path left out keeps
-// the stored value.
+// else the personal bundle; an entry that exists stays in its space, whatever the
+// caller names. With no account it is kept in the vault. Settings equal to the stored
+// ones write nothing. A LastStatus or Path left out keeps the stored value.
 func (s *Store) PutSettings(backupID string, settings BackupSettings) error {
 	if backupID == "" {
 		return errors.New("keystore: backup ID is required")
@@ -345,6 +337,7 @@ func (s *Store) PutSettings(backupID string, settings BackupSettings) error {
 	return s.changeSettings(backupID, settings.WorkspaceID, func(old BackupSettings, has bool) (BackupSettings, error) {
 		next := settings
 		if has {
+			next.WorkspaceID = old.WorkspaceID
 			if next.LastStatus == nil {
 				next.LastStatus = old.LastStatus
 			}
@@ -370,6 +363,7 @@ func (s *Store) changeSettings(backupID, workspaceID string, change func(old Bac
 	if src != nil {
 		me = src.DeviceID()
 	}
+	scope := workspaceID
 	// next returns the entry to store over raw.
 	next := func(raw json.RawMessage, has bool) (json.RawMessage, error) {
 		var old BackupSettings
@@ -387,6 +381,9 @@ func (s *Store) changeSettings(backupID, workspaceID string, change func(old Bac
 		}
 		if me != "" {
 			set.OwnerDeviceID = me
+		}
+		if src != nil {
+			set.WorkspaceID = scope
 		}
 		out, err := json.Marshal(set)
 		if err != nil || !has {
@@ -408,18 +405,23 @@ func (s *Store) changeSettings(backupID, workspaceID string, change func(old Bac
 	}
 
 	if src != nil {
-		scope, keys, located, err := locate(src, backupID)
+		at, keys, located, err := locate(src, backupID)
 		if err != nil {
 			return err
 		}
-		if !located {
-			scope = workspaceID
+		if located {
+			scope = at
 		}
 		// The copy at hand answers first: equal settings cost no call.
 		stored, has := liveJSON(keys.BackupSettings, backupID)
 		raw, err := next(stored, has)
 		if err != nil {
 			return stop(err)
+		}
+		if !located {
+			if err := maybeElsewhere(src, backupID, scope); err != nil {
+				return err
+			}
 		}
 		var set BackupSettings
 		if err := json.Unmarshal(raw, &set); err != nil {
@@ -461,7 +463,7 @@ func (s *Store) changeSettings(backupID, workspaceID string, change func(old Bac
 func (s *Store) Settings(backupID string) (BackupSettings, bool, error) {
 	var out BackupSettings
 	if src := s.bundle(); src != nil {
-		_, keys, _, err := locate(src, backupID)
+		scope, keys, _, err := locate(src, backupID)
 		if err != nil {
 			return out, false, err
 		}
@@ -472,6 +474,7 @@ func (s *Store) Settings(backupID string) (BackupSettings, bool, error) {
 		if err := json.Unmarshal(raw, &out); err != nil {
 			return out, false, err
 		}
+		out.WorkspaceID = scope
 		return out, true, nil
 	}
 	v, err := s.open()

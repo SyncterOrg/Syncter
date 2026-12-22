@@ -79,7 +79,7 @@ func setBackup(t *testing.T, s *Service, id, dir, owner, pw string, at int64) {
 	mustOK(t, s.UpdateBundle(func(b *Bundle) error {
 		raw, err := json.Marshal(keystore.BackupSettings{
 			Name: id, OwnerDeviceID: owner, Path: dir, StorageType: "local",
-			SourceFolders: []string{}, ExcludeRules: []string{},
+			SourceFolders: []string{},
 		})
 		if err != nil {
 			return err
