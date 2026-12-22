@@ -107,20 +107,30 @@ func TestConnectionAddKeepsNothingWhenTheLoginFails(t *testing.T) {
 	}
 }
 
-func TestConnectionRemoveNamesWhatUsesIt(t *testing.T) {
+func TestBackupOnAConnection(t *testing.T) {
 	newFilesHome(t)
-	address, _ := newDAVServer(t)
+	address, dir := newDAVServer(t)
 	stdinFrom(t, davLogin(address, davPassword))
 	mustRunCLI(t, "connection", "add", "webdav", "--name", "Home")
 	id := storedConnections(t)[0].ID
+	if _, _, err := runCLICapture(t, "repo", "add", "--name", "Photos", "--path", "photos", "--connection", "Home", "--type", "sftp", "--init"); err == nil || !strings.Contains(err.Error(), "without --type") {
+		t.Errorf("--connection with --type: %v", err)
+	}
+	mustRunCLI(t, "repo", "add", "--name", "Photos", "--path", "photos", "--connection", "Home", "--init")
+	if _, err := os.Stat(filepath.Join(dir, "photos", "config")); err != nil {
+		t.Errorf("the repository is not on the connection: %v", err)
+	}
+	src := t.TempDir()
+	writeTestFile(t, filepath.Join(src, "a.txt"), "x")
+	mustRunCLI(t, "backup", src)
 	st, err := openStore()
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = st.UpsertRepository(store.Repository{ID: "r1", Name: "Photos", RemoteName: "r1", Path: "x", ConnectionID: id, RcloneConfig: "{}"})
+	repo, err := st.Repository("Photos")
 	st.Close()
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || repo.ConnectionID != id || repo.RemoteName != id || strings.Contains(repo.RcloneConfig, davPassword) {
+		t.Errorf("the repository does not name its connection (%v)", err)
 	}
 	if _, _, err := runCLICapture(t, "connection", "remove", "Home", "--yes"); err == nil || !strings.Contains(err.Error(), `still used by the backup "Photos"`) {
 		t.Errorf("remove of a used connection: %v", err)

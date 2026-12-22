@@ -49,6 +49,7 @@ func newRootCmd() *cobra.Command {
 		exportCmd,
 		copyCmd,
 		rewriteCmd,
+		webdavCmd,
 		keyCmd,
 		repairCmd,
 		prefsCmd,
