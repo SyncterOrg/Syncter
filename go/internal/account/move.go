@@ -2,6 +2,8 @@ package account
 
 import (
 	"encoding/json"
+	"maps"
+	"slices"
 
 	"github.com/SyncterOrg/Syncter/go/internal/keystore"
 )
@@ -42,7 +44,7 @@ func (s *Service) moveVaultKeysLocked(st *state) (int, error) {
 		}
 		moved.BackupSettings.Put(id, raw, 0)
 	}
-	saved, err := s.casBundleLocked(st, key, mergeInto(Bundle{
+	_, err = s.casBundleLocked(st, key, mergeInto(Bundle{
 		BackupKeys:     moved.BackupKeys,
 		StorageLogins:  moved.StorageLogins,
 		BackupSettings: moved.BackupSettings,
@@ -50,12 +52,70 @@ func (s *Service) moveVaultKeysLocked(st *state) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	// The server has the keys. A failed copy save only costs offline reads.
-	_ = s.rememberPersonalLocked(saved, false)
 	if err := keystore.DropMoved(dv, moved); err != nil {
 		return 0, err
 	}
 	return backupsIn(moved), nil
+}
+
+// claimSettingsLocked makes this device the owner of the backup settings it wrote
+// under an ID it had before it signed in again. Without that it could not change the
+// settings of its own backups.
+func (s *Service) claimSettingsLocked(st *state) error {
+	if len(st.FormerDeviceIDs) == 0 {
+		return nil
+	}
+	b, err := s.personalBundleLocked(st)
+	if err != nil {
+		return err
+	}
+	claim := func(b *Bundle) error {
+		_, err := claimSettings(b.BackupSettings, st.FormerDeviceIDs, st.DeviceID)
+		return err
+	}
+	if n, err := claimSettings(maps.Clone(b.BackupSettings), st.FormerDeviceIDs, st.DeviceID); err != nil {
+		return err
+	} else if n > 0 {
+		if err := s.changePersonalLocked(st, claim); err != nil {
+			return err
+		}
+	}
+	for _, id := range teamIDs(b) {
+		team, err := s.readWorkspaceLocked(st, id)
+		if err != nil {
+			return err
+		}
+		if n, err := claimSettings(maps.Clone(team.BackupSettings), st.FormerDeviceIDs, st.DeviceID); err != nil {
+			return err
+		} else if n > 0 {
+			if err := s.changeWorkspaceLocked(st, id, claim); err != nil {
+				return err
+			}
+		}
+	}
+	st.FormerDeviceIDs = nil
+	return s.saveState(st)
+}
+
+// claimSettings gives the settings in e that one of the former devices owns to me. It
+// returns how many there were.
+func claimSettings(e keystore.Entries, former []string, me string) (int, error) {
+	n := 0
+	for id, entry := range e {
+		raw, ok := liveValue(e, id)
+		var bs keystore.BackupSettings
+		if !ok || json.Unmarshal(raw, &bs) != nil || !slices.Contains(former, bs.OwnerDeviceID) {
+			continue
+		}
+		bs.OwnerDeviceID = me
+		raw, err := json.Marshal(bs)
+		if err != nil {
+			return n, err
+		}
+		e.Put(id, raw, entry.At+1)
+		n++
+	}
+	return n, nil
 }
 
 // backupsIn counts the distinct backups that have a key or settings in k.

@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"io"
+	"os"
 	"strings"
 	"testing"
 
@@ -161,5 +163,35 @@ func TestApprovalsListShowsKind(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "sign-in") || !strings.Contains(out.String(), "Laptop") {
 		t.Fatalf("list output = %q", out.String())
+	}
+}
+
+// A sign-in that made the account's first keys shows the recovery key once, on stderr
+// and not in the result.
+func TestSignInShowsTheFirstRecoveryKey(t *testing.T) {
+	open := true
+	stub := &stubAccount{signIn: account.SignInResult{Status: "signed_in", BundleOpen: &open, RecoveryKey: "FIRST-KEY"}}
+	p := noTerminal()
+	p.stdin = strings.NewReader(testAccountPassword + "\n")
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stderr := os.Stderr
+	os.Stderr = w
+	var out bytes.Buffer
+	err = runAccountSignIn(stub, stdinOptions, p, &out)
+	os.Stderr = stderr
+	w.Close()
+	shown, _ := io.ReadAll(r)
+	r.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(shown), "FIRST-KEY") {
+		t.Fatalf("stderr lacks the recovery key: %q", shown)
+	}
+	if strings.Contains(out.String(), "FIRST-KEY") {
+		t.Fatal("the recovery key is in the result on stdout")
 	}
 }

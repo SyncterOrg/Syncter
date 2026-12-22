@@ -8,11 +8,16 @@ type PassResult struct {
 	Team       TeamSyncResult `json:"team"`
 	// BackupsMoved counts the backups whose keys moved into the account on this pass.
 	BackupsMoved int `json:"backupsMoved"`
+	// RemovedWorkspaceIDs are the workspaces this pass took off this device because the
+	// account is no longer in them, and RemovedBackupIDs are their backups.
+	RemovedWorkspaceIDs []string `json:"removedWorkspaceIds"`
+	RemovedBackupIDs    []string `json:"removedBackupIds"`
 }
 
 // Pass runs one account pass on this device, in this order:
 //  1. a device without open keys takes them: from its cached key, from its
-//     device copy, or the device copy that another device sends (after a reset);
+//     device copy, or the device copy that another device sends (after a reset).
+//     Changes made while the server could not be reached go out;
 //  2. with the bundle open, the keys go to every waiting device of the account;
 //  3. the workspace team pass runs;
 //  4. the access keys that another device's sign-out made old are replaced
@@ -49,8 +54,8 @@ func (s *Service) passLocked() (PassResult, error) {
 			firstErr = err
 		}
 	}
-	keep(s.receiveHandover(st))
 	keep(s.finishInterruptedSetup(st))
+	keep(s.receiveHandover(st))
 	if s.bundle == nil {
 		if firstErr != nil {
 			return res, firstErr
@@ -60,11 +65,13 @@ func (s *Service) passLocked() (PassResult, error) {
 	// Keys left in the vault from before sign-in move now. A failed move is
 	// retried at the next pass.
 	res.BackupsMoved, _ = s.moveVaultKeysLocked(st)
+	keep(s.sendApprovedCopies(st))
 	handed, err := s.sendHandovers(st)
 	res.HandedOver = handed
 	keep(err)
 	team, err := s.syncWorkspacesLocked(st)
 	res.Team = team
+	res.RemovedWorkspaceIDs, res.RemovedBackupIDs = team.Removed, team.RemovedBackupIDs
 	keep(err)
 	return res, firstErr
 }

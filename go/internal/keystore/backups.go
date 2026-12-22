@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"sort"
+
+	"github.com/SyncterOrg/Syncter/go/internal/vault"
 )
 
 // BackupEntry is one backup listed from the account bundles. It holds no key,
@@ -24,14 +26,15 @@ type BackupEntry struct {
 
 // RecordLastStatus writes a finished run's summary into the backup's settings
 // entry. It changes only an entry that exists, and only on the device that owns
-// it (PutSettings refuses other devices with ErrNotOwner).
+// it (other devices are refused with ErrNotOwner).
 func (s *Store) RecordLastStatus(backupID string, last LastStatus) error {
-	settings, found, err := s.Settings(backupID)
-	if err != nil || !found {
-		return err
-	}
-	settings.LastStatus = &last
-	return s.PutSettings(backupID, settings)
+	return s.changeSettings(backupID, "", func(old BackupSettings, has bool) (BackupSettings, error) {
+		if !has {
+			return old, errKeepStored
+		}
+		old.LastStatus = &last
+		return old, nil
+	})
 }
 
 // ForgetBackup drops a deleted backup's settings entry. With forgetKey it also
@@ -85,17 +88,22 @@ func (s *Store) forgetBackup(backupID string, forgetKey, anyDevice bool) error {
 	if err != nil {
 		return err
 	}
-	all := backupSettingsOf(v)
-	if _, ok := all[backupID]; ok {
-		delete(all, backupID)
-		if err := v.SetSetting(settingBackupSettings, all); err != nil {
-			return err
+	return v.EditData(func(d *vault.Data) error {
+		all := decodeSettings(d.Settings[settingBackupSettings])
+		_, hasSettings := all[backupID]
+		_, hasKey := d.BackupKeys[backupID]
+		if !hasSettings && !(forgetKey && hasKey) {
+			return vault.ErrNoChange
 		}
-	}
-	if forgetKey {
-		return v.RemoveBackupKey(backupID)
-	}
-	return nil
+		if hasSettings {
+			delete(all, backupID)
+			d.Settings[settingBackupSettings] = all
+		}
+		if forgetKey {
+			delete(d.BackupKeys, backupID)
+		}
+		return nil
+	})
 }
 
 // ownerOf returns the owner device ID of a settings value, or "" when it has none.
@@ -139,7 +147,7 @@ func (s *Store) ListBackups(names map[string]string) ([]BackupEntry, error) {
 		if err != nil {
 			return nil, err
 		}
-		for id, raw := range backupSettingsOf(v) {
+		for id, raw := range decodeSettings(settingOf(v, settingBackupSettings)) {
 			out = append(out, entryFor(id, "", raw, "", names))
 		}
 	}

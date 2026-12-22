@@ -46,8 +46,8 @@ func TestDispatchTableMatchesFFIExports(t *testing.T) {
 	for name := range exports {
 		t.Errorf("//export %q is missing from the dispatch table", name)
 	}
-	if len(methods) != 237 {
-		t.Errorf("dispatch table has %d methods, want 237", len(methods))
+	if len(methods) != 238 {
+		t.Errorf("dispatch table has %d methods, want 238", len(methods))
 	}
 }
 
@@ -93,8 +93,8 @@ func TestDispatchJSONMethodRejectsArray(t *testing.T) {
 	}
 }
 
-// TestDispatchRefusesSecretReplies checks that the CLI cannot run the one
-// method whose reply carries the recovery key.
+// TestDispatchRefusesSecretReplies checks that the CLI cannot run a method whose reply
+// can carry a recovery key.
 func TestDispatchRefusesSecretReplies(t *testing.T) {
 	_, err := dispatchMethod("AccountConfirmEmail", `{"code":"123456"}`)
 	if err == nil || !strings.Contains(err.Error(), "one-time secret") {
@@ -108,7 +108,7 @@ func TestDispatchRefusesSecretReplies(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "one-time secret") {
 		t.Fatalf("AccountStartOver error = %v", err)
 	}
-	for _, method := range []string{"VaultCreateLocal", "VaultConvertPasswordVault", "VaultRenewRecoveryKey"} {
+	for _, method := range []string{"AccountSignIn", "AccountSignInMFA", "VaultCreateLocal", "VaultConvertPasswordVault", "VaultRenewRecoveryKey"} {
 		_, err = dispatchMethod(method, `{}`)
 		if err == nil || !strings.Contains(err.Error(), "one-time secret") {
 			t.Fatalf("%s error = %v", method, err)

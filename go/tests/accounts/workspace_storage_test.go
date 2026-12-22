@@ -31,7 +31,7 @@ func wsNewBackup(t *testing.T, store *keystore.Store, id, wsID, login string) (s
 	dir := t.TempDir()
 	must(t, store.PutSettings(id, keystore.BackupSettings{
 		Name: id, Connection: login, WorkspaceID: wsID, StorageType: "local", Path: dir,
-		SourceFolders: []string{}, ExcludeRules: []string{},
+		SourceFolders: []string{},
 	}))
 	must(t, store.CreatePasswordIn(id, wsID))
 	pw, err := store.Password(id)
@@ -122,7 +122,7 @@ func TestWorkspaceStorageAndBackupsAgainstRealServer(t *testing.T) {
 	must(t, adminStore.PutLoginIn(personal, map[string]string{"type": "local"}, ""))
 	err = adminStore.PutSettings("other-backup", keystore.BackupSettings{
 		Name: "other", Connection: personal, WorkspaceID: wsID, StorageType: "local", Path: t.TempDir(),
-		SourceFolders: []string{}, ExcludeRules: []string{},
+		SourceFolders: []string{},
 	})
 	if !errors.Is(err, keystore.ErrLoginOtherSpace) {
 		t.Fatalf("personal login for a workspace backup: %v, want ErrLoginOtherSpace", err)
@@ -130,7 +130,7 @@ func TestWorkspaceStorageAndBackupsAgainstRealServer(t *testing.T) {
 	// And the other way round: a team login cannot serve a personal backup.
 	err = adminStore.PutSettings("personal-backup", keystore.BackupSettings{
 		Name: "personal", Connection: login, StorageType: "local", Path: t.TempDir(),
-		SourceFolders: []string{}, ExcludeRules: []string{},
+		SourceFolders: []string{},
 	})
 	if !errors.Is(err, keystore.ErrLoginOtherSpace) {
 		t.Fatalf("team login for a personal backup: %v, want ErrLoginOtherSpace", err)

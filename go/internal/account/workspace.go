@@ -15,7 +15,7 @@ func (s *Service) ForgetWorkspace(id string) error {
 	if err != nil {
 		return err
 	}
-	if st == nil || st.RefreshToken == "" {
+	if st == nil {
 		return nil
 	}
 	return s.forgetWorkspaceLocked(st, id)

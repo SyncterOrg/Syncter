@@ -6,9 +6,10 @@ import (
 )
 
 // CreateWithKey makes a password-free vault sealed with vaultKey and wraps
-// the same key under recoveryKEK. The vault is left unlocked. It refuses to
-// overwrite an existing file.
-func CreateWithKey(path string, vaultKey, recoveryKEK []byte) (*Vault, error) {
+// the same key under recoveryKEK. edit, which may be nil, fills the data before it
+// is saved, so a new vault never exists without it. The vault is left unlocked. It
+// refuses to overwrite an existing file.
+func CreateWithKey(path string, vaultKey, recoveryKEK []byte, edit func(d *Data)) (*Vault, error) {
 	if len(vaultKey) != 32 || len(recoveryKEK) != 32 {
 		return nil, errCorrupt()
 	}
@@ -21,6 +22,9 @@ func CreateWithKey(path string, vaultKey, recoveryKEK []byte) (*Vault, error) {
 		return nil, &Error{Code: "vault_exists", Message: "A vault already exists on this device."}
 	}
 	data := &Data{BackupKeys: map[string]string{}, Settings: map[string]any{}}
+	if edit != nil {
+		edit(data)
+	}
 	raw, err := marshalJSON(data)
 	if err != nil {
 		return nil, err
@@ -44,7 +48,7 @@ func CreateWithKey(path string, vaultKey, recoveryKEK []byte) (*Vault, error) {
 	if err := Save(path, rec); err != nil {
 		return nil, err
 	}
-	v := &Vault{Path: path, Record: rec, data: data}
+	v := &Vault{Path: path, record: rec, data: data}
 	if err := v.UnlockWithKey(vaultKey); err != nil {
 		return nil, err
 	}
@@ -66,7 +70,7 @@ func ReopenWithDeviceRecovery(path string, recoveryKEK, newKey []byte) (*Vault, 
 	if err != nil {
 		return nil, err
 	}
-	v := &Vault{Path: path, Record: rec}
+	v := &Vault{Path: path, record: rec}
 	if err := v.UnlockWithKey(oldKey); err != nil {
 		return nil, err
 	}
@@ -88,9 +92,6 @@ func (v *Vault) Rekey(newKey, recoveryKEK []byte) error {
 // is sealed, so a caller's settings and the new keys land together or not at
 // all. edit may be nil.
 func (v *Vault) RekeyEdit(newKey, recoveryKEK []byte, edit func(d *Data)) error {
-	if err := v.requireUnlocked(); err != nil {
-		return err
-	}
 	if len(newKey) != 32 || len(recoveryKEK) != 32 {
 		return errCorrupt()
 	}
@@ -99,14 +100,12 @@ func (v *Vault) RekeyEdit(newKey, recoveryKEK []byte, edit func(d *Data)) error 
 		return err
 	}
 	defer unlock()
-	disk, err := Load(v.Path)
-	if err != nil {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if err := v.reload(); err != nil {
 		return err
 	}
-	if err := v.rebase(disk); err != nil {
-		return err
-	}
-	data := cloneData(v.data)
+	data := v.data.Clone()
 	if edit != nil {
 		edit(data)
 	}
@@ -122,7 +121,7 @@ func (v *Vault) RekeyEdit(newKey, recoveryKEK []byte, edit func(d *Data)) error 
 	if err != nil {
 		return err
 	}
-	next := *v.Record
+	next := *v.record
 	next.Passwordless = true
 	next.Salt = ""
 	next.PasswordEnvelope = Envelope{}
@@ -132,7 +131,7 @@ func (v *Vault) RekeyEdit(newKey, recoveryKEK []byte, edit func(d *Data)) error 
 	next.RecoveryEnvelope = nil
 	next.DataEnvelope = dataEnvelope
 	next.DeviceRecovery = &recoveryEnvelope
-	next.Generation = v.Record.Generation + 1
+	next.Generation = v.record.Generation + 1
 	next.UpdatedAt = time.Now().UTC().Format(updatedAtLayout)
 	if err := Save(v.Path, &next); err != nil {
 		return err
@@ -141,7 +140,7 @@ func (v *Vault) RekeyEdit(newKey, recoveryKEK []byte, edit func(d *Data)) error 
 		v.key[i] = 0
 	}
 	v.key = append([]byte(nil), newKey...)
-	v.Record = &next
+	v.record = &next
 	v.data = data
 	return nil
 }

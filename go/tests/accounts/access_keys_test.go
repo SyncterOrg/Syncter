@@ -115,11 +115,11 @@ func TestSignOutReplacesKeysAcrossDevicesAgainstRealServer(t *testing.T) {
 	const old = int64(1_000)
 	akPutBackup(t, a, "backup-store", keystore.BackupSettings{
 		Name: "Store", OwnerDeviceID: aID, Connection: "tok-store", StorageType: "webdav", Path: storeDir,
-		SourceFolders: []string{}, ExcludeRules: []string{},
+		SourceFolders: []string{},
 	}, "old-store", old)
 	akPutBackup(t, a, "backup-disk", keystore.BackupSettings{
 		Name: "Disk", OwnerDeviceID: cID, StorageType: "local", Path: diskDir,
-		SourceFolders: []string{}, ExcludeRules: []string{},
+		SourceFolders: []string{},
 	}, "old-disk", old)
 
 	_, err := a.svc.SignOutDevice(bID)
@@ -173,7 +173,7 @@ func TestCachedKeyFailsThenFreshKeyWorksAgainstRealServer(t *testing.T) {
 	dir := akRepo(t, "old-key")
 	akPutBackup(t, a, "backup-1", keystore.BackupSettings{
 		Name: "Docs", OwnerDeviceID: aID, StorageType: "local", Path: dir,
-		SourceFolders: []string{}, ExcludeRules: []string{},
+		SourceFolders: []string{},
 	}, "old-key", 1_000)
 
 	// B reads the bundle now, which keeps a copy on B.
@@ -213,7 +213,7 @@ func TestBackupRunningDuringChangeWaitsForNextPassAgainstRealServer(t *testing.T
 	dir := akRepo(t, "old-key")
 	akPutBackup(t, a, "backup-1", keystore.BackupSettings{
 		Name: "Docs", OwnerDeviceID: aID, StorageType: "local", Path: dir,
-		SourceFolders: []string{}, ExcludeRules: []string{},
+		SourceFolders: []string{},
 	}, "old-key", 1_000)
 
 	be, err := backend.NewRcloneBackend(context.Background(), "local", dir)
@@ -300,7 +300,7 @@ func TestDevicesRacingAgainstRealServerEndWithOneKey(t *testing.T) {
 	dir := akRepo(t, "old-key")
 	akPutBackup(t, a, "backup-1", keystore.BackupSettings{
 		Name: "Docs", OwnerDeviceID: aID, StorageType: "local", Path: dir,
-		SourceFolders: []string{}, ExcludeRules: []string{},
+		SourceFolders: []string{},
 	}, "old-key", 1_000)
 	c := newDevice(t)
 	must(t, signInOnErr(t, c, root, email))

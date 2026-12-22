@@ -182,8 +182,11 @@ func TestPasskeyWithoutPRFIsSecondStepOnly(t *testing.T) {
 	_, err = c.svc.PasskeyUnlockBegin()
 	wantCode(t, err, "passkey_copy_missing")
 
-	// Removing it removes the list entry.
-	must(t, owner.svc.PasskeyRemove(list[0].ID))
+	// Removing it needs a code from a second step and removes the list entry.
+	wantCode(t, owner.svc.PasskeyRemove(list[0].ID, ""), "second_step_required")
+	_, err = owner.svc.TwoStepEmailSend()
+	must(t, err)
+	must(t, owner.svc.PasskeyRemove(list[0].ID, waitCode(t, logs, email, "mfa_email")))
 	list, err = owner.svc.PasskeyList()
 	must(t, err)
 	if len(list) != 0 {

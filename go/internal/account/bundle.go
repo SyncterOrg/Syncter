@@ -177,13 +177,8 @@ func (s *Service) UpdateBundle(mutate func(*Bundle) error) error {
 // updateBundleLocked is UpdateBundle for callers that hold the service lock and
 // an open bundle.
 func (s *Service) updateBundleLocked(st *state, mutate func(*Bundle) error) error {
-	saved, err := s.casBundleLocked(st, s.bundle.key, mutate)
-	if err != nil {
-		return err
-	}
-	s.bundle.bundle = saved.Bundle
-	s.bundle.generation = saved.Generation
-	return nil
+	_, err := s.casBundleLocked(st, s.bundle.key, mutate)
+	return err
 }
 
 // bundleSave is a bundle as the server now holds it.
@@ -195,7 +190,14 @@ type bundleSave struct {
 
 // casBundleLocked reads the server bundle, applies mutate to a fresh decode and
 // writes it back. A generation conflict reads again, up to bundleWriteRetries.
+// Changes this device has not sent yet go along with every write, before mutate
+// runs, so no write can lose them. The result is kept as this device's copy and as
+// the open bundle. mutate may be nil.
 func (s *Service) casBundleLocked(st *state, key []byte, mutate func(*Bundle) error) (bundleSave, error) {
+	cp, err := s.copyLoad()
+	if err != nil {
+		return bundleSave{}, err
+	}
 	for attempt := 0; ; attempt++ {
 		var cur bundleResp
 		if err := s.authedWith(st, "GET", "/accounts/keys", nil, &cur); err != nil {
@@ -205,8 +207,17 @@ func (s *Service) casBundleLocked(st *state, key []byte, mutate func(*Bundle) er
 		if err != nil {
 			return bundleSave{}, err
 		}
-		if err := mutate(&b); err != nil {
-			return bundleSave{}, err
+		sent := ""
+		if cp.unsent(cur.Bundle.Generation) {
+			if err := s.addUnsentLocked(st, key, cp, cur.Bundle.Generation, &b); err != nil {
+				return bundleSave{}, err
+			}
+			sent = cp.Ciphertext
+		}
+		if mutate != nil {
+			if err := mutate(&b); err != nil {
+				return bundleSave{}, err
+			}
 		}
 		sealed, err := encodeBundle(key, b)
 		if err != nil {
@@ -220,7 +231,11 @@ func (s *Service) casBundleLocked(st *state, key []byte, mutate func(*Bundle) er
 			"generation": cur.Bundle.Generation,
 		}, &put)
 		if err == nil {
-			return bundleSave{Bundle: b, Generation: put.Generation, Ciphertext: sealed}, nil
+			saved := bundleSave{Bundle: b, Generation: put.Generation, Ciphertext: sealed}
+			// The server has the change. A copy that cannot be saved only costs
+			// offline reads.
+			_ = s.rememberPersonalLocked(saved, sent)
+			return saved, nil
 		}
 		if codeOf(err) != "generation_conflict" || attempt >= bundleWriteRetries {
 			return bundleSave{}, err

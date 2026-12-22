@@ -1,6 +1,7 @@
 package devicekey
 
 import (
+	"bytes"
 	"encoding/base64"
 	"errors"
 	"os"
@@ -15,9 +16,13 @@ import (
 type fakeCredentials struct {
 	items   map[string]string
 	failSet bool
+	getErr  error
 }
 
 func (f *fakeCredentials) Get(service, account string) (string, error) {
+	if f.getErr != nil {
+		return "", f.getErr
+	}
 	v, ok := f.items[service+"/"+account]
 	if !ok {
 		return "", ErrNotFound
@@ -155,5 +160,33 @@ func TestErrorsNeverShowKey(t *testing.T) {
 	}
 	if _, err := b.read(dir); err != nil && strings.Contains(err.Error(), encoded) {
 		t.Fatal("error shows the key")
+	}
+}
+
+// The Keychain does not answer for a moment. The key it holds is not "missing": nothing
+// may replace it.
+func TestStoreThatDoesNotAnswerKeepsItsKey(t *testing.T) {
+	dir := t.TempDir()
+	creds := &fakeCredentials{items: map[string]string{}}
+	b := backend{creds: creds, file: true}
+	want, err := b.ensure(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	creds.getErr = errors.New("the keychain does not answer")
+	if _, err := b.read(dir); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("read = %v, want ErrUnavailable", err)
+	}
+	made, err := b.ensure(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	creds.getErr = nil
+	if secret := creds.items[service+"/"+account(dir)]; secret != base64.StdEncoding.EncodeToString(want) {
+		t.Fatal("the key in the credential store was replaced")
+	}
+	// The new key opens what was made with it, also when the store answers again.
+	if got, err := b.read(dir); err != nil || !bytes.Equal(got, made) {
+		t.Fatalf("read does not give the key that ensure returned: %v", err)
 	}
 }

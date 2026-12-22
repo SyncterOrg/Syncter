@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/devicekey"
 	"github.com/SyncterOrg/Syncter/go/internal/keystore"
@@ -212,6 +213,45 @@ func TestUnreachableBackupStaysPendingUntilALaterOpen(t *testing.T) {
 	}
 }
 
+// The vault opens at once also when an old recovery key waits on a storage that does not
+// answer. The removal goes on behind it.
+func TestVaultOpensWhileOldRecoveryKeysWait(t *testing.T) {
+	e := newRotationEnv(t)
+	restore := failRemoveFor(e.repoB)
+	mustEnvelope(t, VaultRenewRecoveryKey("{}"))
+	restore()
+	v := currentKeyVault()
+	if n := len(keyStore().PendingRemovals()); n != 1 {
+		t.Fatalf("setup: %d pending removals, want 1", n)
+	}
+
+	defer devicekey.Use(devicekey.NewMemoryCredentials(), false)()
+	key, err := deviceKey(keyTestKey())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := devicekey.Save(filepath.Dir(v.Path), key); err != nil {
+		t.Fatal(err)
+	}
+	setKeyVault(nil)
+
+	recoveryRemovalsMu.Lock() // the storage does not answer
+	opened := make(chan string, 1)
+	go func() { opened <- VaultOpenWithDeviceKey(jsonOf(map[string]any{"vaultPath": v.Path})) }()
+	select {
+	case out := <-opened:
+		recoveryRemovalsMu.Unlock()
+		mustEnvelope(t, out)
+	case <-time.After(20 * time.Second):
+		recoveryRemovalsMu.Unlock()
+		t.Fatal("the vault waits for the storage")
+	}
+	mustEnvelope(t, VaultFinishRecoveryKeyRemovals("{}"))
+	if n := len(keyStore().PendingRemovals()); n != 0 {
+		t.Fatalf("%d pending removals left, want 0", n)
+	}
+}
+
 func jsonOf(v any) string {
 	raw, err := json.Marshal(v)
 	if err != nil {
@@ -271,7 +311,7 @@ func TestConvertKeepsPasswordWhenABackupFails(t *testing.T) {
 	if err := reopened.Unlock("old-password"); err != nil {
 		t.Fatalf("the password no longer opens the vault: %v", err)
 	}
-	if reopened.Record.Passwordless {
+	if rec, err := vault.Load(vaultPath); err != nil || rec.Passwordless {
 		t.Fatal("the vault changed to password-free after a failed convert")
 	}
 	setKeyVault(reopened)

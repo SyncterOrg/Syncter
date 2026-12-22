@@ -1,6 +1,12 @@
 package account
 
-import "sync"
+import (
+	"errors"
+	"maps"
+	"sync"
+
+	"github.com/SyncterOrg/Syncter/go/internal/vault"
+)
 
 // memoryStore keeps the account's local state in memory. The web build uses it
 // instead of the device vault: nothing is written to browser storage, and a
@@ -29,6 +35,20 @@ func (m *memoryStore) SetSetting(key string, value any) error {
 		return nil
 	}
 	m.settings[key] = value
+	return nil
+}
+
+func (m *memoryStore) EditData(edit func(d *vault.Data) error) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	next := vault.Data{BackupKeys: map[string]string{}, Settings: maps.Clone(m.settings)}
+	if err := edit(&next); err != nil {
+		if errors.Is(err, vault.ErrNoChange) {
+			return nil
+		}
+		return err
+	}
+	m.settings = next.Settings
 	return nil
 }
 

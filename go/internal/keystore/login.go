@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"time"
+
+	"github.com/SyncterOrg/Syncter/go/internal/vault"
 )
 
 // loginDisplayKeys are the rclone config keys that are not secrets. The app may
@@ -54,84 +56,92 @@ func MergeLogin(cfg, changes map[string]string) map[string]string {
 }
 
 // UpdateLogin applies changes to the login under token and saves the result.
-// The login must exist. Changes of two calls on one store are not interleaved.
+// The login must exist. The changes go over the login as it is stored at that
+// moment, so a token another device refreshed meanwhile stays.
 func (s *Store) UpdateLogin(token string, changes map[string]string) error {
 	if len(changes) == 0 {
 		return errors.New("keystore: no login fields to change")
 	}
-	s.loginMu.Lock()
-	defer s.loginMu.Unlock()
-	cfg, err := s.Login(token)
-	if err != nil {
-		return err
+	return s.changeLogin(token, func(cfg map[string]string) (map[string]string, error) {
+		return MergeLogin(cfg, changes), nil
+	})
+}
+
+// changeLogin applies change to the login under token as it is stored now, in one
+// write. errKeepStored from change writes nothing. A login that is not stored is
+// ErrNoLogin.
+func (s *Store) changeLogin(token string, change func(cfg map[string]string) (map[string]string, error)) error {
+	var err error
+	if src := s.bundle(); src != nil {
+		scope, _, found, findErr := loginSpace(src, token)
+		if findErr != nil {
+			return findErr
+		}
+		if !found {
+			return ErrNoLogin
+		}
+		err = src.Change(scope, func(k *Keys) error {
+			cfg, ok := loginIn(*k, token)
+			if !ok {
+				return ErrNoLogin
+			}
+			next, err := change(cfg)
+			if err != nil {
+				return err
+			}
+			raw, err := json.Marshal(next)
+			if err != nil {
+				return err
+			}
+			k.StorageLogins.Put(token, raw, nowMillis())
+			return nil
+		})
+	} else {
+		v, openErr := s.open()
+		if openErr != nil {
+			return openErr
+		}
+		err = v.EditData(func(d *vault.Data) error {
+			all := decodeLogins(d.Settings[settingLogins])
+			cfg, ok := all[token]
+			if !ok {
+				return ErrNoLogin
+			}
+			next, err := change(cfg)
+			if err != nil {
+				return err
+			}
+			all[token] = next
+			d.Settings[settingLogins] = all
+			return nil
+		})
 	}
-	return s.putLogin(token, MergeLogin(cfg, changes))
+	if errors.Is(err, errKeepStored) {
+		return nil
+	}
+	return err
 }
 
 // RefreshLoginToken writes a refreshed OAuth token (an rclone token JSON) into
 // the login under token. It keeps the stored token when that one expires later:
 // a device that refreshed earlier must not overwrite a newer token another
-// device wrote. The check and the write are one bundle change, so two devices
+// device wrote. The check and the write are one change, so two devices
 // refreshing at once keep the newer token. It returns the token now stored.
 func (s *Store) RefreshLoginToken(token, tokenJSON string) (string, error) {
-	s.loginMu.Lock()
-	defer s.loginMu.Unlock()
-	if src := s.bundle(); src != nil {
-		scope, _, found, err := loginSpace(src, token)
-		if err != nil {
-			return "", err
+	stored := tokenJSON
+	err := s.changeLogin(token, func(cfg map[string]string) (map[string]string, error) {
+		stored = keepNewerToken(cfg["token"], tokenJSON)
+		if stored == cfg["token"] {
+			return nil, errKeepStored
 		}
-		if !found {
-			return "", ErrNoLogin
-		}
-		stored := tokenJSON
-		err = src.Change(scope, func(k *Keys) error {
-			raw, ok := liveJSON(k.StorageLogins, token)
-			if !ok {
-				return ErrNoLogin
-			}
-			cfg := map[string]string{}
-			if err := json.Unmarshal(raw, &cfg); err != nil {
-				return ErrNoLogin
-			}
-			stored = keepNewerToken(cfg["token"], tokenJSON)
-			if stored == cfg["token"] {
-				return errKeepStored
-			}
-			cfg["token"] = stored
-			enc, err := json.Marshal(cfg)
-			if err != nil {
-				return err
-			}
-			k.StorageLogins.Put(token, enc, nowMillis())
-			return nil
-		})
-		if err == errKeepStored {
-			return stored, nil
-		}
-		if err != nil {
-			return "", err
-		}
-		return stored, nil
-	}
-	v, err := s.open()
+		cfg["token"] = stored
+		return cfg, nil
+	})
 	if err != nil {
 		return "", err
 	}
-	cfg, ok := loginsOf(v)[token]
-	if !ok {
-		return "", ErrNoLogin
-	}
-	stored := keepNewerToken(cfg["token"], tokenJSON)
-	if stored == cfg["token"] {
-		return stored, nil
-	}
-	cfg["token"] = stored
-	return stored, s.putLogin(token, cfg)
+	return stored, nil
 }
-
-// errKeepStored ends a bundle change that has nothing to write.
-var errKeepStored = errors.New("keystore: stored token is newer")
 
 // keepNewerToken returns the token that expires later. A token whose expiry
 // cannot be read loses to one that can; with neither, the new one wins.
@@ -179,8 +189,6 @@ func (s *Store) ForgetLogin(token string) error {
 			return ErrLoginInUse
 		}
 	}
-	s.loginMu.Lock()
-	defer s.loginMu.Unlock()
 	if _, err := s.Login(token); errors.Is(err, ErrNoLogin) {
 		return nil
 	} else if err != nil {
@@ -203,14 +211,12 @@ func (s *Store) ForgetLogin(token string) error {
 	if err != nil {
 		return err
 	}
-	all := map[string]any{}
-	for t, c := range loginsOf(v) {
-		if t == token {
-			continue
-		}
-		all[t] = c
-	}
-	return v.SetSetting(settingLogins, all)
+	return v.EditData(func(d *vault.Data) error {
+		all := decodeLogins(d.Settings[settingLogins])
+		delete(all, token)
+		d.Settings[settingLogins] = all
+		return nil
+	})
 }
 
 // ErrLoginOtherSpace means a storage login lives in another space than the one
@@ -269,14 +275,12 @@ func checkLoginSpace(src Source, token, space string) error {
 // personal bundle). A login already stored keeps its place: one stored in
 // another space is refused with ErrLoginOtherSpace. A workspace needs the account.
 func (s *Store) PutLoginIn(token string, config map[string]string, workspaceID string) error {
-	s.loginMu.Lock()
-	defer s.loginMu.Unlock()
 	src := s.bundle()
 	if src == nil {
 		if workspaceID != "" {
 			return ErrNeedsAccount
 		}
-		return s.putLogin(token, config)
+		return s.PutLogin(token, config)
 	}
 	if err := checkLoginSpace(src, token, workspaceID); err != nil {
 		return err

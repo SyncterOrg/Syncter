@@ -130,6 +130,7 @@ func TestOfflineReadFromCopyAndWriteBackMerges(t *testing.T) {
 
 	// A comes back: its pending change is written back with a merge.
 	sw.down.Store(false)
+	a.lastFailedContact = time.Time{} // 45 seconds later
 	got, err = ka.Read("", true)
 	mustOK(t, err)
 	want := []string{"backup-3", "backup-4"}
@@ -156,9 +157,7 @@ func TestOfflineWithoutCopyReturnsNetworkError(t *testing.T) {
 	f := newFakeServer(t)
 	a, _ := newTestDevice(t, f)
 	signUpAndSetup(t, f, a, "nocopy@example.com")
-	if err := a.copySave(nil); err != nil {
-		t.Fatal(err)
-	}
+	setCopy(t, a, nil)
 	goOffline(a)
 	_, err := KeySource(a).Read("", true)
 	if err == nil || !errors.Is(err, keystore.ErrOffline) {

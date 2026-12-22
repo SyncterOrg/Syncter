@@ -26,6 +26,12 @@ func lockFile(f *os.File) error {
 	}
 }
 
+// tryLockFile is lockFile without the wait: it fails when another process holds the
+// lock.
+func tryLockFile(f *os.File) error {
+	return unix.FcntlFlock(f.Fd(), unix.F_SETLK, &unix.Flock_t{Type: unix.F_WRLCK})
+}
+
 // unlockFile releases the whole-file fcntl lock.
 func unlockFile(f *os.File) error {
 	for {

@@ -13,7 +13,7 @@ import (
 // while the recovery state stays.
 func TestNoAccountKeysAndDropMoved(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "vault.json")
-	v, err := vault.CreateWithKey(path, make([]byte, 32), make([]byte, 32))
+	v, err := vault.CreateWithKey(path, make([]byte, 32), make([]byte, 32), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

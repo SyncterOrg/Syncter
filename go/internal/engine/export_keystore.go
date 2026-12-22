@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"github.com/SyncterOrg/Syncter/go/internal/keystore"
 	"github.com/SyncterOrg/Syncter/go/internal/locations"
 	"github.com/SyncterOrg/Syncter/go/internal/vault"
+	"github.com/restic/restic/pkg/client_adapter"
 )
 
 // keyVault is the vault the key store reads. AccountOpenVault and the vault
@@ -76,6 +78,8 @@ func keyFail(err error) string {
 		return encodeResponse(false, nil, "Unlock your vault first.", "VAULT_NOT_OPEN")
 	case errors.Is(err, keystore.ErrNoKey):
 		return encodeResponse(false, nil, "This backup has no access key on this device.", "KEY_NOT_FOUND")
+	case errors.Is(err, keystore.ErrKeyExists):
+		return encodeResponse(false, nil, "This backup already has an access key.", "KEY_EXISTS")
 	case errors.Is(err, keystore.ErrNoLogin):
 		return encodeResponse(false, nil, "This connection has no saved login on this device.", "LOGIN_NOT_FOUND")
 	case errors.Is(err, keystore.ErrLoginInUse):
@@ -160,14 +164,15 @@ func createLocal(path string, key []byte) (string, error) {
 		return "", err
 	}
 	defer wipe(normalized)
-	v, err := vault.CreateWithKey(path, key, keystore.RecoveryKEK(normalized))
+	// The recovery state is saved with the vault itself: a vault without it would
+	// open, but no backup would ever get the recovery key.
+	v, err := vault.CreateWithKey(path, key, keystore.RecoveryKEK(normalized), func(d *vault.Data) {
+		keystore.ApplyRotation(d, keystore.Rotation{Password: keystore.RecoveryBackupPassword(normalized)})
+	})
 	if err != nil {
 		return "", err
 	}
 	setKeyVault(v)
-	if err := setRecoveryState(normalized); err != nil {
-		return "", err
-	}
 	return display, nil
 }
 
@@ -193,16 +198,6 @@ func VaultCreateLocal(inputJSON string) string {
 		return keyFail(err)
 	}
 	return encodeResponse(true, map[string]any{"recoveryKey": display}, "", "")
-}
-
-// setRecoveryState records the recovery-derived backup password and marks the
-// new recovery key unconfirmed.
-func setRecoveryState(normalized []byte) error {
-	s := keyStore()
-	if err := s.SetRecoveryPassword(keystore.RecoveryBackupPassword(normalized)); err != nil {
-		return err
-	}
-	return s.SetRecoveryPending(true)
 }
 
 // OpenDeviceKeyVault opens the password-free vault at path with the device
@@ -231,8 +226,8 @@ func OpenDeviceKeyVault(path string) (*vault.Vault, error) {
 	return v, nil
 }
 
-// VaultOpenWithDeviceKey opens the password-free vault with the device key
-// and finishes any recovery key removals left from an earlier change.
+// VaultOpenWithDeviceKey opens the password-free vault with the device key.
+// Recovery key removals left from an earlier change go on in the background.
 // Input: {"vaultPath"?}. Output: {"opened": true}.
 func VaultOpenWithDeviceKey(inputJSON string) string {
 	var in struct {
@@ -245,8 +240,33 @@ func VaultOpenWithDeviceKey(inputJSON string) string {
 	if err != nil {
 		return keyFail(err)
 	}
-	_, _ = finishRecoveryRemovals(v)
+	StartRecoveryKeyRemovals(v)
 	return encodeResponse(true, map[string]any{"opened": true}, "", "")
+}
+
+// VaultSetAside renames a vault that this device cannot open, and its backup copy, to
+// "<name>.<yyyymmdd-hhmmss>.old", so a new vault can be made. It deletes nothing.
+// Input: {"vaultPath"?}. Output: {"setAside": true}.
+func VaultSetAside(inputJSON string) string {
+	var in struct {
+		VaultPath string `json:"vaultPath"`
+	}
+	if err := keyInput(inputJSON, &in); err != nil {
+		return encodeResponse(false, nil, "invalid JSON", "INVALID_INPUT")
+	}
+	path := vaultPathOr(in.VaultPath)
+	keyVaultMu.Lock()
+	open := keyVault != nil && keyVault.Unlocked() && filepath.Clean(keyVault.Path) == filepath.Clean(path)
+	keyVaultMu.Unlock()
+	if open {
+		return encodeResponse(false, nil, "This vault is open, so it stays where it is.", "VAULT_OPEN")
+	}
+	if err := vault.SetAside(path); err != nil {
+		return encodeResponse(false, nil,
+			"The old vault could not be renamed. Check that Syncter may write to its data folder.", "VAULT_SET_ASIDE_FAILED")
+	}
+	setKeyVault(nil)
+	return encodeResponse(true, map[string]any{"setAside": true}, "", "")
 }
 
 // VaultConfirmRecoveryKeySaved clears the unconfirmed flag once the person
@@ -449,10 +469,19 @@ func VaultStatus(inputJSON string) string {
 	return encodeResponse(true, out, "", "")
 }
 
-// FinishRecoveryKeyRemovals removes the old recovery keys still pending on v
-// and returns how many remain. The command line calls it after it opens a vault.
-func FinishRecoveryKeyRemovals(v *vault.Vault) (int, error) {
-	return finishRecoveryRemovals(v)
+// StartRecoveryKeyRemovals removes the old recovery keys still pending on v in the
+// background: a backup's storage can be slow or away. The channel closes at the end.
+func StartRecoveryKeyRemovals(v *vault.Vault) <-chan struct{} {
+	done := make(chan struct{})
+	if len(storeFor(v).PendingRemovals()) == 0 {
+		close(done)
+		return done
+	}
+	go func() {
+		defer close(done)
+		_, _ = finishRecoveryRemovals(v)
+	}()
+	return done
 }
 
 // VaultFinishRecoveryKeyRemovals removes the old recovery keys still pending
@@ -470,17 +499,19 @@ func VaultFinishRecoveryKeyRemovals(inputJSON string) string {
 }
 
 // KeyStoreConnectBackup stores the access key of a backup made outside this
-// key store. The password is taken once; it is never returned.
-// Input: {"backupId", "password"}. Output: {"stored": true}.
+// key store. The password is taken once; it is never returned. With workspaceId the
+// key goes to that workspace; empty means Personal.
+// Input: {"backupId", "password", "workspaceId"?}. Output: {"stored": true}.
 func KeyStoreConnectBackup(inputJSON string) string {
 	var in struct {
-		BackupID string `json:"backupId"`
-		Password string `json:"password"`
+		BackupID    string `json:"backupId"`
+		Password    string `json:"password"`
+		WorkspaceID string `json:"workspaceId"`
 	}
 	if err := keyInput(inputJSON, &in); err != nil || in.BackupID == "" {
 		return encodeResponse(false, nil, "backupId and password are required", "INVALID_INPUT")
 	}
-	if err := keyStore().PutPassword(in.BackupID, in.Password); err != nil {
+	if err := keyStore().PutPasswordIn(in.BackupID, in.Password, in.WorkspaceID); err != nil {
 		return keyFail(err)
 	}
 	return encodeResponse(true, map[string]any{"stored": true}, "", "")
@@ -573,14 +604,18 @@ func envelopeOK(resp string) bool {
 }
 
 // KeyStoreConnectWithRecoveryKey connects an existing backup with the recovery
-// key. The derived password is stored only after the backup opens with it.
-// Input: {"backupId", "recoveryKey", "remote"?, "path"}. Output: {"stored": true}.
+// key. The derived password is stored only after the backup opens with it, in the
+// workspace workspaceId names; empty means Personal. recovery_key_wrong means that the
+// key does not open the backup; a backup that cannot be reached has its own code.
+// Input: {"backupId", "recoveryKey", "remote"?, "path", "workspaceId"?}.
+// Output: {"stored": true}.
 func KeyStoreConnectWithRecoveryKey(inputJSON string) string {
 	var in struct {
 		BackupID    string `json:"backupId"`
 		RecoveryKey string `json:"recoveryKey"`
 		Remote      string `json:"remote"`
 		Path        string `json:"path"`
+		WorkspaceID string `json:"workspaceId"`
 	}
 	if err := keyInput(inputJSON, &in); err != nil || in.BackupID == "" || in.Path == "" {
 		return encodeResponse(false, nil, "backupId and path are required", "INVALID_INPUT")
@@ -591,11 +626,13 @@ func KeyStoreConnectWithRecoveryKey(inputJSON string) string {
 	}
 	defer wipe(normalized)
 	pw := keystore.RecoveryBackupPassword(normalized)
-	req, _ := json.Marshal(map[string]string{"remote": in.Remote, "path": in.Path, "password": pw})
-	if !envelopeOK(ResticCheckAdvanced(string(req))) {
-		return encodeResponse(false, nil, "That recovery key does not open this backup.", "recovery_key_wrong")
+	if _, err := initRepo(repoTarget{Remote: in.Remote, Path: in.Path}.context(context.Background()), pw); err != nil {
+		if client_adapter.IsNoKeyFound(err) {
+			return encodeResponse(false, nil, "That recovery key does not open this backup.", "recovery_key_wrong")
+		}
+		return encodeResticError(err, err.Error(), "")
 	}
-	if err := keyStore().PutPassword(in.BackupID, pw); err != nil {
+	if err := keyStore().PutPasswordIn(in.BackupID, pw, in.WorkspaceID); err != nil {
 		return keyFail(err)
 	}
 	return encodeResponse(true, map[string]any{"stored": true}, "", "")

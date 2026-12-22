@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -28,6 +29,7 @@ var messages = map[string]string{
 	"device_wipe_required":       "This device was signed out. Wipe its local data and sign in again.",
 	"session_ended":              "This session ended. Sign in again.",
 	"not_signed_in":              "Sign in first.",
+	"different_account":          "This device still holds the keys of another account. Sign in to that account, or sign out first.",
 	"already_signed_in":          "Sign out of this device first.",
 	"vault_not_open":             "Open the vault first.",
 	"vault_key_invalid":          "The vault key does not open this vault.",
@@ -55,6 +57,16 @@ var messages = map[string]string{
 	"approval_not_required":      "This workspace does not ask for approval before a restore.",
 	"approver_missing":           "Nobody can approve restores in this workspace right now. Ask an admin to choose an approver.",
 	"approver_key_missing":       "An approver has not set up their account yet.",
+	"bundle_not_found":           "Your account has no keys yet. Sign out of this device, then sign in again to make them.",
+	"second_step_required":       "Enter a code from a second step to make this change.",
+	"too_many_attempts":          "Too many codes. Try again later.",
+	"removed_from_workspace":     "An admin removed you from this workspace. Ask for a new invite by email.",
+	"workspace_has_members":      "Remove the other members or hand over ownership first.",
+	"member_changed":             "Somebody changed this member; reload the list and try again.",
+	"policy_changed":             "Somebody changed the policies; reload them and try again.",
+	"role_in_use":                "Move the members of this role to another role first, and turn off its open invites.",
+	"owner_required":             "Only the Owner can change company sign-in.",
+	"key_generation_conflict":    "The team key changed; reload and try again.",
 	"team_key_missing":           "This device does not have the workspace key yet. Wait for your team.",
 	"not_recipient":              "This account is not one of the readers of that item.",
 	"grant_expired":              "The time to set a new password after This wasn't me has passed. Start the password reset again.",
@@ -66,6 +78,7 @@ var messages = map[string]string{
 	"sign_in_method_invalid":     "Choose Google, Apple, Microsoft, GitHub or company sign-in.",
 	"sign_in_failed":             "Couldn't sign in. Try again.",
 	"permission_denied":          "Your role in this workspace does not allow that.",
+	"password_copy_missing":      "Your password signs in, but it does not open your keys yet. Open them with another device or your recovery key.",
 	"passkey_cancelled":          "The passkey prompt was closed. Try again when you are ready.",
 	"passkey_prf_missing":        "This passkey cannot open backups. Use your password, another device or your recovery key.",
 	"passkey_prf_wrong":          "That passkey did not give the right key for this account.",
@@ -113,6 +126,24 @@ func transient(err error) bool {
 		return false
 	}
 	return ae.Status == 0 || ae.Status >= 500
+}
+
+// unreachable reports whether a failure means that the Syncter server gave no answer:
+// no reply, a server error, too many requests, or a reply that something in between
+// sent (a proxy, or a hotel's sign-in page). Syncter's own refusals carry a code.
+// Too large a request is a refusal: it fails the same way each time.
+func unreachable(err error) bool {
+	var ae *Error
+	if !errors.As(err, &ae) {
+		return false
+	}
+	switch {
+	case ae.Code == "network_error", ae.Code == "bad_response":
+		return true
+	case ae.Status == http.StatusTooManyRequests, ae.Status >= 500:
+		return true
+	}
+	return strings.HasPrefix(ae.Code, "http_") && ae.Status != http.StatusRequestEntityTooLarge
 }
 
 // api is one server base URL: scheme, host and optional path, without /api/v1.

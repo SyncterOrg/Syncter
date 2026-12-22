@@ -92,30 +92,30 @@ func TestRoundTrip(t *testing.T) {
 	if !v.Unlocked() {
 		t.Fatal("vault should be unlocked after create")
 	}
-	if v.Record.Generation != 1 {
-		t.Fatalf("generation after create = %d; want 1", v.Record.Generation)
+	if v.record.Generation != 1 {
+		t.Fatalf("generation after create = %d; want 1", v.record.Generation)
 	}
 
 	if err := v.SetBackupKey("repo-1", "secret-1"); err != nil {
 		t.Fatalf("SetBackupKey: %v", err)
 	}
-	if v.Record.Generation != 2 {
-		t.Fatalf("generation after SetBackupKey = %d; want 2", v.Record.Generation)
+	if v.record.Generation != 2 {
+		t.Fatalf("generation after SetBackupKey = %d; want 2", v.record.Generation)
 	}
 
 	if err := v.SetSetting("theme", "dark"); err != nil {
 		t.Fatalf("SetSetting: %v", err)
 	}
-	if v.Record.Generation != 3 {
-		t.Fatalf("generation after SetSetting = %d; want 3", v.Record.Generation)
+	if v.record.Generation != 3 {
+		t.Fatalf("generation after SetSetting = %d; want 3", v.record.Generation)
 	}
 
 	v2, err := Open(path)
 	if err != nil {
 		t.Fatalf("reopen: %v", err)
 	}
-	if v2.Record.Generation != 3 {
-		t.Fatalf("generation on disk = %d; want 3", v2.Record.Generation)
+	if v2.record.Generation != 3 {
+		t.Fatalf("generation on disk = %d; want 3", v2.record.Generation)
 	}
 	if err := v2.Unlock(testPassword); err != nil {
 		t.Fatalf("unlock: %v", err)
@@ -154,8 +154,8 @@ func TestRebaseAcrossHandles(t *testing.T) {
 	if err := b.SetBackupKey("r2", "k2"); err != nil {
 		t.Fatalf("B.SetBackupKey: %v", err)
 	}
-	if b.Record.Generation != 3 {
-		t.Fatalf("B generation after rebase = %d; want 3", b.Record.Generation)
+	if b.record.Generation != 3 {
+		t.Fatalf("B generation after rebase = %d; want 3", b.record.Generation)
 	}
 
 	c, err := Open(path)
@@ -165,8 +165,8 @@ func TestRebaseAcrossHandles(t *testing.T) {
 	if err := c.Unlock(testPassword); err != nil {
 		t.Fatalf("unlock C: %v", err)
 	}
-	if c.Record.Generation != 3 {
-		t.Fatalf("generation on disk = %d; want 3", c.Record.Generation)
+	if c.record.Generation != 3 {
+		t.Fatalf("generation on disk = %d; want 3", c.record.Generation)
 	}
 	if got, ok := c.BackupKey("r1"); !ok || got != "k1" {
 		t.Fatalf("BackupKey(r1) = %q, %v; want k1", got, ok)
@@ -203,8 +203,8 @@ func TestChangePasswordAfterConcurrentWrite(t *testing.T) {
 	if err := b.ChangePassword(newPassword); err != nil {
 		t.Fatalf("B.ChangePassword: %v", err)
 	}
-	if b.Record.Generation != 3 {
-		t.Fatalf("B generation after ChangePassword = %d; want 3", b.Record.Generation)
+	if b.record.Generation != 3 {
+		t.Fatalf("B generation after ChangePassword = %d; want 3", b.record.Generation)
 	}
 
 	c, err := Open(path)

@@ -367,6 +367,7 @@ func runAccountSignIn(c accountClient, opt signInOptions, p signInPrompts, out i
 			return err
 		}
 	}
+	printSignInRecoveryKey(res)
 	open := res.BundleOpen != nil && *res.BundleOpen
 	return writeAccountResult(out, map[string]any{
 		"signedIn":     res.Status == "signed_in",
@@ -377,6 +378,15 @@ func runAccountSignIn(c accountClient, opt signInOptions, p signInPrompts, out i
 		{"keys open", yesNo(open)},
 		{"backups moved", strconv.Itoa(res.BackupsMoved)},
 	})
+}
+
+// printSignInRecoveryKey shows the recovery key when this sign-in made the account's
+// first keys.
+func printSignInRecoveryKey(res account.SignInResult) {
+	if res.RecoveryKey != "" {
+		printNewRecoveryKey(res.RecoveryKey,
+			"Save this recovery key now. It is shown once and opens your keys on another device.")
+	}
 }
 
 // browserSignInClient is the part of account.Service the browser sign-in uses.
@@ -618,10 +628,7 @@ func runAccountBrowserSignIn(c browserSignInClient, opt browserSignInOptions, p 
 			return err
 		}
 	}
-	if signed.RecoveryKey != "" {
-		printNewRecoveryKey(signed.RecoveryKey,
-			"Save this recovery key now. It is shown once and opens your keys on another device.")
-	}
+	printSignInRecoveryKey(signed)
 	open := signed.BundleOpen != nil && *signed.BundleOpen
 	return writeAccountResult(out, map[string]any{
 		"signedIn":     signed.Status == "signed_in",

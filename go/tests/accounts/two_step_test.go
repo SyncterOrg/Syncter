@@ -80,7 +80,10 @@ func TestTwoStepSettingsApplyToAccountSignInAgainstRealServer(t *testing.T) {
 	var codes struct {
 		RecoveryCodes []string `json:"recoveryCodes"`
 	}
-	must(t, json.Unmarshal(postJSON(t, root+"/api/v1/auth/mfa/recovery-codes/regenerate", token, nil), &codes))
+	// The sign-in used the present authenticator code up, so this takes the next one.
+	next, err := totp.GenerateCode(setup.Secret, time.Now().Add(30*time.Second))
+	must(t, err)
+	must(t, json.Unmarshal(postJSON(t, root+"/api/v1/auth/mfa/recovery-codes/regenerate", token, map[string]string{"code": next}), &codes))
 	if len(codes.RecoveryCodes) == 0 {
 		t.Fatal("no recovery codes returned")
 	}

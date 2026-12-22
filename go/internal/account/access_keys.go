@@ -215,9 +215,6 @@ func (s *Service) accessKeyPlan() ([]accessKeyJob, []string, error) {
 	jobs := dueAccessKeys(b, st.DeviceID)
 	for _, id := range teamIDs(b) {
 		// A workspace this device cannot read now waits for the next pass.
-		if err := s.applyTeamSignOutLocked(st, id); err != nil {
-			continue
-		}
 		wb, err := s.readWorkspaceLocked(st, id)
 		if err != nil {
 			continue
@@ -394,11 +391,8 @@ func (s *Service) storeScopedAccessKey(scope, id, oldPw, newPw string) error {
 		if scope != "" {
 			return s.changeWorkspaceLocked(st, scope, mutate)
 		}
-		saved, err := s.casBundleLocked(st, key, mutate)
-		if err != nil {
-			return err
-		}
-		return s.rememberPersonalLocked(saved, false)
+		_, err := s.casBundleLocked(st, key, mutate)
+		return err
 	})
 }
 
@@ -452,7 +446,8 @@ func (s *Service) locked(fn func(st *state, key []byte) error) error {
 	return fn(st, key)
 }
 
-// freshScope reads the bundle of scope ("" personal) from the server.
+// freshScope reads the bundle of scope ("" personal) from the server. It fails when
+// the server cannot be reached: a copy kept here says nothing about what the server has.
 func (s *Service) freshScope(scope string) (Bundle, error) {
 	if scope == "" {
 		return s.freshBundle()
@@ -460,14 +455,16 @@ func (s *Service) freshScope(scope string) (Bundle, error) {
 	var b Bundle
 	err := s.locked(func(st *state, _ []byte) error {
 		var err error
-		b, err = s.readWorkspaceLocked(st, scope)
+		b, err = s.fetchWorkspaceLocked(st, scope)
 		return err
 	})
 	return b, err
 }
 
 // backupScopeOf finds the bundle that holds backup id: the personal bundle, else
-// a workspace bundle. It returns that bundle, read from the server.
+// a workspace bundle. It returns that bundle, read from the server. When a workspace
+// could not be read and no other bundle has the backup, that is the error: the backup
+// may be there.
 func (s *Service) backupScopeOf(id string) (string, Bundle, error) {
 	personal, err := s.freshBundle()
 	if err != nil {
@@ -480,16 +477,18 @@ func (s *Service) backupScopeOf(id string) (string, Bundle, error) {
 	if has(personal) {
 		return "", personal, nil
 	}
+	var unread error
 	for _, ws := range teamIDs(personal) {
 		wb, err := s.freshScope(ws)
 		if err != nil {
+			unread = err
 			continue
 		}
 		if has(wb) {
 			return ws, wb, nil
 		}
 	}
-	return "", personal, nil
+	return "", personal, unread
 }
 
 // pendingTeamAccessKeysLocked counts the workspace backups that wait for a new

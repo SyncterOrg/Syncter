@@ -19,6 +19,15 @@ type fakeSource struct {
 	order   []string
 	offline bool
 	unavail bool
+	// changing is set while Change runs. The account's bundle is locked then, so a
+	// call from inside would wait for ever; here it panics.
+	changing bool
+}
+
+func (f *fakeSource) unlocked() {
+	if f.changing {
+		panic("the source is used inside its own Change")
+	}
 }
 
 func newFakeSource(device string, workspaces ...string) *fakeSource {
@@ -31,9 +40,10 @@ func newFakeSource(device string, workspaces ...string) *fakeSource {
 	return f
 }
 
-func (f *fakeSource) Available() bool  { return !f.unavail }
-func (f *fakeSource) DeviceID() string { return f.device }
+func (f *fakeSource) Available() bool  { f.unlocked(); return !f.unavail }
+func (f *fakeSource) DeviceID() string { f.unlocked(); return f.device }
 func (f *fakeSource) Workspaces() []string {
+	f.unlocked()
 	return append([]string(nil), f.order...)
 }
 
@@ -46,6 +56,7 @@ func copyEntries(e Entries) Entries {
 }
 
 func (f *fakeSource) Read(scope string, fresh bool) (Keys, error) {
+	f.unlocked()
 	k, ok := f.scopes[scope]
 	if !ok {
 		return Keys{}, errors.New("no such bundle")
@@ -61,6 +72,9 @@ func (f *fakeSource) Read(scope string, fresh bool) (Keys, error) {
 }
 
 func (f *fakeSource) Change(scope string, mutate func(*Keys) error) error {
+	f.unlocked()
+	f.changing = true
+	defer func() { f.changing = false }()
 	if f.offline {
 		return ErrOffline
 	}
@@ -140,7 +154,7 @@ func TestBundleLoginsAndSettingsInPersonalBundle(t *testing.T) {
 		Name:          "Photos",
 		Connection:    "conn-1",
 		SourceFolders: []string{"/home/me/Pictures"},
-		ExcludeRules:  []string{"*.tmp"},
+		ExcludeRules:  json.RawMessage(`["*.tmp"]`),
 		Schedule:      json.RawMessage(`{"every":"1h"}`),
 	}
 	if err := s.PutSettings("repo-1", settings); err != nil {
@@ -236,7 +250,7 @@ func TestBundleErrorsCarryNoSecret(t *testing.T) {
 
 func TestNoAccountUsesVaultForSettings(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "vault.json")
-	v, err := vault.CreateWithKey(path, bytes.Repeat([]byte{7}, 32), bytes.Repeat([]byte{8}, 32))
+	v, err := vault.CreateWithKey(path, bytes.Repeat([]byte{7}, 32), bytes.Repeat([]byte{8}, 32), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"sync"
 
 	"github.com/SyncterOrg/Syncter/go/internal/appdirs"
 	"github.com/SyncterOrg/Syncter/go/internal/keystore"
@@ -200,9 +201,14 @@ func finishRecoveryRemovals(v *vault.Vault) (int, error) {
 	return finishRecoveryRemovalsWith(storeFor(v))
 }
 
+// recoveryRemovalsMu lets one run at a time work on the pending removals.
+var recoveryRemovalsMu sync.Mutex
+
 // finishRecoveryRemovalsWith is finishRecoveryRemovals on store s. A pending key
 // whose backup has no key any more is dropped, since nothing can remove it.
 func finishRecoveryRemovalsWith(s *keystore.Store) (int, error) {
+	recoveryRemovalsMu.Lock()
+	defer recoveryRemovalsMu.Unlock()
 	for _, r := range s.PendingRemovals() {
 		if _, err := s.Password(r.BackupID); errors.Is(err, keystore.ErrNoKey) {
 			if err := s.DropPendingRemoval(r.BackupID, r.KeyID); err != nil {

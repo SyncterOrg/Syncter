@@ -10,7 +10,7 @@ func TestPasswordlessRoundTripAndReopen(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "vault.json")
 	key := bytes.Repeat([]byte{1}, 32)
 	kek := bytes.Repeat([]byte{2}, 32)
-	v, err := CreateWithKey(path, key, kek)
+	v, err := CreateWithKey(path, key, kek, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

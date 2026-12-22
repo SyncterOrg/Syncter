@@ -12,7 +12,7 @@ import (
 func openTestStore(t *testing.T) (*Store, *vault.Vault) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "vault.json")
-	v, err := vault.CreateWithKey(path, bytes.Repeat([]byte{7}, 32), bytes.Repeat([]byte{8}, 32))
+	v, err := vault.CreateWithKey(path, bytes.Repeat([]byte{7}, 32), bytes.Repeat([]byte{8}, 32), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

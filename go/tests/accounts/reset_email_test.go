@@ -3,8 +3,10 @@ package accounts
 import (
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/account"
+	"github.com/pquerna/otp/totp"
 )
 
 // TestResetWithEmailSecondStepAgainstRealServer resets the password on an
@@ -85,9 +87,45 @@ func TestResetAndStartOverWithAuthenticatorAgainstRealServer(t *testing.T) {
 	fresh, err := b.svc.StartOver(startOver)
 	must(t, err)
 
+	// The other device's sign-in used the present authenticator code up.
+	next, err := totp.GenerateCode(setup.Secret, time.Now().Add(30*time.Second))
+	must(t, err)
 	c := newDevice(t)
 	signInOn(t, c, root, email, resetAccountPassword)
-	_, err = c.svc.SignInMFA(totpNow(t, setup.Secret), "totp")
+	_, err = c.svc.SignInMFA(next, "totp")
 	must(t, err)
 	must(t, c.svc.UnlockWithRecoveryKey(fresh.RecoveryKey))
+}
+
+// TestRecoveryKeyAfterAResetMakesThePasswordOpenTheKeysAgainstRealServer resets the
+// password with no other device left. The recovery key opens the keys on a new device,
+// and from then on the new password opens them on every device.
+func TestRecoveryKeyAfterAResetMakesThePasswordOpenTheKeysAgainstRealServer(t *testing.T) {
+	root, logs := startServer(t, buildServer(t))
+	const email = "reset-recovery@example.com"
+	owner := newDevice(t)
+	_, err := owner.svc.SignUp(account.SignUpInput{
+		Email: email, Password: accountPassword, DeviceName: "Only Mac", Platform: "macos", ServerURL: root,
+	})
+	must(t, err)
+	conf, err := owner.svc.ConfirmEmail(waitCode(t, logs, email, "signup_verify"))
+	must(t, err)
+	_, err = owner.svc.RequestPasswordReset(email, root)
+	must(t, err)
+	must(t, owner.svc.ResetPassword(account.ResetPasswordInput{
+		Email: email, Code: waitCode(t, logs, email, "password_reset"), Password: resetAccountPassword, ServerURL: root,
+	}))
+	_, err = owner.svc.SignOutThisDevice()
+	must(t, err)
+
+	b := newDevice(t)
+	if opened(signInOn(t, b, root, email, resetAccountPassword)) {
+		t.Fatal("the keys are open right after the reset")
+	}
+	must(t, b.svc.UnlockWithRecoveryKey(conf.RecoveryKey))
+	c := newDevice(t)
+	if !opened(signInOn(t, c, root, email, resetAccountPassword)) {
+		t.Fatal("the new password does not open the keys on another device")
+	}
+	must(t, b.svc.ChangePassword(resetAccountPassword, changedPassword))
 }

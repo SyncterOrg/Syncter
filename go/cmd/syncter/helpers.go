@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"sort"
+	"time"
 
 	"charm.land/huh/v2"
 	"github.com/SyncterOrg/Syncter/go/internal/appdirs"
@@ -148,7 +149,7 @@ func unlockVault() (*vault.Vault, error) {
 		if err != nil {
 			return nil, err
 		}
-		_, _ = engine.FinishRecoveryKeyRemovals(v)
+		finishRecoveryKeyRemovals(v)
 		return v, nil
 	}
 	pw, err := vaultPassword(vaultPasswordFile, os.Getenv,
@@ -162,6 +163,16 @@ func unlockVault() (*vault.Vault, error) {
 	}
 	printNewRecoveryKey(recoveryKey, "This vault now opens with this device's key. Its password is no longer used.")
 	return v, nil
+}
+
+// finishRecoveryKeyRemovals removes old recovery keys still pending, but does not hold
+// the command up when a backup's storage is slow or away. What is left waits for the
+// next command.
+func finishRecoveryKeyRemovals(v *vault.Vault) {
+	select {
+	case <-engine.StartRecoveryKeyRemovals(v):
+	case <-time.After(3 * time.Second):
+	}
 }
 
 // passwordSet reports whether a vault password was given by environment or file.
