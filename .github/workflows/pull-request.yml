@@ -85,6 +85,12 @@ jobs:
         with:
           persist-credentials: false
 
+      # The tray package builds a small native library even for `flutter test`.
+      - name: Install the GTK headers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libgtk-3-dev libx11-dev libxi-dev
+
       - name: Read the Flutter version
         run: echo "FLUTTER_VERSION=$(cat .flutter-version)" >> "$GITHUB_ENV"
 
