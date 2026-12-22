@@ -91,7 +91,9 @@ func forgetSnapshotsFromJSON(payload string) (out string) {
 		invalidateConnectedRepositoryState()
 	}
 	if err != nil {
-		return encodeResticErrorJSON(err, err.Error(), resticops.Code(err, "FORGET_ERROR"))
+		// With what was removed before it stopped.
+		code, exitCode := resticops.ErrorMetadata(err, resticops.Code(err, "FORGET_ERROR"))
+		return encodeResponseWithExitCodeJSON(false, map[string]interface{}{"forgotten": forgotten}, err.Error(), code, exitCode)
 	}
 	debugElapsed(startedAt, "wasm.forgetSnapshots", "forgotten=%d", len(forgotten))
 	return encodeResponseJSON(true, map[string]interface{}{"forgotten": forgotten}, "", "")
@@ -115,6 +117,8 @@ func forgetByPolicyFromJSON(payload string) (out string) {
 			Path bool `json:"path"`
 			Tag  bool `json:"tag"`
 		} `json:"groupBy"`
+		// Filter limits the rule to versions of one host with these paths.
+		Filter *resticops.ForgetFilter `json:"filter"`
 	}
 	if err := json.Unmarshal([]byte(payload), &req); err != nil {
 		return encodeResponseJSON(false, nil, fmt.Sprintf("invalid retention request: %v", err), "INVALID_INPUT")
@@ -139,16 +143,18 @@ func forgetByPolicyFromJSON(payload string) (out string) {
 	if err != nil {
 		return encodeResticErrorJSON(err, err.Error(), "REPO_ERROR")
 	}
-	result, err := resticops.ForgetByPolicy(ctx, repo, policy, client_adapter.SnapshotGroupByOptions{
+	result, err := resticops.ForgetByPolicyFor(ctx, repo, policy, client_adapter.SnapshotGroupByOptions{
 		Host: req.GroupBy.Host,
 		Path: req.GroupBy.Path,
 		Tag:  req.GroupBy.Tag,
-	}, req.DryRun)
+	}, req.Filter, req.DryRun)
 	if !req.DryRun && len(result.Removed) > 0 {
 		invalidateConnectedRepositoryState()
 	}
 	if err != nil {
-		return encodeResticErrorJSON(err, err.Error(), resticops.Code(err, "FORGET_ERROR"))
+		// With what was removed before it stopped.
+		code, exitCode := resticops.ErrorMetadata(err, resticops.Code(err, "FORGET_ERROR"))
+		return encodeResponseWithExitCodeJSON(false, result, err.Error(), code, exitCode)
 	}
 	debugElapsed(startedAt, "wasm.forgetByPolicy", "groups=%d removed=%d dry_run=%v", len(result.Groups), len(result.Removed), req.DryRun)
 	return encodeResponseJSON(true, result, "", "")

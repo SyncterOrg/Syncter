@@ -380,7 +380,7 @@ func getSnapshotFromJSON(payload string) string {
 	if err != nil {
 		return encodeResponseJSON(false, nil, fmt.Sprintf("failed to load snapshot: %v", err), "LOAD_ERROR")
 	}
-	return encodeResponseJSON(true, snapshotSummaryData(req.SnapshotID, snapshot), "", "")
+	return encodeResponseJSON(true, resticops.SnapshotSummary(req.SnapshotID, snapshot), "", "")
 }
 
 func getSnapshotSummariesBatchFromJSON(payload string) string {
@@ -396,11 +396,12 @@ func getSnapshotSummariesBatchFromJSON(payload string) string {
 		return encodeResticErrorJSON(err, fmt.Sprintf("failed to open repo: %v", err), "REPO_ERROR")
 	}
 
-	summaries, err := loadSnapshotSummaries(ctx, repo, req.SnapshotIDs)
+	summaries, unreadable, err := resticops.SnapshotSummaries(ctx, repo, req.SnapshotIDs)
 	if err != nil {
-		return encodeResponseJSON(false, nil, fmt.Sprintf("failed to load snapshots: %v", err), "LOAD_ERROR")
+		return encodeResticErrorJSON(err, fmt.Sprintf("failed to load snapshots: %v", err), "LOAD_ERROR")
 	}
-	return encodeResponseJSON(true, summaries, "", "")
+	// The data is a list, so the number of missing versions goes beside it.
+	return encodeEnvelopeJSON(true, summaries, "", "", client_adapter.ResticExitSuccess, map[string]interface{}{"unreadable_count": unreadable})
 }
 
 func checkFromJSON(payload string) (out string) {

@@ -655,9 +655,12 @@ func runBrowserBackup(req backupRequest, session *browserUploadSession) (respons
 		return encodeResponseJSON(false, map[string]interface{}{"unreadable": issues},
 			"cannot read selected files: "+resticops.DescribeUnreadable(issues), "SOURCE_UNREADABLE")
 	}
+	if err == nil && snapshot != nil && !req.DryRun {
+		err = resticops.RequireRepository(ctx, repo)
+	}
 	if err != nil {
 		finishBackupProgress("failed", nil)
-		return encodeResticErrorJSON(err, fmt.Sprintf("backup failed: %v", err), "BACKUP_ERROR")
+		return encodeResticErrorJSON(err, fmt.Sprintf("backup failed: %v", err), resticops.Code(err, "BACKUP_ERROR"))
 	}
 
 	backupData := map[string]interface{}{
@@ -729,8 +732,9 @@ func runBrowserBackup(req backupRequest, session *browserUploadSession) (respons
 	if len(warnings) > 0 {
 		percentDone := 1.0
 		finishBackupProgress("warning", &percentDone)
+		// The version is saved, so this is a success, as with skipped files.
 		return encodeResponseWithExitCodeJSON(
-			false,
+			true,
 			backupData,
 			fmt.Sprintf("backup completed with warnings: %s", warnings[0]),
 			"INCOMPLETE_SOURCE_DATA",
