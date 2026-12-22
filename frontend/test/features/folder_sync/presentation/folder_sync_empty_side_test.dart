@@ -408,6 +408,8 @@ void main() {
 
     expect(find.text('Show fewer'), findsOneWidget);
     expect(find.text('Edits/IMG_0517.jpg'), findsOneWidget);
+    // Eight of them are named here.
+    expect(find.text('and 304 more files'), findsOneWidget);
     // The count on the sheet never comes from the list length.
     expect(find.text('Delete 312 files?'), findsOneWidget);
     expect(find.text('Show all 312 files'), findsNothing);

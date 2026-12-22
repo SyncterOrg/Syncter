@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/ffi/repository.dart';
@@ -1081,6 +1082,7 @@ class _PolicyField extends StatelessWidget {
                 child: TextFormField(
                   initialValue: value == 0 ? '' : value.toString(),
                   keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   textAlign: TextAlign.right,
                   style: TextStyle(
                     fontFamily: 'Inter',

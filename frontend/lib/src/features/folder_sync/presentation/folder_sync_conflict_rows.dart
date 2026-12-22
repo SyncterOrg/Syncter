@@ -14,8 +14,8 @@ import '../application/folder_sync_runner.dart';
 import '../data/sync_pair_service.dart';
 import '../domain/sync_conflict.dart';
 
-/// Conflict card rows with Keep local / Keep remote / Dismiss. Shared by the
-/// pair page and the Sync conflicts screen.
+/// Conflict card rows with Keep local / Keep remote / Keep both / Dismiss.
+/// Shared by the pair page and the Sync conflicts screen.
 class FolderSyncConflictRows extends ConsumerWidget {
   const FolderSyncConflictRows({
     super.key,
@@ -26,11 +26,26 @@ class FolderSyncConflictRows extends ConsumerWidget {
   final String pairId;
   final List<SyncConflict> conflicts;
 
-  Future<void> _dismiss(WidgetRef ref, SyncConflict conflict) async {
-    await ref
-        .read(syncPairServiceProvider)
-        .resolveConflict(conflict.id, 'dismissed');
-    ref.invalidate(pairConflictsProvider(pairId));
+  Future<void> _dismiss(
+    BuildContext context,
+    WidgetRef ref,
+    SyncConflict conflict,
+  ) async {
+    try {
+      await ref
+          .read(syncPairServiceProvider)
+          .resolveConflict(conflict.id, 'dismissed');
+      ref.invalidate(pairConflictsProvider(pairId));
+    } on Object catch (error) {
+      debugPrint('[FolderSyncConflictRows] dismiss failed: $error');
+      if (context.mounted) {
+        showToneToast(
+          context,
+          message: 'The conflict could not be dismissed. Try again.',
+          type: ToneToastType.error,
+        );
+      }
+    }
   }
 
   Future<void> _resolve(
@@ -47,7 +62,9 @@ class FolderSyncConflictRows extends ConsumerWidget {
       if (context.mounted) {
         showToneToast(
           context,
-          message: 'Conflict resolved: $choice kept.',
+          message: choice == 'both'
+              ? 'Conflict resolved: both files kept.'
+              : 'Conflict resolved: $choice kept.',
           type: ToneToastType.success,
         );
       }
@@ -81,7 +98,7 @@ class FolderSyncConflictRows extends ConsumerWidget {
           _ConflictRow(
             conflict: conflict,
             onSelected: (choice) => choice == 'dismiss'
-                ? _dismiss(ref, conflict)
+                ? _dismiss(context, ref, conflict)
                 : _resolve(context, ref, conflict, choice),
           ),
       ],
@@ -167,6 +184,11 @@ class _ConflictRow extends StatelessWidget {
                   value: 'remote',
                   height: 44,
                   child: _ConflictMenuItem(icon: 'cloud', label: 'Keep remote'),
+                ),
+                PopupMenuItem(
+                  value: 'both',
+                  height: 44,
+                  child: _ConflictMenuItem(icon: 'copy', label: 'Keep both'),
                 ),
                 PopupMenuItem(
                   value: 'dismiss',

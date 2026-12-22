@@ -38,7 +38,7 @@ screen or controller.
 - [`frontend/lib/src/core/ffi/repository.dart`](../frontend/lib/src/core/ffi/repository.dart):
   public repository API that stays stable for callers while delegating runtime-specific behavior to transport strategies
 - [`frontend/lib/src/core/ffi/repository_transport.dart`](../frontend/lib/src/core/ffi/repository_transport.dart):
-  internal transport implementations for bridge-backed repositories and embedded-web machine-local repositories, plus bridge-side remote config refresh and restore
+  internal transport to the bridge, plus bridge-side remote config refresh and restore
 
 This keeps screens such as backup, restore, dashboard, settings, snapshot
 browser, setup, and background backup queue flows on the same repository
@@ -67,9 +67,8 @@ The adapter currently exposes operations for:
 
 Repository operations (open, prune, forget, check, rewrite, stats, backup
 filters, the snapshot tree walk, error codes) live once in
-[`go/internal/resticops`](../go/internal/resticops). The FFI library, the Wasm
-module and the sync server's embedded local repositories only decode requests
-and encode responses around it. Each operation takes the same repository lock
+[`go/internal/resticops`](../go/internal/resticops). The FFI library and the
+Wasm module only decode requests and encode responses around it. Each operation takes the same repository lock
 the restic CLI takes (exclusive for prune, forget and check; non-exclusive for
 backup, rewrite and copy).
 
@@ -140,16 +139,11 @@ Syncter supports three runtime modes:
 - `web_standalone`:
   browser build for remote repository browsing and maintenance
 - `web_embedded`:
-  browser build hosted by the Go server, with server-host filesystem access for machine-local repositories
+  the same browser build, delivered by the Go server; it opens no files or backups on the server's own disk
 
 The variant is selected with `APP_VARIANT`.
 
-In practice, the runtime affects two separate decisions:
-
-- UI capability policy:
-  whether a repository is visible or mutable in the current build, and whether backup or restore uses browser-specific UI affordances
-- transport selection:
-  whether repository operations go through the standard FFI bridge or through the embedded-web local transport that proxies to the Go sync server for server-host local paths
+In practice, the runtime decides the UI capability policy: whether a repository can be used in the current build, and whether backup or restore uses browser-specific UI affordances. A web build offers no backup in a local folder.
 
 ## Local data
 

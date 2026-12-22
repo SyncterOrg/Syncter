@@ -20,7 +20,7 @@ needs a direct FFI backend connection.
      with a **Source connection** and **Source path**.
    - **Connection** and **Destination path** — where the files go. The note
      says **A prefix in backup storage. Never the backup storage path.** A
-     destination inside the backup storage path is rejected.
+     destination inside a backup, or a folder that holds one, is rejected.
    - **Run when** — **On change + 15-minute check**, **Every N minutes** with
      **Interval (minutes)**, or **Manual only**.
    - **Mode** — **Copy**, **Mirror**, **Move**, or **Two-way**; see below.
@@ -49,6 +49,15 @@ needs a direct FFI backend connection.
   wins files changed on both sides: **Newer wins**, **Local wins**, or **Remote
   wins**. Later runs use the pair's conflict handling.
 
+## Pairs on several devices
+
+With an account, your pairs also appear on your other devices, but they do not
+run there. Such a pair reads **Set up on `<device>`**. To use it, open it, choose
+**Turn on for this device**, and pick the folder on this device. A two-way pair
+also asks which side wins. Whether a pair is on, its local folder and its runs
+belong to each device; its name, mode, schedule, destination and rules are
+shared.
+
 ## Skip files in a sync pair
 
 Use **Never sync** in **Edit sync pair** to leave exact paths or patterns out
@@ -61,10 +70,15 @@ files.
 
 Open a pair to choose **Run now** or **Dry run**, edit it with **Edit pair**,
 delete it with **Delete pair**, and see **Recent runs** and the **Conflicts**
-section. Conflicts offer **Keep local**, **Keep remote**, or **Dismiss**.
+section. Conflicts offer **Keep local**, **Keep remote**, **Keep both**, or
+**Dismiss**. Every file has one entry. A dismissed conflict stays away until the
+file changes on both sides again. A conflict cannot be resolved while its pair
+is syncing.
+
 Running pairs appear in **Sync activity**; choose **Cancel** to stop a run. Only
 one Syncter process runs a pair at a time; if another process is syncing it,
-Syncter asks you to wait for that run to finish.
+Syncter asks you to wait for that run to finish. A run you started outside the
+app, such as from the command line, is stopped where you started it.
 
 You can also inspect and run pairs from the CLI; see `syncter pair` in the
 [CLI reference](/docs/developer/cli).

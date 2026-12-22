@@ -1,3 +1,10 @@
+/// The file a conflict copy belongs to: "a.txt" for
+/// "a.txt..syncter-conflict1". The engine joins the copy's name with a dot.
+String syncConflictOriginal(String path, String suffix) {
+  final index = path.lastIndexOf('.$suffix');
+  return index <= 0 ? path : path.substring(0, index);
+}
+
 /// A file conflict encountered during a working-folder sync run.
 class SyncConflict {
   const SyncConflict({

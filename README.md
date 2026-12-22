@@ -26,14 +26,14 @@ The project is local-first. Backup data access happens through the Go adapter, w
 - Standalone web:
   remote repository browsing, browser-upload backup, browser restore downloads, and browser-safe maintenance for remote repositories, but no machine-local repository access
 - Embedded web:
-  same browser workflow plus access to machine-local repositories through the server host
+  the same browser workflow, delivered by the sync server; it opens no files or backups on the server's own disk
 
 ## Runtime coordination
 
 - `AppRuntime` classifies the active variant.
 - `RepositoryCapabilities` centralizes repository availability and backup/restore UI policy.
 - `SelectedRepositorySessionFacade` centralizes selected or explicit repository resolution plus connect behavior.
-- `FFIRepository` delegates runtime-specific execution to bridge and embedded-local transports.
+- `FFIRepository` runs repository operations through the bridge (native FFI or Wasm).
 
 ## Repository layout
 

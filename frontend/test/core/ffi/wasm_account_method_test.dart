@@ -12,6 +12,13 @@ void main() {
     expect(wasmAccountTimeout('AccountSignIn'), const Duration(minutes: 5));
   });
 
+  test('work that grows with a backup has no limit', () {
+    for (final method in ['backup', 'prune', 'restoreSnapshotToDirectory']) {
+      expect(wasmCallTimeout(method), isNull, reason: method);
+    }
+    expect(wasmCallTimeout('listSnapshots'), const Duration(seconds: 45));
+  });
+
   test('AccountDelete has no limit', () {
     expect(wasmAccountTimeout('AccountDelete'), isNull);
   });

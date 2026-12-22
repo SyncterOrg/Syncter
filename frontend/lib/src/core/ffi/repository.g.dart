@@ -48,4 +48,4 @@ final class FfiRepositoryProvider
   }
 }
 
-String _$ffiRepositoryHash() => r'7f81dcdeb7c816f605684fb99115934604bf8da8';
+String _$ffiRepositoryHash() => r'ad4b0d09105fecfb1fe315bc9a3b16e738abfac2';

@@ -340,66 +340,6 @@ class SyncClientService {
     );
   }
 
-  Future<Map<String, dynamic>> invokeEmbeddedLocalRepositoryOperation(
-    String operation, {
-    Map<String, dynamic>? payload,
-  }) async {
-    await _ensureInitialized();
-
-    if (!(kIsWeb && AppRuntime.isEmbeddedWeb)) {
-      return {
-        'success': false,
-        'error': 'Embedded local repository operations are only available from the embedded web build.',
-        'code': 'EMBEDDED_ONLY',
-      };
-    }
-
-    try {
-      final request = http.Request(
-        'POST',
-        Uri.parse(_embeddedLocalRepositoryUrl(operation)),
-      );
-      request.headers['Content-Type'] = 'application/json';
-      final token = await _accessTokenSource();
-      if (token != null) {
-        request.headers['Authorization'] = 'Bearer $token';
-      }
-      if (payload != null) {
-        request.body = jsonEncode(payload);
-      }
-
-      final streamed = await _http.send(request);
-      final response = await http.Response.fromStream(streamed);
-      final normalizedBody = response.body.trim();
-      if (normalizedBody.isEmpty) {
-        return {
-          'success': response.statusCode >= 200 && response.statusCode < 300,
-          'data': const <String, dynamic>{},
-        };
-      }
-
-      final decoded = jsonDecode(normalizedBody);
-      if (decoded is Map<String, dynamic>) {
-        return decoded;
-      }
-      if (decoded is Map) {
-        return Map<String, dynamic>.from(decoded);
-      }
-
-      return {
-        'success': false,
-        'error': 'Unexpected embedded local repository response',
-        'code': 'INVALID_RESPONSE',
-      };
-    } catch (error) {
-      return {
-        'success': false,
-        'error': 'Embedded local repository request failed: $error',
-        'code': 'REQUEST_FAILED',
-      };
-    }
-  }
-
   // ============================================================================
   // SESSION
   // ============================================================================
@@ -437,13 +377,6 @@ class SyncClientService {
     _savedServerUrl = session.serverUrl.trim().isEmpty
         ? _resolveDefaultServerUrl()
         : session.serverUrl;
-  }
-
-  String _embeddedLocalRepositoryUrl(String operation) {
-    final encodedOperation = Uri.encodeComponent(operation.trim());
-    return Uri.base
-        .resolve('/api/v1/embedded/local-repository/$encodedOperation')
-        .toString();
   }
 
   /// Headers with the account's access token, read from the engine for this

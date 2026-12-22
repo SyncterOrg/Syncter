@@ -194,6 +194,7 @@ SyncRun _run({
   Map<String, Object?>? stats,
   String? errorMessage,
   DateTime? startedAt,
+  DateTime? finishedAt,
 }) => SyncRun(
   id: id,
   pairId: pairId,
@@ -203,7 +204,7 @@ SyncRun _run({
   startedAt: startedAt ?? DateTime(2026, 12, 16, 9, 40),
   finishedAt: status == SyncRunStatus.running
       ? null
-      : DateTime(2026, 12, 16, 9, 41),
+      : finishedAt ?? DateTime(2026, 12, 16, 9, 41),
   statsJson: jsonEncode(stats ?? const <String, Object?>{}),
   errorMessage: errorMessage,
 );
@@ -571,6 +572,7 @@ void main() {
         _run(
           pairId: 'pair-1',
           status: SyncRunStatus.failed,
+          finishedAt: DateTime.now(),
           stats: {'review': _review()},
           errorMessage: _emptySideError,
         ),
@@ -601,6 +603,7 @@ void main() {
         _run(
           pairId: 'pair-1',
           status: SyncRunStatus.failed,
+          finishedAt: DateTime.now(),
           stats: {'review': _review(kind: 'copy', side: 'destination', name: 'Backup')},
           errorMessage: _emptySideError,
         ),
@@ -663,6 +666,7 @@ void main() {
         _run(
           pairId: 'pair-1',
           status: SyncRunStatus.failed,
+          finishedAt: DateTime.now(),
           stats: {'review': _review()},
           errorMessage: _emptySideError,
         ),

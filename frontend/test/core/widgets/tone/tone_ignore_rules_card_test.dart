@@ -228,6 +228,7 @@ void main() {
                   added = await showAddPathFlow(
                     context,
                     allowPath: true,
+                    canRead: (_) async => true,
                     pickPath: (_) async => '/picked',
                   );
                 },
@@ -268,6 +269,7 @@ void main() {
                   added = await showAddPathFlow(
                     context,
                     allowPath: false,
+                    canRead: (pattern) async => !pattern.contains('['),
                     pickPath: (_) async => null,
                   );
                 },
@@ -292,8 +294,19 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('ADD'), findsOneWidget);
+    // A pattern that no backup can read stays in the sheet until it changes.
+    const refused =
+        "This pattern can't be read. Check its brackets and backslashes.";
+    await tester.enterText(find.byType(TextField), 'photo[1');
+    await tester.pump();
+    await tester.tap(find.text('ADD'));
+    await tester.pumpAndSettle();
+    expect(find.text(refused), findsOneWidget);
+    expect(added, isNull);
+
     await tester.enterText(find.byType(TextField), '  build/**  ');
     await tester.pump();
+    expect(find.text(refused), findsNothing);
     await tester.tap(find.text('ADD'));
     await tester.pumpAndSettle();
     expect(added, const ExcludeEntry.pattern('build/**'));

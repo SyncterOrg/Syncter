@@ -90,7 +90,7 @@ final class RestoreControllerProvider
   RestoreController create() => RestoreController();
 }
 
-String _$restoreControllerHash() => r'292aacd4e7bb4363022d5e4289683e32484418d3';
+String _$restoreControllerHash() => r'7a12ecd5598ca0ac54eca72960d162994ec6688a';
 
 abstract class _$RestoreController extends $AsyncNotifier<void> {
   FutureOr<void> build();

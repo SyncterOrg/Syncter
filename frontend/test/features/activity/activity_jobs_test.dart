@@ -11,7 +11,9 @@ import 'package:syncter/src/features/activity/presentation/activity_widgets.dart
 import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
 import 'package:syncter/src/features/folder_sync/application/folder_sync_runner.dart';
 import 'package:syncter/src/features/folder_sync/data/sync_pair_service.dart';
+import 'package:syncter/src/features/folder_sync/domain/sync_enums.dart';
 import 'package:syncter/src/features/folder_sync/domain/sync_pair.dart';
+import 'package:syncter/src/features/folder_sync/domain/sync_run.dart';
 import 'package:syncter/src/features/sync/application/maintenance_runner.dart';
 
 class _FakeMaintenance implements MaintenanceRunner {
@@ -61,6 +63,9 @@ class _FakePairService implements SyncPairService {
   _FakePairService(this.pairs);
 
   final List<SyncPair> pairs;
+
+  @override
+  Future<List<SyncRun>> runningRuns({String? pairId}) async => const [];
 
   @override
   Future<List<SyncPair>> all() async => pairs;
@@ -218,6 +223,87 @@ void main() {
 
     await job.onCancel!();
     expect(runner.cancels, 1);
+  });
+
+  test('a sync the scheduler runs is a job, a killed one is closed', () async {
+    final database = AppDatabase.test(NativeDatabase.memory());
+    addTearDown(database.close);
+    final pairs = SyncPairService(database);
+    final now = DateTime.now();
+    for (final id in ['live', 'killed', 'stuck']) {
+      await pairs.save(
+        SyncPair(
+          id: id,
+          repositoryId: 'repo-1',
+          name: id,
+          status: SyncPairStatus.syncing,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+    }
+    for (final (id, age) in [('live', 0), ('killed', 300), ('pin-1', 0)]) {
+      await pairs.saveRun(
+        SyncRun(
+          id: 'run-$id',
+          pairId: id,
+          triggerType: 'scheduled',
+          mode: SyncMode.copy,
+          status: SyncRunStatus.running,
+          startedAt: now.subtract(Duration(seconds: age)),
+        ),
+      );
+    }
+    final container = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(database),
+        folderSyncRunnerProvider.overrideWithValue(_FakeFolderRunner()),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.read(appDatabaseProvider);
+    container.listen(activityJobsProvider, (_, _) {});
+
+    for (var i = 0; i < 100; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      if (container.read(activityJobsProvider).isNotEmpty) break;
+    }
+
+    expect(container.read(activityJobsProvider).map((job) => job.id), [
+      'folder-sync-live',
+    ]);
+    expect((await pairs.get('live'))!.status, SyncPairStatus.syncing);
+    expect((await pairs.get('killed'))!.status, SyncPairStatus.idle);
+    expect((await pairs.latestRun('killed'))!.status, SyncRunStatus.interrupted);
+    expect((await pairs.get('stuck'))!.status, SyncPairStatus.idle);
+  });
+
+  testWidgets('a cancel that fails says so', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppThemeBuilder.build(
+          preset: AppThemeCatalog.presets.first,
+          brightness: Brightness.dark,
+        ),
+        home: Scaffold(
+          body: ActivityJobRow(
+            job: _job(
+              'one',
+              onCancel: () async => throw const FolderSyncException(
+                'RUNS_ELSEWHERE',
+                'Stop it where it was started.',
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byTooltip('Cancel Backing up MacBook Pro'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Stop it where it was started.'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 10));
   });
 
   testWidgets('job pill truncates the title but keeps the percentage and +N', (

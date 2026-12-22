@@ -21,6 +21,18 @@ import 'package:syncter/src/features/folder_sync/domain/sync_pair.dart';
 import 'package:syncter/src/features/folder_sync/domain/sync_run.dart';
 import 'package:syncter/src/features/folder_sync/presentation/folder_sync_pair_edit_screen.dart';
 
+class _FixedRepositories implements RepositoryConfigService {
+  const _FixedRepositories(this.repositories);
+
+  final List<RepositoryConfig> repositories;
+
+  @override
+  Future<List<RepositoryConfig>> getRepositories() async => repositories;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class _UnusedRepositories implements RepositoryConfigService {
 
   @override
@@ -119,6 +131,14 @@ const _repository = RepositoryConfig(
   remoteName: 'r2',
 );
 
+const _otherRepository = RepositoryConfig(
+  id: 'repo-2',
+  name: 'Laptop',
+  path: 'team/laptop',
+  type: 's3',
+  remoteName: 'connection-1',
+);
+
 final _connection = Connection(
   id: 'connection-1',
   provider: 's3',
@@ -214,6 +234,9 @@ void main() {
             _FixedConnections(database, connections ?? [_connection]),
           ),
           folderSyncRunnerProvider.overrideWithValue(runner),
+          repositoryConfigServiceProvider.overrideWithValue(
+            const _FixedRepositories([_repository, _otherRepository]),
+          ),
           folderSyncSchedulerProvider.overrideWithValue(
             _NoopScheduler(pairs: pairService, runner: runner),
           ),
@@ -314,6 +337,92 @@ void main() {
     expect(stored.single.sources.single.path, 'src/docs');
     expect(stored.single.destinations.single.path, 'mirrors/docs');
     await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('a destination that holds another backup is refused', (
+    tester,
+  ) async {
+    await tester.runAsync(() => pairs.save(_pair()));
+    await pumpEdit(tester, pair: _pair());
+    for (final path in ['/team/', 'team/laptop/docs', 'team/laptop']) {
+      await tester.enterText(_fieldInput('Destination path'), path);
+      await tester.ensureVisible(find.byKey(folderSyncSavePairKey));
+      await tester.tap(find.byKey(folderSyncSavePairKey));
+      await _waitFor(
+        tester,
+        () => find
+            .textContaining('Choose a destination outside the backup storage')
+            .evaluate()
+            .isNotEmpty,
+      );
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+    }
+    final stored = await tester.runAsync(() => pairs.get('pair-1'));
+    expect(stored!.destinations.single.path, 'workfiles/photo-edits');
+  });
+
+  testWidgets('a pair with other sides keeps them', (tester) async {
+    final pair = _pair().copyWith(
+      mode: SyncMode.copy,
+      sources: const [
+        SyncEndpoint(path: '/data/a', localPath: '/data/a'),
+        SyncEndpoint(path: '/data/b', localPath: '/data/b'),
+      ],
+      destinations: const [
+        SyncEndpoint(path: '/Volumes/Disk/copy', localPath: '/Volumes/Disk/copy'),
+      ],
+    );
+    await tester.runAsync(() => pairs.save(pair));
+    await pumpEdit(tester, pair: pair);
+    expect(find.text('/data/b'), findsOneWidget);
+    expect(_fieldInput('Destination path'), findsNothing);
+    await tester.enterText(_fieldInput('Name'), 'Two folders');
+    // A run that ended since the editor opened is not undone by the save.
+    await tester.runAsync(
+      () => pairs.updateRunState(pair.id, SyncPairStatus.error, lastRunId: 'r'),
+    );
+    await tester.ensureVisible(find.byKey(folderSyncSavePairKey));
+    await tester.tap(find.byKey(folderSyncSavePairKey));
+    await tester.pump();
+    await _waitFor(
+      tester,
+      () => find.text('Open editor').evaluate().isNotEmpty,
+    );
+    final saved = (await tester.runAsync(() => pairs.get(pair.id)))!;
+    expect(saved.name, 'Two folders');
+    expect(saved.sources, pair.sources);
+    expect(saved.destinations, pair.destinations);
+    expect(saved.status, SyncPairStatus.error);
+    expect(saved.lastRunId, 'r');
+  });
+
+  testWidgets('each mode says what it does, and two-way asks for a side', (
+    tester,
+  ) async {
+    final pair = _pair().copyWith(mode: SyncMode.copy, lastRunId: 'r');
+    await tester.runAsync(() => pairs.save(pair));
+    await pumpEdit(tester, pair: pair);
+    for (final (chip, text) in [
+      ('Mirror', 'only in the destination go to its trash'),
+      ('Move', 'then removes them from this device'),
+      ('Two-way', 'in both directions'),
+    ]) {
+      await tester.ensureVisible(find.text(chip));
+      await tester.tap(find.text(chip));
+      await tester.pump();
+      expect(find.textContaining(text), findsOneWidget);
+    }
+    await tester.ensureVisible(find.byKey(folderSyncSavePairKey));
+    await tester.tap(find.byKey(folderSyncSavePairKey));
+    await tester.pump();
+    await _waitFor(
+      tester,
+      () => find.text('Open editor').evaluate().isNotEmpty,
+    );
+    final saved = (await tester.runAsync(() => pairs.get(pair.id)))!;
+    expect(saved.mode, SyncMode.twoWay);
+    expect(saved.needsResync, isTrue);
   });
 
   testWidgets('missing local source warns before saving', (tester) async {

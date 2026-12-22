@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:drift/drift.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../core/database/app_database.dart';
@@ -40,11 +41,18 @@ Future<LatestBackupRun?> latestBackupRun(Ref ref, String repositoryId) async {
   }
 
   final database = ref.read(appDatabaseProvider);
-  final rows = await (database.select(
-    database.syncJobs,
-  )..where((table) => table.repositoryId.equals(id))).get();
+  final rows =
+      await (database.select(database.syncJobs)
+            ..where(
+              (table) =>
+                  table.repositoryId.equals(id) &
+                  table.status.equals('done') &
+                  table.finishedAt.isNotNull(),
+            )
+            ..orderBy([(table) => OrderingTerm.desc(table.finishedAt)])
+            ..limit(1))
+          .get();
   for (final row in rows) {
-    if (row.status != 'done' || row.finishedAt == null) continue;
     final finishedAt = DateTime.fromMillisecondsSinceEpoch(row.finishedAt!);
     if (latest != null && !finishedAt.isAfter(latest.finishedAt)) continue;
     final report = parseSyncJobSkippedJson(row.skippedJson);
@@ -71,25 +79,28 @@ Future<LatestSyncPairRun?> latestSyncPairRun(Ref ref, String pairId) async {
   final id = pairId.trim();
   if (id.isEmpty) return null;
   final database = ref.read(appDatabaseProvider);
-  final rows = await (database.select(
-    database.syncRuns,
-  )..where((table) => table.pairId.equals(id))).get();
-
-  LatestSyncPairRun? latest;
-  for (final row in rows) {
-    if (row.status != 'success') continue;
-    final finishedAt = DateTime.fromMillisecondsSinceEpoch(
+  final row =
+      await (database.select(database.syncRuns)
+            ..where(
+              (table) =>
+                  table.pairId.equals(id) & table.status.equals('success'),
+            )
+            ..orderBy([
+              (table) => OrderingTerm.desc(
+                coalesce([table.finishedAt, table.startedAt]),
+              ),
+            ])
+            ..limit(1))
+          .getSingleOrNull();
+  if (row == null) return null;
+  final problems = _problemsFromStats(row.statsJson);
+  return LatestSyncPairRun(
+    finishedAt: DateTime.fromMillisecondsSinceEpoch(
       row.finishedAt ?? row.startedAt,
-    );
-    if (latest != null && !finishedAt.isAfter(latest.finishedAt)) continue;
-    final problems = _problemsFromStats(row.statsJson);
-    latest = LatestSyncPairRun(
-      finishedAt: finishedAt,
-      ignoreProblems: problems.problems,
-      ignoreProblemsCount: problems.count,
-    );
-  }
-  return latest;
+    ),
+    ignoreProblems: problems.problems,
+    ignoreProblemsCount: problems.count,
+  );
 }
 
 int _skippedProblemsCount(String? raw, List<IgnoreProblem> problems) {

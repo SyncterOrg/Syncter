@@ -34,6 +34,10 @@ class SchedulerLifecycle {
   Future<void>? _initializing;
   bool _quitStopped = false;
 
+  /// How long quitting waits for the running work. What is cut off after this
+  /// is picked up again at the next start.
+  static const stopLimit = Duration(seconds: 10);
+
   Future<void> initialize() {
     if (!_isNative) return Future<void>.value();
     return _initializing ??= _initialize();
@@ -80,7 +84,7 @@ class SchedulerLifecycle {
       _quitStopped = true;
     }
     try {
-      _transport.stop(reason: reason);
+      await _transport.stop(reason: reason).timeout(stopLimit);
     } on SchedulerException catch (error) {
       debugPrint('[SchedulerLifecycle] stop failed: ${error.code}');
     } on Object catch (error) {

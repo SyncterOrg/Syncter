@@ -3,6 +3,7 @@ package maintenance
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
@@ -137,6 +138,16 @@ func (o engineOps) Prune(ctx context.Context, repo store.Repository) error {
 	req["unused_percent"] = "5"
 	req["dry_run"] = false
 	_, err = session.ParseEnvelope(engine.ResticPruneAdvanced(session.MustJSON(req)))
+	return pruneResult(err)
+}
+
+// pruneResult drops the refusal to prune a backup without any version: its
+// data stays, and the clean-up after the next backup frees the space.
+func pruneResult(err error) error {
+	var failed *session.EngineError
+	if errors.As(err, &failed) && failed.Code == "PRUNE_NO_VERSIONS" {
+		return nil
+	}
 	return err
 }
 

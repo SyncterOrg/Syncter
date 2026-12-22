@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/ffi/bridge.dart';
 import 'package:syncter/src/core/ffi/repository.dart';
-import 'package:syncter/src/features/auth/data/sync_client_service.dart';
 
 /// Records each synchronous engine call and answers with [reply].
 class _Engine {
@@ -23,7 +22,7 @@ void main() {
   setUp(() {
     engine = _Engine();
     FFIBridge.debugSyncCallOverride = engine.call;
-    repository = FFIRepository(_NoSync());
+    repository = FFIRepository();
   });
 
   tearDown(() {
@@ -86,5 +85,3 @@ void main() {
     );
   });
 }
-
-class _NoSync extends Fake implements SyncClientService {}

@@ -68,6 +68,20 @@ class _RecordingBackupQueue extends BackupQueueController {
   }
 }
 
+class _FlakyPolicies implements SyncPolicyService {
+  _FlakyPolicies(this._policies);
+
+  final SyncPolicyService _policies;
+  bool fail = true;
+
+  @override
+  Future<SyncPolicy> getPolicy(String repositoryId) async =>
+      fail ? throw StateError('locked') : _policies.getPolicy(repositoryId);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
   late AppDatabase database;
   late _RecordingBackupQueue backups;
@@ -179,6 +193,43 @@ void main() {
     expect(find.text('SAVE'), findsOneWidget);
     expect(find.text('Skip for now'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a plan that could not be loaded cannot be saved', (
+    tester,
+  ) async {
+    final policies = _FlakyPolicies(container.read(syncPolicyServiceProvider));
+    await tester.runAsync(
+      () => container
+          .read(syncPolicyServiceProvider)
+          .savePolicy(
+            _repository.id,
+            const SyncPolicy(syncSources: ['/Users/me/Documents']),
+          ),
+    );
+    final local = ProviderContainer(
+      parent: container,
+      overrides: [syncPolicyServiceProvider.overrideWithValue(policies)],
+    );
+    addTearDown(local.dispose);
+    await pump(
+      tester,
+      UncontrolledProviderScope(
+        container: local,
+        child: const BackupPlanScreen(repository: _repository),
+      ),
+    );
+    expect(find.text("Your backup plan couldn't be loaded."), findsOneWidget);
+    expect(find.text('SAVE'), findsNothing);
+
+    policies.fail = false;
+    await tester.tap(find.text('TRY AGAIN'));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Documents'), findsWidgets);
+    expect(find.text('SAVE'), findsOneWidget);
   });
 
   testWidgets('a plan without folders cannot continue', (tester) async {

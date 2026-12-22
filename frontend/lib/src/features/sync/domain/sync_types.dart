@@ -35,15 +35,39 @@ extension SyncTriggerX on SyncTrigger {
 enum ConflictResolution { newer, local, remote, manual }
 
 /// Status of a sync job.
-enum SyncJobStatus { queued, active, done, failed, dead, paused }
+enum SyncJobStatus {
+  queued,
+  active,
+  done,
+  failed,
+  dead,
+  paused,
+
+  /// Stopped by the person.
+  cancelled,
+
+  /// Stopped by the device: the app was closed or the computer slept.
+  interrupted,
+}
 
 extension SyncJobStatusX on SyncJobStatus {
   bool get isTerminal =>
       this == SyncJobStatus.done ||
       this == SyncJobStatus.failed ||
-      this == SyncJobStatus.dead;
+      this == SyncJobStatus.dead ||
+      this == SyncJobStatus.cancelled ||
+      this == SyncJobStatus.interrupted;
 
   bool get isRunning => this == SyncJobStatus.active;
+
+  /// What "Back up now" tells the person once it is over.
+  String get manualRunMessage => switch (this) {
+    SyncJobStatus.active ||
+    SyncJobStatus.queued => 'This backup is already running.',
+    SyncJobStatus.paused => 'Backup paused.',
+    SyncJobStatus.cancelled => 'Backup cancelled.',
+    _ => 'Backup finished.',
+  };
 }
 
 /// Network constraint for sync jobs.
@@ -271,6 +295,30 @@ class SyncPolicy {
       deleteAtDest: json['deleteAtDest'] == true,
     );
   }
+
+  SyncPolicy copyWith({
+    SyncMode? mode,
+    SyncTrigger? trigger,
+    String? cronExpression,
+    int? debounceSeconds,
+    RetentionPolicy? retention,
+    NetworkConstraint? network,
+    bool? batteryAware,
+    bool? chargingOnly,
+  }) => SyncPolicy(
+    mode: mode ?? this.mode,
+    direction: direction,
+    trigger: trigger ?? this.trigger,
+    cronExpression: cronExpression ?? this.cronExpression,
+    debounceSeconds: debounceSeconds ?? this.debounceSeconds,
+    conflictResolution: conflictResolution,
+    syncSources: syncSources,
+    retention: retention ?? this.retention,
+    network: network ?? this.network,
+    batteryAware: batteryAware ?? this.batteryAware,
+    chargingOnly: chargingOnly ?? this.chargingOnly,
+    deleteAtDest: deleteAtDest,
+  );
 
   Map<String, dynamic> toJson() => {
     'mode': mode.name,
@@ -562,8 +610,11 @@ class SyncJob {
       case 'failed':
         return SyncJobStatus.failed;
       case 'dead':
-      case 'cancelled':
         return SyncJobStatus.dead;
+      case 'cancelled':
+        return SyncJobStatus.cancelled;
+      case 'interrupted':
+        return SyncJobStatus.interrupted;
       case 'paused':
         return SyncJobStatus.paused;
       default:
@@ -700,6 +751,7 @@ String encodeSyncJobSkippedJson({
   required List<BackupPathIssue> skipped,
   required List<String> emptySources,
   List<IgnoreProblem> ignoreProblems = const [],
+  int? ignoreProblemsCount,
   String? pairId,
 }) => jsonEncode({
   'skipped_count': count,
@@ -717,4 +769,7 @@ String encodeSyncJobSkippedJson({
           },
         )
         .toList(growable: false),
+  // The list is capped; the exact total goes with it.
+  if (ignoreProblemsCount != null && ignoreProblemsCount > 0)
+    'ignore_problems_count': ignoreProblemsCount,
 });

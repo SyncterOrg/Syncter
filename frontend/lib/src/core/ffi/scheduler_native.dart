@@ -1,5 +1,6 @@
 import 'dart:convert' show utf8;
 import 'dart:ffi';
+import 'dart:isolate';
 
 import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
@@ -86,7 +87,7 @@ String invokeSchedulerExport({
   }
 }
 
-class NativeSchedulerFfi implements SchedulerFfi {
+class NativeSchedulerFfi implements BackgroundSchedulerFfi {
   @override
   String invoke(String export, String? inputJson) {
     return invokeSchedulerExport(
@@ -96,6 +97,10 @@ class NativeSchedulerFfi implements SchedulerFfi {
       releaseString: _releaseFfiString,
     );
   }
+
+  @override
+  Future<String> invokeInBackground(String export, String? inputJson) =>
+      Isolate.run(() => NativeSchedulerFfi().invoke(export, inputJson));
 }
 
 SchedulerFfi createSchedulerFfi() => NativeSchedulerFfi();

@@ -467,6 +467,14 @@ class _FolderSyncSectionState extends ConsumerState<FolderSyncSection> {
   ) async {
     try {
       await ref.read(folderSyncRunnerProvider).cancel(pair.id);
+    } on FolderSyncException catch (error) {
+      if (context.mounted) {
+        showToneToast(
+          context,
+          message: error.message,
+          type: ToneToastType.error,
+        );
+      }
     } on Object catch (error) {
       if (context.mounted) {
         showToneToast(
@@ -483,9 +491,14 @@ class _FolderSyncSectionState extends ConsumerState<FolderSyncSection> {
 }
 
 /// Display label for one folder-sync endpoint (local path, else remote path).
+/// A side that is not set up here shows its folder on the other device.
 String folderSyncEndpointLabel(SyncEndpoint endpoint) {
-  return endpoint.localPath ?? endpoint.path;
+  return endpoint.setUpPath ?? endpoint.localPath ?? endpoint.path;
 }
+
+/// The line of a pair that only another device runs.
+String folderSyncSetUpLine(String device) =>
+    'Set up on ${device.isEmpty ? 'another device' : device}';
 
 class _PairRow extends StatelessWidget {
   const _PairRow({
@@ -517,6 +530,7 @@ class _PairRow extends StatelessWidget {
     final running =
         pair.status == SyncPairStatus.syncing ||
         pair.status == SyncPairStatus.scanning;
+    final setUpOn = pair.setUpOn;
     final source = pair.sources.isEmpty
         ? '—'
         : _endpointLabel(pair.sources.first);
@@ -586,7 +600,10 @@ class _PairRow extends StatelessWidget {
                       right: 64,
                       child: Text(
                         statusLine ??
-                            '${_modeLabel(pair.mode)} · ${_statusLabel(pair)}',
+                            (setUpOn != null
+                                ? folderSyncSetUpLine(setUpOn)
+                                : '${_modeLabel(pair.mode)} · '
+                                      '${_statusLabel(pair)}'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: context.toneBody.copyWith(
@@ -613,15 +630,17 @@ class _PairRow extends StatelessWidget {
                 ),
               ),
             ),
-            Positioned(
-              right: 64,
-              top: 32,
-              child: ToneIconButton(
-                icon: running ? 'square' : 'play',
-                tooltip: running ? 'Cancel' : 'Run now',
-                onPressed: running ? onCancel : onRun,
+            // The pair page turns it on for this device.
+            if (setUpOn == null)
+              Positioned(
+                right: 64,
+                top: 32,
+                child: ToneIconButton(
+                  icon: running ? 'square' : 'play',
+                  tooltip: running ? 'Cancel' : 'Run now',
+                  onPressed: running ? onCancel : onRun,
+                ),
               ),
-            ),
             Positioned(
               right: 18,
               top: 40,

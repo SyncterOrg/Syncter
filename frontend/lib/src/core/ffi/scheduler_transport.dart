@@ -14,26 +14,41 @@ class SchedulerTransport {
 
   final SchedulerFfi _ffi;
 
-  Map<String, dynamic> _invoke(String export, Object? input) {
-    final String? encoded;
-    if (input == null) {
-      encoded = null;
-    } else if (input is String) {
-      encoded = input;
-    } else {
-      encoded = jsonEncode(input);
-    }
+  static const _callFailed = SchedulerException(
+    'The scheduler could not be called.',
+    code: SchedulerErrorCodes.ffiError,
+  );
 
+  Map<String, dynamic> _invoke(String export, Object? input) {
     final String raw;
     try {
-      raw = _ffi.invoke(export, encoded);
+      raw = _ffi.invoke(export, _encode(input));
     } catch (_) {
-      throw const SchedulerException(
-        'The scheduler could not be called.',
-        code: SchedulerErrorCodes.ffiError,
-      );
+      throw _callFailed;
     }
+    return _decode(raw);
+  }
 
+  /// Like [_invoke], away from the UI thread where the binding can do that.
+  Future<Map<String, dynamic>> _invokeInBackground(
+    String export,
+    Object? input,
+  ) async {
+    final ffi = _ffi;
+    if (ffi is! BackgroundSchedulerFfi) return _invoke(export, input);
+    final String raw;
+    try {
+      raw = await ffi.invokeInBackground(export, _encode(input));
+    } catch (_) {
+      throw _callFailed;
+    }
+    return _decode(raw);
+  }
+
+  static String? _encode(Object? input) =>
+      input == null || input is String ? input as String? : jsonEncode(input);
+
+  static Map<String, dynamic> _decode(String raw) {
     final Object? decoded;
     try {
       decoded = jsonDecode(raw);
@@ -90,9 +105,10 @@ class SchedulerTransport {
     );
   }
 
-  SchedulerStopResult stop({required String reason}) {
+  /// Returns when the running work has stopped, so it must not hold the window.
+  Future<SchedulerStopResult> stop({required String reason}) async {
     return SchedulerStopResult.fromJson(
-      _invoke('SyncterSchedulerStop', {'reason': reason}),
+      await _invokeInBackground('SyncterSchedulerStop', {'reason': reason}),
     );
   }
 
@@ -122,6 +138,12 @@ class SchedulerTransport {
   SchedulerState state() {
     return SchedulerState.fromJson(_invoke('SyncterSchedulerState', null));
   }
+
+  /// [state] for repeated reads: the engine asks the database, which may wait
+  /// seconds for a writer.
+  Future<SchedulerState> readState() async => SchedulerState.fromJson(
+    await _invokeInBackground('SyncterSchedulerState', null),
+  );
 
   SchedulerPauseResult pause({String jobId = '', bool all = false}) {
     final input = all ? <String, dynamic>{'all': true} : {'jobId': jobId};

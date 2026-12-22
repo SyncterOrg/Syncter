@@ -8,6 +8,64 @@ part of 'ignore_detection_service.dart';
 
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
+/// Asks the engine about a pattern before it is saved. A check that itself
+/// fails does not refuse the pattern: a backup skips an unreadable one and
+/// says so.
+
+@ProviderFor(excludePatternCheck)
+final excludePatternCheckProvider = ExcludePatternCheckProvider._();
+
+/// Asks the engine about a pattern before it is saved. A check that itself
+/// fails does not refuse the pattern: a backup skips an unreadable one and
+/// says so.
+
+final class ExcludePatternCheckProvider
+    extends
+        $FunctionalProvider<
+          ExcludePatternCheck,
+          ExcludePatternCheck,
+          ExcludePatternCheck
+        >
+    with $Provider<ExcludePatternCheck> {
+  /// Asks the engine about a pattern before it is saved. A check that itself
+  /// fails does not refuse the pattern: a backup skips an unreadable one and
+  /// says so.
+  ExcludePatternCheckProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'excludePatternCheckProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$excludePatternCheckHash();
+
+  @$internal
+  @override
+  $ProviderElement<ExcludePatternCheck> $createElement(
+    $ProviderPointer pointer,
+  ) => $ProviderElement(pointer);
+
+  @override
+  ExcludePatternCheck create(Ref ref) {
+    return excludePatternCheck(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(ExcludePatternCheck value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<ExcludePatternCheck>(value),
+    );
+  }
+}
+
+String _$excludePatternCheckHash() =>
+    r'33e7f28d54f42e9658168a69763a873ebc9f38f3';
 
 @ProviderFor(ignoreDetectionService)
 final ignoreDetectionServiceProvider = IgnoreDetectionServiceProvider._();

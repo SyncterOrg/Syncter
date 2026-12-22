@@ -11,6 +11,20 @@ part 'activity_history.g.dart';
 /// Prefix of the per-backup "history cleared at" timestamps in app preferences.
 const activityHistoryClearedPrefix = 'activity_history_cleared_at::';
 
+/// How many rows a history [list] reads, newest first. "Show older" adds a
+/// step. [list] is a backup ID, or [syncActivityList].
+@riverpod
+class HistoryLimit extends _$HistoryLimit {
+  static const step = 200;
+
+  @override
+  int build(String list) => step;
+
+  void showOlder() => state += step;
+}
+
+const syncActivityList = 'sync-activity';
+
 /// Per-backup cutoffs set by Activity's Clear history. Entries older than the
 /// stored timestamp are hidden on this device; versions are never deleted.
 @Riverpod(keepAlive: true)

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/app.dart';
+import 'package:syncter/src/core/database/app_database.dart';
 import 'package:syncter/src/core/theme/app_theme.dart';
 import 'package:syncter/src/core/widgets/tone/tone_progress.dart';
 
@@ -104,6 +105,27 @@ void main() {
     await tester.tap(find.text('Hide details'));
     await tester.pump();
     expect(find.textContaining('boom'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a database of a newer Syncter asks for an update', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      StartupErrorView(error: const NewerDatabaseException(), onRetry: () {}),
+      size: const Size(320, 640),
+      textScale: 1.3,
+    );
+
+    expect(
+      find.text(
+        'A newer version of Syncter was used on this device. '
+        'Update Syncter to open it. Your data has not been changed.',
+      ),
+      findsOneWidget,
+    );
+    expectNoEllipsizedText(tester, context: 'newer database 320/1.3x');
     expect(tester.takeException(), isNull);
   });
 

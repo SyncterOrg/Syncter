@@ -74,6 +74,23 @@ class SyncPair {
   final DateTime createdAt;
   final DateTime updatedAt;
 
+  /// The device this pair was set up on, while it is not set up on this one;
+  /// empty when that device has no name. Null when this device can run it.
+  String? get setUpOn {
+    for (final endpoint in [...sources, ...destinations]) {
+      if (endpoint.setUpOn != null) return endpoint.setUpOn;
+    }
+    return null;
+  }
+
+  /// True when the next two-way run has to ask which side wins, because
+  /// [before] was no two-way pair or had other folders.
+  bool startsOver(SyncPair before) =>
+      mode == SyncMode.twoWay &&
+      (before.mode != SyncMode.twoWay ||
+          !_listEquals(before.sources, sources) ||
+          !_listEquals(before.destinations, destinations));
+
   SyncPair copyWith({
     String? id,
     String? repositoryId,

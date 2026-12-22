@@ -613,20 +613,24 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       );
       return;
     }
-    final queue = ref.read(syncJobQueueProvider);
-    await queue.triggerManualJob(repositoryId: repository.id);
-    final latest = (await queue.getJobHistory(limit: 1)).firstOrNull;
-    if (!context.mounted) return;
-    if (latest?.errorMessage == null) {
+    try {
+      final job = await ref
+          .read(syncJobQueueProvider)
+          .triggerManualJob(repositoryId: repository.id);
+      if (!context.mounted) return;
       showToneToast(
         context,
-        message: 'Backup started.',
+        message: job.status.manualRunMessage,
         type: ToneToastType.info,
       );
-    } else {
+    } catch (error) {
+      if (!context.mounted) return;
       showToneToast(
         context,
-        message: "The backup didn't start. Check the backup plan.",
+        message: uiErrorMessage(
+          error,
+          fallback: "The backup didn't finish. Check the backup plan.",
+        ),
         type: ToneToastType.warning,
       );
     }

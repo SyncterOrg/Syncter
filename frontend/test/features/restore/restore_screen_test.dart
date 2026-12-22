@@ -1054,6 +1054,7 @@ void main() {
       repo.downloadResult = const {
         'local_path': '/tmp/Photos 2026-12-14 0941.zip',
         'archive_name': 'Photos 2026-12-14 0941.zip',
+        'skipped_count': 2,
       };
       await tester.tap(find.text('RESUME'));
       await tester.pump();
@@ -1067,6 +1068,12 @@ void main() {
       expect(opened, ['/tmp/Photos 2026-12-14 0941.zip']);
       expect(
         find.text('Prepared Photos 2026-12-14 0941.zip for download.'),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          "2 special files can't be stored in a ZIP file and were left out.",
+        ),
         findsOneWidget,
       );
     },

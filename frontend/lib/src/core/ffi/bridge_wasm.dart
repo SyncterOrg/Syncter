@@ -8,6 +8,7 @@ import 'dart:js_interop_unsafe';
 import 'package:flutter/foundation.dart' show kDebugMode;
 
 import '../platform/browser_upload_registry.dart';
+import 'browser_uploads.dart';
 import 'wasm_account_method.dart';
 
 @JS('globalThis')
@@ -23,7 +24,6 @@ extension _SyncterWasmExtension on _SyncterWasm {
 
 class FFIBridge {
   static const _code = 'UNSUPPORTED_PLATFORM';
-  static const _invokeTimeout = Duration(seconds: 45);
 
   static Map<String, dynamic> _unsupported(String operation) {
     final message = 'Use the desktop or mobile app for $operation.';
@@ -59,12 +59,17 @@ class FFIBridge {
     return _unsupported('folder sync');
   }
 
-  /// Calls one web method. A null [timeout] waits without a limit.
   static Future<Map<String, dynamic>> _invoke(
     String method, [
     Map<String, dynamic>? payload,
-    Duration? timeout = _invokeTimeout,
-  ]) async {
+  ]) => _invokeWithin(wasmCallTimeout(method), method, payload);
+
+  /// Calls one web method. A null [timeout] waits without a limit.
+  static Future<Map<String, dynamic>> _invokeWithin(
+    Duration? timeout,
+    String method,
+    Map<String, dynamic>? payload,
+  ) async {
     final apiValue = _globalThis['syncterWasm'];
     if (apiValue == null) {
       return {
@@ -123,13 +128,19 @@ class FFIBridge {
     });
   }
 
+  static final _uploads = BrowserUploads(
+    stage: (files) => _invoke('stageBackupUploadSession', {'files': files}),
+    release: releaseBrowserUploadSession,
+  );
+
   static Future<Map<String, dynamic>> stageBackupUploadSession(
     List<Map<String, dynamic>> files,
   ) async {
-    final result = await _invoke('stageBackupUploadSession', {'files': files});
+    final result = await _uploads.stage(files);
     if (result['success'] == true) {
       final data = result['data'] as Map<String, dynamic>? ?? result;
       final sessionId = (data['session_id'] as String? ?? '').trim();
+      if (sessionId.isNotEmpty) _uploads.remember(sessionId, files);
       final tokens = files
           .map((file) => (file['browserFileToken'] as String? ?? '').trim())
           .where((token) => token.isNotEmpty)
@@ -154,13 +165,7 @@ class FFIBridge {
   }
 
   static Future<Map<String, dynamic>> backup(Map<String, dynamic> request) {
-    final sessionId = (request['browser_upload_session_id'] as String? ?? '')
-        .trim();
-    return _invoke('backup', request).whenComplete(() {
-      if (sessionId.isNotEmpty) {
-        releaseBrowserUploadSession(sessionId);
-      }
-    });
+    return _uploads.run(request, (request) => _invoke('backup', request));
   }
 
   static Future<Map<String, dynamic>> getBackupProgress() {
@@ -386,11 +391,13 @@ class FFIBridge {
     throw UnsupportedError('Folder sync is not available in this runtime.');
   }
 
-  static Map<String, dynamic> resolveFolderSyncConflict(
+  static Future<Map<String, dynamic>> resolveFolderSyncConflict(
     Map<String, dynamic> request,
-  ) {
-    throw UnsupportedError('Folder sync is not available in this runtime.');
-  }
+  ) async => _unsupported('folder sync');
+
+  static Future<Map<String, dynamic>?> folderSyncCryptRemote(
+    Map<String, dynamic> request,
+  ) async => _unsupported('folder sync');
 
   static Map<String, dynamic> loadFolderSyncReview(String stateDir) {
     throw UnsupportedError('Folder sync is not available in this runtime.');
@@ -415,10 +422,10 @@ class FFIBridge {
     String export,
     Map<String, dynamic> input,
   ) {
-    return _invoke(
+    return _invokeWithin(
+      wasmAccountTimeout(export),
       wasmAccountMethod(export),
       input,
-      wasmAccountTimeout(export),
     );
   }
 

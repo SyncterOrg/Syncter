@@ -83,6 +83,7 @@ class _NeverBackUpSectionState extends ConsumerState<NeverBackUpSection> {
     final entry = await showAddPathFlow(
       context,
       allowPath: !kIsWeb,
+      canRead: ref.read(excludePatternCheckProvider),
       pickPath: _pickPath,
     );
     if (entry == null || !mounted) return;

@@ -21,7 +21,8 @@ const double _grownListHeight = 400;
 ///
 /// Shows the first five files with "Show all N files" growing the list into
 /// a scrolling one with "Show fewer", and resolves true when the user
-/// confirms. The count always comes from the review's exact [SyncEmptySideReview.count],
+/// confirms. The engine names 200 files at most, so the grown list ends with
+/// how many it leaves out. The count always comes from the review's exact [SyncEmptySideReview.count],
 /// never from the capped list length.
 Future<bool> showFolderSyncReviewSheet(
   BuildContext context, {
@@ -91,7 +92,10 @@ class _ReviewSheetBodyState extends State<_ReviewSheetBody> {
               ConstrainedBox(
                 constraints: const BoxConstraints(maxHeight: _grownListHeight),
                 child: SingleChildScrollView(
-                  child: _ReviewFilesCard(files: files),
+                  child: _ReviewFilesCard(
+                    files: files,
+                    left: review.count - files.length,
+                  ),
                 ),
               )
             else
@@ -158,9 +162,12 @@ class _ReviewSheetBodyState extends State<_ReviewSheetBody> {
 /// The reviewed paths with their sizes: 48 px rows, mono path left, muted
 /// size right.
 class _ReviewFilesCard extends StatelessWidget {
-  const _ReviewFilesCard({required this.files});
+  const _ReviewFilesCard({required this.files, this.left = 0});
 
   final List<SyncReviewFile> files;
+
+  /// Files that [files] does not name.
+  final int left;
 
   @override
   Widget build(BuildContext context) {
@@ -210,6 +217,14 @@ class _ReviewFilesCard extends StatelessWidget {
                   ),
                 ],
               ),
+            ),
+          ),
+        if (left > 0)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+            child: Text(
+              'and $left more ${left == 1 ? 'file' : 'files'}',
+              style: context.toneBody.copyWith(fontSize: 13),
             ),
           ),
       ],

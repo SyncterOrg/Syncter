@@ -1,9 +1,11 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/ffi/scheduler_transport.dart';
 import '../../backup/data/backup_settings_writer.dart';
+import '../../backup/domain/backup_plan.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/accessible_modal.dart';
@@ -38,15 +40,13 @@ class SyncPolicyScreen extends ConsumerStatefulWidget {
 }
 
 class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
-  late SyncDirection _direction;
+  late SyncPolicy _policy;
   late SyncTrigger _trigger;
-  late ConflictResolution _conflictResolution;
+  late BackupFrequency _frequency;
   late RetentionPolicy _retention;
-  late bool _deleteAtDest;
-  late bool _wifiOnly;
+  late NetworkConstraint _network;
   late bool _batteryAware;
   late bool _chargingOnly;
-  final _cronController = TextEditingController();
   final _debounceController = TextEditingController();
   final _keepHourlyController = TextEditingController();
   final _keepDailyController = TextEditingController();
@@ -70,7 +70,6 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
 
   @override
   void dispose() {
-    _cronController.dispose();
     _debounceController.dispose();
     _keepHourlyController.dispose();
     _keepDailyController.dispose();
@@ -87,15 +86,13 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
           .getPolicy(widget.repositoryId);
       if (!mounted) return;
       setState(() {
-        _direction = policy.direction;
+        _policy = policy;
         _trigger = policy.trigger;
-        _conflictResolution = policy.conflictResolution;
+        _frequency = BackupFrequency.ofCron(policy.cronExpression);
         _retention = policy.retention;
-        _deleteAtDest = policy.deleteAtDest;
-        _wifiOnly = policy.network == NetworkConstraint.wifiOnly;
+        _network = policy.network;
         _batteryAware = policy.batteryAware;
         _chargingOnly = policy.chargingOnly;
-        _cronController.text = policy.cronExpression ?? '';
         _debounceController.text = policy.debounceSeconds.toString();
         _keepHourlyController.text = policy.retention.keepHourly.toString();
         _keepDailyController.text = policy.retention.keepDaily.toString();
@@ -131,29 +128,33 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
       _saveError = null;
     });
     try {
-      final policy = SyncPolicy(
-        // A backup location only ever runs backups; the stored direction,
-        // conflict resolution and delete-at-dest pass through unchanged.
+      // Only what this page shows is changed: the folders and the other
+      // settings of the backup stay as they were loaded.
+      final policy = _policy.copyWith(
+        // A backup location only ever runs backups.
         mode: SyncMode.backup,
-        direction: _direction,
         trigger: _trigger,
-        cronExpression: _cronController.text.trim().isEmpty
-            ? null
-            : _cronController.text.trim(),
-        debounceSeconds: int.tryParse(_debounceController.text) ?? 60,
-        conflictResolution: _conflictResolution,
+        cronExpression: _trigger == SyncTrigger.scheduled
+            ? _frequency.cron
+            : null,
+        debounceSeconds: _keepValue(
+          _debounceController,
+          _policy.debounceSeconds,
+        ),
         retention: RetentionPolicy(
-          keepHourly: int.tryParse(_keepHourlyController.text) ?? 24,
-          keepDaily: int.tryParse(_keepDailyController.text) ?? 7,
-          keepWeekly: int.tryParse(_keepWeeklyController.text) ?? 4,
-          keepMonthly: int.tryParse(_keepMonthlyController.text) ?? 6,
-          keepYearly: int.tryParse(_keepYearlyController.text) ?? 2,
+          keepHourly: _keepValue(_keepHourlyController, _retention.keepHourly),
+          keepDaily: _keepValue(_keepDailyController, _retention.keepDaily),
+          keepWeekly: _keepValue(_keepWeeklyController, _retention.keepWeekly),
+          keepMonthly: _keepValue(
+            _keepMonthlyController,
+            _retention.keepMonthly,
+          ),
+          keepYearly: _keepValue(_keepYearlyController, _retention.keepYearly),
           autoCleanup: _retention.autoCleanup,
           autoCheck: _retention.autoCheck,
           checkIntervalHours: _retention.checkIntervalHours,
         ),
-        deleteAtDest: _deleteAtDest,
-        network: _wifiOnly ? NetworkConstraint.wifiOnly : NetworkConstraint.any,
+        network: _network,
         batteryAware: _batteryAware,
         chargingOnly: _chargingOnly,
       );
@@ -190,13 +191,13 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
     if (_syncing) return;
     setState(() => _syncing = true);
     try {
-      await ref
+      final job = await ref
           .read(syncJobQueueProvider)
           .triggerManualJob(repositoryId: widget.repositoryId);
       if (!mounted) return;
       showToneToast(
         context,
-        message: 'Sync job finished.',
+        message: job.status.manualRunMessage,
         type: ToneToastType.info,
       );
     } catch (error) {
@@ -206,7 +207,7 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
         context,
         message: uiErrorMessage(
           error,
-          fallback: 'Could not start the sync. Please try again.',
+          fallback: "The backup didn't finish. Check the backup plan.",
         ),
         type: ToneToastType.error,
       );
@@ -216,13 +217,14 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
   }
 
   int _keepValue(TextEditingController controller, int fallback) {
-    return int.tryParse(controller.text.trim()) ?? fallback;
+    final value = int.tryParse(controller.text.trim());
+    return value == null || value < 0 ? fallback : value;
   }
 
   /// Asks the same device-condition service the automatic runs use whether
   /// the current rules hold a run back.
   void _syncConstraintConditions() {
-    final key = '$_wifiOnly|$_batteryAware|$_chargingOnly';
+    final key = '$_network|$_batteryAware|$_chargingOnly';
     if (key == _conditionsKey) return;
     _conditionsKey = key;
     _conditionsFuture = ref
@@ -230,9 +232,7 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
         .blockedReason(
           batteryAware: _batteryAware,
           chargingOnly: _chargingOnly,
-          network: _wifiOnly
-              ? NetworkConstraint.wifiOnly
-              : NetworkConstraint.any,
+          network: _network,
         );
   }
 
@@ -464,10 +464,16 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
         ),
         if (_trigger == SyncTrigger.scheduled) ...[
           const SizedBox(height: 16),
-          ToneField(
-            label: 'Cron expression',
-            controller: _cronController,
-            hint: '0 */4 * * *',
+          const ToneSectionLabel('How often'),
+          ToneGroupCard(
+            children: [
+              for (final frequency in BackupFrequency.scheduled)
+                ToneChoiceRow(
+                  title: frequency.label,
+                  selected: _frequency == frequency,
+                  onTap: () => setState(() => _frequency = frequency),
+                ),
+            ],
           ),
         ],
         if (_trigger == SyncTrigger.onFileChange) ...[
@@ -477,6 +483,7 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
             controller: _debounceController,
             hint: '60',
             keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
           ),
         ],
       ],
@@ -489,6 +496,7 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
           label: label,
           controller: controller,
           keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
         );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -558,8 +566,12 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
           children: [
             ToneToggleRow(
               title: 'Wi-Fi only',
-              value: _wifiOnly,
-              onChanged: (value) => setState(() => _wifiOnly = value),
+              value: _network == NetworkConstraint.wifiOnly,
+              onChanged: (value) => setState(
+                () => _network = value
+                    ? NetworkConstraint.wifiOnly
+                    : NetworkConstraint.any,
+              ),
             ),
             ToneToggleRow(
               title: 'Skip on low battery',

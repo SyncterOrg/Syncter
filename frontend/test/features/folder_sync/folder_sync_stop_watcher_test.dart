@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' show StringExpressionOperators;
 import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -102,6 +103,7 @@ void main() {
         'SOURCE_UNREADABLE: source folder cannot be read: '
         '/Users/me/Pictures/Edits (permission)',
     DateTime? startedAt,
+    DateTime? finishedAt,
   }) => SyncRun(
     id: id,
     pairId: 'pair-1',
@@ -109,7 +111,7 @@ void main() {
     mode: SyncMode.twoWay,
     status: SyncRunStatus.failed,
     startedAt: startedAt ?? DateTime.now(),
-    finishedAt: DateTime.now(),
+    finishedAt: finishedAt ?? DateTime.now(),
     errorMessage: message,
   );
 
@@ -166,6 +168,27 @@ void main() {
     await pairs.save(_pair());
     await start();
     await pairs.saveRun(_failedRun(trigger: 'manual'));
+    await _settle();
+    expect(notifications.shown, isEmpty);
+  });
+
+  test('an old failure stays history when it comes into view', () async {
+    await pairs.save(_pair());
+    final old = DateTime(2026);
+    await pairs.saveRun(_failedRun(id: 'old', startedAt: old, finishedAt: old));
+    for (var i = 1; i <= 50; i++) {
+      final at = old.add(Duration(minutes: i));
+      await pairs.saveRun(
+        _failedRun(id: 'newer-$i', startedAt: at, finishedAt: at),
+      );
+    }
+    await start();
+    await _settle();
+    // The rows before it are deleted, so the old one is read for the first
+    // time.
+    await (database.delete(
+      database.syncRuns,
+    )..where((table) => table.id.like('newer-%'))).go();
     await _settle();
     expect(notifications.shown, isEmpty);
   });

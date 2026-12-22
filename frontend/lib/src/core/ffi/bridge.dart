@@ -974,6 +974,13 @@ class FFIBridge {
   ) async {
     final stopwatch = Stopwatch()..start();
     _ffiLogCall('RcloneConnect', {'remote': remote, 'path': path});
+    final override = debugSyncCallOverride;
+    if (override != null) {
+      return override(
+        'RcloneConnect',
+        jsonEncode({'remote': remote, 'path': path}),
+      );
+    }
     try {
       // Creating a backend can mean an SSH handshake or cloud API lookups.
       final result = await compute(_runStringFunctionInBackground, [
@@ -1406,7 +1413,9 @@ class FFIBridge {
   static Future<Map<String, dynamic>> _callJsonFunctionAsync(
     String functionName,
     Map<String, dynamic> request,
-  ) {
+  ) async {
+    final override = debugSyncCallOverride;
+    if (override != null) return override(functionName, _targetedJson(request));
     return compute(_runJsonFunctionInBackground, {
       'function': functionName,
       'input': _targetedJson(request),
@@ -1608,7 +1617,7 @@ class FFIBridge {
       'backupId': backupId,
       'recoveryKey': '***',
     });
-    final result = _callSyncFFI(
+    final result = await _callInBackground(
       'KeyStoreConnectWithRecoveryKey',
       jsonEncode({
         'backupId': backupId,
@@ -1633,7 +1642,7 @@ class FFIBridge {
       'backupId': backupId,
       'password': '***',
     });
-    final result = _callSyncFFI(
+    final result = await _callInBackground(
       'KeyStoreConnectBackup',
       jsonEncode({
         'backupId': backupId,
@@ -1649,7 +1658,7 @@ class FFIBridge {
   /// `LOGIN_IN_USE`.
   static Future<Map<String, dynamic>> keyStoreForgetLogin(String token) async {
     _ffiLogCall('KeyStoreForgetLogin', {'token': '***'});
-    final result = _callSyncFFI(
+    final result = await _callInBackground(
       'KeyStoreForgetLogin',
       jsonEncode({'token': token}),
     );
@@ -1677,7 +1686,7 @@ class FFIBridge {
       // Empty for Personal; a workspace login is kept in that workspace only.
       if (workspaceId.isNotEmpty) 'workspaceId': workspaceId,
     });
-    final result = _callSyncFFI('KeyStoreRegisterLogin', configJson);
+    final result = await _callInBackground('KeyStoreRegisterLogin', configJson);
     _ffiLogResult('KeyStoreRegisterLogin', result);
     return result;
   }
@@ -1688,7 +1697,7 @@ class FFIBridge {
     String workspaceId = '',
   }) async {
     _ffiLogCall('RcloneRegisterRemoteByLogin', {'remote': remoteName});
-    final result = _callSyncFFI(
+    final result = await _callInBackground(
       'RcloneRegisterRemoteByLogin',
       jsonEncode({
         'remoteName': remoteName,
@@ -1722,7 +1731,7 @@ class FFIBridge {
       'token': token,
       'configKeys': changed.keys.toList()..sort(),
     });
-    final result = _callSyncFFI(
+    final result = await _callInBackground(
       'KeyStoreLoginUpdate',
       jsonEncode({'token': token, 'config': changed}),
     );
@@ -1737,7 +1746,7 @@ class FFIBridge {
     Map<String, dynamic> settings,
   ) async {
     _ffiLogCall('KeyStoreBackupSettingsPut', {'backupId': backupId});
-    final result = _callSyncFFI(
+    final result = await _callInBackground(
       'KeyStoreBackupSettingsPut',
       jsonEncode({'backupId': backupId, 'settings': settings}),
     );
@@ -1755,7 +1764,7 @@ class FFIBridge {
       'backupId': backupId,
       'forgetKey': forgetKey,
     });
-    final result = _callSyncFFI(
+    final result = await _callInBackground(
       'KeyStoreBackupSettingsDelete',
       jsonEncode({'backupId': backupId, 'forgetKey': forgetKey}),
     );
@@ -1766,7 +1775,7 @@ class FFIBridge {
   /// Lists the backups with settings, this device's and other devices'.
   static Future<Map<String, dynamic>> keyStoreBackupsList() async {
     _ffiLogCall('KeyStoreBackupsList', const {});
-    final result = _callSyncFFI('KeyStoreBackupsList', '{}');
+    final result = await _callInBackground('KeyStoreBackupsList', '{}');
     _ffiLogResult('KeyStoreBackupsList', result);
     return result;
   }
@@ -1937,10 +1946,25 @@ class FFIBridge {
     return _callSyncFFI('SyncCancel', runId);
   }
 
-  static Map<String, dynamic> resolveFolderSyncConflict(
+  static Future<Map<String, dynamic>> resolveFolderSyncConflict(
     Map<String, dynamic> request,
   ) {
-    return _callSyncFFI('SyncResolveConflict', jsonEncode(request));
+    return _callInBackground('SyncResolveConflict', jsonEncode(request));
+  }
+
+  /// The encrypted form of a folder pair's destination, as `{remote}`. The
+  /// engine owns its key. Null when the engine does not have this call.
+  static Future<Map<String, dynamic>?> folderSyncCryptRemote(
+    Map<String, dynamic> request,
+  ) async {
+    const name = 'FolderSyncCryptRemote';
+    if (debugSyncCallOverride == null && !_lib.providesSymbol(name)) {
+      return null;
+    }
+    _ffiLogCall(name, {'pairId': request['pairId'], 'index': request['index']});
+    final result = await _callInBackground(name, jsonEncode(request));
+    _ffiLogResult(name, result);
+    return result;
   }
 
   /// Reads the saved empty-side review of a pair's state dir, so a stop the
@@ -1950,12 +1974,15 @@ class FFIBridge {
     return _callSyncFFI('SyncLoadReview', jsonEncode({'stateDir': stateDir}));
   }
 
-  /// [_callSyncFFI] for exports that run a whole transfer: in a background
-  /// isolate, so the UI (and progress polling) keeps running meanwhile.
+  /// [_callSyncFFI] for exports that use the network or run a whole transfer:
+  /// in a background isolate, so the UI (and progress polling) keeps running
+  /// meanwhile.
   static Future<Map<String, dynamic>> _callInBackground(
     String functionName,
     String inputJson,
   ) async {
+    final override = debugSyncCallOverride;
+    if (override != null) return override(functionName, inputJson);
     try {
       return await compute(_runJsonFunctionInBackground, {
         'function': functionName,
@@ -1967,7 +1994,7 @@ class FFIBridge {
     }
   }
 
-  /// Test seam: answers a synchronous engine call without the native library.
+  /// Test seam: answers an engine call without the native library.
   @visibleForTesting
   static Map<String, dynamic> Function(String functionName, String inputJson)?
   debugSyncCallOverride;

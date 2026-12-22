@@ -71,6 +71,7 @@ class _BackupPlanScreenState extends ConsumerState<BackupPlanScreen> {
   var _frequency = BackupFrequency.daily;
   SyncPolicy _policy = const SyncPolicy();
   var _loaded = false;
+  var _loadFailed = false;
   var _step = 0;
   var _busy = false;
   String? _error;
@@ -98,12 +99,18 @@ class _BackupPlanScreenState extends ConsumerState<BackupPlanScreen> {
           _folders.addAll(policy.syncSources);
           _frequency = BackupFrequency.of(policy);
         }
+        _loaded = true;
       });
     } catch (error) {
+      // No form then: saving it would replace the plan with an empty one.
       debugPrint('[BackupPlanScreen] plan not loaded: $error');
-    } finally {
-      if (mounted) setState(() => _loaded = true);
+      if (mounted) setState(() => _loadFailed = true);
     }
+  }
+
+  void _retryLoad() {
+    setState(() => _loadFailed = false);
+    unawaited(_load());
   }
 
   Future<void> _pickFolder({String? initialDirectory, String? title}) async {
@@ -257,24 +264,20 @@ class _BackupPlanScreenState extends ConsumerState<BackupPlanScreen> {
             repositoryId,
             withBackupPlan(_policy, folders: _folders, frequency: _frequency),
           );
-      if (!kIsWeb) {
-        try {
-          ref.read(schedulerTransportProvider).wake();
-        } on Object catch (error) {
-          debugPrint('[BackupPlanScreen] scheduler wake failed: $error');
-        }
-      }
       await ref.read(backupSettingsWriterProvider).writeSaved(repositoryId);
       ref.invalidate(backupPolicyProvider(repositoryId));
-      if (_startsBackup) {
-        // Runs through the scheduler so the schedule counts it as this
-        // period's backup instead of starting another one a minute later.
-        final queue = ref.read(syncJobQueueProvider);
-        await queue.triggerManualJob(repositoryId: repositoryId);
-        final latest = (await queue.getJobHistory(limit: 1)).firstOrNull;
-        if (latest?.errorMessage != null) {
-          throw StateError(latest!.errorMessage!);
+      try {
+        if (_startsBackup) {
+          // Saved as a job, so the schedule counts it as this period's backup
+          // instead of starting another one a minute later.
+          await ref
+              .read(syncJobQueueProvider)
+              .triggerManualJob(repositoryId: repositoryId);
         }
+      } finally {
+        // Only now: a scheduler that sees the new plan before the backup
+        // above would start the same backup itself.
+        _wakeScheduler();
       }
       if (!mounted) return;
       _done();
@@ -288,6 +291,15 @@ class _BackupPlanScreenState extends ConsumerState<BackupPlanScreen> {
               : "Couldn't save. Try again.";
         });
       }
+    }
+  }
+
+  void _wakeScheduler() {
+    if (kIsWeb || !mounted) return;
+    try {
+      ref.read(schedulerTransportProvider).wake();
+    } on Object catch (error) {
+      debugPrint('[BackupPlanScreen] scheduler wake failed: $error');
     }
   }
 
@@ -372,7 +384,15 @@ class _BackupPlanScreenState extends ConsumerState<BackupPlanScreen> {
               ToneStepDots(count: 3, active: whatStep ? 1 : 2),
               const SizedBox(height: 18),
             ],
-            if (!_loaded)
+            if (_loadFailed) ...[
+              const ToneErrorNote("Your backup plan couldn't be loaded."),
+              const SizedBox(height: 16),
+              ToneButton(
+                label: 'Try again',
+                expand: true,
+                onPressed: _retryLoad,
+              ),
+            ] else if (!_loaded)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 32),
                 child: ToneProgressBar(indeterminate: true),
@@ -616,7 +636,13 @@ class _BackupPlanScreenState extends ConsumerState<BackupPlanScreen> {
       const SizedBox(height: 8),
       ToneGroupCard(
         children: [
-          for (final frequency in BackupFrequency.values)
+          for (final frequency in {
+            BackupFrequency.daily,
+            BackupFrequency.hourly,
+            BackupFrequency.weekly,
+            BackupFrequency.manual,
+            if (hasBackupPlan(_policy)) BackupFrequency.of(_policy),
+          })
             ToneChoiceRow(
               title: frequency.label,
               description: frequency == BackupFrequency.daily

@@ -105,6 +105,62 @@ class SyncPairService {
         .insertOnConflictUpdate(_toPairCompanion(effective));
   }
 
+  /// Stores how a run left the pair. The person's own settings are not
+  /// touched, so an edit made while it ran stays.
+  Future<void> updateRunState(
+    String pairId,
+    SyncPairStatus status, {
+    String? lastRunId,
+    bool? needsResync,
+  }) async {
+    await (_database.update(
+      _database.syncPairs,
+    )..where((table) => table.id.equals(pairId))).write(
+      SyncPairsCompanion(
+        status: drift.Value(status.wireValue),
+        lastRunId: drift.Value.absentIfNull(lastRunId),
+        needsResync: drift.Value.absentIfNull(needsResync),
+      ),
+    );
+  }
+
+  /// Closes the runs of a pair that ended without a word: the app was killed
+  /// or the device lost power. The pair can run again after it.
+  Future<void> settleKilledRuns(String pairId) async {
+    final now = DateTime.now();
+    final cutoff = now.subtract(SyncRun.heartbeatLimit).millisecondsSinceEpoch;
+    await _database.transaction(() async {
+      await (_database.update(_database.syncRuns)..where(
+            (table) =>
+                table.pairId.equals(pairId) &
+                table.status.equals(SyncRunStatus.running.wireValue) &
+                drift
+                    .coalesce([table.heartbeatAt, table.startedAt])
+                    .isSmallerOrEqualValue(cutoff),
+          ))
+          .write(
+            SyncRunsCompanion(
+              status: drift.Value(SyncRunStatus.interrupted.wireValue),
+              finishedAt: drift.Value(now.millisecondsSinceEpoch),
+            ),
+          );
+      if ((await runningRuns(pairId: pairId)).isNotEmpty) return;
+      await (_database.update(_database.syncPairs)..where(
+            (table) =>
+                table.id.equals(pairId) &
+                table.status.isIn([
+                  SyncPairStatus.syncing.wireValue,
+                  SyncPairStatus.scanning.wireValue,
+                ]),
+          ))
+          .write(
+            SyncPairsCompanion(
+              status: drift.Value(SyncPairStatus.idle.wireValue),
+            ),
+          );
+    });
+  }
+
   /// Deletes the pair and all runs and conflicts that belong to it.
   Future<void> delete(String id, {DateTime? deletedAt}) async {
     await _database.transaction(() async {
@@ -190,9 +246,19 @@ class SyncPairService {
   }
 
   /// The newest runs of every pair, newest first (Sync activity).
-  Future<List<SyncRun>> recentRuns({int limit = 50}) async {
+  Future<List<SyncRun>> recentRuns({
+    int limit = 50,
+    Iterable<String>? pairIds,
+  }) async {
     final rows =
         await (_database.select(_database.syncRuns)
+              ..where(
+                (table) =>
+                    table.pairId.like('$hiddenPairPrefix%').not() &
+                    (pairIds == null
+                        ? const drift.Constant(true)
+                        : table.pairId.isIn(pairIds)),
+              )
               ..orderBy([
                 (table) => drift.OrderingTerm(
                   expression: table.startedAt,
@@ -204,7 +270,25 @@ class SyncPairService {
     return rows.map(_mapRun).toList(growable: false);
   }
 
+  /// The runs stored as running, of one pair or of all.
+  Future<List<SyncRun>> runningRuns({String? pairId}) async {
+    final query = _database.select(_database.syncRuns)
+      ..where((table) => table.status.equals(SyncRunStatus.running.wireValue));
+    if (pairId != null) {
+      query.where((table) => table.pairId.equals(pairId));
+    }
+    return (await query.get()).map(_mapRun).toList(growable: false);
+  }
+
+  Future<bool> _isDeleted(String pairId) async =>
+      await (_database.select(
+        _database.syncPairTombstones,
+      )..where((table) => table.id.equals(pairId))).getSingleOrNull() !=
+      null;
+
+  /// Saves [run], unless its pair was deleted meanwhile.
   Future<void> saveRun(SyncRun run) async {
+    if (await _isDeleted(run.pairId)) return;
     await _database
         .into(_database.syncRuns)
         .insertOnConflictUpdate(_toRunCompanion(run));
@@ -250,6 +334,39 @@ class SyncPairService {
     await _database
         .into(_database.syncConflicts)
         .insertOnConflictUpdate(_toConflictCompanion(conflict));
+  }
+
+  /// Stores the conflicts of one run, [open]: one row per file.
+  ///
+  /// A dismissed conflict stays dismissed while its newest copy is the same.
+  /// With [complete] (the run listed both sides) the rows of files that no
+  /// longer have a conflict are closed.
+  Future<void> replaceConflicts(
+    String pairId,
+    Iterable<SyncConflict> open, {
+    required bool complete,
+  }) async {
+    if (await _isDeleted(pairId)) return;
+    await _database.writeTransaction(() async {
+      final stored = await conflicts(pairId);
+      final openIds = {for (final conflict in open) conflict.id};
+      for (final row in stored) {
+        if (complete &&
+            row.resolution == 'unresolved' &&
+            !openIds.contains(row.id)) {
+          await resolveConflict(row.id, 'resolved');
+        }
+      }
+      for (final conflict in open) {
+        final dismissed = stored.any(
+          (row) =>
+              row.id == conflict.id &&
+              row.resolution == 'dismissed' &&
+              row.path == conflict.path,
+        );
+        if (!dismissed) await saveConflict(conflict);
+      }
+    });
   }
 
   Future<void> resolveConflict(String conflictId, String resolution) async {

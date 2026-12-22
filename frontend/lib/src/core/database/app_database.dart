@@ -244,6 +244,20 @@ class SyncConflicts extends Table {
   Set<Column<Object>> get primaryKey => {id};
 }
 
+/// The database on this device was written by a newer Syncter.
+class NewerDatabaseException implements Exception {
+  const NewerDatabaseException();
+
+  static const _text = 'The database was written by a newer Syncter.';
+
+  /// Whether [error] is this one. The database runs in its own isolate, which
+  /// passes errors on wrapped.
+  static bool isCauseOf(Object error) => error.toString().contains(_text);
+
+  @override
+  String toString() => _text;
+}
+
 @DriftDatabase(
   tables: [
     Repositories,
@@ -268,6 +282,15 @@ class AppDatabase extends _$AppDatabase {
   @visibleForTesting
   AppDatabase.test(super.e);
 
+  /// A transaction for "read, change, write back". It takes the write lock
+  /// before the read, so a write by the engine or the CLI waits instead of
+  /// being overwritten, and this one waits for theirs.
+  Future<T> writeTransaction<T>(Future<T> Function() action) =>
+      transaction(() async {
+        await customStatement('DELETE FROM app_preferences WHERE 0');
+        return action();
+      });
+
   @override
   int get schemaVersion => 14;
 
@@ -287,6 +310,9 @@ class AppDatabase extends _$AppDatabase {
       );
     },
     onUpgrade: (migrator, from, to) async {
+      // Without this the older number would be written into the database, and
+      // the newer app would repeat its changes on tables that have them.
+      if (from > to) throw const NewerDatabaseException();
       if (from < 2) {
         await migrator.createTable(syncSessions);
         await into(syncSessions).insert(

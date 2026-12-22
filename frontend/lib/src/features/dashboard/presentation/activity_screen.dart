@@ -145,16 +145,18 @@ final activityFeedProvider =
       final restoreEvents = await ref
           .watch(activityLedgerServiceProvider)
           .recent(repository.id);
+      final limit = ref.watch(historyLimitProvider(repository.id));
       final jobs = await ref
           .watch(syncJobQueueProvider)
-          .getJobHistory(limit: 50);
+          .getJobHistory(limit: limit, notableFor: repository.id);
       final database = ref.watch(appDatabaseProvider);
-      final runs = await database.select(database.syncRuns).get();
-      final pairs = await database.select(database.syncPairs).get();
+      final pairs = await (database.select(
+        database.syncPairs,
+      )..where((pair) => pair.repositoryId.equals(repository.id))).get();
       final pairNames = {for (final pair in pairs) pair.id: pair.name};
-      final pairRepositories = {
-        for (final pair in pairs) pair.id: pair.repositoryId,
-      };
+      final runs = await ref
+          .watch(syncPairServiceProvider)
+          .recentRuns(limit: limit, pairIds: pairNames.keys);
       final pairSources = {
         for (final pair in pairs)
           pair.id: _firstEndpointPath(pair.sourcesJson, local: true),
@@ -199,7 +201,6 @@ final activityFeedProvider =
             in jobs
                 .where(
                   (job) =>
-                      job.repositoryId == repository.id &&
                       !(job.syncMode == SyncMode.backup &&
                           job.status == SyncJobStatus.done &&
                           job.skippedCount == 0 &&
@@ -208,15 +209,13 @@ final activityFeedProvider =
                 .map((job) => _syncJobActivity(job, repository, nearLedger))
                 .whereType<ActivityFeedItem>())
           job,
-        for (final run in runs.where(
-          (run) => pairRepositories[run.pairId] == repository.id,
-        ))
+        for (final run in runs)
           folderRunActivityItem(
             id: run.id,
             pairId: run.pairId,
-            status: run.status,
-            startedAt: run.startedAt,
-            finishedAt: run.finishedAt,
+            status: run.status.wireValue,
+            startedAt: run.startedAt.millisecondsSinceEpoch,
+            finishedAt: run.finishedAt?.millisecondsSinceEpoch,
             errorMessage: run.errorMessage,
             pairName: pairNames[run.pairId] ?? 'Folder pair',
             sourceFolder: _baseName(pairSources[run.pairId] ?? ''),
@@ -230,7 +229,7 @@ final activityFeedProvider =
               event.ignoreProblems.isEmpty))
             _ledgerActivity(event),
       ]..sort((a, b) => b.time.compareTo(a.time));
-      return items.take(80).toList(growable: false);
+      return items.take(limit).toList(growable: false);
     });
 
 ActivityFeedItem? _syncJobActivity(
@@ -428,7 +427,7 @@ ActivityFeedItem folderRunActivityItem({
     title: 'Folder sync $status',
     detail: pairName,
     time: time,
-    bad: status == 'failed' || status == 'cancelled',
+    bad: status == 'failed',
     pairId: pairId,
   );
 }
@@ -646,6 +645,8 @@ String syncJobTitle(SyncJob job) {
     SyncJobStatus.active => 'running',
     SyncJobStatus.paused => 'paused',
     SyncJobStatus.queued => 'waiting',
+    SyncJobStatus.cancelled => 'cancelled',
+    SyncJobStatus.interrupted => 'interrupted',
   };
   return '$what $how';
 }
@@ -685,6 +686,12 @@ class ActivityScreen extends ConsumerWidget {
                 .where((item) => !item.time.isBefore(cutoff))
                 .toList(growable: false),
           );
+    final onShowOlder =
+        repo != null &&
+            (visibleFeed.value?.length ?? 0) >=
+                ref.watch(historyLimitProvider(repo.id))
+        ? ref.read(historyLimitProvider(repo.id).notifier).showOlder
+        : null;
     final jobs = ref.watch(activityJobsProvider);
     final canPop = Navigator.of(context).canPop();
 
@@ -750,6 +757,7 @@ class ActivityScreen extends ConsumerWidget {
                                       feedAsync: visibleFeed,
                                       repo: repo,
                                       onRetryLoad: refresh,
+                                      onShowOlder: onShowOlder,
                                     ),
                                   ),
                                 ),
@@ -801,6 +809,7 @@ class ActivityScreen extends ConsumerWidget {
                     feedAsync: visibleFeed,
                     repo: repo,
                     onRetryLoad: refresh,
+                    onShowOlder: onShowOlder,
                   ),
                 ],
               ),
@@ -1012,6 +1021,7 @@ class _RunningJobCardState extends State<_RunningJobCard> {
       await callback();
     } on Object catch (error) {
       debugPrint('[ActivityScreen] $action failed: $error');
+      if (mounted) showJobActionError(context, action, error);
     } finally {
       if (mounted) setState(() => _busyAction = null);
     }
@@ -1330,11 +1340,9 @@ class _BackupSettingsCard extends StatelessWidget {
     return switch (policy.trigger) {
       SyncTrigger.manual => 'Manual',
       SyncTrigger.scheduled => switch (policy.cronExpression?.trim()) {
-        null || '' => 'Scheduled',
         '@hourly' => 'Hourly',
-        '@daily' => 'Daily',
         '@weekly' => 'Weekly',
-        final cron => cron,
+        _ => 'Daily',
       },
       SyncTrigger.onFileChange => 'After files change',
       SyncTrigger.onAppOpen => 'When Syncter opens',
@@ -1690,15 +1698,21 @@ class _HistoryArea extends StatelessWidget {
     required this.feedAsync,
     required this.repo,
     required this.onRetryLoad,
+    required this.onShowOlder,
   });
 
   final AsyncValue<List<ActivityFeedItem>> feedAsync;
   final RepositoryConfig? repo;
   final VoidCallback onRetryLoad;
 
+  /// Null when the list already goes back to its start.
+  final VoidCallback? onShowOlder;
+
   @override
   Widget build(BuildContext context) {
     return feedAsync.when(
+      // "Show older" keeps the rows on screen while it reads more.
+      skipLoadingOnReload: true,
       loading: () => const Padding(
         padding: EdgeInsets.symmetric(vertical: 24),
         child: ToneSkeleton(rows: 4),
@@ -1744,6 +1758,7 @@ class _HistoryArea extends StatelessWidget {
             Text('HISTORY', style: context.toneSectionLabel),
             const SizedBox(height: 8),
             _HistoryCard(items: items, repo: repo),
+            if (onShowOlder != null) ShowOlderRow(onTap: onShowOlder!),
           ],
         );
       },

@@ -94,7 +94,7 @@ final class SchedulerStateControllerProvider
 }
 
 String _$schedulerStateControllerHash() =>
-    r'968e6e7022664c7c0fad9cf30208bbae71af3061';
+    r'f5edad2f8f27706361fbf70b2716746f93f7cd3a';
 
 /// Polls the Go scheduler snapshot for the menu and Activity.
 

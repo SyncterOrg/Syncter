@@ -23,6 +23,9 @@ import 'package:syncter/src/features/folder_sync/domain/sync_run.dart';
 import 'package:syncter/src/features/folder_sync/presentation/folder_sync_pair_edit_screen.dart';
 
 class _UnusedRepositories implements RepositoryConfigService {
+  @override
+  Future<List<RepositoryConfig>> getRepositories() async => const [];
+
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -189,12 +192,16 @@ void main() {
             _FixedConnections(database, [_connection]),
           ),
           folderSyncRunnerProvider.overrideWithValue(runner),
+          repositoryConfigServiceProvider.overrideWithValue(
+            _UnusedRepositories(),
+          ),
           folderSyncSchedulerProvider.overrideWithValue(
             _NoopScheduler(pairs: pairs, runner: runner),
           ),
           folderSyncMetadataSyncServiceProvider.overrideWithValue(
             _NoopMetadata(),
           ),
+          excludePatternCheckProvider.overrideWithValue((_) async => true),
           ignoreDetectionServiceProvider.overrideWithValue(fake),
         ],
         child: MaterialApp(
@@ -344,6 +351,9 @@ void main() {
             _FixedConnections(database, [_connection]),
           ),
           folderSyncRunnerProvider.overrideWithValue(runner),
+          repositoryConfigServiceProvider.overrideWithValue(
+            _UnusedRepositories(),
+          ),
           folderSyncSchedulerProvider.overrideWithValue(
             _NoopScheduler(pairs: pairs, runner: runner),
           ),

@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 // ignore: depend_on_referenced_packages
 import 'package:riverpod/misc.dart' show Override;
 import 'package:syncter/src/core/database/app_database.dart' show AppDatabase;
+import 'package:syncter/src/core/ffi/bridge.dart';
 import 'package:syncter/src/core/ffi/repository.dart';
 import 'package:syncter/src/core/ignore/exclude_rules.dart';
 import 'package:syncter/src/core/ignore/ignore_detection_service.dart';
@@ -637,6 +638,11 @@ void main() {
     await loadToneTestFonts();
   });
 
+  // The key store call runs in the background; its answer must not depend on
+  // an engine library being there.
+  setUp(() => FFIBridge.debugSyncCallOverride = (_, _) => {'success': true});
+  tearDown(() => FFIBridge.debugSyncCallOverride = null);
+
   // Design "Never back up": without --dart-define this writes nothing and
   // only proves the screen pumps, like test/p6_viscmp_capture_test.dart.
   const captureDir = String.fromEnvironment('P6_CAPTURE_DIR');
@@ -965,7 +971,7 @@ void main() {
     expect(env.ffi.repairSnapshotsCalls.single.dryRun, isFalse);
     expect(env.ffi.repairSnapshotsCalls.single.forget, isTrue);
     expect(env.ffi.repairSnapshotsCalls.single.confirm, isTrue);
-    expect(env.results.messages, ['Repaired 1 version(s).']);
+    expect(env.results.messages, ['Repaired 1 version.']);
   });
 
   testWidgets('unlock review sheet requires the interrupt acknowledgement', (
@@ -1533,14 +1539,84 @@ void main() {
         {'id': 'a'},
         {'id': 'b'},
       ],
+      'changed_count': 0,
+      'unreadable_count': 0,
     });
     await tester.pump();
     await tester.pump();
 
-    expect(env.results.messages, ['Would inspect 2 version(s).']);
+    expect(env.results.messages, ['No version needs a repair.']);
     // Nothing is reported a second time.
     await tester.pump(const Duration(seconds: 6));
-    expect(env.results.messages, ['Would inspect 2 version(s).']);
+    expect(env.results.messages, ['No version needs a repair.']);
+  });
+
+  for (final (dryRun, changed, unreadable, message, sub, type) in [
+    (true, 2, 0, '2 versions can be repaired.', null, ToneToastType.info),
+    (false, 0, 0, 'No version needs a repair.', null, ToneToastType.info),
+    (
+      false,
+      2,
+      1,
+      'Repaired 2 versions.',
+      "1 version can't be read, so it can't be repaired.",
+      ToneToastType.warning,
+    ),
+    (
+      false,
+      0,
+      3,
+      'No version can be repaired.',
+      "3 versions can't be read, so they can't be repaired.",
+      ToneToastType.warning,
+    ),
+  ]) {
+    testWidgets('a repair that changes $changed and cannot read $unreadable of '
+        '5 versions says so (dry run: $dryRun)', (tester) async {
+      final env = _Env();
+      env.ffi.repairCompleter = Completer<Map<String, dynamic>>()
+        ..complete({
+          'results': [
+            for (var i = 0; i < 5; i++) {'id': '$i'},
+          ],
+          'changed_count': changed,
+          'unreadable_count': unreadable,
+        });
+      await _pump(tester, env);
+
+      await _openSheet(tester, 'Repair damaged versions');
+      if (!dryRun) {
+        await tester.tap(find.text('Dry run'));
+        await tester.pump();
+      }
+      await _tapSheetButton(tester, dryRun ? 'Run dry run' : 'Repair');
+
+      final result = env.results.reported.single;
+      expect(result.message, message);
+      expect(result.sub, sub);
+      expect(result.type, type);
+    });
+  }
+
+  testWidgets('a cleanup without any version left is no failure', (
+    tester,
+  ) async {
+    final env = _Env();
+    env.ffi.pruneError = const FfiException(
+      'no version was found, but the backup holds data; nothing was deleted',
+      code: 'PRUNE_NO_VERSIONS',
+    );
+    await _pump(tester, env);
+
+    await _openSheet(tester, 'Clean up');
+    await _tapSheetButton(tester, 'Clean up');
+    await tester.pump();
+
+    expect(env.results.messages, [
+      'No versions are left. The space is freed after the next backup.',
+    ]);
+    expect(env.results.reported.single.type, ToneToastType.info);
+    expect(env.results.reported.single.icon, isNull);
   });
 
   testWidgets('a running cleanup can be cancelled without removing stats', (

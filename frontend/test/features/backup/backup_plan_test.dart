@@ -30,6 +30,27 @@ void main() {
     expect(backupPlanSummary(plan), '1 folder · Only when I choose');
   });
 
+  test('a trigger the plan does not offer is kept', () {
+    for (final trigger in [SyncTrigger.onFileChange, SyncTrigger.onAppOpen]) {
+      final policy = SyncPolicy(trigger: trigger, syncSources: const ['/a']);
+      final frequency = BackupFrequency.of(policy);
+      final plan = withBackupPlan(
+        policy,
+        folders: ['/a', '/b'],
+        frequency: frequency,
+      );
+      expect(plan.trigger, trigger);
+    }
+  });
+
+  test('a schedule the app does not know is shown as daily', () {
+    const policy = SyncPolicy(
+      trigger: SyncTrigger.scheduled,
+      cronExpression: '0 */4 * * *',
+    );
+    expect(BackupFrequency.of(policy), BackupFrequency.daily);
+  });
+
   test('no folders means no plan', () {
     expect(hasBackupPlan(const SyncPolicy()), isFalse);
     expect(backupPlanSummary(const SyncPolicy()), isNull);

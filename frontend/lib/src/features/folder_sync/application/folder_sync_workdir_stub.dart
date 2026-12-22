@@ -4,3 +4,5 @@ Future<String> createBisyncWorkdir(String pairId) {
     'in this runtime.',
   );
 }
+
+Future<String> createSyncStateDir(String pairId) => createBisyncWorkdir(pairId);

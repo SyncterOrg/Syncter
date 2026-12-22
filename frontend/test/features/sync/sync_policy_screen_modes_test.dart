@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/database/app_database.dart';
 import 'package:syncter/src/core/ffi/scheduler_transport.dart';
 import 'package:syncter/src/core/widgets/tone/tone_toggle.dart';
+import 'package:syncter/src/features/sync/data/sync_policy_service.dart';
+import 'package:syncter/src/features/sync/domain/sync_types.dart';
 import 'package:syncter/src/features/sync/presentation/sync_policy_screen.dart';
 
 import '../../support/fake_scheduler_ffi.dart';
@@ -109,6 +111,57 @@ void main() {
 
     expect(find.text('Clean up old versions?'), findsNothing);
     expect(cleanupSwitch(tester).value, isTrue);
+  });
+
+  testWidgets('saving keeps the folders and the settings not shown', (
+    tester,
+  ) async {
+    const saved = SyncPolicy(
+      trigger: SyncTrigger.scheduled,
+      cronExpression: '0 */4 * * *',
+      syncSources: ['/Users/me/Documents', '/Users/me/Pictures'],
+      network: NetworkConstraint.unmeteredOnly,
+    );
+    final policies = container.read(syncPolicyServiceProvider);
+    await tester.runAsync(() => policies.savePolicy('repo-1', saved));
+    await openScreen(tester);
+
+    // No text field for the schedule: the same three choices as the plan.
+    expect(find.text('Cron expression'), findsNothing);
+    expect(find.text('Every hour'), findsOneWidget);
+    expect(find.text('Every day'), findsOneWidget);
+    await tester.tap(find.text('Every week'));
+    await tester.pump();
+    await tester.enterText(find.byType(TextField).first, '');
+    await tester.tap(find.text('SAVE'));
+    late SyncPolicy after;
+    for (var i = 0; i < 60; i++) {
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        after = await policies.getPolicy('repo-1');
+      });
+      await tester.pump();
+      if (after.cronExpression == '@weekly') break;
+    }
+    expect(after.cronExpression, '@weekly');
+    expect(after.syncSources, saved.syncSources);
+    expect(after.network, NetworkConstraint.unmeteredOnly);
+    expect(after.retention.keepHourly, saved.retention.keepHourly);
+  });
+
+  testWidgets('a keep count can not be negative', (tester) async {
+    await openScreen(tester);
+
+    await tester.enterText(find.byType(TextField).first, '-');
+    expect(
+      tester.widget<TextField>(find.byType(TextField).first).controller!.text,
+      isEmpty,
+    );
+    await tester.enterText(find.byType(TextField).first, '-3');
+    expect(
+      tester.widget<TextField>(find.byType(TextField).first).controller!.text,
+      '3',
+    );
   });
 
   testWidgets('saving sync rules wakes the native scheduler', (tester) async {

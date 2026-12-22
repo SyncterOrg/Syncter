@@ -5,7 +5,6 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show debugPrint, kDebugMode, kIsWeb;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
-import '../../features/auth/data/sync_client_service.dart';
 import '../ignore/exclude_rules.dart';
 import '../ignore/ignore_problem.dart';
 import '../platform/app_runtime.dart';
@@ -39,12 +38,17 @@ bool _parseBool(dynamic raw) {
   return false;
 }
 
-List<String> _normalizeStringList(Iterable<String> values) {
+/// [values] without blank ones and doubles, trimmed.
+List<String> _normalizeStringList(Iterable<String> values) =>
+    _distinct(values.map((value) => value.trim()));
+
+/// [values] without blank ones and doubles. For paths: a folder name may start
+/// or end with a space.
+List<String> _distinct(Iterable<String> values) {
   final seen = <String>{};
   final result = <String>[];
-  for (final raw in values) {
-    final value = raw.trim();
-    if (value.isEmpty || !seen.add(value)) continue;
+  for (final value in values) {
+    if (value.trim().isEmpty || !seen.add(value)) continue;
     result.add(value);
   }
   return result;
@@ -169,12 +173,12 @@ class BackupRequest {
   }
 
   Map<String, dynamic> toMap() => {
-    'sources': _normalizeStringList(sources),
+    'sources': _distinct(sources),
     'backupId': backupId.trim(),
     'tags': _normalizeStringList(tags),
     'include_patterns': _normalizeStringList(includePatterns),
     'exclude_patterns': _normalizeStringList(excludePatterns),
-    'exclude_paths': _normalizeStringList(excludePaths),
+    'exclude_paths': _distinct(excludePaths),
     'exclude_if_present': _normalizeStringList(excludeIfPresent),
     'skip_if_unchanged': skipIfUnchanged,
     'dry_run': dryRun,
@@ -648,22 +652,6 @@ class DirectoryEntriesResult {
   const DirectoryEntriesResult({required this.entries, this.treeId});
 }
 
-enum RepositoryTransportKind { bridge, embeddedLocal }
-
-/// Embedded web local repositories execute against the server-host filesystem,
-/// so they bypass the normal bridge transport and use the embedded-local path.
-RepositoryTransportKind repositoryTransportKindFor({
-  required AppVariant variant,
-  required String remote,
-}) {
-  final normalizedRemote = remote.trim().toLowerCase();
-  final isLocalRemote = normalizedRemote.isEmpty || normalizedRemote == 'local';
-  if (variant == AppVariant.webEmbedded && isLocalRemote) {
-    return RepositoryTransportKind.embeddedLocal;
-  }
-  return RepositoryTransportKind.bridge;
-}
-
 class SnapshotCopyRequest {
   const SnapshotCopyRequest({
     required this.sourceRemote,
@@ -720,16 +708,13 @@ class RepositoryKeyInfo {
 }
 
 class FFIRepository {
-  FFIRepository(this._syncClientService)
-    : _loginRegistry = _RemoteLoginRegistry();
+  FFIRepository() : _loginRegistry = _RemoteLoginRegistry();
 
   FFIRepository._view(FFIRepository root, _RepositoryTransport transport)
-    : _syncClientService = root._syncClientService,
-      _loginRegistry = root._loginRegistry {
+    : _loginRegistry = root._loginRegistry {
     _setConnectedTransport(transport);
   }
 
-  final SyncClientService _syncClientService;
   final _RemoteLoginRegistry _loginRegistry;
   _RepositoryTransport? _transport;
   String? _connectedRemote;
@@ -769,25 +754,12 @@ class FFIRepository {
   }
 
   _RepositoryTransport _createTransport(String remote, String path) {
-    switch (repositoryTransportKindFor(
-      variant: AppRuntime.variant,
+    return _BridgeRepositoryTransport(
       remote: remote,
-    )) {
-      case RepositoryTransportKind.bridge:
-        return _BridgeRepositoryTransport(
-          remote: remote,
-          path: path,
-          loginRegistry: _loginRegistry,
-          isConnectedTo: isConnectedTo,
-        );
-      case RepositoryTransportKind.embeddedLocal:
-        return _EmbeddedLocalRepositoryTransport(
-          _syncClientService,
-          remote: remote,
-          path: path,
-          isConnectedTo: isConnectedTo,
-        );
-    }
+      path: path,
+      loginRegistry: _loginRegistry,
+      isConnectedTo: isConnectedTo,
+    );
   }
 
   Future<void> connect(String remote, String path) async {
@@ -828,17 +800,15 @@ class FFIRepository {
     String normalizedPath, {
     String? serializedRemoteConfig,
   }) async {
-    final reusesCurrentConnection = isConnectedTo(
-      normalizedRemote,
-      normalizedPath,
-    );
+    // Taken before the wait: another connect may replace the field meanwhile.
+    final current = isConnectedTo(normalizedRemote, normalizedPath)
+        ? _transport
+        : null;
     final transport = _createTransport(normalizedRemote, normalizedPath);
 
     await transport.connect(serializedRemoteConfig: serializedRemoteConfig);
 
-    if (reusesCurrentConnection && _transport != null) {
-      return _transport!;
-    }
+    if (current != null) return current;
 
     _setConnectedTransport(transport);
     return transport;
@@ -1567,5 +1537,5 @@ class FFIRepository {
 
 @Riverpod(keepAlive: true)
 FFIRepository ffiRepository(Ref ref) {
-  return FFIRepository(ref.watch(syncClientServiceProvider));
+  return FFIRepository();
 }
