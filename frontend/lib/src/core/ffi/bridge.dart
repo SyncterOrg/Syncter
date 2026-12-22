@@ -1521,7 +1521,7 @@ class FFIBridge {
   /// password or token comes back.
   static Future<Map<String, dynamic>> keyStoreLoginDisplay(String token) async {
     _ffiLogCall('KeyStoreLoginDisplay', {'token': token});
-    final result = _callSyncFFI(
+    final result = await _callInBackground(
       'KeyStoreLoginDisplay',
       jsonEncode({'token': token}),
     );
