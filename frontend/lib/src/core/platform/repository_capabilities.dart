@@ -207,7 +207,7 @@ final class RepositoryCapabilities {
 
     return BackupUiCapabilities(
       usesBrowserUploadMode: usesBrowserUploadMode,
-      excludeFolderUnavailableReason: 'Folder picking is not available in the standalone web build. Use file selection or the native app for folder-based backups.',
+      excludeFolderUnavailableReason: 'The web app cannot choose a folder to leave out. Choose files instead, or use the desktop or mobile app.',
     );
   }
 
