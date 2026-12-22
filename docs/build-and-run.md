@@ -13,8 +13,8 @@
 | Android NDK | whatever `flutter.ndkVersion` resolves to (27/28/30 are installed locally) |
 | Xcode | 27.3 · macOS deployment target 13.5 · iOS deployment target 15.0 |
 
-`flutter doctor` is clean on this machine. The Android SDK licences were accepted
-with `yes | flutter doctor --android-licenses`.
+Accept the Android SDK licences once with `yes | flutter doctor --android-licenses`,
+then check the setup with `flutter doctor`.
 
 ## Requirements
 

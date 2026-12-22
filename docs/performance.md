@@ -316,9 +316,8 @@ Where OneDrive's time goes (`--rclone-log`):
   creation), so 8 transfers cap at ~2.3 files a second even unthrottled,
   below the 2.7-3.2 measured at 16 with the pauses.
 
-Google Drive: sign-in through the app works (~15 s with consent), then
-every request fails with 403 `accessNotConfigured`: the Drive API is
-disabled in the production Google OAuth project (see Known issues).
+Google Drive is not measured yet: during these runs the Drive API was off in
+the production Google OAuth project. It is on now.
 
 Rules the cloud drives share with the measured remotes:
 
@@ -373,6 +372,3 @@ What is left is protocol or physics, not overhead:
   one (~4 ms each; 39 took 162 ms). Pruning has to keep bookmarks still
   used by a schedule, a local location, a pair, a queued job, or a folder on
   an unplugged drive (which fails to resolve just like a deleted one).
-- The production Google OAuth project has the Drive API disabled: Google
-  sign-in succeeds, then every Drive request fails with 403
-  `accessNotConfigured`, which the app shows as "Something went wrong".

@@ -15,8 +15,18 @@ Thank you for helping. Before you open a pull request:
 3. Keep each pull request to one change, with tests for new behaviour.
 4. Branch from `main` and name the branch after the change: `feat/…`, `fix/…`
    or `docs/…`.
-5. Write commit messages like `feat(app): pause a restore`: a type (`feat`,
-   `fix`, `docs`, `design`, `build`), the area in parentheses, then what changed.
+5. Write commit messages and the pull request title like
+   `feat(app): pause a restore`: a type (`feat`, `fix`, `docs`, `design`,
+   `test`, `refactor`, `perf`, `build`, `ci`, `chore` or `revert`), the area in
+   parentheses, then what changed. `git config commit.template .gitmessage`
+   shows the format in your editor. Pull requests are squashed, so the title
+   becomes the commit on `main`; a check reads it.
+
+Checks run on GitHub's machines for every pull request. Only the parts you
+changed are tested: the app, the engine with the CLI and server, or the website.
+
+Report bugs and ideas with the issue forms. Report a security problem only by
+mail; see [SECURITY.md](SECURITY.md).
 
 One maintainer reviews and approves each pull request before it merges.
 Everyone who takes part follows the [Code of Conduct](CODE_OF_CONDUCT.md).

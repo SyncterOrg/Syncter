@@ -1,10 +1,11 @@
 # Code signing
 
-## What this machine can sign
+## What a machine can sign
 
-`security find-identity -v -p codesigning` reports **0 valid identities**. This
-workspace can produce **ad-hoc** signatures only; it cannot produce
-Apple-distribution or App Store signatures.
+`security find-identity -v -p codesigning` lists the signing identities of a
+Mac. With **0 valid identities** it can make **ad-hoc** signatures only, which is
+enough to build and run Syncter. Distribution and App Store signatures need an
+Apple Developer account.
 
 ## macOS
 
@@ -51,7 +52,7 @@ xcrun stapler staple "$app"
 runtime, asks Apple for a signed time and leaves the debugging entitlement out.
 Without it the app is ad-hoc signed and has no hardened runtime, because it
 could not load the ad-hoc signed engine with it. These steps are not tested yet:
-there is no certificate.
+the project has no certificate.
 
 The App Store needs more. It refuses a program inside the app without its own
 sandbox entitlement, and the `syncter` CLI in `Contents/Helpers` has none.
@@ -64,14 +65,14 @@ sandbox entitlement, and the `syncter` CLI in `Contents/Helpers` has none.
   `macos/Runner/ReleasePasskeys.entitlements` as `CODE_SIGN_ENTITLEMENTS` (it
   adds `webcredentials:<RP domain>`), set a Development Team, and sign with an
   Apple Development certificate.
-- The machine has no such certificate/team, so a distribution-signed release
-  was not produced here.
+- The project has no such certificate or team yet, so no distribution-signed
+  release exists.
 
 ## iOS
 
 - `flutter build ios --release --no-codesign` succeeds (105 MB).
 - Physical-device installation requires an Apple Team, bundle identifier,
-  provisioning profile, and signing. No valid identity is present here.
+  provisioning profile, and signing.
 - Native passkeys also require the Associated Domains entitlement plus AASA.
 - The Simulator build is signed/installed automatically by Xcode; E2E passed.
 
@@ -93,7 +94,7 @@ the emulator.
 
 ## Windows/Linux
 
-Desktop signing was not tested; only macOS is available in this workspace.
+Desktop signing is not tested.
 
 ## Passkey association files
 
@@ -116,7 +117,7 @@ shapes.
 }
 ```
 
-`<APPLE_TEAM_ID>` is the missing Apple Developer Team ID. The user has no
+`<APPLE_TEAM_ID>` is the Apple Developer Team ID. The project has no
 Apple Developer account yet. Replace the placeholder with the real team ID,
 keep the file at that path with no `.json` suffix and serve it as
 `application/json`. The signed Apple build also needs the Associated Domains

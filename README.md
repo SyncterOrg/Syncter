@@ -1,6 +1,12 @@
 # Syncter
 
 Syncter is a Flutter + Go backup client built around `restic` and `rclone`.
+Backups are encrypted on your device and go to storage you own.
+
+**Status:** pre-release. There is no download yet; build it from source.
+[Website](https://syncter.com) · [Guides](https://syncter.com/docs/consumer/) ·
+[Developer docs](https://syncter.com/docs/developer/) ·
+[Privacy](https://syncter.com/privacy/)
 
 It ships as:
 
@@ -208,9 +214,12 @@ Bundled third-party code keeps its own licence:
 
 - `restic-fork/`: BSD 2-Clause (see `restic-fork/LICENSE`)
 - `forks/`: a patch for `appium-flutter-integration-driver`, which is MIT (see [`forks/README.md`](forks/README.md))
+- Fonts Inter and JetBrains Mono: SIL Open Font License 1.1 (licence files beside the fonts)
+- Icons: [Lucide](https://lucide.dev) (ISC) and the marks of the storage services, which belong to their owners (see [`frontend/assets/icons/README.md`](frontend/assets/icons/README.md))
 
 Contributions are accepted under the
 [Contributor License Agreement](CLA.md); see [CONTRIBUTING](CONTRIBUTING.md).
+Report a security problem by mail, as [SECURITY](SECURITY.md) says.
 
 ## Credits
 

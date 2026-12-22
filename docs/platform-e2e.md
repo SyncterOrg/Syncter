@@ -127,9 +127,6 @@ pass `codesign --verify --deep --strict`; `flutter run -d macos` launches.
 Distribution signing needs an Apple certificate/team; see
 [Code Signing](signing.md).
 
-`tool/ui-evidence.sh` builds the macOS debug app, opens it through
-`agent-device`, and captures the first screen in `artifacts/ui/`.
-
 ## Web
 
 ```bash

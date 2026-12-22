@@ -113,7 +113,12 @@ go/cmd/server/embedded_web/*
 # Its contents are owned by the submodule; only the gitlink is tracked here.
 # Initialize with: git submodule update --init --recursive
 
-# ─── Local agent tooling (never committed; canonical copies live in .github/) ─
+# ─── Local agent tooling (never committed) ────────────────────────────────────
+.claude/
+CLAUDE.local.md
+opencode.json
+.github/agents/
+.github/skills/
 .agents/
 .dsh/
 .pi/

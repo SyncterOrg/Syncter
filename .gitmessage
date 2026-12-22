@@ -1,0 +1,11 @@
+# type(area): what changed, in the present tense, at most 72 characters
+#
+# Why it was needed, and what a reader cannot see in the diff.
+# Lines of at most 72 characters. Closes #123.
+#
+# Types:  feat fix docs design test refactor perf build ci chore revert
+# Areas:  app, engine, cli, server, site, sync, … (optional)
+# Breaking change: feat(cli)!: … and say what people must do.
+#
+# Example:
+#   fix(app): a paused restore continues after a restart

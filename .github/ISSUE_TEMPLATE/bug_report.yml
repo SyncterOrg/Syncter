@@ -1,0 +1,64 @@
+name: Bug report
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Never post passwords, recovery keys, access keys, sign-in codes or private file names.
+        For a security problem, follow the [security policy](https://github.com/SyncterOrg/Syncter/security/policy) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to see it
+      placeholder: |
+        1. Open …
+        2. Choose …
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Where
+      multiple: true
+      options:
+        - macOS
+        - Windows
+        - Linux
+        - Android
+        - iOS
+        - Web
+        - Command line (syncter)
+        - Own server
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Syncter version
+      description: In the app under Settings → About & help, or `syncter version`.
+    validations:
+      required: true
+  - type: input
+    id: storage
+    attributes:
+      label: Storage
+      placeholder: Google Drive, OneDrive, Dropbox, S3, SFTP, a local folder …
+  - type: checkboxes
+    id: lost
+    attributes:
+      label: Data
+      options:
+        - label: Files or versions are missing or damaged
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error text or log
+      description: Remove names, addresses and keys first.
+      render: text

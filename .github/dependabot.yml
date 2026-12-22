@@ -1,0 +1,45 @@
+# One pull request a month for each part. Security fixes come at once.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: gomod
+    directory: /go
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: build(go)
+    groups:
+      go:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: pub
+    directory: /frontend
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: build(app)
+    groups:
+      app:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: bun
+    directory: /site
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: build(site)
+    groups:
+      site:
+        patterns: ["*"]
+        update-types: [minor, patch]
