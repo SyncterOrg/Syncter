@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/ffi/repository.dart' show FfiException;
 import '../../../core/vault/vault_providers.dart';
 import '../../../core/widgets/tone/tone_banner.dart';
 import '../../../core/widgets/tone/tone_button.dart';
@@ -20,6 +21,7 @@ import 'forgot_password_screen.dart';
 import 'gate_ui.dart';
 import 'second_step_screen.dart';
 import 'server_address_sheet.dart';
+import 'sign_up_screen.dart';
 
 abstract final class SignInKeys {
   static const email = ValueKey('account.sign-in.email');
@@ -27,6 +29,7 @@ abstract final class SignInKeys {
   static const continueButton = ValueKey('account.sign-in.continue');
   static const movedContinue = ValueKey('account.sign-in.moved-continue');
   static const forgot = ValueKey('account.sign-in.forgot');
+  static const createAgain = ValueKey('account.sign-in.create-again');
 }
 
 enum _SignInStage { form, code, moved }
@@ -58,6 +61,10 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
   int _backupsMoved = 0;
   String? _error;
   bool _busy = false;
+
+  /// The server didn't know the account that this device has. It may have lost its
+  /// data, so the account can be created again here.
+  bool _unknownAccount = false;
 
   @override
   void initState() {
@@ -122,6 +129,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     setState(() {
       _busy = true;
       _error = null;
+      _unknownAccount = false;
     });
     final account = ref.read(engineAccountProvider);
     try {
@@ -146,6 +154,10 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
       debugPrint('[SignInScreen] sign-in failed: $error');
       if (!mounted) return;
       setState(() {
+        _unknownAccount =
+            widget.sessionEnded &&
+            error is FfiException &&
+            error.code == 'invalid_credentials';
         _error = accountErrorText(
           error,
           fallback: "Couldn't sign you in. Try again.",
@@ -257,6 +269,19 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
             if (_error != null) ...[
               const SizedBox(height: 12),
               ToneErrorNote(_error!, size: 13),
+            ],
+            if (_unknownAccount) ...[
+              const SizedBox(height: 12),
+              ToneGateLink(
+                key: SignInKeys.createAgain,
+                label: 'Account gone from the server? Create it again',
+                bottomGap: 0,
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => SignUpScreen(email: _email.text.trim()),
+                  ),
+                ),
+              ),
             ],
             const SizedBox(height: 24),
             ToneButton(

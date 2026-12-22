@@ -203,6 +203,32 @@ func TestDeleteAccountRemovesEveryRowAndSignsUpAgain(t *testing.T) {
 	if code := accountTestMap(t, wipe)["code"]; code != "device_wipe_required" {
 		t.Errorf("other device got %v, want device_wipe_required", code)
 	}
+	otherDeviceAnswer := func() any {
+		renewal := s.refreshForTest(t, otherDeviceID, sessionString(t, otherSession, "refreshToken"), second)
+		return accountTestMap(t, renewal)["code"]
+	}
+	if code := otherDeviceAnswer(); code != "device_wipe_required" {
+		t.Errorf("renewal of the other device got %v, want device_wipe_required", code)
+	}
+
+	// What stays for that names nobody, and it goes after half a year.
+	var kept []DeletedDevice
+	if err := s.db.Find(&kept).Error; err != nil || len(kept) != 2 {
+		t.Fatalf("records of deleted devices = %d, %v, want 2", len(kept), err)
+	}
+	for _, row := range kept {
+		if row.ID == deviceID || row.ID == otherDeviceID || !row.DeletedAt.Equal(row.DeletedAt.Truncate(24*time.Hour)) {
+			t.Errorf("record of a deleted device = %+v, want a hash and a date", row)
+		}
+	}
+	s.sweepDeletedDevices(time.Now().Add(179 * 24 * time.Hour))
+	if code := otherDeviceAnswer(); code != "device_wipe_required" {
+		t.Errorf("after 179 days the other device got %v, want device_wipe_required", code)
+	}
+	s.cleanUp(time.Now().Add(182 * 24 * time.Hour))
+	if code := otherDeviceAnswer(); code != "session_ended" {
+		t.Errorf("after 182 days the other device got %v, want session_ended", code)
+	}
 
 	// The deleted account's mail names the deleting device and goes to the address.
 	mail := s.mailer.LastAlert(accountDeleteAlertKind)

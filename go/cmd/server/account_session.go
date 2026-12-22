@@ -21,9 +21,14 @@ const (
 	sessionRefreshTTL   = 30 * 24 * time.Hour
 	sessionChallengeTTL = 60 * time.Second
 
-	// sessionRefreshRetryWindow keeps a just-replaced refresh token working, so a
-	// retry after a lost response gets a fresh pair. Later reuse ends the session.
-	sessionRefreshRetryWindow = 30 * time.Second
+	// sessionRefreshRetryWindow keeps a just-replaced refresh token working for the
+	// device that held it. A retry after a lost response, or a second program of the
+	// device that renews at the same time, gets a fresh pair. Using the token does not
+	// prolong the window. Later reuse ends the session.
+	sessionRefreshRetryWindow = time.Minute
+	// sessionRefreshTries bounds how often a renewal starts again after another one of
+	// the same device was faster.
+	sessionRefreshTries = 5
 	// sessionRefreshHistoryMax bounds how many replaced refresh tokens a device
 	// keeps for reuse detection. Older tokens are refused without ending the session.
 	sessionRefreshHistoryMax = 64
@@ -212,11 +217,34 @@ func endDeviceSession(tx *gorm.DB, deviceID string) error {
 	}).Error
 }
 
+// deviceRefusal is the answer for a device that may not go on. A wipe cannot be undone, so
+// it needs a stored record: the device was signed out by another one (wipePending), or its
+// account was deleted. A device that is not known here may come from a database that was
+// lost or restored from an older backup: its session has ended and its keys stay. A
+// database that did not answer is a server error and never a wipe.
+func (s *SyncServer) deviceRefusal(deviceID string, wipePending bool) (int, string, string) {
+	if !wipePending {
+		var deleted int64
+		if err := s.db.Model(&DeletedDevice{}).Where("id = ?", sessionHashToken(deviceID)).Count(&deleted).Error; err != nil {
+			return http.StatusInternalServerError, "session_check_failed", sessionCheckFailedMessage
+		}
+		if deleted == 0 {
+			return http.StatusUnauthorized, "session_ended", sessionEndedMessage
+		}
+	}
+	return http.StatusUnauthorized, "device_wipe_required", deviceWipeRequiredMessage
+}
+
+// refuseDevice writes the answer of deviceRefusal.
+func (s *SyncServer) refuseDevice(w http.ResponseWriter, deviceID string, wipePending bool) {
+	status, code, message := s.deviceRefusal(deviceID, wipePending)
+	accountWriteError(w, status, code, message)
+}
+
 // checkDeviceClaims returns a non-zero status when a device-bound token must not
 // be used. A device that is unknown, belongs to another account or has wipe
-// pending must wipe. A device revoked without wipe (signed out by its own hand)
-// or with no refresh token has an ended session. A wipe cannot be undone, so a
-// database that did not answer is a server error and never a wipe.
+// pending gets the answer of deviceRefusal. A device revoked without wipe (signed
+// out by its own hand) or with no refresh token has an ended session.
 func (s *SyncServer) checkDeviceClaims(claims *Claims) (int, string, string) {
 	var device Device
 	err := s.db.First(&device, "id = ?", claims.DeviceID).Error
@@ -224,7 +252,7 @@ func (s *SyncServer) checkDeviceClaims(claims *Claims) (int, string, string) {
 		return http.StatusInternalServerError, "session_check_failed", sessionCheckFailedMessage
 	}
 	if err != nil || device.UserID != claims.UserID || device.WipePending {
-		return http.StatusUnauthorized, "device_wipe_required", deviceWipeRequiredMessage
+		return s.deviceRefusal(claims.DeviceID, device.WipePending)
 	}
 	if device.Revoked || device.RefreshTokenHash == "" {
 		return http.StatusUnauthorized, "session_ended", sessionEndedMessage
@@ -333,15 +361,28 @@ func (s *SyncServer) handleSessionRefresh(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	// Only a device or account that is really gone answers with a wipe.
+	for range sessionRefreshTries {
+		if s.refreshDeviceSession(w, r, req) {
+			return
+		}
+	}
+	accountWriteError(w, http.StatusInternalServerError, "session_refresh_failed", "Failed to refresh session")
+}
+
+// refreshDeviceSession checks the renewal against the device as it is now, gives the
+// device a new token pair and writes the answer. It returns false, with nothing written,
+// when another renewal of the device came in between. The next try then finds the token
+// among the replaced ones.
+func (s *SyncServer) refreshDeviceSession(w http.ResponseWriter, r *http.Request, req sessionRefreshRequest) (answered bool) {
+	answered = true
 	var device Device
-	err = s.db.First(&device, "id = ?", req.DeviceID).Error
+	err := s.db.First(&device, "id = ?", req.DeviceID).Error
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		accountWriteError(w, http.StatusInternalServerError, "session_check_failed", sessionCheckFailedMessage)
 		return
 	}
 	if err != nil || device.WipePending {
-		accountWriteError(w, http.StatusUnauthorized, "device_wipe_required", deviceWipeRequiredMessage)
+		s.refuseDevice(w, req.DeviceID, device.WipePending)
 		return
 	}
 	if device.Revoked {
@@ -355,7 +396,7 @@ func (s *SyncServer) handleSessionRefresh(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if err != nil {
-		accountWriteError(w, http.StatusUnauthorized, "device_wipe_required", deviceWipeRequiredMessage)
+		s.refuseDevice(w, device.ID, false)
 		return
 	}
 
@@ -420,8 +461,8 @@ func (s *SyncServer) handleSessionRefresh(w http.ResponseWriter, r *http.Request
 	}
 	refreshExpiresAt := sessionRefreshExpiry(now, signedInAt, signInLimit)
 
-	// The update is conditional on the current hash, so two refreshes that race
-	// cannot both succeed.
+	// The update is conditional on the current hash, so of two refreshes that race one
+	// starts again with what the other one wrote.
 	result := s.db.Model(&Device{}).
 		Where("id = ? AND refresh_token_hash = ?", device.ID, device.RefreshTokenHash).
 		Updates(map[string]any{
@@ -436,8 +477,7 @@ func (s *SyncServer) handleSessionRefresh(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if result.RowsAffected != 1 {
-		accountWriteError(w, http.StatusUnauthorized, "refresh_token_invalid", "Refresh token is invalid")
-		return
+		return false
 	}
 
 	accountWriteJSON(w, http.StatusOK, sessionRefreshResponse{
@@ -446,6 +486,7 @@ func (s *SyncServer) handleSessionRefresh(w http.ResponseWriter, r *http.Request
 		RefreshToken:          nextRefresh,
 		RefreshTokenExpiresAt: refreshExpiresAt.Unix(),
 	})
+	return
 }
 
 // handleSessionSignOut ends the session of the device in hand and deletes its

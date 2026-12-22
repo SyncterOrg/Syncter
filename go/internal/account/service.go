@@ -210,8 +210,8 @@ const sessionLockWait = 10 * time.Second
 
 // refresh renews this device's session. Another process that uses this vault renews
 // the same one, so only one of them does it at a time, with the token the other has
-// just saved. A renewal whose reply was lost is tried again inside the server's 30 s
-// reuse window. Without a connection nothing was sent, so nothing is waited for.
+// just saved. A renewal whose reply was lost is tried again inside the minute in which
+// the server still takes the replaced token. Without a connection nothing was sent, so nothing is waited for.
 func (s *Service) refresh(st *state) error {
 	if v := s.vaultOrNil(); v != nil {
 		defer vault.LockBeside(v.Path, "session", sessionLockWait)()
@@ -350,9 +350,11 @@ func (s *Service) readyForSignIn() (*state, error) {
 // startSession stores the session of a finished sign-in and returns the state to go
 // on with. When this device's own session is over, the new one goes on top of it: the
 // keys, the bundle copy and everything not sent yet stay. Another account is refused,
-// because its sign-in would replace them; the session just made for it is ended.
-// browser marks a sign-in without a password.
-func (s *Service) startSession(root string, sess session, keys deviceKeys, browser bool) (*state, error) {
+// because its sign-in would replace them; the session just made for it is ended. The
+// server makes the account ids, so the same address with another id is this account, made
+// again on a server that lost its data. browser marks a sign-in without a password, and
+// signUp has the pending password of a new account.
+func (s *Service) startSession(root string, sess session, keys deviceKeys, browser bool, signUp *handoverWait) (*state, error) {
 	old, err := s.loadState()
 	if err != nil {
 		return nil, err
@@ -362,12 +364,16 @@ func (s *Service) startSession(root string, sess session, keys deviceKeys, brows
 	// password. The keys' check replaces it.
 	st.NoPassword = browser
 	formerID := ""
+	var offer func(d *vault.Data) error
 	if old != nil {
-		if old.UserID != sess.UserID || old.ServerURL != root {
+		madeAgain := old.UserID != sess.UserID
+		if madeAgain && !old.sameAddress(root, sess.Email) || old.ServerURL != root {
 			_ = s.api(root).do("POST", "/accounts/session/sign-out", sess.AccessToken, nil, nil)
 			return nil, fail("different_account")
 		}
+		offer = func(d *vault.Data) error { return offerCopy(d, madeAgain) }
 		next := *old
+		next.UserID = st.UserID
 		next.Email, next.EmailVerified, next.NoPassword = st.Email, st.EmailVerified, st.NoPassword
 		next.DeviceID, next.deviceKeys = st.DeviceID, st.deviceKeys
 		next.RefreshToken, next.RefreshTokenExpiresAt = st.RefreshToken, st.RefreshTokenExpiresAt
@@ -377,7 +383,10 @@ func (s *Service) startSession(root string, sess session, keys deviceKeys, brows
 		}
 		st = &next
 	}
-	if err := s.saveState(st); err != nil {
+	if signUp != nil {
+		st.PendingPasswordKey, st.PendingKDF = signUp.PasswordKey, &signUp.KDF
+	}
+	if err := s.saveStateWith(st, offer); err != nil {
 		return nil, err
 	}
 	s.access = sess.AccessToken
@@ -412,10 +421,9 @@ func (s *Service) SignUp(in SignUpInput) (SignUpResult, error) {
 	if _, err := s.openedVault(); err != nil {
 		return SignUpResult{}, err
 	}
-	if old, err := s.readyForSignIn(); err != nil {
+	old, err := s.readyForSignIn()
+	if err != nil {
 		return SignUpResult{}, err
-	} else if old != nil {
-		return SignUpResult{}, fail("different_account")
 	}
 	email, err := normalizeEmail(in.Email)
 	if err != nil {
@@ -431,6 +439,11 @@ func (s *Service) SignUp(in SignUpInput) (SignUpResult, error) {
 	root, err := s.serverRoot(in.ServerURL)
 	if err != nil {
 		return SignUpResult{}, err
+	}
+	// Keys left from an ended session go only into the same account, made again on a
+	// server that lost its data.
+	if old != nil && !old.sameAddress(root, email) {
+		return SignUpResult{}, fail("different_account")
 	}
 	platform := in.Platform
 	if platform == "" {
@@ -466,15 +479,11 @@ func (s *Service) SignUp(in SignUpInput) (SignUpResult, error) {
 		keys.wipe()
 		return SignUpResult{}, err
 	}
-	st := newState(root, resp.Session, keys)
-	st.PendingPasswordKey = copyKey
-	st.PendingKDF = &kdf
-	if err := s.saveState(st); err != nil {
+	st, err := s.startSession(root, resp.Session, keys, false, &handoverWait{PasswordKey: copyKey, KDF: kdf})
+	if err != nil {
 		zero(copyKey)
 		return SignUpResult{}, err
 	}
-	s.access = resp.Session.AccessToken
-	s.accessExp = resp.Session.AccessTokenExpiresAt
 	return SignUpResult{EmailCodeSent: resp.EmailCodeSent, Email: st.Email, DeviceID: st.DeviceID}, nil
 }
 
@@ -703,7 +712,7 @@ func (s *Service) SignInMFA(code, method string) (SignInResult, error) {
 func (s *Service) finishSignIn(root string, sess session, keys deviceKeys, copyKey []byte, kdf KDF) (SignInResult, error) {
 	defer zero(copyKey)
 	defer keys.wipe()
-	st, err := s.startSession(root, sess, keys, false)
+	st, err := s.startSession(root, sess, keys, false, nil)
 	if err != nil {
 		return SignInResult{}, err
 	}
@@ -1027,11 +1036,16 @@ func (s *Service) createBundle(st *state) (key []byte, recovery string, err erro
 		return nil, "", err
 	}
 	// A server that was restored from an older backup may have lost the account's
-	// bundle. What this device has goes back then.
+	// bundle, and its workspaces with it. What this device has goes back then.
 	sent := ""
 	if cp, err := s.copyLoad(); err == nil && cp != nil {
 		if local, err := decodeBundle(key, cp.Ciphertext); err == nil {
 			b, sent = local, cp.Ciphertext
+			b.TeamKeys = map[string]string{}
+			if err := s.addRestoredTeamsLocked(st, local, &b); err != nil {
+				zero(key)
+				return nil, "", err
+			}
 		}
 	}
 	sealed, err := encodeBundle(key, b)

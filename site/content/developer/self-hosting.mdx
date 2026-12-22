@@ -209,6 +209,9 @@ Read both scripts before running them on production data.
 - The backup does not contain `.env`. Keep `DATA_ENCRYPTION_KEY` and `JWT_SECRET` in a
   safe place of their own. Without the same `DATA_ENCRYPTION_KEY`, a restored server
   can't read its encrypted fields.
+- After a restore from an older backup, or with a new, empty database, devices ask for a
+  new sign-in. They keep their keys and send the ones the server lacks. If the account is
+  gone, create it again with the same address first.
 - Both scripts stop when `DATABASE_URL` selects PostgreSQL. Use `pg_dump` and
   `pg_restore` there, and copy the shared files yourself.
 

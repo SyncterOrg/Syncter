@@ -90,6 +90,11 @@ func (st *state) unfinished() bool {
 	return !st.EmailVerified && len(st.BundleKey) == 0
 }
 
+// sameAddress reports whether st is the account of email on the server at root.
+func (st *state) sameAddress(root, email string) bool {
+	return st.ServerURL == root && strings.EqualFold(st.Email, email)
+}
+
 // stateFields is the account setting with each field in its JSON form.
 type stateFields map[string]json.RawMessage
 

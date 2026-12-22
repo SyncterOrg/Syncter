@@ -305,7 +305,7 @@ func runBrowserBackup(req backupRequest, session *browserUploadSession) (respons
 	stopAborting := context.AfterFunc(cancelCtx, abort)
 	beginBackupProgress("starting")
 	snapshotTime := time.Now().UTC()
-	hostname := "browser-upload"
+	hostname := uploadHostname()
 
 	sources, err := session.resolveSources(req.Sources)
 	if err != nil {

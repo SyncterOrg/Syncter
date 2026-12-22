@@ -35,6 +35,19 @@ func (a passwordTestAccount) activeDevices(t *testing.T) []Device {
 	return devices
 }
 
+// deviceCreatedAt is the time of a device's first sign-in, as the device list has it.
+func (a passwordTestAccount) deviceCreatedAt(t *testing.T, token, id string) string {
+	t.Helper()
+	list := accountTestDo(t, a.s.mux, http.MethodGet, "/api/v1/accounts/devices", nil, token)
+	accountTestExpectStatus(t, list, http.StatusOK)
+	for _, d := range accountTestMap(t, list)["devices"].([]any) {
+		if d := d.(map[string]any); d["id"] == id {
+			return d["createdAt"].(string)
+		}
+	}
+	return ""
+}
+
 func TestReturningBrowserStaysOneDevice(t *testing.T) {
 	a := newPasswordTestAccount(t, "browser@example.com")
 	oldToken, oldID := a.browserSession(t, "")
@@ -45,8 +58,13 @@ func TestReturningBrowserStaysOneDevice(t *testing.T) {
 	alerts := a.s.mailer.Count("alert:" + alertNewDeviceSignIn)
 	var listed int64
 	a.s.db.Model(&AccountAlertRead{}).Where("device_id = ?", oldID).Count(&listed)
+	// The web app marks its versions with the time of the first sign-in.
+	firstSignIn := a.deviceCreatedAt(t, oldToken, oldID)
 
 	newToken, newID := a.browserSession(t, oldID)
+	if got := a.deviceCreatedAt(t, newToken, newID); got == "" || got != firstSignIn {
+		t.Fatalf("first sign-in of the returning browser = %q, want %q", got, firstSignIn)
+	}
 
 	devices := a.activeDevices(t)
 	if len(devices) != 2 {

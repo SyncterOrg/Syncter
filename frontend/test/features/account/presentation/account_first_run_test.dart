@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -407,6 +409,7 @@ void main() {
         ),
         findsOneWidget,
       );
+      expect(find.byKey(SignInKeys.createAgain), findsNothing);
       expect(find.text('app content'), findsNothing);
     });
 
@@ -556,6 +559,44 @@ void main() {
     expect(find.byType(SignInScreen), findsNothing);
     expect(find.text('invite page'), findsOneWidget);
     expect(navigator.canPop(), isTrue);
+  });
+
+  testWidgets('an account the server lost can be created again', (
+    tester,
+  ) async {
+    final engine = _FakeEngine(vaultExists: true);
+    final container = _container(engine);
+    addTearDown(container.dispose);
+    await _pumpApp(tester, container);
+    unawaited(
+      tester
+          .state<NavigatorState>(find.byType(Navigator))
+          .push<void>(
+            accountFlowRoute(
+              (_) => const SignInScreen(email: _email, sessionEnded: true),
+            ),
+          ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(SignInKeys.createAgain), findsNothing);
+
+    await _enter(tester, SignInKeys.password, _badPassword);
+    await _tapKey(tester, SignInKeys.continueButton);
+    await _tapKey(tester, SignInKeys.createAgain);
+    await tester.pumpAndSettle();
+    await _enter(tester, SignUpKeys.password, _password);
+    await _tapKey(tester, SignUpKeys.create);
+    final signUp = engine.calls.lastWhere((c) => c.$1 == 'AccountSignUp').$2;
+    expect(signUp['email'], _email);
+
+    await _enter(tester, SignUpKeys.code, _emailCode);
+    await _tapKey(tester, SignUpKeys.verify);
+    await _tapKey(tester, const ValueKey('recovery-key-saved'));
+    await _tapKey(tester, const ValueKey('recovery-key-continue'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SignUpScreen), findsNothing);
+    expect(find.byType(SignInScreen), findsNothing);
+    expect(find.text('app content'), findsOneWidget);
   });
 
   group('a sign-in that makes the first keys', () {

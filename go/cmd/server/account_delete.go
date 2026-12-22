@@ -73,7 +73,7 @@ func (s *SyncServer) handleDeleteAccount(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if err != nil || device.UserID != userID || device.WipePending {
-		accountWriteError(w, http.StatusUnauthorized, "device_wipe_required", deviceWipeRequiredMessage)
+		s.refuseDevice(w, deviceID, device.WipePending)
 		return
 	}
 	publicKey, okKey := accountDecodeFixedBase64(device.SigningPublicKey, ed25519.PublicKeySize)
@@ -90,7 +90,7 @@ func (s *SyncServer) handleDeleteAccount(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if err != nil {
-		accountWriteError(w, http.StatusUnauthorized, "device_wipe_required", deviceWipeRequiredMessage)
+		s.refuseDevice(w, deviceID, false)
 		return
 	}
 	shares, blocking, revocations, err := s.deleteAccountRows(user)
@@ -309,12 +309,32 @@ func (s *SyncServer) deleteAccountRows(user *User) ([]Share, []accountBlockingWo
 		if err := tx.Delete(&AccessLog{}, "user_id = ?", userID).Error; err != nil {
 			return err
 		}
+		if err := rememberDeletedDevices(tx, userID, time.Now()); err != nil {
+			return err
+		}
 		if err := tx.Delete(&Device{}, "user_id = ?", userID).Error; err != nil {
 			return err
 		}
 		return tx.Delete(&User{}, "id = ?", userID).Error
 	})
 	return shares, blocking, revocations, err
+}
+
+// rememberDeletedDevices keeps what tells the account's devices to wipe once the account
+// is gone. A device that signed itself out has no keys left, so it is not kept.
+func rememberDeletedDevices(tx *gorm.DB, userID string, now time.Time) error {
+	var ids []string
+	if err := tx.Model(&Device{}).Where("user_id = ? AND (revoked = ? OR wipe_pending = ?)", userID, false, true).
+		Pluck("id", &ids).Error; err != nil {
+		return err
+	}
+	day := now.UTC().Truncate(24 * time.Hour)
+	for _, id := range ids {
+		if err := tx.Create(&DeletedDevice{ID: sessionHashToken(id), DeletedAt: day}).Error; err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // nonEmptyIDs keeps an IN list valid when the account has no device: a condition

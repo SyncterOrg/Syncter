@@ -70,6 +70,14 @@ type SocialIdentity struct {
 	UpdatedAt        time.Time `json:"-"`
 }
 
+// DeletedDevice remembers a device of a deleted account, so that the device still
+// learns that it must wipe. It names nobody: ID is a hash of the random device id, and
+// the date has no time. The clean-up removes it after deletedDeviceMaxAge.
+type DeletedDevice struct {
+	ID        string    `gorm:"primaryKey" json:"-"` // SHA-256 of the device id
+	DeletedAt time.Time `gorm:"index;not null" json:"-"`
+}
+
 // SessionChallenge is a single-use refresh challenge. Only its hash is stored, so
 // any server instance on the same database can check it.
 type SessionChallenge struct {

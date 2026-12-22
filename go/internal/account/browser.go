@@ -261,7 +261,7 @@ func (s *Service) BrowserSignInFinish(code, errorCode string) (BrowserSignInResu
 // gets its keys when the code is confirmed (AccountConfirmEmail).
 func (s *Service) finishBrowserSignIn(root string, sess session, keys deviceKeys) (SignInResult, error) {
 	defer keys.wipe()
-	st, err := s.startSession(root, sess, keys, true)
+	st, err := s.startSession(root, sess, keys, true, nil)
 	if err != nil {
 		return SignInResult{}, err
 	}

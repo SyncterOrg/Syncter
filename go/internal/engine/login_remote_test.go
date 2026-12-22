@@ -376,6 +376,9 @@ func TestSFTPLoginWaitsForTheServerKey(t *testing.T) {
 	if registered(remote) {
 		t.Fatal("rclone holds a server that nobody checked")
 	}
+	if _, wait, err := resolveOrWait("conn:token"); err == nil || !wait {
+		t.Errorf("a transfer to a server that is away does not wait: %v", err)
+	}
 
 	if err := keyStore().UpdateLogin("token", map[string]string{"port": port}); err != nil {
 		t.Fatal(err)

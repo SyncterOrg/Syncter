@@ -2,6 +2,7 @@ package account
 
 import (
 	"encoding/json"
+	"math"
 	"sort"
 	"time"
 
@@ -45,6 +46,27 @@ const bundleCopyMaxAge = 5 * time.Minute
 // answer key reads.
 func copyFresh(fetchedAt int64) bool {
 	return fetchedAt > 0 && time.Since(time.UnixMilli(fetchedAt)) < bundleCopyMaxAge
+}
+
+// offerCopy marks the bundle copy in d as unsent after a new sign-in on top of an ended
+// session, so that the next open of the keys merges it into the server's bundle. The
+// session may have ended because the server was restored from an older backup, and other
+// devices may have written to it since: its generation does not tell what it lacks. A
+// copy the server confirmed longer ago than deletion markers live stays as it is, because
+// it would bring back entries whose marker is gone. madeAgain is set when the server lost
+// the whole account: the copy is ahead of anything there, whatever its age.
+func offerCopy(d *vault.Data, madeAgain bool) error {
+	cp, err := decodeCopy(d.Settings[settingBundleCopy])
+	if err != nil || cp == nil {
+		return err
+	}
+	if madeAgain {
+		cp.Generation = math.MaxInt32
+	}
+	if madeAgain || time.Since(time.UnixMilli(cp.FetchedAt)) < keystore.MarkerTTL {
+		cp.Pending = true
+	}
+	return putCopy(d, *cp)
 }
 
 // copyLoad reads the bundle copy. It returns nil when none is kept.
@@ -265,11 +287,17 @@ func (s *Service) personalBundleLocked(st *state) (Bundle, error) {
 	return decodeBundle(key, cp.Ciphertext)
 }
 
-// fromCopyLocked answers a read that got nothing from the server from the copy: the
-// server could not be reached, or this device's session is over. Any other failure
-// is returned as it is.
+// copyStandsIn reports whether this device's copies answer for the server after a failed
+// call: the server could not be reached, this device's session is over, or the account
+// was made again and its address is not confirmed yet.
+func copyStandsIn(err error) bool {
+	return unreachable(err) || sessionOver(err) || codeOf(err) == "email_unconfirmed"
+}
+
+// fromCopyLocked answers a read that got nothing from the server from the copy. A
+// failure that the copy does not stand in for is returned as it is.
 func (s *Service) fromCopyLocked(key []byte, cause error) (Bundle, error) {
-	if !unreachable(cause) && !sessionOver(cause) {
+	if !copyStandsIn(cause) {
 		return Bundle{}, cause
 	}
 	cp, err := s.copyLoad()
@@ -357,16 +385,16 @@ func (s *Service) takePersonalLocked(st *state, key []byte, resp bundleResp) (Bu
 	return b, nil
 }
 
-// changePersonalLocked applies mutate to the personal bundle. When the server gives
-// no answer, or this device's session is over, the change is applied to the copy and
-// kept as pending, to be written back later.
+// changePersonalLocked applies mutate to the personal bundle. While the copy stands in
+// for the server, the change is applied to the copy and kept as pending, to be written
+// back later.
 func (s *Service) changePersonalLocked(st *state, mutate func(*Bundle) error) error {
 	key, err := s.bundleKeyLocked(st)
 	if err != nil {
 		return err
 	}
 	_, cause := s.casBundleLocked(st, key, mutate)
-	if cause == nil || !(unreachable(cause) || sessionOver(cause)) {
+	if cause == nil || !copyStandsIn(cause) {
 		return cause
 	}
 	v, err := s.openedVault()
@@ -424,7 +452,7 @@ func (s *Service) readWorkspaceLocked(st *state, id string) (Bundle, error) {
 	wk, err := s.workspaceKeysLocked(st, id)
 	if err != nil {
 		cached, ok := st.WorkspaceCache[id]
-		if ok && (unreachable(err) || sessionOver(err)) {
+		if ok && copyStandsIn(err) {
 			return decodeBundle(teamKey, cached.Ciphertext)
 		}
 		return Bundle{}, err

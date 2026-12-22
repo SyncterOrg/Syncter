@@ -330,6 +330,12 @@ func TestSelfSignOutEndsSessionAndDeletesDeviceCopy(t *testing.T) {
 // window, so the next use of one of them counts as reuse.
 func (s *accountTestServer) backdateReplacedRefreshTokens(t *testing.T, deviceID string) {
 	t.Helper()
+	s.ageReplacedRefreshTokens(t, deviceID, sessionRefreshRetryWindow+time.Second)
+}
+
+// ageReplacedRefreshTokens makes every replaced refresh token of a device older by d.
+func (s *accountTestServer) ageReplacedRefreshTokens(t *testing.T, deviceID string, d time.Duration) {
+	t.Helper()
 	var device Device
 	if err := s.db.First(&device, "id = ?", deviceID).Error; err != nil {
 		t.Fatalf("load device: %v", err)
@@ -338,9 +344,8 @@ func (s *accountTestServer) backdateReplacedRefreshTokens(t *testing.T, deviceID
 	if len(list) == 0 {
 		t.Fatal("no replaced refresh tokens recorded")
 	}
-	past := time.Now().Add(-sessionRefreshRetryWindow - time.Second).UnixNano()
 	for i := range list {
-		list[i].ReplacedAt = past
+		list[i].ReplacedAt -= int64(d)
 	}
 	encoded, err := json.Marshal(list)
 	if err != nil {

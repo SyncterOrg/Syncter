@@ -18,6 +18,10 @@ const (
 	// shareEndedMaxAge is how long the list still shows a share that was turned off or
 	// has expired.
 	shareEndedMaxAge = 24 * time.Hour
+	// deletedDeviceMaxAge is how long the devices of a deleted account are still told to
+	// wipe. A session lasts 30 days after its last use, but a computer that was off for
+	// longer still asks when it is on again.
+	deletedDeviceMaxAge = 180 * 24 * time.Hour
 )
 
 // startCleanup removes what is no longer needed, at once and then hourly, until ctx
@@ -42,6 +46,7 @@ func (s *SyncServer) cleanUp(now time.Time) {
 	s.pruneOAuthSessions(now)
 	s.sweepAppleRevocations()
 	s.sweepAccessLogs(now)
+	s.sweepDeletedDevices(now)
 	s.sweepShares(now)
 }
 
@@ -49,6 +54,13 @@ func (s *SyncServer) cleanUp(now time.Time) {
 func (s *SyncServer) sweepAccessLogs(now time.Time) {
 	if err := s.db.Where("created_at < ?", now.Add(-accessLogMaxAge)).Delete(&AccessLog{}).Error; err != nil {
 		log.Printf("[cleanup] remove old access log entries failed: %v", err)
+	}
+}
+
+// sweepDeletedDevices removes the records of devices whose account was deleted long ago.
+func (s *SyncServer) sweepDeletedDevices(now time.Time) {
+	if err := s.db.Where("deleted_at < ?", now.Add(-deletedDeviceMaxAge)).Delete(&DeletedDevice{}).Error; err != nil {
+		log.Printf("[cleanup] remove old deleted devices failed: %v", err)
 	}
 }
 
