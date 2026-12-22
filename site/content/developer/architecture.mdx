@@ -95,6 +95,23 @@ local cache in the app cache directory, so index, snapshot, and tree data are
 not downloaded on every open. Diagnostic logging is off unless
 `SyncterConfigure` enables it (debug builds) or `SYNCTER_DEBUG=1` is set.
 
+Every reader and writer of a repository holds restic's lock, also a restore, a
+ZIP export and a download, so a clean-up on any device waits for them. On
+storage that cannot be written, reading goes on without a lock. After taking a
+lock the engine checks that the repository's `config` file is still there (an
+unplugged drive can leave an empty mount folder) and loads the index again.
+Index, version, key and lock files are written under a temporary name and
+renamed on storage without atomic uploads (local folders, SFTP, FTP, SMB).
+
+Files that leave a backup in plain form for opening, previewing or sharing go
+to `<cache>/decrypted/`, one folder each. The next start removes those older
+than 24 hours.
+
+Versions carry the device's host name, and the keep rules group by it. Phones
+have none of their own (they say `localhost`), so the engine makes one from the
+`device_name` in `SyncterConfigure` and four random characters. It is kept in
+the file `device-name` beside the vault and never changes.
+
 ## 3. Sync server
 
 The server entrypoint is `go/cmd/server/main.go`. It is responsible for:

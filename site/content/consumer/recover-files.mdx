@@ -42,7 +42,12 @@ stops gracefully, removes the job, and does not resume.
 When it finishes Syncter shows **Recovery completed**. A dry run shows
 **Recovery dry run** and the toast **Dry run completed. No files were
 written.** You can also choose **Export this version instead** with **Export**
-where native ZIP export is available.
+where native ZIP export is available. A ZIP keeps links as links. It leaves out
+special files such as sockets and says how many.
+
+If some files cannot be restored, for example because a part of the backup is
+damaged or a folder may not be written, Syncter restores all others and lists
+the ones that are missing. Run the restore again to complete them.
 
 Restoring a whole backup from a workspace may need an admin's approval first. The
 screen says **Ask an admin to approve this restore.** See
