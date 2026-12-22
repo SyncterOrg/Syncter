@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/constraints"
+	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/SyncterOrg/Syncter/go/internal/devicekey"
 	"github.com/SyncterOrg/Syncter/go/internal/engine"
 	"github.com/SyncterOrg/Syncter/go/internal/foldersync"
@@ -480,8 +481,7 @@ func (s *Service) Start(req StartRequest) (StartResult, error) {
 
 	lease := s.acquireLease()
 	if lease == "held" {
-		engine.DriveLeaseAcquired(s.opts.DataDir, s.opts.DatabasePath, s.currentVault)
-		engine.TransfersLeaseAcquired()
+		s.leaseAcquired()
 	}
 	status := "started"
 	if lease != "held" {
@@ -539,6 +539,7 @@ func (s *Service) startTeamSync() {
 	}
 	go func() {
 		defer s.teamBusy.Store(false)
+		defer crash.Guard("team sync")
 		if err := engine.AccountTeamSync(); err != nil {
 			s.logf("team sync: %v", err)
 		}
@@ -579,12 +580,18 @@ func (s *Service) loop(ctx context.Context, done chan struct{}) {
 			held := s.leaseHeld
 			s.mu.Unlock()
 			if !held && s.acquireLease() == "held" {
-				engine.DriveLeaseAcquired(s.opts.DataDir, s.opts.DatabasePath, s.currentVault)
-				engine.TransfersLeaseAcquired()
+				s.leaseAcquired()
 				s.evaluate(ctx, true, false)
 			}
 		}
 	}
+}
+
+// leaseAcquired starts the drive and the transfers, which run in one process.
+func (s *Service) leaseAcquired() {
+	defer crash.Guard("scheduler lease")
+	engine.DriveLeaseAcquired(s.opts.DataDir, s.opts.DatabasePath, s.currentVault)
+	engine.TransfersLeaseAcquired()
 }
 
 func (s *Service) vaultUsableLocked() bool {
@@ -647,6 +654,7 @@ func (s *Service) trackBackupProgress(ctx context.Context, jobID string, done <-
 
 func trackJobProgress(ctx context.Context, interval time.Duration, jobID string,
 	progress func() engine.BackupProgress, done <-chan struct{}, onTick func(engine.BackupProgress)) {
+	defer crash.Guard("backup progress")
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
@@ -942,9 +950,10 @@ func (s *Service) runPairOnChange(ctx context.Context, pair store.SyncPair) erro
 // evaluate runs one serialized scheduler round: lease, recovery/resume,
 // queue, maintenance and folder sync. All automatic work is skipped while the
 // vault is locked or key-off is pending.
-func (s *Service) evaluate(ctx context.Context, allowAppOpen bool, forceFolderSync bool) (int, error) {
+func (s *Service) evaluate(ctx context.Context, allowAppOpen bool, forceFolderSync bool) (started int, err error) {
 	s.evalMu.Lock()
 	defer s.evalMu.Unlock()
+	defer crash.Catch("scheduler round", &err)
 	s.mu.Lock()
 	s.evaluating = true
 	s.maintHeld = false
@@ -1132,6 +1141,7 @@ func RunFolderRound(folderSyncs func(), wake chan struct{}, every time.Duration,
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
+		defer crash.Guard("folder sync round")
 		folderSyncs()
 	}()
 	if every <= 0 {
@@ -1690,6 +1700,7 @@ func (s *Service) ClearVault() (cleared, pending bool) {
 // watchKeyOffProgress clears a pending key-off once a manual backup that does
 // not hold the scheduler's active slot finishes its engine backup.
 func (s *Service) watchKeyOffProgress() {
+	defer crash.Guard("key off")
 	ticker := time.NewTicker(200 * time.Millisecond)
 	defer ticker.Stop()
 	for range ticker.C {

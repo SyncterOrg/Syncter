@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/constraints"
+	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/SyncterOrg/Syncter/go/internal/ignore"
 	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/SyncterOrg/Syncter/go/internal/session"
@@ -289,6 +290,15 @@ func (q *Queue) runQueuedJob(ctx context.Context, job store.SyncJob) (deferred b
 	return false, nil
 }
 
+// backUp runs the configured backup. A panic in it fails this job only.
+func (q *Queue) backUp(ctx context.Context, job store.SyncJob, repo store.Repository, sources []string) (res BackupResult, err error) {
+	defer crash.Catch("scheduled backup", &err)
+	if q.BackupJob != nil {
+		return q.BackupJob(ctx, job, repo, sources)
+	}
+	return q.Backup(ctx, repo, sources)
+}
+
 func (q *Queue) execute(ctx context.Context, job store.SyncJob) error {
 	if job.SyncMode != "backup" {
 		return q.Store.MarkSyncJobFailed(job.ID,
@@ -319,6 +329,7 @@ func (q *Queue) execute(ctx context.Context, job store.SyncJob) error {
 	watchDone := make(chan struct{})
 	go func() {
 		defer close(watchDone)
+		defer crash.Guard("pause check")
 		q.watchPause(runCtx, job.ID, cancel)
 	}()
 	defer func() {
@@ -328,12 +339,7 @@ func (q *Queue) execute(ctx context.Context, job store.SyncJob) error {
 			q.OnJobEnd(job)
 		}
 	}()
-	var res BackupResult
-	if q.BackupJob != nil {
-		res, err = q.BackupJob(runCtx, job, repo, sources)
-	} else {
-		res, err = q.Backup(runCtx, repo, sources)
-	}
+	res, err := q.backUp(runCtx, job, repo, sources)
 	if err != nil {
 		status := q.jobStatus(job.ID)
 		switch {

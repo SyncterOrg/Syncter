@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	_ "github.com/rclone/rclone/backend/memory"
 	"github.com/rclone/rclone/fs"
 	"github.com/rclone/rclone/fs/object"
@@ -313,5 +314,20 @@ func TestListingErrorReportedWithLastBatch(t *testing.T) {
 	}
 	if again.Cached {
 		t.Error("failed listing was cached")
+	}
+}
+
+func TestPanicInAListingIsItsError(t *testing.T) {
+	m := &Listings{}
+	res, err := m.Start(StartOptions{Key: "k", Cache: true}, func(_ context.Context, emit func(Item)) error {
+		emit(Item{Name: "a"})
+		panic("cannot read top-secret-value")
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, done, err := m.Next(res.ListingID)
+	if le := ReadError(err); !done || le.Code != crash.Code || le.Message != crash.Message {
+		t.Fatalf("done %v, error %v", done, err)
 	}
 }

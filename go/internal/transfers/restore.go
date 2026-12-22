@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/SyncterOrg/Syncter/go/internal/locations"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
 )
@@ -303,6 +304,7 @@ func (m *Manager) sweepStagedLocked(jobs []store.TransferJob) {
 		}
 	}
 	go func() {
+		defer crash.Guard("staged restores")
 		for _, dir := range drop {
 			_ = removeStaged(dir)
 		}

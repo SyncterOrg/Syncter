@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/backend"
+	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
 	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/restic/restic/pkg/client_adapter"
@@ -179,5 +180,8 @@ func adoptNewRepository(remote, path string, b *backend.RcloneBackend, repo *cli
 	})
 	repoStateMu.Unlock()
 	clearBrowseCaches()
-	go b.PrepareDirectories(context.Background())
+	go func() {
+		defer crash.Guard("backup folders")
+		b.PrepareDirectories(context.Background())
+	}()
 }

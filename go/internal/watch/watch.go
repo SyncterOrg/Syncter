@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/fsnotify/fsnotify"
 )
 
@@ -327,6 +328,7 @@ func (w *Watcher) loop() {
 }
 
 func (w *Watcher) handle(ev fsnotify.Event) {
+	defer crash.Guard("folder watcher")
 	// Chmod-only events are ignored: Spotlight/antivirus touch files
 	// constantly.
 	if ev.Op&(fsnotify.Create|fsnotify.Write|fsnotify.Remove|fsnotify.Rename) == 0 {
@@ -463,8 +465,9 @@ func (w *Watcher) fire(key string, st *keyState, seq uint64) {
 	st.changes = nil
 	w.inflight.Add(1)
 	w.mu.Unlock()
+	defer w.inflight.Done()
+	defer crash.Guard("folder watcher")
 	w.onChange(key, changes)
-	w.inflight.Done()
 }
 
 // contains reports whether path sits inside root (root itself included).

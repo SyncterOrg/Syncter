@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/SyncterOrg/Syncter/go/internal/locations"
 	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
@@ -696,7 +697,10 @@ func (m *Manager) slots(j store.TransferJob) []string {
 func (m *Manager) waitLocked(id string) {
 	m.waiting[id] = true
 	if m.wake == nil {
-		m.wake = time.AfterFunc(readyRetry, m.Kick)
+		m.wake = time.AfterFunc(readyRetry, func() {
+			defer crash.Guard("transfer queue")
+			m.Kick()
+		})
 		return
 	}
 	m.wake.Reset(readyRetry)
@@ -705,7 +709,7 @@ func (m *Manager) waitLocked(id string) {
 // execute runs one job to its next stop and records how it stopped.
 func (m *Manager) execute(ctx context.Context, id string) {
 	defer m.wg.Done()
-	o := m.work(ctx, id)
+	o := m.guardedWork(ctx, id)
 
 	m.mu.Lock()
 	r := m.active[id]
@@ -742,6 +746,17 @@ func (m *Manager) execute(ctx context.Context, id string) {
 		}
 	})
 	m.pumpLocked()
+}
+
+// guardedWork is work whose panic fails this job only.
+func (m *Manager) guardedWork(ctx context.Context, id string) (o outcome) {
+	defer func() {
+		if r := recover(); r != nil {
+			crash.Log("transfer", r)
+			o = outcome{state: StateFailed, code: crash.Code, msg: crash.Message}
+		}
+	}()
+	return m.work(ctx, id)
 }
 
 // resolve maps a Location ID to its address. Never call it with the lock held:
@@ -829,6 +844,9 @@ func errorCode(err error) (string, string) {
 	var le *locations.Error
 	if errors.As(err, &le) {
 		return le.Code, le.Message
+	}
+	if errors.Is(err, crash.Err) {
+		return crash.Code, crash.Message
 	}
 	if resticops.IsDiskFullError(err) {
 		return "DISK_FULL", "there is not enough space on the destination"

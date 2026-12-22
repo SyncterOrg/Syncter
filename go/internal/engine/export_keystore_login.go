@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
 	"github.com/SyncterOrg/Syncter/go/internal/keystore"
 	"github.com/SyncterOrg/Syncter/go/internal/locations"
@@ -177,6 +178,7 @@ func keepLoginsFresh() (stop func()) {
 }
 
 func renewExpiringLogins() {
+	defer crash.Guard("login renewal")
 	loginRemotesMu.Lock()
 	tokens := make(map[string]string, len(loginRemotes))
 	for name, r := range loginRemotes {

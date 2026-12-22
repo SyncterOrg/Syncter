@@ -14,6 +14,7 @@ import (
 
 	"github.com/SyncterOrg/Syncter/go/internal/adapter"
 	"github.com/SyncterOrg/Syncter/go/internal/backend"
+	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
@@ -459,9 +460,16 @@ func Check(ctx context.Context, repo *client_adapter.Repository, readData bool) 
 	}
 
 	orphaned := 0
+	var crashed error // a check that a panic stopped found nothing out
 	collect := func(run func(chan<- error)) {
 		errChan := make(chan error)
-		go run(errChan) // closes errChan
+		ended := make(chan struct{})
+		go func() {
+			defer close(ended)
+			defer crash.Catch("health check", &crashed)
+			run(errChan) // closes errChan
+		}()
+		defer func() { <-ended }()
 		for err := range errChan {
 			// Like `restic check`: packs no index references are left by an
 			// interrupted backup. They waste space but damage nothing.
@@ -483,6 +491,9 @@ func Check(ctx context.Context, repo *client_adapter.Repository, readData bool) 
 	}
 	if ctx.Err() != nil {
 		return result, ctx.Err()
+	}
+	if crashed != nil {
+		return result, codef(crash.Code, "%s", crash.Message)
 	}
 	if orphaned > 0 {
 		result.Hints = append(result.Hints, fmt.Sprintf(

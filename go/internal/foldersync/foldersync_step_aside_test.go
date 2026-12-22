@@ -9,11 +9,13 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
 )
 
@@ -347,4 +349,49 @@ func TestRunBackgroundStepsAsideAndCallsEnd(t *testing.T) {
 	if err != nil || final.Status != "success" {
 		t.Fatalf("finished run = %q (%v), want success", final.Status, err)
 	}
+}
+
+// A panic while a run is followed ends that run and frees its pair, also when
+// the run waits in the background.
+func TestPanicEndsTheRunAndFreesThePair(t *testing.T) {
+	st, raw := newTestStore(t)
+	insertDueMirrorPair(t, raw, "p1", "/data/wait")
+	polls := 0
+	eng := &fakeEngine{pollFn: func(string) (map[string]any, error) {
+		if polls++; polls == 1 {
+			return map[string]any{"status": "running", "phase": "waiting_empty_side", "waiting": map[string]any{}}, nil
+		}
+		panic("cannot read top-secret-value")
+	}}
+	r := &Runner{Store: st, Engine: eng, RegisterRemote: (&remoteRecorder{}).add, PollInterval: time.Millisecond, WorkDir: t.TempDir()}
+	pair, err := st.SyncPair("p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ended := false
+	check := func() {
+		t.Helper()
+		run, _, err := st.LatestSyncRun("p1")
+		if err != nil || run.Status != "failed" || run.ErrorMessage != crash.Code+": "+crash.Message {
+			t.Fatalf("run = %q %q (%v)", run.Status, run.ErrorMessage, err)
+		}
+		if len(eng.cancelled) == 0 || eng.cancelled[len(eng.cancelled)-1] != run.ID {
+			t.Fatalf("the engine was not told to stop the run: %v", eng.cancelled)
+		}
+	}
+	if stepped, _, err := r.RunBackground(context.Background(), pair, Options{}, func() { ended = true }); err != nil || !stepped {
+		t.Fatalf("stepped aside = %v (%v)", stepped, err)
+	}
+	r.WaitBackground()
+	if !ended {
+		t.Fatal("the scheduler still counts the pair as running")
+	}
+	check()
+
+	// The pair can start again. A run that is not in the background ends the
+	// same way and says so.
+	if run, err := r.Run(context.Background(), "p1", Options{}); !errors.Is(err, crash.Err) || run.Status != "failed" {
+		t.Fatalf("run = %q (%v)", run.Status, err)
+	}
+	check()
 }

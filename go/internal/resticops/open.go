@@ -6,6 +6,7 @@ import (
 	"sync/atomic"
 
 	"github.com/SyncterOrg/Syncter/go/internal/backend"
+	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
@@ -56,7 +57,10 @@ func OpenRepository(ctx context.Context, be *backend.RcloneBackend, password str
 
 	// Look up the config file while the key search runs its slow key
 	// derivation; loading the config afterwards then skips that request.
-	go func() { _, _ = be.Stat(ctx, client_adapter.Handle{Type: client_adapter.ConfigFile}) }()
+	go func() {
+		defer crash.Guard("open backup")
+		_, _ = be.Stat(ctx, client_adapter.Handle{Type: client_adapter.ConfigFile})
+	}()
 
 	unlocked := false
 	if opts.KeyHint != "" {

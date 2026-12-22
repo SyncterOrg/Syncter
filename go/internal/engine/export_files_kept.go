@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
 	"github.com/SyncterOrg/Syncter/go/internal/locations"
 	"github.com/SyncterOrg/Syncter/go/internal/rclone"
@@ -53,8 +54,10 @@ func askSoon[T any](ctx context.Context, token string, ask func(context.Context)
 	defer cancel()
 	got := make(chan answer, 1)
 	go func() {
-		v, err := ask(short)
-		got <- answer{v, err}
+		var a answer
+		defer func() { got <- a }()
+		defer crash.Catch("storage question", &a.err)
+		a.value, a.err = ask(short)
 	}()
 	var a answer
 	select {

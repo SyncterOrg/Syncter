@@ -7,9 +7,11 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/SyncterOrg/Syncter/go/internal/session"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
 )
@@ -432,6 +434,59 @@ func TestEvaluateTriesALockedBackupAgainSoon(t *testing.T) {
 			now = now.Add(2 * time.Minute)
 			if calls := evaluate(); !slices.Contains(calls, step) {
 				t.Fatalf("calls at the retry = %v, want %s", calls, step)
+			}
+		})
+	}
+}
+
+// A panic in one step is that step's failure: it is recorded, it waits for its
+// next time, and the next backup gets its turn.
+func TestPanicInAStepIsItsFailure(t *testing.T) {
+	for _, step := range []string{"check", "forget", "prune"} {
+		t.Run(step, func(t *testing.T) {
+			st := newStore(t)
+			for _, id := range []string{"repo-1", "repo-2"} {
+				addRepository(t, st, id)
+				setPolicy(t, st, id, duePolicy)
+			}
+			explode := func(name string, repo store.Repository) {
+				if name == step && repo.ID == "repo-1" {
+					panic("cannot read top-secret-value")
+				}
+			}
+			ops := &fakeOps{
+				checkFn: func(_ context.Context, repo store.Repository) (bool, string, error) {
+					explode("check", repo)
+					return true, "", nil
+				},
+				forgetFn: func(_ context.Context, repo store.Repository, _ Retention) (int, error) {
+					explode("forget", repo)
+					return 0, nil
+				},
+				pruneFn: func(_ context.Context, repo store.Repository) error {
+					explode("prune", repo)
+					return nil
+				},
+			}
+			runner := &Runner{Store: st, Ops: ops}
+			if err := runner.Evaluate(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			status := map[string]string{}
+			for _, e := range ledgerEntries(t, st) {
+				id, _ := e["repositoryId"].(string)
+				status[id], _ = e["status"].(string)
+				detail, _ := e["detail"].(string)
+				if id == "repo-1" && (!strings.Contains(detail, crash.Code) || strings.Contains(detail, "top-secret-value")) {
+					t.Fatalf("detail = %q", detail)
+				}
+			}
+			if status["repo-1"] != "error" || status["repo-2"] != "success" {
+				t.Fatalf("status = %v", status)
+			}
+			ops.calls = nil
+			if err := runner.Evaluate(context.Background()); err != nil || len(ops.calls) != 0 {
+				t.Fatalf("a second round ran %v (%v)", ops.calls, err)
 			}
 		})
 	}

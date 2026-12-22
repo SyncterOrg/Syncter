@@ -22,13 +22,13 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
-	"runtime/debug"
 	"sort"
 	"strings"
 	stdsync "sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/SyncterOrg/Syncter/go/internal/ignore"
 	syncterrclone "github.com/SyncterOrg/Syncter/go/internal/rclone"
 	"github.com/SyncterOrg/Syncter/go/internal/resticops"
@@ -609,8 +609,8 @@ func (m *syncRunManager) execute(run *syncRun, req *syncStartRequest) {
 	group := syncStatsGroupName(req.RunID)
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			fmt.Fprintf(os.Stderr, "[SyncManager] run %s panicked: %v\n%s\n", req.RunID, recovered, debug.Stack())
-			run.finish(fmt.Errorf("internal sync panic: %v", recovered), false)
+			crash.Log("folder sync", recovered)
+			run.finish(newSyncError(syncCodeInternalError, crash.Message), false)
 		}
 		deleteSyncStatsGroup(group)
 	}()
@@ -2269,10 +2269,7 @@ func listSyncFiles(ctx context.Context, f fs.Fs, allowMissing bool) (map[string]
 }
 
 func (r *rcloneSyncRunner) monitorAccounting(ctx context.Context, reporter syncReporter, stop <-chan struct{}, refusals *syncRefusalSweep) {
-	defer func() {
-		// Stats are advisory; a panic here must not take down the FFI process.
-		_ = recover()
-	}()
+	defer crash.Guard("folder sync progress") // the numbers are advisory
 
 	ticker := time.NewTicker(syncStatsPollPeriod)
 	defer ticker.Stop()
@@ -2325,7 +2322,8 @@ func nonNegative(value any) uint64 {
 func syncFFIGuard(fn func() string) (result string) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			result = encodeResponse(false, nil, fmt.Sprintf("internal sync error: %v", recovered), syncCodeInternalError)
+			crash.Log("folder sync", recovered)
+			result = encodeResponse(false, nil, crash.Message, syncCodeInternalError)
 		}
 	}()
 	return fn()

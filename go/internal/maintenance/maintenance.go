@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/SyncterOrg/Syncter/go/internal/session"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
 )
@@ -458,7 +459,7 @@ func (r *Runner) run(ctx context.Context, repo store.Repository, ret Retention, 
 		if r.OnStep != nil {
 			r.OnStep(repo, "check")
 		}
-		h, summary, err := r.Ops.Check(ctx, repo)
+		h, summary, err := r.check(ctx, repo)
 		checkRan, healthy, problems = true, h, summary
 		if err != nil {
 			stepErr = err
@@ -550,7 +551,7 @@ func (r *Runner) cleanupStep(ctx context.Context, repo store.Repository, ret Ret
 	if r.OnStep != nil {
 		r.OnStep(repo, "cleanup")
 	}
-	removed, forgetErr := r.Ops.Forget(stepCtx, repo, ret)
+	removed, forgetErr := r.forget(stepCtx, repo, ret)
 	if err := ctx.Err(); err != nil {
 		return cleanupOutcome{}, err
 	}
@@ -567,7 +568,7 @@ func (r *Runner) cleanupStep(ctx context.Context, repo store.Repository, ret Ret
 	if r.OnStep != nil {
 		r.OnStep(repo, "prune")
 	}
-	pruneErr := r.Ops.Prune(stepCtx, repo)
+	pruneErr := r.prune(stepCtx, repo)
 	if err := ctx.Err(); err != nil {
 		return cleanupOutcome{}, err
 	}
@@ -581,6 +582,22 @@ func (r *Runner) cleanupStep(ctx context.Context, repo store.Repository, ret Ret
 	}
 	out.err = pruneErr
 	return out, nil
+}
+
+// check, forget and prune run one step. A panic in a step is its failure.
+func (r *Runner) check(ctx context.Context, repo store.Repository) (healthy bool, summary string, err error) {
+	defer crash.Catch("health check", &err)
+	return r.Ops.Check(ctx, repo)
+}
+
+func (r *Runner) forget(ctx context.Context, repo store.Repository, ret Retention) (removed int, err error) {
+	defer crash.Catch("clean-up", &err)
+	return r.Ops.Forget(ctx, repo, ret)
+}
+
+func (r *Runner) prune(ctx context.Context, repo store.Repository) (err error) {
+	defer crash.Catch("clean-up", &err)
+	return r.Ops.Prune(ctx, repo)
 }
 
 func successDetail(checkRan, cleanupRan bool, removed int) string {

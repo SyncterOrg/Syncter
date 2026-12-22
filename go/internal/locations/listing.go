@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
 	"github.com/SyncterOrg/Syncter/go/internal/rclone"
 	fsx "github.com/rclone/rclone/fs"
@@ -191,7 +192,10 @@ func (m *Listings) Start(opts StartOptions, produce Producer) (StartResult, erro
 }
 
 func (m *Listings) run(ctx context.Context, l *listing, opts StartOptions, produce Producer) {
-	err := produce(ctx, func(it Item) { l.push(it) })
+	err := func() (err error) {
+		defer crash.Catch("folder listing", &err)
+		return produce(ctx, l.push)
+	}()
 
 	// Store the cache before done is seen, so a caller that sees the last
 	// batch can start a cached listing straight away.
@@ -380,6 +384,9 @@ func ReadError(err error) *Error {
 	var le *Error
 	if errors.As(err, &le) {
 		return le
+	}
+	if errors.Is(err, crash.Err) {
+		return &Error{Code: crash.Code, Message: crash.Message}
 	}
 	debuglog.Printf("[Locations] storage: %v", err)
 	if AccessRefused(err) {

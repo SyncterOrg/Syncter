@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/backend"
+	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/restic/restic/pkg/client_adapter"
 )
@@ -652,5 +653,28 @@ func TestBackupPreSkippedListCappedAt500WithExactCount(t *testing.T) {
 	}
 	if n := len(snapshotIDs(t, open())); n != 1 {
 		t.Fatalf("snapshots saved = %d, want 1", n)
+	}
+}
+
+// A panic in a backup is its failure. The progress ends, and the next backup
+// finds neither the engine nor the backup taken.
+func TestPanicInABackupIsItsFailure(t *testing.T) {
+	setupSafetyRepo(t)
+	src := sourceDir(t)
+	if err := os.WriteFile(filepath.Join(src, "a.txt"), []byte("data"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	testBackupAfterSnapshot = func() { panic("cannot read top-secret-value") }
+	t.Cleanup(func() { testBackupAfterSnapshot = nil })
+	res := runSafetyBackup(t, backupRequest{Sources: []string{src}, Password: "pw"})
+	if res.Success || res.Code != crash.Code || res.Error != crash.Message {
+		t.Fatalf("result = %+v", res)
+	}
+	if p := CurrentBackupProgress(); p.Running || p.Phase != "failed" {
+		t.Fatalf("progress = %+v", p)
+	}
+	testBackupAfterSnapshot = nil
+	if res := runSafetyBackup(t, backupRequest{Sources: []string{src}, Password: "pw"}); !res.Success {
+		t.Fatalf("the next backup = %+v", res)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/SyncterOrg/Syncter/go/internal/locations"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
 )
@@ -529,4 +530,20 @@ func codeOf(err error) string {
 		return le.Code
 	}
 	return "other"
+}
+
+// A panic in one job fails that job, and the next one runs.
+func TestPanicInAJobFailsThatJobOnly(t *testing.T) {
+	f := newFixture(t)
+	f.m.SetHooks(Hooks{Pin: func(context.Context, store.TransferJob) error { panic("cannot read top-secret-value") }})
+	pin, err := f.m.AddPin("local:a/x", "p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	j := f.waitState(pin.ID, StateFailed)
+	if j.ErrorCode != crash.Code || j.ErrorMessage != crash.Message {
+		t.Fatalf("error = %q %q", j.ErrorCode, j.ErrorMessage)
+	}
+	writeFile(t, filepath.Join(f.a, "one"), "1")
+	f.waitState(f.add("copy", "local:a/one", "local:b"), StateDone)
 }

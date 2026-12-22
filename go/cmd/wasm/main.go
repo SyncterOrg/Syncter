@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/backend"
+	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
 	"github.com/SyncterOrg/Syncter/go/internal/rclone"
 	"github.com/SyncterOrg/Syncter/go/internal/resticops"
@@ -107,7 +108,8 @@ func invokePromise(method, payload string) js.Value {
 		go func() {
 			defer func() {
 				if recovered := recover(); recovered != nil {
-					reject.Invoke(fmt.Sprintf("wasm panic in %s: %v", method, recovered))
+					crash.Log("web "+method, recovered)
+					reject.Invoke(crash.Message)
 				}
 			}()
 			resolve.Invoke(invoke(method, payload))
@@ -128,12 +130,8 @@ func invoke(method, payload string) (result string) {
 			// operation errors. Without a named result, assigning to the local
 			// payload here would recover the panic but return an empty string,
 			// causing the Dart bridge to fail later while decoding JSON.
-			result = encodeResponseJSON(
-				false,
-				nil,
-				fmt.Sprintf("wasm panic in %s: %v", method, recovered),
-				"GO_PANIC",
-			)
+			crash.Log("web "+method, recovered)
+			result = encodeResponseJSON(false, nil, crash.Message, crash.Code)
 		}
 	}()
 	// Write back a login token that rclone refreshed during this call.

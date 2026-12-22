@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/appdirs"
+	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
 	"github.com/SyncterOrg/Syncter/go/internal/drive"
 	"github.com/SyncterOrg/Syncter/go/internal/locations"
@@ -610,6 +611,7 @@ func (c *restoreCount) report(progress func(bytesDone, bytesTotal, itemsDone, it
 	done, ended := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(ended)
+		defer crash.Guard("restore progress")
 		for {
 			select {
 			case <-tick.C:
