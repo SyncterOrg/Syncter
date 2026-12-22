@@ -7,11 +7,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -168,12 +170,15 @@ func testPairExactTimes(t *testing.T, encrypted bool) {
 	}
 	changed := time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC)
 	const uploaded = "2026-06-01T12:00:00.000Z"
+	var headsMu sync.Mutex // several files are asked at the same time
 	heads := map[string]int{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key := strings.TrimPrefix(r.URL.Path, "/bkt/")
 		switch {
 		case r.Method == http.MethodHead && strings.HasSuffix(key, ".txt"):
+			headsMu.Lock()
 			heads[key]++
+			headsMu.Unlock()
 			mtime := changed
 			if key == "edited.txt" {
 				mtime = changed.Add(time.Hour)
@@ -232,8 +237,11 @@ func testPairExactTimes(t *testing.T, encrypted bool) {
 			t.Fatalf("status = %v", got)
 		}
 	}
-	if heads["same.txt"] != 1 || heads["edited.txt"] != 1 || heads["longer.txt"] != 0 {
-		t.Errorf("requests per file = %v, want one for each file of the same size", heads)
+	headsMu.Lock()
+	asked := maps.Clone(heads)
+	headsMu.Unlock()
+	if asked["same.txt"] != 1 || asked["edited.txt"] != 1 || asked["longer.txt"] != 0 {
+		t.Errorf("requests per file = %v, want one for each file of the same size", asked)
 	}
 	if !encrypted {
 		return
