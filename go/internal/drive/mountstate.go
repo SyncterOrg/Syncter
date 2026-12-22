@@ -1,8 +1,11 @@
 package drive
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 )
@@ -13,9 +16,17 @@ import (
 const mountStateFile = "drive-mount.json"
 
 type mountState struct {
-	Name        string `json:"name"`
+	Name string `json:"name"`
+	// Key names the address the mount uses, without giving the secret away.
+	Key         string `json:"key,omitempty"`
 	DriveLetter string `json:"driveLetter,omitempty"`
 	MountPoint  string `json:"mountPoint,omitempty"`
+}
+
+// mountKey is the Key of a mount at one address.
+func mountKey(secret string, port int, name string) string {
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%d\x00%s", secret, port, name)))
+	return hex.EncodeToString(sum[:16])
 }
 
 func saveMountState(dir string, st mountState) error {

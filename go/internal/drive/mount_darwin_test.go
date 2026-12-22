@@ -3,6 +3,7 @@
 package drive
 
 import (
+	"context"
 	"strings"
 	"testing"
 )
@@ -20,7 +21,7 @@ func TestMountScriptQuotesAddress(t *testing.T) {
 // on stdin, so no process argument carries the secret.
 func TestOsascriptKeepsSecretOutOfArgv(t *testing.T) {
 	const secret = "abcdef0123456789"
-	cmd := osascriptCommand(mountScript(davURL("http", secret, 49231, "Syncter")))
+	cmd := osascriptCommand(context.Background(), mountScript(davURL("http", secret, 49231, "Syncter")))
 	if len(cmd.Args) != 2 || cmd.Args[1] != "-" {
 		t.Fatalf("args = %v, want osascript -", cmd.Args)
 	}

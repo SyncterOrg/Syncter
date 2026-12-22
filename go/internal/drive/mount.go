@@ -3,6 +3,14 @@ package drive
 import (
 	"fmt"
 	"net/url"
+	"time"
+)
+
+// The mount commands of a system can wait on a dialog or on a server that is
+// gone, so each one has an end.
+const (
+	mountTimeout   = 2 * time.Minute
+	unmountTimeout = 20 * time.Second
 )
 
 // MountResult says how the drive was added to the desktop. Address carries the

@@ -14,6 +14,9 @@ type fakeDesktop struct {
 	mounts     []string
 	unmounts   int
 	unmountErr error
+	// letter is set while the desktop still has the last mount.
+	letter string
+	asked  int
 }
 
 func withFakeDesktop(d *Drive) *fakeDesktop {
@@ -26,6 +29,10 @@ func withFakeDesktop(d *Drive) *fakeDesktop {
 		unmount: func(string) error {
 			f.unmounts++
 			return f.unmountErr
+		},
+		mounted: func(mountState, int) (MountResult, bool) {
+			f.asked++
+			return MountResult{Method: "fake", DriveLetter: f.letter}, f.letter != ""
 		},
 	}
 	return f

@@ -5,6 +5,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/appdirs"
+	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
 	"github.com/SyncterOrg/Syncter/go/internal/locations"
 	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
 	"github.com/SyncterOrg/Syncter/go/internal/resticops"
@@ -31,6 +33,13 @@ var treeRepositoryReads atomic.Int64
 // treeDiskCache is the device copy of backup trees, keyed by tree ID.
 func treeDiskCache() locations.TreeCache {
 	return locations.TreeCache{Dir: filepath.Join(appdirs.CacheDir(), "backup-trees")}
+}
+
+// repoError reports a backup repository that could not be read. The raw text
+// can name hosts and paths, so it goes only to the debug log.
+func repoError(step string, err error) error {
+	debuglog.Printf("[files] backup: %s: %v", step, err)
+	return &locations.Error{Code: "REPO_ERROR", Message: "the backup could not be read"}
 }
 
 // diskTree returns the tree with ID id from the device cache. A tree that
@@ -55,6 +64,35 @@ func keepDiskTree(id client_adapter.ID, t *client_adapter.Tree) {
 		return
 	}
 	_ = treeDiskCache().Store(id.String(), b)
+}
+
+// errNotInSnapshot says a snapshot does not hold the folder asked for. Any other
+// error of snapshotTree means the repository could not be read.
+var errNotInSnapshot = errors.New("not in this snapshot")
+
+// snapshotTree loads the folder absDir ("/" for the top) of a snapshot.
+func snapshotTree(ctx context.Context, repo *client_adapter.Repository, sn *client_adapter.Snapshot, absDir string) (*client_adapter.Tree, error) {
+	tree, err := cachedLoadTree(ctx, repo, *sn.Tree)
+	for _, part := range strings.Split(absDir, "/") {
+		if err != nil {
+			return nil, err
+		}
+		if part == "" {
+			continue
+		}
+		var next *client_adapter.ID
+		for _, n := range tree.Nodes {
+			if n.Name == part && n.Type == client_adapter.NodeTypeDir {
+				next = n.Subtree
+				break
+			}
+		}
+		if next == nil {
+			return nil, errNotInSnapshot
+		}
+		tree, err = cachedLoadTree(ctx, repo, *next)
+	}
+	return tree, err
 }
 
 // snapshotInfo is a snapshot of a repository with the time it was taken.
@@ -167,11 +205,11 @@ func findVersions(ctx context.Context, r locations.Resolved, pwd string) ([]loca
 	ctx = repoTarget{Remote: r.Repo.Remote, Path: r.Repo.Path}.context(ctx)
 	repo, err := initRepo(ctx, pwd)
 	if err != nil {
-		return nil, &locations.Error{Code: "REPO_ERROR", Message: err.Error()}
+		return nil, repoError("open", err)
 	}
 	snaps, err := repositorySnapshots(ctx, repo)
 	if err != nil {
-		return nil, &locations.Error{Code: "REPO_ERROR", Message: err.Error()}
+		return nil, repoError("list snapshots", err)
 	}
 	repoTok := locations.RepositoryToken(r.Repo.Remote, r.Repo.Path)
 	file := locations.VersionIndexPath(filepath.Join(appdirs.CacheDir(), "versions"), repoTok, r.ID.Rel)
@@ -264,12 +302,12 @@ func pruneVersionIndex(idx locations.VersionIndex, all []string) locations.Versi
 func versionAt(ctx context.Context, repo *client_adapter.Repository, s snapshotInfo, r locations.Resolved, repoTok string) (locations.Version, bool, error) {
 	parent, base := path.Split(r.ID.Rel)
 	absDir := "/" + strings.TrimSuffix(parent, "/")
-	tree, err := loadTreeAtPath(ctx, repo, s.id.String(), s.sn.Tree, absDir)
+	tree, err := snapshotTree(ctx, repo, s.sn, absDir)
+	if errors.Is(err, errNotInSnapshot) {
+		return locations.Version{}, false, nil
+	}
 	if err != nil {
-		if strings.Contains(err.Error(), "not found") {
-			return locations.Version{}, false, nil
-		}
-		return locations.Version{}, false, err
+		return locations.Version{}, false, repoError("find versions", err)
 	}
 	for _, n := range tree.Nodes {
 		if n.Name != base {
@@ -341,7 +379,7 @@ func stageRestore(ctx context.Context, j store.TransferJob, dst locations.Resolv
 	rctx := repoTarget{Remote: src.Repo.Remote, Path: src.Repo.Path}.context(ctx)
 	repo, err := initRepo(rctx, pwd)
 	if err != nil {
-		return fail(&locations.Error{Code: "REPO_ERROR", Message: err.Error()})
+		return fail(repoError("open for restore", err))
 	}
 	parsed, err := client_adapter.ParseID(src.ID.Snapshot)
 	if err != nil {

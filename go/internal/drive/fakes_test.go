@@ -199,6 +199,23 @@ func (m *memFiles) Move(_ context.Context, from, to string, isDir bool) error {
 	return nil
 }
 
+func (m *memFiles) Replace(ctx context.Context, from, to string) error {
+	st, err := m.Stat(ctx, from)
+	if err != nil {
+		return err
+	}
+	old, err := m.Stat(ctx, to)
+	if err != nil {
+		return err
+	}
+	if err := m.Remove(ctx, to, old.IsDir); err != nil {
+		return err
+	}
+	return m.Move(ctx, from, to, st.IsDir)
+}
+
+func (m *memFiles) Same(_ context.Context, a, b string) bool { return a == b }
+
 // fakeCatalog gives fixed names.
 type fakeCatalog struct {
 	conns   []Named

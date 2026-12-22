@@ -256,7 +256,8 @@ func TestStripSecretPath(t *testing.T) {
 			t.Errorf("stripSecretPath(%q) = %q %v, want %q %v", c.in, got, ok, c.want, c.ok)
 		}
 	}
-	if got := stripDestinationSecret("http://127.0.0.1:9/s3cret/Connections/b", "s3cret"); got != "http://127.0.0.1:9/Connections/b" {
+	strip := func(p string) string { return stripNamePath(p, []string{"Work files"}) }
+	if got := rewriteDestination("http://127.0.0.1:9/Work%20files/Connections/b%C3%A9", strip); got != "http://127.0.0.1:9/Connections/b%C3%A9" {
 		t.Errorf("destination = %q", got)
 	}
 }
