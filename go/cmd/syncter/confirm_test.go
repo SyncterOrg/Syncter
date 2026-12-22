@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/SyncterOrg/Syncter/go/internal/account"
+	fsconfig "github.com/rclone/rclone/fs/config"
 )
 
 // answerQuestions lets the commands ask, and answers with answer. It returns
@@ -164,5 +165,38 @@ func TestWorkspaceStorageOpensTheVault(t *testing.T) {
 		if _, _, err := runCLICapture(t, args...); err == nil || !strings.Contains(err.Error(), "vault") {
 			t.Errorf("%v without a vault: %v", args, err)
 		}
+	}
+}
+
+// Another server's login under a name that is taken is replaced only with
+// --reconnect, and only after the question.
+func TestWorkspaceStorageReconnectAsksFirst(t *testing.T) {
+	newSandboxDB(t)
+	t.Setenv("SYNCTER_VAULT_PASSWORD", "")
+	mustRunCLI(t, "vault", "init")
+	const remote = "team-storage"
+	t.Cleanup(func() { fsconfig.DeleteRemote(remote) })
+	add := func(host string, reconnect, yes bool) error {
+		login := `{"type":"webdav","vendor":"other","user":"u","pass":"p","url":"https://` + host + `.example.invalid"}`
+		return runWorkspaceStorageAdd("", remote, reconnect, yes, strings.NewReader(login), io.Discard)
+	}
+	if err := add("first", true, false); err != nil {
+		t.Fatalf("a free name needs no question: %v", err)
+	}
+	if err := add("second", false, false); err == nil || !strings.Contains(err.Error(), "--reconnect") {
+		t.Fatalf("a taken name: %v", err)
+	}
+	if err := add("second", true, false); err == nil || fsconfig.GetValue(remote, "url") != "https://first.example.invalid" {
+		t.Fatalf("replaced without a question: %v", err)
+	}
+	if err := add("second", true, true); err != nil || fsconfig.GetValue(remote, "url") != "https://second.example.invalid" {
+		t.Fatalf("--yes: %v", err)
+	}
+	asked := answerQuestions(t, "yes")
+	if err := add("third", true, false); err != nil || fsconfig.GetValue(remote, "url") != "https://third.example.invalid" {
+		t.Fatalf("answered yes: %v", err)
+	}
+	if len(*asked) != 1 || !strings.Contains((*asked)[0], remote) {
+		t.Fatalf("question = %q", *asked)
 	}
 }

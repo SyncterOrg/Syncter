@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/SyncterOrg/Syncter/go/internal/ignore"
+	"github.com/SyncterOrg/Syncter/go/internal/logins"
 	"github.com/rclone/rclone/fs"
 	fsconfig "github.com/rclone/rclone/fs/config"
 )
@@ -69,7 +70,7 @@ func TestDetectIgnoreFilesChecksPatterns(t *testing.T) {
 // remote that no stored login stands behind.
 func registerTestRemote(t *testing.T, remote string, config map[string]string) {
 	t.Helper()
-	hidden, err := hidePasswords(config)
+	hidden, err := logins.Section(config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +123,7 @@ func TestSameLoginWithAPassword(t *testing.T) {
 	registerTestRemote(t, remote, login)
 	same := func() bool {
 		t.Helper()
-		config, err := hidePasswords(login)
+		config, err := logins.Section(login)
 		if err != nil {
 			t.Fatal(err)
 		}

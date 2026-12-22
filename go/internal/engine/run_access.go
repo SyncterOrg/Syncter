@@ -7,6 +7,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/SyncterOrg/Syncter/go/internal/keystore"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
 	"github.com/SyncterOrg/Syncter/go/internal/vault"
 )
@@ -111,7 +112,7 @@ func StoredLoginRemote(v *vault.Vault, remote, token string, renew bool) (string
 		return "", accessError(err)
 	}
 	if remote == "" {
-		remote = loginRemoteName(token, cfg)
+		remote = cfg[keystore.LoginRemoteName]
 	}
 	if err := ensureLoginRemote(remote, token, cfg, renew); err != nil {
 		return "", err
@@ -122,7 +123,7 @@ func StoredLoginRemote(v *vault.Vault, remote, token string, renew bool) (string
 // registerRowLogin registers the storage of a repository row from its stored
 // login. A local repository has none.
 func registerRowLogin(v *vault.Vault, repo store.Repository) error {
-	remote := effectiveRemote(repo)
+	remote := repo.RemoteName
 	if remote == "" || remote == "local" {
 		return nil
 	}

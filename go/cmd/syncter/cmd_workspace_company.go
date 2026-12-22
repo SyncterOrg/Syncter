@@ -16,8 +16,20 @@ import (
 
 // runWorkspaceStorageAdd stores a storage login in a workspace. The login is a
 // JSON object of text values on stdin (the rclone config of the remote), so a
-// secret never goes in a flag or an argument.
-func runWorkspaceStorageAdd(workspaceID, remote string, stdin io.Reader, out io.Writer) error {
+// secret never goes in a flag or an argument. The login of another server or
+// person under this name is replaced only with reconnect, after a question.
+func runWorkspaceStorageAdd(workspaceID, remote string, reconnect, yes bool, stdin io.Reader, out io.Writer) error {
+	if reconnect {
+		saved, err := savedLogin(remote)
+		if err != nil {
+			return err
+		}
+		if saved != "" {
+			if err := confirmLoss(yes, "the storage login "+remote+" is replaced for every member and every backup that uses it", ""); err != nil {
+				return err
+			}
+		}
+	}
 	raw, err := io.ReadAll(io.LimitReader(stdin, 1<<20))
 	if err != nil {
 		return err
@@ -30,7 +42,12 @@ func runWorkspaceStorageAdd(workspaceID, remote string, stdin io.Reader, out io.
 		"remoteName":  remote,
 		"config":      cfg,
 		"workspaceId": workspaceID,
+		"reconnect":   reconnect,
 	})))
+	var ee *engineError
+	if errors.As(err, &ee) && ee.Code == "LOGIN_EXISTS" {
+		return fmt.Errorf("the storage login %s already signs in somewhere else; use another name, or --reconnect to replace it", remote)
+	}
 	if err != nil {
 		return err
 	}
@@ -169,7 +186,7 @@ func runWorkspaceDomainRemove(c workspaceClient, id, domain string, yes bool, ou
 }
 
 func init() {
-	var yesFlag bool
+	var yesFlag, reconnectFlag bool
 	storage := &cobra.Command{Use: "storage", Short: "Storage logins a workspace's backups use", Args: cobra.NoArgs}
 	storageAdd := &cobra.Command{
 		Use:   "add <id> <remote-name>",
@@ -177,13 +194,16 @@ func init() {
 		Long: `Reads the login as a JSON object of text values on stdin: the rclone config of
 the remote, for example {"type":"s3","access_key_id":"...","secret_access_key":"..."}.
 A secret is never read from a flag. The login goes to the workspace's bundle, for
-every member's device. Needs the role's permission to create backups.`,
+every member's device. Needs the role's permission to create backups.
+Write a password as you would type it, not in rclone's hidden form.
+With --reconnect the login replaces the one that has this name. The backups
+that use it then sign in with the new login, so give it the same storage.`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, a []string) error {
 			if _, err := unlockVault(); err != nil {
 				return err
 			}
-			return runWorkspaceStorageAdd(a[0], a[1], os.Stdin, os.Stdout)
+			return runWorkspaceStorageAdd(a[0], a[1], reconnectFlag, yesFlag, os.Stdin, os.Stdout)
 		},
 	}
 	storageList := &cobra.Command{
@@ -208,6 +228,7 @@ every member's device. Needs the role's permission to create backups.`,
 			return runWorkspaceStorageRemove(a[0], yesFlag, os.Stdout)
 		},
 	}
+	storageAdd.Flags().BoolVar(&reconnectFlag, "reconnect", false, "replace the login that has this name")
 	storage.AddCommand(storageAdd, storageList, storageRemove)
 
 	sso := &cobra.Command{Use: "sso", Short: "Company sign-in set-up of a workspace", Args: cobra.NoArgs}
@@ -328,7 +349,7 @@ keep the stored secret when it did not change.`,
 	}
 	domain.AddCommand(domainAdd, domainVerify, domainRemove, domainList)
 
-	for _, asks := range []*cobra.Command{storageRemove, ssoRemove, domainRemove} {
+	for _, asks := range []*cobra.Command{storageAdd, storageRemove, ssoRemove, domainRemove} {
 		asks.Flags().BoolVar(&yesFlag, "yes", false, "do it without asking")
 	}
 	workspaceCmd.AddCommand(storage, sso, domain)

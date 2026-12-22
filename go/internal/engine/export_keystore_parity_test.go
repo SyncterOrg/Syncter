@@ -375,8 +375,8 @@ func TestEveryTwinMatchesItsPasswordExport(t *testing.T) {
 	mustEnvelope(t, VaultCreateLocal(`{"vaultPath":"`+vaultPath+`","vaultKeyB64":"`+keyTestKey()+`"}`))
 
 	cases := parityCases()
-	if len(cases) != 29 {
-		t.Fatalf("parity table has %d cases, want 29", len(cases))
+	if len(cases) != 28 {
+		t.Fatalf("parity table has %d cases, want 28", len(cases))
 	}
 	for _, c := range cases {
 		c := c

@@ -7,32 +7,33 @@ import (
 	"encoding/hex"
 	"errors"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/appdirs"
+	"github.com/SyncterOrg/Syncter/go/internal/logins"
+	"github.com/rclone/rclone/lib/proxy"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
 )
 
 // rclone accepts whatever SFTP server answers unless its section names a
 // known-hosts file. The key of the server a login was first used with is kept
-// in the login (loginHostKey), so every device of the account checks for the
+// in the login (logins.HostKey), so every device of the account checks for the
 // same one.
 
 // hostKeyDialTimeout bounds the one connection that reads a server's key.
 const hostKeyDialTimeout = 10 * time.Second
 
 // hostKeyMissing reports whether cfg is an SFTP login that has no server key
-// yet and that the engine can read one for. A login that brings its own check,
-// or that reaches the server through a proxy or another ssh program, is left as
-// it is.
+// yet. A login that brings its own known-hosts file, or whose ssh program checks
+// the server itself, needs none.
 func hostKeyMissing(cfg map[string]string) bool {
-	return cfg["type"] == "sftp" && cfg["host"] != "" && cfg[loginHostKey] == "" &&
-		cfg["known_hosts_file"] == "" && cfg["ssh"] == "" &&
-		cfg["socks_proxy"] == "" && cfg["http_proxy"] == ""
+	return cfg["type"] == "sftp" && cfg["host"] != "" && cfg[logins.HostKey] == "" &&
+		cfg["known_hosts_file"] == "" && cfg["ssh"] == ""
 }
 
 // readHostKey asks the server of an SFTP login for its key and returns it as a
@@ -44,24 +45,45 @@ func readHostKey(cfg map[string]string) (string, error) {
 		port = "22"
 	}
 	addr := net.JoinHostPort(cfg["host"], port)
+	conn, err := dialSFTP(cfg, addr)
+	if err != nil {
+		return "", err
+	}
+	defer conn.Close()
+	if err := conn.SetDeadline(time.Now().Add(hostKeyDialTimeout)); err != nil {
+		return "", err
+	}
 	var line string
 	errRead := errors.New("host key read")
-	client, err := ssh.Dial("tcp", addr, &ssh.ClientConfig{
+	_, _, _, err = ssh.NewClientConn(conn, addr, &ssh.ClientConfig{
 		User:              cfg["user"],
 		HostKeyAlgorithms: strings.Fields(cfg["host_key_algorithms"]),
-		Timeout:           hostKeyDialTimeout,
 		HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
 			line = knownhosts.Line([]string{knownhosts.Normalize(addr)}, key)
 			return errRead
 		},
 	})
-	if client != nil {
-		client.Close()
-	}
 	if line == "" {
 		return "", err
 	}
 	return line, nil
+}
+
+// dialSFTP reaches the server of an SFTP login the way rclone does, through the
+// proxy the login names.
+func dialSFTP(cfg map[string]string, addr string) (net.Conn, error) {
+	dialer := &net.Dialer{Timeout: hostKeyDialTimeout}
+	switch {
+	case cfg["socks_proxy"] != "":
+		return proxy.SOCKS5Dial("tcp", addr, cfg["socks_proxy"], dialer)
+	case cfg["http_proxy"] != "":
+		proxyURL, err := url.Parse(cfg["http_proxy"])
+		if err != nil {
+			return nil, errors.New("the address of the proxy is not valid") // err may hold its password
+		}
+		return proxy.HTTPConnectDial("tcp", addr, proxyURL, dialer)
+	}
+	return dialer.Dial("tcp", addr)
 }
 
 // knownHostsPath is the private known-hosts file of the login under token.
@@ -114,7 +136,7 @@ func pinHostKey(token, line string, section map[string]string) error {
 // knownHostsReady reports whether the login's known-hosts file is still there.
 // The system may clear the cache folder while the app runs.
 func knownHostsReady(token string, cfg map[string]string) bool {
-	if cfg[loginHostKey] == "" {
+	if cfg[logins.HostKey] == "" {
 		return true
 	}
 	_, err := os.Stat(knownHostsPath(token))
@@ -130,3 +152,7 @@ func hostKeyChanged(message string) bool {
 // hostKeyChangedMessage is the text that goes with HOST_KEY_CHANGED.
 const hostKeyChangedMessage = "This server is not the one Syncter connected to before: its identity key has changed. " +
 	"If you expected that, enter the login again."
+
+// hostKeyNotReadMessage is the text that goes with HOST_KEY_NOT_READ, before the
+// reason.
+const hostKeyNotReadMessage = "Syncter did not sign in, because it could not check the identity of this server: "

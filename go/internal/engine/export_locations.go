@@ -458,8 +458,12 @@ func connectionRemote(token string) (string, error) {
 	if err == nil {
 		return remote, nil
 	}
-	// The login cannot be read now, or there is none: this process may still
-	// hold the connection.
+	// A login that cannot be read now may still be registered in this process.
+	// One that was read and refused is not used.
+	var refused *AccessError
+	if errors.As(err, &refused) {
+		return "", err
+	}
 	for _, remote := range (engineSources{}).Remotes() {
 		if locations.ConnectionToken(remote) == token {
 			return remote, nil
