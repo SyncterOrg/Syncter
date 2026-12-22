@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/database/app_database.dart' hide SyncJob;
+import '../../../core/database/reread_after_writes.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/async_open_container.dart';
 import '../../../core/widgets/quiet_ui.dart';
@@ -16,6 +18,7 @@ import '../../../core/widgets/tone/tone_skeleton.dart';
 import '../../../core/widgets/tone/tone_text.dart';
 import '../../../core/widgets/tone/tone_toast.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
+import '../../activity/application/activity_history.dart';
 import '../../dashboard/application/repository_browser_controller.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../../folder_sync/application/folder_sync_run_history.dart';
@@ -33,12 +36,19 @@ import '../domain/sync_types.dart';
 ///
 /// Folder-sync runs come from `sync_runs` (they never write `sync_jobs`), so
 /// a stopped or skipped folder-sync run appears here with its pair id
-final syncJobHistoryProvider = FutureProvider<List<SyncJob>>((ref) async {
-  final jobs = await ref.watch(syncJobQueueProvider).getJobHistory(limit: 50);
+final syncJobHistoryProvider = FutureProvider.autoDispose<List<SyncJob>>((
+  ref,
+) async {
+  final limit = ref.watch(historyLimitProvider(syncActivityList));
+  final database = ref.watch(appDatabaseProvider);
+  rereadAfterWrites(ref, database, [database.syncJobs]);
+  final jobs = await ref
+      .watch(syncJobQueueProvider)
+      .getJobHistory(limit: limit);
   final runs = await ref.watch(folderSyncRunJobsProvider.future);
   final merged = <SyncJob>[...jobs, ...runs]
     ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-  return merged.take(50).toList(growable: false);
+  return merged.take(limit).toList(growable: false);
 });
 
 /// One readable sync job row: mode · trigger, outcome or percentage, and progress
@@ -341,6 +351,7 @@ class SyncActivitySection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final jobsAsync = ref.watch(syncJobHistoryProvider);
     return jobsAsync.when(
+      skipLoadingOnReload: true,
       loading: () => const ToneSidebarSection(
         title: 'Sync activity',
         child: ToneSkeleton(rows: 3),

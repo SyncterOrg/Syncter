@@ -246,10 +246,19 @@ class SyncPairService {
   }
 
   /// The newest runs of every pair, newest first (Sync activity).
-  Future<List<SyncRun>> recentRuns({int limit = 50}) async {
+  Future<List<SyncRun>> recentRuns({
+    int limit = 50,
+    Iterable<String>? pairIds,
+  }) async {
     final rows =
         await (_database.select(_database.syncRuns)
-              ..where((table) => table.pairId.like('$hiddenPairPrefix%').not())
+              ..where(
+                (table) =>
+                    table.pairId.like('$hiddenPairPrefix%').not() &
+                    (pairIds == null
+                        ? const drift.Constant(true)
+                        : table.pairId.isIn(pairIds)),
+              )
               ..orderBy([
                 (table) => drift.OrderingTerm(
                   expression: table.startedAt,

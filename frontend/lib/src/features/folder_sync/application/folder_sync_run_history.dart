@@ -3,9 +3,11 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/database/app_database.dart' hide SyncJob;
+import '../../../core/database/reread_after_writes.dart';
 import '../../../core/ffi/repository.dart';
 import '../../../core/ignore/ignore_problem.dart';
 import '../../../core/utils/user_facing_errors.dart';
+import '../../activity/application/activity_history.dart';
 import '../../sync/domain/sync_types.dart'
     show SyncJob, SyncJobStatus, SyncMode;
 import '../data/sync_pair_service.dart';
@@ -21,10 +23,15 @@ import 'folder_sync_runner.dart' show folderSyncErrorCode;
 /// shows no folder-sync run at all and the pair could not be reached from
 /// the row. The rows carry the pair id so the
 /// row's Edit rules opens that pair's editor at Never sync.
-final folderSyncRunJobsProvider = FutureProvider<List<SyncJob>>((ref) async {
+final folderSyncRunJobsProvider = FutureProvider.autoDispose<List<SyncJob>>((
+  ref,
+) async {
   final service = ref.watch(syncPairServiceProvider);
   final database = ref.watch(appDatabaseProvider);
-  final runs = await service.recentRuns(limit: 50);
+  rereadAfterWrites(ref, database, [database.syncRuns, database.syncPairs]);
+  final runs = await service.recentRuns(
+    limit: ref.watch(historyLimitProvider(syncActivityList)),
+  );
   final pairRows = await database.select(database.syncPairs).get();
   final pairs = {for (final row in pairRows) row.id: row};
   final jobs = <SyncJob>[];

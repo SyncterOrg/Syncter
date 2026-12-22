@@ -77,7 +77,7 @@ final class LatestBackupRunProvider
   }
 }
 
-String _$latestBackupRunHash() => r'dfbe868b68c593bf1e123475daa576744981aee8';
+String _$latestBackupRunHash() => r'6080475d732d0023825371e313cc17d856237ec9';
 
 /// The newest finished backup run of [repositoryId], read from records that
 /// already persist: the activity ledger (manual and scheduled runs) and the
@@ -172,7 +172,7 @@ final class LatestSyncPairRunProvider
   }
 }
 
-String _$latestSyncPairRunHash() => r'ee1648d7c89d11b086e9a1f45fea67efbc23d55b';
+String _$latestSyncPairRunHash() => r'b7b69352b22fcb4dce90492b37f61f123ff69d8c';
 
 /// The newest finished run of one sync pair from `sync_runs.stats_json`.
 /// Successful runs only, so a failure does not clear the amber line.

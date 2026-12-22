@@ -73,19 +73,25 @@ abstract class _$RegisteredActivityJobs extends $Notifier<List<ActivityJob>> {
 
 /// Folder sync pairs are tracked by [FolderSyncRunner] without a state
 /// provider. Watch the run ledger for a running run; only while one exists
-/// sample the runner on a 2 s tick and keep the active pairs as jobs.
+/// sample it on a 2 s tick and keep the active pairs as jobs. The scheduler
+/// and the command line write the same ledger, so their runs show here too.
+/// A run whose heartbeat stopped was killed: it is closed, not shown.
 
 @ProviderFor(FolderSyncActivityJobs)
 final folderSyncActivityJobsProvider = FolderSyncActivityJobsProvider._();
 
 /// Folder sync pairs are tracked by [FolderSyncRunner] without a state
 /// provider. Watch the run ledger for a running run; only while one exists
-/// sample the runner on a 2 s tick and keep the active pairs as jobs.
+/// sample it on a 2 s tick and keep the active pairs as jobs. The scheduler
+/// and the command line write the same ledger, so their runs show here too.
+/// A run whose heartbeat stopped was killed: it is closed, not shown.
 final class FolderSyncActivityJobsProvider
     extends $NotifierProvider<FolderSyncActivityJobs, List<ActivityJob>> {
   /// Folder sync pairs are tracked by [FolderSyncRunner] without a state
   /// provider. Watch the run ledger for a running run; only while one exists
-  /// sample the runner on a 2 s tick and keep the active pairs as jobs.
+  /// sample it on a 2 s tick and keep the active pairs as jobs. The scheduler
+  /// and the command line write the same ledger, so their runs show here too.
+  /// A run whose heartbeat stopped was killed: it is closed, not shown.
   FolderSyncActivityJobsProvider._()
     : super(
         from: null,
@@ -114,11 +120,13 @@ final class FolderSyncActivityJobsProvider
 }
 
 String _$folderSyncActivityJobsHash() =>
-    r'24098f86b0d46c816e6a3b1a869c11a27ec4939b';
+    r'c5bcc53c7006f8ebc99a140cbfdcb1468f2e993e';
 
 /// Folder sync pairs are tracked by [FolderSyncRunner] without a state
 /// provider. Watch the run ledger for a running run; only while one exists
-/// sample the runner on a 2 s tick and keep the active pairs as jobs.
+/// sample it on a 2 s tick and keep the active pairs as jobs. The scheduler
+/// and the command line write the same ledger, so their runs show here too.
+/// A run whose heartbeat stopped was killed: it is closed, not shown.
 
 abstract class _$FolderSyncActivityJobs extends $Notifier<List<ActivityJob>> {
   List<ActivityJob> build();

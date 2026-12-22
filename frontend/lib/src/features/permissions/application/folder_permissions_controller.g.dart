@@ -42,7 +42,7 @@ final class FolderPermissionsControllerProvider
 }
 
 String _$folderPermissionsControllerHash() =>
-    r'03cf3d654be4c3326a633a93599a057bcf5fd03f';
+    r'a2f785a8b8a7269c283dec09c335ae239013d8d4';
 
 /// Status for every saved folder bookmark, keyed by stored path.
 

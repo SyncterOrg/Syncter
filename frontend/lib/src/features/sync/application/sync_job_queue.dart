@@ -811,9 +811,19 @@ class _SyncJobQueue {
     return rows.isEmpty ? null : _toDomain(rows.first);
   }
 
-  Future<List<SyncJob>> getJobHistory({int limit = 50}) async {
+  /// The newest [limit] jobs. With [notableFor], only those of that backup
+  /// that say more than "a new version exists", see [_plainBackup].
+  Future<List<SyncJob>> getJobHistory({
+    int limit = 50,
+    String? notableFor,
+  }) async {
     final rows =
         await (_database.select(_database.syncJobs)
+              ..where(
+                (t) => notableFor == null
+                    ? const drift.Constant(true)
+                    : t.repositoryId.equals(notableFor) & _plainBackup(t).not(),
+              )
               ..orderBy([
                 (t) => drift.OrderingTerm(
                   expression: t.createdAt,
@@ -823,6 +833,19 @@ class _SyncJobQueue {
               ..limit(limit))
             .get();
     return rows.map(_toDomain).toList();
+  }
+
+  /// A finished backup that skipped nothing and had no ignore-file problem.
+  static drift.Expression<bool> _plainBackup(db.$SyncJobsTable t) {
+    final skipped = drift.coalesce([
+      t.skippedJson,
+      const drift.Constant(''),
+    ]);
+    return t.syncMode.equals(SyncMode.backup.name) &
+        t.status.equals(SyncJobStatus.done.name) &
+        (skipped.equals('') |
+            (skipped.like('%"skipped_count":0,%') &
+                skipped.like('%"ignore_problems":%').not()));
   }
 
   Future<List<SyncJob>> getActiveJobs() async {

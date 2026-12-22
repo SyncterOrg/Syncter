@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/tone/tone_icon.dart';
+import '../../../core/widgets/tone/tone_link.dart';
 import '../../../core/widgets/tone/tone_progress.dart';
 import '../../../core/widgets/tone/tone_toast.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
@@ -579,4 +580,20 @@ class _ActivityListPanelState extends State<ActivityListPanel> {
       ),
     );
   }
+}
+
+/// The "Show older" row under a history that has more than it shows.
+class ShowOlderRow extends StatelessWidget {
+  const ShowOlderRow({super.key, required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+    child: Align(
+      alignment: Alignment.centerLeft,
+      child: ToneLink(label: 'Show older', onTap: onTap),
+    ),
+  );
 }

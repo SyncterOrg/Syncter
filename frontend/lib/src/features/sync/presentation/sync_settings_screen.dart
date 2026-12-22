@@ -8,6 +8,8 @@ import '../../../core/widgets/tone/tone_card.dart';
 import '../../../core/widgets/tone/tone_illustration.dart';
 import '../../../core/widgets/tone/tone_section_header.dart';
 import '../../../core/widgets/tone/tone_skeleton.dart';
+import '../../activity/application/activity_history.dart';
+import '../../activity/presentation/activity_widgets.dart';
 import '../../activity/presentation/desktop_sidebar.dart';
 import 'sync_activity_section.dart';
 import '../../../core/widgets/tone/tone_pushed_header.dart';
@@ -16,12 +18,32 @@ import '../../../core/widgets/tone/tone_pushed_header.dart';
 ///
 /// The rules themselves live in [SyncPolicyScreen]; this screen answers "what
 /// happened?" without the legacy AppBar and dead background-sync switch.
-class SyncSettingsScreen extends ConsumerWidget {
+class SyncSettingsScreen extends ConsumerStatefulWidget {
   const SyncSettingsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SyncSettingsScreen> createState() => _SyncSettingsScreenState();
+}
+
+class _SyncSettingsScreenState extends ConsumerState<SyncSettingsScreen> {
+  /// The rows shown before "Show older".
+  static const _first = 10;
+
+  bool _older = false;
+
+  void _showOlder() {
+    // The first tap shows what is already read, the next ones read more.
+    if (_older) {
+      ref.read(historyLimitProvider(syncActivityList).notifier).showOlder();
+    } else {
+      setState(() => _older = true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final jobsAsync = ref.watch(syncJobHistoryProvider);
+    final limit = ref.watch(historyLimitProvider(syncActivityList));
     final wide = MediaQuery.sizeOf(context).width >= 760;
     final repository = wide ? sidebarSelectedRepository(ref) : null;
     final hasJobs = jobsAsync.asData?.value.isNotEmpty ?? false;
@@ -38,6 +60,7 @@ class SyncSettingsScreen extends ConsumerWidget {
         ),
         SizedBox(height: wide ? 28 : 21),
         jobsAsync.when(
+          skipLoadingOnReload: true,
           data: (jobs) => jobs.isEmpty
               ? Padding(
                   padding: EdgeInsets.only(top: wide ? 128 : 24),
@@ -55,9 +78,13 @@ class SyncSettingsScreen extends ConsumerWidget {
                     const ToneSectionLabel('Recent jobs'),
                     ToneGroupCard(
                       children: [
-                        for (final job in jobs.take(10)) SyncJobRow(job: job),
+                        for (final job in jobs.take(_older ? limit : _first))
+                          SyncJobRow(job: job),
                       ],
                     ),
+                    if (jobs.length >= limit ||
+                        (!_older && jobs.length > _first))
+                      ShowOlderRow(onTap: _showOlder),
                   ],
                 ),
           loading: () => const ToneSkeleton(rows: 3),
