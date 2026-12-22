@@ -39,10 +39,13 @@ type invokeRequest struct {
 
 var jsFunctions []js.Func
 
-const wasmOperationTimeout = 45 * time.Second
+const wasmConnectTimeout = 45 * time.Second
 
-func operationContext() (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.Background(), wasmOperationTimeout)
+// connectContext limits a short question to the storage. Work on an open
+// repository takes no limit: a large file, index or check would never finish,
+// and every new try would start from the beginning.
+func connectContext() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), wasmConnectTimeout)
 }
 
 // cancellable registers an operation under kind so "cancelOperation" can stop
@@ -296,7 +299,7 @@ func connectFromJSON(payload string) string {
 		return encodeResponseJSON(false, nil, fmt.Sprintf("invalid connect request: %v", err), "INVALID_INPUT")
 	}
 
-	ctx, cancel := operationContext()
+	ctx, cancel := connectContext()
 	defer cancel()
 	repoPath := strings.TrimSpace(req.Path)
 	if repoPath == "" {
@@ -337,8 +340,7 @@ func listSnapshotsJSON() string {
 		return encodeResponseJSON(false, nil, "no backend connected", "NOT_CONNECTED")
 	}
 
-	ctx, cancel := operationContext()
-	defer cancel()
+	ctx := context.Background()
 	snapshots, err := backendRef.ListSnapshots(ctx)
 	if err != nil {
 		return encodeResticErrorJSON(err, fmt.Sprintf("failed to list snapshots: %v", err), "LIST_ERROR")
@@ -351,8 +353,7 @@ func prepareRepositoryFromJSON(payload string) string {
 	if err != nil {
 		return encodeResponseJSON(false, nil, fmt.Sprintf("invalid prepare request: %v", err), "INVALID_INPUT")
 	}
-	ctx, cancel := operationContext()
-	defer cancel()
+	ctx := context.Background()
 	if _, err := initRepo(ctx, req.Password); err != nil {
 		return encodeResticErrorJSON(err, fmt.Sprintf("failed to open repo: %v", err), "REPO_ERROR")
 	}
@@ -365,8 +366,7 @@ func getSnapshotFromJSON(payload string) string {
 		return encodeResponseJSON(false, nil, fmt.Sprintf("invalid snapshot request: %v", err), "INVALID_INPUT")
 	}
 
-	ctx, cancel := operationContext()
-	defer cancel()
+	ctx := context.Background()
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {
 		return encodeResticErrorJSON(err, fmt.Sprintf("failed to open repo: %v", err), "REPO_ERROR")
@@ -389,8 +389,7 @@ func getSnapshotSummariesBatchFromJSON(payload string) string {
 		return encodeResponseJSON(false, nil, fmt.Sprintf("invalid snapshot batch request: %v", err), "INVALID_INPUT")
 	}
 
-	ctx, cancel := operationContext()
-	defer cancel()
+	ctx := context.Background()
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {
 		return encodeResticErrorJSON(err, fmt.Sprintf("failed to open repo: %v", err), "REPO_ERROR")
@@ -416,8 +415,7 @@ func checkFromJSON(payload string) (out string) {
 		return encodeResponseJSON(false, nil, "no backend connected", "NOT_CONNECTED")
 	}
 
-	ctx, cancel := operationContext()
-	defer cancel()
+	ctx := context.Background()
 	ctx, done := cancellable(ctx, opcancel.Check)
 	defer func() { out = done(out) }()
 	repo, err := initRepo(ctx, req.Password)
@@ -462,8 +460,7 @@ func initRepositoryFromJSON(payload string) string {
 		return encodeResponseJSON(false, nil, fmt.Sprintf("invalid init request: %v", err), "INVALID_INPUT")
 	}
 
-	ctx, cancel := operationContext()
-	defer cancel()
+	ctx := context.Background()
 	effectiveRemote := normalizeRemoteName(req.Remote, req.RemoteName)
 	if effectiveRemote == "local" {
 		return localWebUnsupportedResponse()
@@ -498,8 +495,7 @@ func listDirFromJSON(payload string) string {
 		return encodeResponseJSON(false, nil, fmt.Sprintf("invalid listDir request: %v", err), "INVALID_INPUT")
 	}
 
-	ctx, cancel := operationContext()
-	defer cancel()
+	ctx := context.Background()
 	repo, err := initRepo(ctx, req.Password)
 	if err != nil {
 		return encodeResticErrorJSON(err, err.Error(), "REPO_ERROR")
@@ -564,8 +560,7 @@ func extractFileFromJSON(payload string, trackProgress bool) (out string) {
 		return encodeResponseJSON(true, map[string]string{"local_path": cached}, "", "")
 	}
 
-	ctx, cancel := operationContext()
-	defer cancel()
+	ctx := context.Background()
 	ctx, done := cancellable(ctx, opcancel.Extract)
 	defer func() { out = done(out) }()
 	repo, err := initRepo(ctx, req.Password)
@@ -615,8 +610,7 @@ func getRepoStatsFromJSON(payload string) (out string) {
 		return encodeResponseJSON(false, nil, fmt.Sprintf("invalid stats request: %v", err), "INVALID_INPUT")
 	}
 
-	ctx, cancel := operationContext()
-	defer cancel()
+	ctx := context.Background()
 	ctx, done := cancellable(ctx, opcancel.Stats)
 	defer func() { out = done(out) }()
 	repo, err := initRepo(ctx, req.Password)
