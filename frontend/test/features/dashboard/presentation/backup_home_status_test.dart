@@ -5,6 +5,7 @@ import 'package:syncter/src/core/theme/app_theme.dart';
 import 'package:syncter/src/core/widgets/tone/tone_button.dart';
 import 'package:syncter/src/core/widgets/tone/tone_card.dart';
 import 'package:syncter/src/features/dashboard/application/recent_files_controller.dart';
+import 'package:syncter/src/features/dashboard/application/other_device_backups.dart';
 import 'package:syncter/src/features/dashboard/application/repository_browser_controller.dart';
 import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
 import 'package:syncter/src/features/dashboard/domain/snapshot_summary.dart';
@@ -44,6 +45,40 @@ void main() {
 
     expect(find.text('Backup'), findsOneWidget);
     expect(find.text('No backups yet'), findsNWidgets(2));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a device without backups still lists those of other devices', (
+    tester,
+  ) async {
+    final container = ProviderContainer(
+      overrides: [
+        repositoriesProvider.overrideWith((ref) async => const []),
+        storedSelectedRepositoryIdProvider.overrideWith((ref) async => null),
+        otherDeviceBackupsProvider.overrideWith(
+          (ref) async => const [
+            OtherDeviceBackup(
+              id: 'theirs',
+              name: 'Phone photos',
+              ownerDeviceName: 'Pixel 9',
+              storageType: 'b2',
+              storageName: 'Backblaze',
+              lastResult: 'ok',
+            ),
+          ],
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await _pump(
+      tester,
+      container: container,
+      child: const DashboardScreen(embedded: true),
+    );
+
+    expect(find.text('No backups yet'), findsNWidgets(2));
+    expect(find.text('Phone photos'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

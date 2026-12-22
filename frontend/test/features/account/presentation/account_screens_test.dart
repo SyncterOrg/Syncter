@@ -126,8 +126,11 @@ class _FakeEngine {
         return _ok({'expiresIn': 600});
       case 'AccountStartOver':
         if (input['code'] != _startOverCode) return _fail('invalid_code');
+        if (mfa && input['mfaCode'] == null) return _fail('mfa_required');
         bundleOpen = true;
         return _ok({'recoveryKey': _newKey, 'recoveryKeyUnconfirmed': true});
+      case 'AccountRenewRecoveryKey':
+        return _ok({'recoveryKey': _newKey});
       case 'AccountConfirmRecoveryKeySaved':
         return _ok({'recoveryKeyUnconfirmed': false});
       case 'AccountTryPreviousRecoveryKey':
@@ -617,6 +620,52 @@ void main() {
       await _enter(tester, StartOverKeys.code, _startOverCode);
       await _tapKey(tester, StartOverKeys.confirm);
       expect(find.textContaining('NEWK'), findsOneWidget);
+    });
+
+    testWidgets('a backup code works as the second step', (tester) async {
+      final engine = _FakeEngine(mfa: true);
+      final container = _container(engine);
+      addTearDown(container.dispose);
+      await _pumpScreen(tester, container, const StartOverScreen());
+      tester.view.physicalSize = const Size(320, 640);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+      await _tapLabel(tester, 'Start over');
+      await _enter(tester, StartOverKeys.code, _startOverCode);
+      await _tapKey(tester, StartOverKeys.confirm);
+      await _tapKey(tester, StartOverKeys.useBackupCode);
+      await _enter(tester, StartOverKeys.mfaCode, 'abcd-efgh-2345');
+      await _tapKey(tester, StartOverKeys.confirm);
+
+      final sent = engine.calls.lastWhere((c) => c.$1 == 'AccountStartOver').$2;
+      expect(sent['mfaMethod'], 'recovery_code');
+      expect(sent['mfaCode'], 'abcd-efgh-2345');
+      expect(find.textContaining('NEWK'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a signed-in device renews the recovery key of the account', (
+      tester,
+    ) async {
+      final engine = _FakeEngine();
+      final container = _container(engine);
+      addTearDown(container.dispose);
+      await _pumpScreen(tester, container, const RecoveryKeySettingsScreen());
+
+      await _tapLabel(tester, 'Renew recovery key');
+      expect(find.textContaining('NEWK'), findsOneWidget);
+      await _tapKey(tester, const ValueKey<String>('recovery-key-saved'));
+      await _tapKey(tester, const ValueKey<String>('recovery-key-continue'));
+
+      expect(
+        engine.exports(),
+        containsAllInOrder([
+          'AccountRenewRecoveryKey',
+          'AccountConfirmRecoveryKeySaved',
+        ]),
+      );
+      expect(engine.exports(), isNot(contains('VaultRenewRecoveryKey')));
     });
 
     testWidgets('an old recovery key reports how many backups it opens', (

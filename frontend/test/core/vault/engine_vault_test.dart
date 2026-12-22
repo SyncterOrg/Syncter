@@ -239,6 +239,45 @@ void main() {
     );
   });
 
+  group('putting a vault aside', () {
+    test('a phone keeps the old keys under a dated name', () async {
+      storage.values['syncter_vault_key'] = 'old-key';
+      storage.values['syncter_vault_key_next'] = 'waiting-key';
+
+      await vault(deviceKey: false).setAside();
+
+      expect(engine.calls.single.$1, 'VaultSetAside');
+      expect(storage.values, isNot(contains('syncter_vault_key')));
+      expect(storage.values, isNot(contains('syncter_vault_key_next')));
+      expect(storage.values.values, containsAll(['old-key', 'waiting-key']));
+      expect(storage.values.keys, everyElement(endsWith('.old')));
+    });
+
+    test('a refusal leaves the keys where they are', () async {
+      storage.values['syncter_vault_key'] = 'old-key';
+      engine.handlers['VaultSetAside'] = const {
+        'success': false,
+        'code': 'INTERNAL',
+        'error': 'no',
+      };
+
+      await expectLater(
+        vault(deviceKey: false).setAside(),
+        throwsA(isA<FfiException>()),
+      );
+
+      expect(storage.values['syncter_vault_key'], 'old-key');
+    });
+
+    test('a computer leaves its key to the engine', () async {
+      await vault(deviceKey: true).setAside();
+
+      expect(engine.calls.single.$1, 'VaultSetAside');
+      expect(engine.lastInput, isEmpty);
+      expect(storage.values, isEmpty);
+    });
+  });
+
   test('only the conversion ever sends the account password', () async {
     engine.handlers['VaultCreateLocal'] = const {
       'success': true,

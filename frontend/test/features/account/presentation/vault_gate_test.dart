@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +10,7 @@ import 'package:syncter/src/features/account/data/engine_account.dart';
 import 'package:syncter/src/features/account/presentation/recovery_key_screen.dart';
 import 'package:syncter/src/features/account/presentation/recovery_key_settings_screen.dart';
 import 'package:syncter/src/features/account/presentation/vault_gate.dart';
+import 'package:syncter/src/features/account/presentation/vault_gate_screens.dart';
 
 const _firstKey = 'ABCD-EFGH-JKMN-PQRS-TUVW-XYZ2-3456-7889';
 const _renewedKey = 'QWER-TYUI-OPAS-DFGH-JKLZ-XCVB-NM23-4567';
@@ -30,6 +32,9 @@ class _FakeVaultEngine {
   bool open;
   final String? acceptedRecoveryKey;
   final String? acceptedPassword;
+
+  /// What opening with the device key throws, while the key store is not ready.
+  Object? openThrows;
   String nextRecoveryKey = _firstKey;
   final List<(String, Map<String, dynamic>)> calls = [];
 
@@ -64,7 +69,11 @@ class _FakeVaultEngine {
         return _ok({'recoveryKey': _firstKey});
       case 'VaultConfirmRecoveryKeySaved':
         return _ok();
+      case 'VaultSetAside':
+        exists = false;
+        return _ok();
       case 'VaultOpenWithDeviceKey':
+        if (openThrows case final error?) throw error;
         return open ? _ok() : _fail('DEVICE_KEY_MISSING');
       case 'VaultReopenWithRecoveryKey':
         if (input['recoveryKey'] == acceptedRecoveryKey) {
@@ -305,6 +314,80 @@ void main() {
         expect(line, isNot(contains(_accountPassword)));
         expect(line, isNot(contains(_firstKey)));
       }
+    });
+  });
+
+  group('a vault that does not open', () {
+    _FakeVaultEngine locked() =>
+        _FakeVaultEngine(exists: true, kind: 'passwordless', open: false);
+
+    testWidgets('a key store that is not ready can be tried again', (
+      tester,
+    ) async {
+      final engine = locked()..openThrows = PlatformException(code: 'locked');
+      final container = _container(engine);
+      addTearDown(container.dispose);
+      await _pumpGate(tester, container);
+
+      expect(find.text('Open your vault'), findsOneWidget);
+      expect(
+        find.text(
+          "Syncter couldn't open your vault. Try again, or enter your "
+          'recovery key.',
+        ),
+        findsOneWidget,
+      );
+
+      engine
+        ..openThrows = null
+        ..open = true;
+      await tester.tap(find.byKey(VaultLockedKeys.tryAgain));
+      await tester.pumpAndSettle();
+
+      expect(find.text('app content'), findsOneWidget);
+    });
+
+    testWidgets('a lost key offers no second try, only other ways in', (
+      tester,
+    ) async {
+      final container = _container(locked());
+      addTearDown(container.dispose);
+      await _pumpGate(tester, container);
+
+      expect(find.byKey(VaultLockedKeys.tryAgain), findsNothing);
+      expect(find.byKey(VaultLockedKeys.useAccount), findsOneWidget);
+    });
+
+    testWidgets('starting again keeps the old vault and leads to first run', (
+      tester,
+    ) async {
+      final engine = locked();
+      final container = _container(engine);
+      addTearDown(container.dispose);
+      await _pumpGate(tester, container);
+      // The smallest phone with larger text.
+      tester.view.physicalSize = const Size(320, 640);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpAndSettle();
+
+      final link = find.byKey(VaultLockedKeys.useAccount);
+      await tester.ensureVisible(link);
+      await tester.pumpAndSettle();
+      await tester.tap(link);
+      await tester.pumpAndSettle();
+      expect(engine.called('VaultSetAside'), isFalse);
+
+      await tester.tap(find.byKey(VaultLockedKeys.confirmUseAccount));
+      await tester.pumpAndSettle();
+
+      expect(engine.called('VaultSetAside'), isTrue);
+      expect(
+        container.read(vaultGateControllerProvider),
+        VaultGateState.uninitialized,
+      );
+      expect(find.text('Welcome to Syncter'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 
