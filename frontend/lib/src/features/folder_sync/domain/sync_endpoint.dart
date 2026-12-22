@@ -6,6 +6,8 @@ class SyncEndpoint {
     this.remoteName,
     this.path = '',
     this.localPath,
+    this.setUpOn,
+    this.setUpPath,
   });
 
   /// Either `local` or `remote`. Unknown values are normalized to `local`.
@@ -14,6 +16,13 @@ class SyncEndpoint {
   final String? remoteName;
   final String path;
   final String? localPath;
+
+  /// The device this side was set up on, while it is not set up on this one;
+  /// empty when that device has no name. Null once this device uses it.
+  final String? setUpOn;
+
+  /// The folder on that device, only to show it. It is never synced here.
+  final String? setUpPath;
 
   SyncEndpoint copyWith({
     String? kind,
@@ -28,6 +37,8 @@ class SyncEndpoint {
       remoteName: remoteName ?? this.remoteName,
       path: path ?? this.path,
       localPath: localPath ?? this.localPath,
+      setUpOn: setUpOn,
+      setUpPath: setUpPath,
     );
   }
 
@@ -37,6 +48,8 @@ class SyncEndpoint {
     'remoteName': remoteName,
     'path': path,
     'localPath': localPath,
+    if (setUpOn != null) 'setUpOn': setUpOn,
+    if (setUpPath != null) 'setUpPath': setUpPath,
   };
 
   factory SyncEndpoint.fromJson(Map<String, dynamic> json) {
@@ -47,6 +60,8 @@ class SyncEndpoint {
       remoteName: _asNullableString(json['remoteName']),
       path: _asString(json['path']) ?? '',
       localPath: _asNullableString(json['localPath']),
+      setUpOn: _asString(json['setUpOn']),
+      setUpPath: _asNullableString(json['setUpPath']),
     );
   }
 
@@ -58,12 +73,21 @@ class SyncEndpoint {
             other.connectionId == connectionId &&
             other.remoteName == remoteName &&
             other.path == path &&
-            other.localPath == localPath;
+            other.localPath == localPath &&
+            other.setUpOn == setUpOn &&
+            other.setUpPath == setUpPath;
   }
 
   @override
-  int get hashCode =>
-      Object.hash(kind, connectionId, remoteName, path, localPath);
+  int get hashCode => Object.hash(
+    kind,
+    connectionId,
+    remoteName,
+    path,
+    localPath,
+    setUpOn,
+    setUpPath,
+  );
 
   @override
   String toString() => 'SyncEndpoint(kind: $kind, path: $path)';

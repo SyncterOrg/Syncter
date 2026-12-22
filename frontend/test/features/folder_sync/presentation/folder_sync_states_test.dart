@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:drift/native.dart';
+import 'package:file_picker_platform_interface/file_picker_platform_interface.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,7 @@ import 'package:syncter/src/core/database/app_database.dart' hide SyncJob;
 // ignore: depend_on_referenced_packages
 import 'package:riverpod/misc.dart' show Override;
 import 'package:syncter/src/core/theme/app_theme.dart';
+import 'package:syncter/src/core/widgets/tone/tone_ignore_rules_card.dart';
 import 'package:syncter/src/core/widgets/tone/tone_progress.dart';
 import 'package:syncter/src/core/widgets/tone/tone_row.dart';
 import 'package:syncter/src/features/connections/data/connection_service.dart';
@@ -50,6 +52,22 @@ class _NoopMetadata implements FolderSyncMetadataSyncService {
       const FolderSyncMetadataSyncResult(cloudUnavailable: true);
 }
 
+class _Picker extends FilePickerPlatform {
+  _Picker(this.directory);
+
+  String? directory;
+
+  @override
+  Future<String?> getDirectoryPath({
+    String? dialogTitle,
+    String? initialDirectory,
+    AndroidOptions androidOptions = const AndroidOptions(),
+    WindowsOptions windowsOptions = const WindowsOptions(),
+    LinuxOptions linuxOptions = const LinuxOptions(),
+    WebOptions webOptions = const WebOptions(),
+  }) async => directory;
+}
+
 class _ErrorPairs implements SyncPairService {
   @override
   Stream<List<SyncPair>> watchForRepository(String repositoryId) =>
@@ -67,6 +85,7 @@ class _RecordingRunner extends FolderSyncRunner {
       );
 
   final List<({String pairId, bool dryRun})> starts = [];
+  final List<String> resyncModes = [];
   final List<String> cancelled = [];
   final List<({String pairId, String conflictId, String choice})> resolved = [];
 
@@ -80,6 +99,7 @@ class _RecordingRunner extends FolderSyncRunner {
     String? confirmReviewId,
   }) async {
     starts.add((pairId: pairId, dryRun: dryRun));
+    if (resync) resyncModes.add(resyncMode);
     return SyncRun(
       id: 'run-${starts.length}',
       pairId: pairId,
@@ -197,6 +217,132 @@ void main() {
     tester.view.physicalSize = size;
     addTearDown(tester.view.reset);
   }
+
+  testWidgets('a pair of another device is turned on with a folder and a side', (
+    tester,
+  ) async {
+    final pair = _pair().copyWith(
+      enabled: false,
+      sources: const [
+        SyncEndpoint(
+          setUpOn: 'MacBook Pro of the photo studio',
+          setUpPath: '/Users/me/Pictures/Edits',
+        ),
+      ],
+    );
+    await tester.runAsync(() => pairs.save(pair));
+    final previousPicker = FilePickerPlatform.instance;
+    final picker = _Picker(null);
+    FilePickerPlatform.instance = picker;
+    addTearDown(() => FilePickerPlatform.instance = previousPicker);
+    setSize(tester, const Size(320, 1400));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: overrides(),
+        child: MaterialApp(
+          theme: _theme(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: const TextScaler.linear(1.3)),
+            child: child!,
+          ),
+          home: FolderSyncPairDetailScreen(pair: pair, repository: _repository),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(
+      find.text('Set up on MacBook Pro of the photo studio'),
+      findsOneWidget,
+    );
+    expect(find.text('/Users/me/Pictures/Edits'), findsOneWidget);
+    expect(find.text('RUN NOW'), findsNothing);
+    expect(find.text('Edit pair'), findsNothing);
+    expect(find.text('Delete pair'), findsOneWidget);
+    final turnOn = find.text('TURN ON FOR THIS DEVICE');
+
+    // Closing the picker changes nothing.
+    await tester.tap(turnOn);
+    await tester.pumpAndSettle();
+    expect((await tester.runAsync(() => pairs.get(pair.id)))!.enabled, isFalse);
+
+    picker.directory = '/home/me/edits';
+    await tester.tap(turnOn);
+    await _waitFor(
+      tester,
+      () => find.text('Remote wins').evaluate().isNotEmpty,
+    );
+    await tester.pumpAndSettle();
+    expect((await tester.runAsync(() => pairs.get(pair.id)))!.enabled, isFalse);
+    await tester.tap(find.text('Remote wins'));
+    await tester.pump();
+    await tester.tap(find.text('RUN NOW'));
+    await _waitFor(tester, () => runner.starts.isNotEmpty);
+
+    expect(runner.resyncModes, ['path2']);
+    final stored = (await tester.runAsync(() => pairs.get(pair.id)))!;
+    expect(stored.enabled, isTrue);
+    expect(stored.setUpOn, isNull);
+    expect(stored.sources.single.path, '/home/me/edits');
+    expect(stored.updatedAt, pair.updatedAt);
+    expect(find.text('Edit pair'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('"Always skip" keeps what changed since the page opened', (
+    tester,
+  ) async {
+    final pair = _pair(mode: SyncMode.copy);
+    await tester.runAsync(() async {
+      await pairs.save(pair);
+      await pairs.saveRun(
+        SyncRun(
+          id: 'run-1',
+          pairId: pair.id,
+          mode: SyncMode.copy,
+          status: SyncRunStatus.success,
+          startedAt: DateTime(2026, 1, 2),
+          finishedAt: DateTime(2026, 1, 2),
+          statsJson:
+              '{"skipped_count":1,'
+              '"skipped":[{"path":"/data/a.txt","reason":"in_use"}]}',
+        ),
+      );
+    });
+    setSize(tester, const Size(390, 1400));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: overrides(),
+        child: MaterialApp(
+          theme: _theme(),
+          home: FolderSyncPairDetailScreen(pair: pair, repository: _repository),
+        ),
+      ),
+    );
+    await _waitFor(
+      tester,
+      () => find.textContaining('skipped').evaluate().isNotEmpty,
+    );
+    // The editor, another window or the command line saved this meanwhile.
+    await tester.runAsync(
+      () => pairs.save(pair.copyWith(intervalMinutes: 77)),
+    );
+    tester
+        .widget<ToneIgnoreProblemsLine>(find.byType(ToneIgnoreProblemsLine))
+        .onSkippedAlwaysSkip!();
+    SyncPair? stored;
+    for (var i = 0; i < 100; i++) {
+      stored = await tester.runAsync<SyncPair?>(() => pairs.get(pair.id));
+      if (stored!.excludeRules.isNotEmpty) break;
+      await tester.pump(const Duration(milliseconds: 10));
+    }
+    expect(stored!.excludeRules.isEmpty, isFalse);
+    expect(stored.intervalMinutes, 77);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 5));
+  });
 
   testWidgets('web shows the native-app-only notice', (tester) async {
     setSize(tester, const Size(390, 844));

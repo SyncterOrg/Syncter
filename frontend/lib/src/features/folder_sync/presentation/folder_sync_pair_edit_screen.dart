@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
@@ -32,8 +33,10 @@ import '../../../core/widgets/tone/tone_toggle_row.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
 import '../../connections/data/connection_service.dart';
 import '../../connections/domain/connection.dart';
+import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../../folder_sync/application/folder_sync_scheduler.dart';
+import '../../sync/presentation/sync_tone_ui.dart';
 import '../data/folder_sync_metadata_sync_service.dart';
 import '../data/sync_pair_service.dart';
 import '../domain/sync_endpoint.dart';
@@ -87,6 +90,18 @@ class _FolderSyncPairEditScreenState
   bool _loading = true;
   bool _saving = false;
   ExcludeRules _excludeRules = const ExcludeRules.empty();
+
+  /// The fields show one source and one destination on a connection. A pair
+  /// with other sides (made elsewhere) keeps them; only the rest is edited.
+  late final bool _keepSides =
+      widget.pair != null &&
+      ((widget.pair!.sources.length > 1 ||
+              widget.pair!.destinations.length > 1) ||
+          widget.pair!.destinations.any((side) => side.kind != 'remote') ||
+          [
+            ...widget.pair!.sources,
+            ...widget.pair!.destinations,
+          ].any((side) => side.kind == 'remote' && side.connectionId == null));
 
   @override
   void initState() {
@@ -272,10 +287,11 @@ class _FolderSyncPairEditScreenState
         .firstOrNull;
     final isRemoteSource = _sourceKind == 'remote';
 
-    if (name.isEmpty || destination.isEmpty) {
+    if (name.isEmpty || (destination.isEmpty && !_keepSides)) {
       _showWarning('Add a name and destination path.');
       return;
     }
+    if (_keepSides) return _store(name, null, null);
     if (isRemoteSource) {
       if (sourceConnection == null || remoteSourcePath.isEmpty) {
         _showWarning('Choose a source connection and path.');
@@ -289,27 +305,78 @@ class _FolderSyncPairEditScreenState
       _showWarning('Choose a backend connection for the destination.');
       return;
     }
-    // A working tree written into the backup storage path can corrupt the
-    // repository. This is a hard stop, not a dismissible warning.
-    String normalizePath(String value) =>
-        value.trim().replaceAll(RegExp(r'/+$'), '');
-    final backupPath = normalizePath(widget.repository.path);
-    final destinationPath = normalizePath(destination);
-    if (backupPath.isNotEmpty &&
-        (destinationPath == backupPath ||
-            destinationPath.startsWith('$backupPath/'))) {
-      _showWarning(
-        'Choose a destination outside the backup storage path. '
-        'Writing a working tree there can corrupt the backup.',
-      );
-      return;
+    await _store(
+      name,
+      isRemoteSource
+          ? SyncEndpoint(
+              kind: 'remote',
+              connectionId: sourceConnection!.id,
+              remoteName: sourceConnection.id,
+              path: remoteSourcePath,
+            )
+          : SyncEndpoint(path: localSource, localPath: localSource),
+      SyncEndpoint(
+        kind: 'remote',
+        connectionId: connection.id,
+        remoteName: connection.id,
+        path: destination,
+      ),
+    );
+  }
+
+  /// Whether [path] on a connection is inside a backup or holds one: this
+  /// backup's own path, or any other backup on the same connection.
+  Future<bool> _touchesBackup(String connectionId, String path) async {
+    List<String> parts(String value) => [
+      for (final part in value.replaceAll(r'\', '/').split('/'))
+        if (part.trim().isNotEmpty && part != '.') part.trim(),
+    ];
+    final target = parts(path);
+    bool overlaps(String backupPath) {
+      final backup = parts(backupPath);
+      final shorter = math.min(backup.length, target.length);
+      return backup.isNotEmpty &&
+          listEquals(backup.sublist(0, shorter), target.sublist(0, shorter));
     }
 
+    if (overlaps(widget.repository.path)) return true;
+    final backups = await ref
+        .read(repositoryConfigServiceProvider)
+        .getRepositories();
+    return backups.any(
+      (backup) =>
+          (backup.connectionId ?? backup.remoteName) == connectionId &&
+          overlaps(backup.path),
+    );
+  }
+
+  /// Saves the form. Without [source] and [destination] the pair keeps its
+  /// own sides.
+  Future<void> _store(
+    String name,
+    SyncEndpoint? source,
+    SyncEndpoint? destination,
+  ) async {
     setState(() => _saving = true);
     try {
-      final existing = widget.pair;
+      // A working tree written into the backup storage path can corrupt the
+      // repository. This is a hard stop, not a dismissible warning.
+      if (destination != null &&
+          await _touchesBackup(destination.connectionId!, destination.path)) {
+        if (mounted) setState(() => _saving = false);
+        _showWarning(
+          'Choose a destination outside the backup storage path. '
+          'Writing a working tree there can corrupt the backup.',
+        );
+        return;
+      }
+      // The pair as it is now: a run may have ended since this page opened.
+      final existing = widget.pair == null
+          ? null
+          : await ref.read(syncPairServiceProvider).get(widget.pair!.id) ??
+                widget.pair;
       final now = DateTime.now();
-      final pair =
+      final edited =
           (existing ??
                   SyncPair(
                     id: const Uuid().v4(),
@@ -320,29 +387,8 @@ class _FolderSyncPairEditScreenState
                   ))
               .copyWith(
                 name: name,
-                sources: [
-                  if (isRemoteSource)
-                    SyncEndpoint(
-                      kind: 'remote',
-                      connectionId: sourceConnection!.id,
-                      remoteName: sourceConnection.id,
-                      path: remoteSourcePath,
-                    )
-                  else
-                    SyncEndpoint(
-                      kind: 'local',
-                      path: localSource,
-                      localPath: localSource,
-                    ),
-                ],
-                destinations: [
-                  SyncEndpoint(
-                    kind: 'remote',
-                    connectionId: connection.id,
-                    remoteName: connection.id,
-                    path: destination,
-                  ),
-                ],
+                sources: source == null ? null : [source],
+                destinations: destination == null ? null : [destination],
                 mode: _mode,
                 includeSourceFolder: _includeSourceFolder,
                 filters: _filters.text
@@ -360,6 +406,9 @@ class _FolderSyncPairEditScreenState
                 encryptionMode: existing?.encryptionMode ?? 'required',
                 updatedAt: now,
               );
+      final pair = existing != null && edited.startsOver(existing)
+          ? edited.copyWith(needsResync: true)
+          : edited;
 
       await ref.read(syncPairServiceProvider).save(pair);
       await ref.read(folderSyncSchedulerProvider).refresh();
@@ -488,11 +537,40 @@ class _FolderSyncPairEditScreenState
   }
 
   List<Widget> _buildPairFields(BuildContext context, {required bool wide}) {
-    final mono = context.mono;
     return [
       const ToneSectionLabel('Pair'),
       ToneField(label: 'Name', controller: _name, hint: 'Documents mirror'),
       const SizedBox(height: 16),
+      if (_keepSides) ...[
+        const ToneSectionLabel('Folders'),
+        ToneGroupCard(
+          children: [
+            for (final side in widget.pair!.sources)
+              SyncFactRow(label: 'Source', value: side.localPath ?? side.path),
+            for (final side in widget.pair!.destinations)
+              SyncFactRow(
+                label: 'Destination',
+                value: side.localPath ?? side.path,
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'The folders of this pair cannot be changed here.',
+          style: context.toneBody.copyWith(fontSize: 12, height: 17 / 12),
+        ),
+      ] else
+        ..._buildSideFields(context),
+    ];
+  }
+
+  List<Widget> _buildSideFields(BuildContext context) {
+    final mono = context.mono;
+    // A connection that is gone is not in the list, and is never replaced
+    // without the person's choice.
+    String? listed(String? id) =>
+        _connections.any((connection) => connection.id == id) ? id : null;
+    return [
       const ToneSectionLabel('Source'),
       Padding(
         padding: const EdgeInsets.only(bottom: 8),
@@ -547,7 +625,7 @@ class _FolderSyncPairEditScreenState
           child: ToneFieldLabel('Source connection'),
         ),
         DropdownButtonFormField<String>(
-          initialValue: _sourceConnectionId,
+          initialValue: listed(_sourceConnectionId),
           isExpanded: true,
           decoration: toneInputDecoration(context),
           icon: QuietGlyph('chevron-down', size: 18, color: mono.muted),
@@ -586,7 +664,7 @@ class _FolderSyncPairEditScreenState
           child: ToneFieldLabel('Connection'),
         ),
         DropdownButtonFormField<String>(
-          initialValue: _connectionId,
+          initialValue: listed(_connectionId),
           isExpanded: true,
           decoration: toneInputDecoration(context),
           icon: QuietGlyph('chevron-down', size: 18, color: mono.muted),
@@ -705,10 +783,7 @@ class _FolderSyncPairEditScreenState
       ),
       const SizedBox(height: 8),
       Text(
-        _mode == SyncMode.copy
-            ? 'Copy is additive and never overwrites existing files.'
-            : 'Mirror deletes destination extras. Trash is applied through a sibling '
-                  'backup directory; keep it enabled for safe runs.',
+        folderSyncModeNote(_mode, localSource: _sourceKind == 'local'),
         style: context.toneBody.copyWith(fontSize: 12, height: 17 / 12),
       ),
       const SizedBox(height: 9),
@@ -802,6 +877,24 @@ class _FolderSyncPairEditScreenState
     );
   }
 }
+
+/// What a mode does to the files, in one sentence. The modes that remove or
+/// replace files run only with the trash copy on.
+String folderSyncModeNote(
+  SyncMode mode, {
+  required bool localSource,
+}) => switch (mode) {
+  SyncMode.copy => 'Copy is additive and never overwrites existing files.',
+  SyncMode.mirror =>
+    'Mirror makes the destination match the source: files that are only in '
+        'the destination go to its trash. Keep the trash copy on.',
+  SyncMode.move =>
+    'Move copies files to the destination, then removes them from '
+        '${localSource ? 'this device' : 'the source'}. Keep the trash copy on.',
+  SyncMode.twoWay =>
+    'Two-way sends new, changed and deleted files in both directions. '
+        'Keep the trash copy on.',
+};
 
 String _modeChipLabel(SyncMode mode) => switch (mode) {
   SyncMode.copy => 'Copy',

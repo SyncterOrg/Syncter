@@ -52,7 +52,8 @@ class FolderPermissionsController extends _$FolderPermissionsController {
 
   Future<void> remember(String path) async {
     await ref.read(folderPermissionServiceProvider).remember(path);
-    await refreshPath(path);
+    // No screen shows the status any more; the folder is remembered.
+    if (ref.mounted) await refreshPath(path);
   }
 
   bool _picking = false;

@@ -21,6 +21,7 @@ import '../../../core/widgets/tone/tone_ignore_rules_card.dart';
 import '../../../core/widgets/tone/tone_illustration.dart';
 import '../../../core/widgets/tone/tone_progress.dart';
 import '../../../core/widgets/tone/tone_row.dart';
+import '../../../core/widgets/tone/tone_banner.dart';
 import '../../../core/widgets/tone/tone_section_header.dart';
 import '../../../core/widgets/tone/tone_sheet.dart';
 import '../../../core/widgets/tone/tone_sync_stopped_card.dart';
@@ -32,6 +33,8 @@ import '../../dashboard/domain/repository_config.dart';
 import '../../permissions/application/folder_permissions_controller.dart';
 import '../../sync/presentation/sync_activity_section.dart';
 import '../../sync/presentation/sync_tone_ui.dart';
+import 'folder_sync_section.dart'
+    show folderSyncEndpointLabel, folderSyncSetUpLine;
 import '../application/folder_sync_conflicts.dart';
 import '../application/folder_sync_runner.dart';
 import '../application/folder_sync_scheduler.dart';
@@ -163,7 +166,11 @@ class _FolderSyncPairDetailScreenState
     });
   }
 
-  Future<void> _run({bool dryRun = false, String? confirmReviewId}) async {
+  Future<void> _run({
+    bool dryRun = false,
+    String? confirmReviewId,
+    String? resyncSide,
+  }) async {
     // One run at a time: the buttons go disabled with _busy, but a double
     // tap can land before the first call sets it.
     if (_busy) return;
@@ -173,7 +180,7 @@ class _FolderSyncPairDetailScreenState
       var resyncMode = 'newer';
       if (_pair.mode == SyncMode.twoWay &&
           (_pair.lastRunId == null || _pair.needsResync)) {
-        final choice = await _chooseResyncSide();
+        final choice = resyncSide ?? await _chooseResyncSide();
         if (choice == null) return;
         resync = true;
         resyncMode = choice;
@@ -276,16 +283,82 @@ class _FolderSyncPairDetailScreenState
     Navigator.of(context).pop(true);
   }
 
-  void _editRules() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => FolderSyncPairEditScreen(
-          repository: widget.repository,
-          pair: _pair,
-          focusNeverSync: true,
-        ),
+  void _editRules() => unawaited(_openEditor(focusNeverSync: true));
+
+  /// "Turn on for this device": a pair from another device gets its folder
+  /// here first, and a two-way pair the side that wins its first run.
+  Future<void> _turnOn() async {
+    if (_busy) return;
+    Future<List<SyncEndpoint>?> choose(List<SyncEndpoint> endpoints) async {
+      final result = <SyncEndpoint>[];
+      for (final endpoint in endpoints) {
+        if (endpoint.kind != 'local' || endpoint.setUpOn == null) {
+          result.add(
+            SyncEndpoint(
+              kind: endpoint.kind,
+              connectionId: endpoint.connectionId,
+              remoteName: endpoint.remoteName,
+              path: endpoint.path,
+              localPath: endpoint.localPath,
+            ),
+          );
+          continue;
+        }
+        final folder = await _pickFolder('Select the folder to sync');
+        if (folder == null) return null;
+        result.add(SyncEndpoint(path: folder, localPath: folder));
+      }
+      return result;
+    }
+
+    final sources = await choose(_pair.sources);
+    if (sources == null || !mounted) return;
+    final destinations = await choose(_pair.destinations);
+    if (destinations == null || !mounted) return;
+    final twoWay = _pair.mode == SyncMode.twoWay;
+    final side = twoWay ? await _chooseResyncSide() : null;
+    if (!mounted || (twoWay && side == null)) return;
+    final saved = await _savePair(
+      (pair) => pair.copyWith(
+        enabled: true,
+        sources: sources,
+        destinations: destinations,
       ),
+      shared: false,
     );
+    if (saved && twoWay) await _run(resyncSide: side);
+  }
+
+  /// Changes the pair as it is stored now, so that an edit made elsewhere
+  /// since this page opened stays. Without [shared] the change is this
+  /// device's own and other devices do not get it.
+  Future<bool> _savePair(
+    SyncPair Function(SyncPair pair) change, {
+    bool shared = true,
+  }) async {
+    try {
+      final service = ref.read(syncPairServiceProvider);
+      final current = await service.get(_pair.id);
+      if (current == null) return false;
+      final changed = change(current);
+      final updated = changed.copyWith(
+        needsResync: current.needsResync || changed.startsOver(current),
+        updatedAt: shared ? DateTime.now() : null,
+      );
+      await service.save(updated);
+      await ref.read(folderSyncSchedulerProvider).refresh();
+      if (mounted) setState(() => _pair = updated);
+      return mounted;
+    } on Object catch (error) {
+      debugPrint('[FolderSyncPairDetail] saving the pair failed: $error');
+      _showError(
+        uiErrorMessage(
+          error,
+          fallback: 'The sync pair could not be saved. Try again.',
+        ),
+      );
+      return false;
+    }
   }
 
   /// The newest run stopped by folder access, with
@@ -383,34 +456,33 @@ class _FolderSyncPairDetailScreenState
       await _openEditor();
       return;
     }
-    final ios = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
-    String? dir;
-    if (ios) {
-      dir =
-          (await ref
-                  .read(folderPermissionsControllerProvider.notifier)
-                  .pickFolder())
-              ?.path;
-    } else {
-      dir = await FilePicker.getDirectoryPath(
-        dialogTitle: 'Choose the folder again',
-      );
-      if (dir != null && dir.trim().isNotEmpty && mounted) {
-        unawaited(
-          ref.read(folderPermissionsControllerProvider.notifier).remember(dir),
-        );
-      }
-    }
-    if (dir == null || dir.trim().isEmpty || !mounted) return;
-    final picked = dir.trim();
-    final updated = _pair.copyWith(
-      sources: [
-        source.copyWith(kind: 'local', path: picked, localPath: picked),
-        ..._pair.sources.skip(1),
-      ],
-      updatedAt: DateTime.now(),
+    final picked = await _pickFolder('Choose the folder again');
+    if (picked == null) return;
+    await _savePair(
+      (pair) => pair.copyWith(
+        sources: [
+          source.copyWith(kind: 'local', path: picked, localPath: picked),
+          ...pair.sources.skip(1),
+        ],
+      ),
     );
-    await _saveChosenSide(updated);
+  }
+
+  /// A folder of this device, with lasting access to it; null when the
+  /// person closed the picker.
+  Future<String?> _pickFolder(String dialogTitle) async {
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+      final picked = await ref
+          .read(folderPermissionsControllerProvider.notifier)
+          .pickFolder();
+      return mounted ? picked?.path : null;
+    }
+    final dir = await FilePicker.getDirectoryPath(dialogTitle: dialogTitle);
+    if (dir == null || dir.trim().isEmpty || !mounted) return null;
+    unawaited(
+      ref.read(folderPermissionsControllerProvider.notifier).remember(dir),
+    );
+    return dir;
   }
 
   /// "Choose another folder" picks a new destination. A local
@@ -425,53 +497,29 @@ class _FolderSyncPairDetailScreenState
       await _openEditor();
       return;
     }
-    final dir = await FilePicker.getDirectoryPath(
-      dialogTitle: 'Choose another folder',
+    final picked = await _pickFolder('Choose another folder');
+    if (picked == null) return;
+    await _savePair(
+      (pair) => pair.copyWith(
+        destinations: [
+          destination.copyWith(kind: 'local', path: picked, localPath: picked),
+          ...pair.destinations.skip(1),
+        ],
+      ),
     );
-    if (dir == null || dir.trim().isEmpty || !mounted) return;
-    final picked = dir.trim();
-    unawaited(
-      ref.read(folderPermissionsControllerProvider.notifier).remember(picked),
-    );
-    final updated = _pair.copyWith(
-      destinations: [
-        destination.copyWith(kind: 'local', path: picked, localPath: picked),
-        ..._pair.destinations.skip(1),
-      ],
-      updatedAt: DateTime.now(),
-    );
-    await _saveChosenSide(updated);
   }
 
-  Future<void> _openEditor() async {
+  Future<void> _openEditor({bool focusNeverSync = false}) async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => FolderSyncPairEditScreen(
           repository: widget.repository,
           pair: _pair,
+          focusNeverSync: focusNeverSync,
         ),
       ),
     );
     if (mounted) await _load();
-  }
-
-  Future<void> _saveChosenSide(SyncPair updated) async {
-    try {
-      await ref.read(syncPairServiceProvider).save(updated);
-      await ref.read(folderSyncSchedulerProvider).refresh();
-      if (!mounted) return;
-      setState(() => _pair = updated);
-    } on Object catch (error) {
-      debugPrint(
-        '[FolderSyncPairDetail] saving the chosen folder failed: $error',
-      );
-      _showError(
-        uiErrorMessage(
-          error,
-          fallback: 'The sync pair could not be saved. Try again.',
-        ),
-      );
-    }
   }
 
   /// "Always skip these files" appends the listed paths to the
@@ -483,13 +531,16 @@ class _FolderSyncPairDetailScreenState
         .toList(growable: false);
     if (paths.isEmpty) return;
     try {
-      final rules = _pair.excludeRules.addSkippedPaths(paths);
-      if (rules.rules == _pair.excludeRules) return;
-      final updated = _pair.copyWith(
+      final service = ref.read(syncPairServiceProvider);
+      final current = await service.get(_pair.id);
+      if (current == null) return;
+      final rules = current.excludeRules.addSkippedPaths(paths);
+      if (rules.rules == current.excludeRules) return;
+      final updated = current.copyWith(
         excludeRules: rules.rules,
         updatedAt: DateTime.now(),
       );
-      await ref.read(syncPairServiceProvider).save(updated);
+      await service.save(updated);
       if (!mounted) return;
       setState(() => _pair = updated);
     } on Object catch (error) {
@@ -538,10 +589,11 @@ class _FolderSyncPairDetailScreenState
         _pair.status == SyncPairStatus.scanning;
     final source = _pair.sources.isEmpty
         ? '—'
-        : (_pair.sources.first.localPath ?? _pair.sources.first.path);
+        : folderSyncEndpointLabel(_pair.sources.first);
     final destination = _pair.destinations.isEmpty
         ? '—'
-        : _pair.destinations.first.path;
+        : (_pair.destinations.first.setUpPath ?? _pair.destinations.first.path);
+    final setUpOn = _pair.setUpOn;
     final latestPairRun = ref
         .watch(latestSyncPairRunProvider(_pair.id))
         .asData
@@ -561,7 +613,11 @@ class _FolderSyncPairDetailScreenState
     final skipped = runCounts.skipped;
     final hasSkipped = runCounts.count > 0;
     // The pushed header reads the stopped state, not "Error".
-    final statusWord = anyStopped ? 'Sync stopped' : _statusLabel(_pair.status);
+    final statusWord = setUpOn != null
+        ? 'Off on this device'
+        : anyStopped
+        ? 'Sync stopped'
+        : _statusLabel(_pair.status);
     final stoppedCopy = stopped == null
         ? null
         : syncStoppedCardCopy(write: stopped.write, folder: stopped.folder);
@@ -624,6 +680,26 @@ class _FolderSyncPairDetailScreenState
                       illustration: ToneIllustrationSubject.skipped,
                       onPrimary: _busy ? null : _review,
                       onTryAgain: _busy ? null : () => _run(),
+                    ),
+                    const SizedBox(height: 16),
+                  ] else if (setUpOn != null) ...[
+                    ToneBanner(
+                      role: ToneRole.violet,
+                      icon: 'laptop',
+                      title: folderSyncSetUpLine(setUpOn),
+                      body: folderSyncModeNote(
+                        _pair.mode,
+                        localSource: _pair.sources.any(
+                          (side) => side.kind == 'local',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    ToneButton(
+                      label: 'Turn on for this device',
+                      icon: 'folder',
+                      expand: true,
+                      onPressed: _busy ? null : _turnOn,
                     ),
                     const SizedBox(height: 16),
                   ],
@@ -696,9 +772,11 @@ class _FolderSyncPairDetailScreenState
                   ],
                   if (showActions) ...[
                     SizedBox(height: wide ? 24 : 0),
-                    _buildActions(running, wide: wide),
-                    SizedBox(height: wide ? 16 : 8),
-                    _buildEditDelete(),
+                    if (setUpOn == null) ...[
+                      _buildActions(running, wide: wide),
+                      SizedBox(height: wide ? 16 : 8),
+                    ],
+                    _buildEditDelete(canEdit: setUpOn == null),
                   ],
                   // The design's phone page ends after the actions while the
                   // run waits ("Waiting"); the desktop keeps its runs
@@ -774,30 +852,22 @@ class _FolderSyncPairDetailScreenState
     );
   }
 
-  Widget _buildEditDelete() {
+  Widget _buildEditDelete({required bool canEdit}) {
     return ToneGroupCard(
       children: [
-        ToneListRow(
-          title: 'Edit pair',
-          leading: ToneIcon(
-            'pencil',
-            size: 20,
-            role: ToneRole.device,
-            color: context.mono.ink,
+        if (canEdit)
+          ToneListRow(
+            title: 'Edit pair',
+            leading: ToneIcon(
+              'pencil',
+              size: 20,
+              role: ToneRole.device,
+              color: context.mono.ink,
+            ),
+            showChevron: true,
+            height: 56,
+            onTap: _busy ? null : _openEditor,
           ),
-          showChevron: true,
-          height: 56,
-          onTap: _busy
-              ? null
-              : () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => FolderSyncPairEditScreen(
-                      repository: widget.repository,
-                      pair: _pair,
-                    ),
-                  ),
-                ),
-        ),
         ToneListRow(
           title: 'Delete pair',
           leading: ToneIcon(
