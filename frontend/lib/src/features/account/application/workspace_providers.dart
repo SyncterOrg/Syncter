@@ -106,6 +106,18 @@ Future<List<WorkspaceInvite>> workspaceInvites(Ref ref, String workspaceId) {
   return ref.read(engineAccountProvider).workspaceInvites(workspaceId);
 }
 
+/// The secret parts of the invite links made in this run, by invite id. The
+/// server gives each once and the app never stores it, so this only spares a
+/// second link for the same copy.
+@Riverpod(keepAlive: true)
+class InviteLinkTokens extends _$InviteLinkTokens {
+  @override
+  Map<String, String> build() => const {};
+
+  void keep(String inviteId, String token) =>
+      state = {...state, inviteId: token};
+}
+
 /// The roles of one workspace, to decide which actions an account may use.
 @riverpod
 Future<WorkspaceRoles> workspaceRolesFor(Ref ref, String workspaceId) {

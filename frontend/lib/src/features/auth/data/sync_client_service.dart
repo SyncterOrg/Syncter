@@ -22,23 +22,6 @@ Future<String> syncServerUrl(Ref ref) {
   return ref.watch(syncClientServiceProvider).getServerUrl();
 }
 
-/// A stable, typed auth API failure. [message] is the backend's user-safe
-/// message; [code] is the backend's machine-readable error code when present.
-class AuthApiException implements Exception {
-  const AuthApiException({
-    required this.statusCode,
-    required this.message,
-    this.code,
-  });
-
-  final int statusCode;
-  final String message;
-  final String? code;
-
-  @override
-  String toString() => message;
-}
-
 class BackendOAuthStartResponse {
   final String authorizationUrl;
   final String state;

@@ -23,27 +23,30 @@ class _Engine {
 
   final bool signedIn;
   final bool recoveryKeyWorks;
+  final calls = <String>[];
 
   Future<Map<String, dynamic>> call(
     String export,
     Map<String, dynamic> input,
-  ) async => {
-    'success': true,
-    'data': switch (export) {
-      'VaultStatus' => {
-        'exists': true,
-        'kind': 'passwordless',
-        'open': true,
-        'deviceKeyPresent': true,
-      },
-      'KeyStoreLocalRecoveryKeyStatus' => {'working': recoveryKeyWorks},
-      'AccountStatus' => {
-        'signedIn': signedIn,
-        'email': signedIn ? 'sam@example.com' : '',
-        'emailVerified': signedIn,
-      },
-      _ => <String, dynamic>{},
+  ) async {
+    calls.add(export);
+    return {'success': true, 'data': _answer(export)};
+  }
+
+  Map<String, dynamic> _answer(String export) => switch (export) {
+    'VaultStatus' => {
+      'exists': true,
+      'kind': 'passwordless',
+      'open': true,
+      'deviceKeyPresent': true,
     },
+    'KeyStoreLocalRecoveryKeyStatus' => {'working': recoveryKeyWorks},
+    'AccountStatus' => {
+      'signedIn': signedIn,
+      'email': signedIn ? 'sam@example.com' : '',
+      'emailVerified': signedIn,
+    },
+    _ => <String, dynamic>{},
   };
 }
 
@@ -132,6 +135,14 @@ void main() {
   ) async {
     await _pump(tester, _Engine(recoveryKeyWorks: true));
     expect(find.byType(WelcomeScreen), findsOneWidget);
+  });
+
+  testWidgets('replaced recovery keys that are left are removed at start', (
+    tester,
+  ) async {
+    final engine = _Engine(signedIn: true);
+    await _pump(tester, engine);
+    expect(engine.calls, contains('VaultFinishRecoveryKeyRemovals'));
   });
 
   testWidgets('waiting transfers start once the vault and folders are open', (

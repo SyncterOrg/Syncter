@@ -181,7 +181,9 @@ class _DevicesScreenState extends ConsumerState<DevicesScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (devices == null)
+          if (devices == null && _error != null)
+            ToneGateRetry(message: _error!, onRetry: _load)
+          else if (devices == null)
             const ToneProgressBar(indeterminate: true)
           else
             ToneGroup(
@@ -207,7 +209,7 @@ class _DevicesScreenState extends ConsumerState<DevicesScreen> {
             'Signing out wipes that device the next time it connects. Your backup access keys are replaced.',
             style: context.toneBody,
           ),
-          if (_error != null) ...[
+          if (devices != null && _error != null) ...[
             const SizedBox(height: 12),
             ToneErrorNote(_error!, size: 13),
           ],

@@ -28,6 +28,8 @@ class _Admin {
   String role;
   bool requireApproval = true;
   bool approversLeft = false;
+  String approverEmail = 'priya@example.test';
+  List<Map<String, dynamic>> requests = const [];
   String requestStatus = 'pending';
 
   /// The policy on the server when a test follows it; null answers [_policies].
@@ -273,7 +275,7 @@ class _Admin {
           'required': requireApproval,
           'approvers': requireApproval && !approversLeft
               ? [
-                  {'userId': 'u-1', 'email': 'priya@example.test'},
+                  {'userId': 'u-1', 'email': approverEmail},
                 ]
               : <Object>[],
         });
@@ -284,7 +286,7 @@ class _Admin {
       case 'AccountRestoreUse':
         return ok({'request': _request('approved')});
       case 'AccountRestoreRequests':
-        return ok({'requests': <Object>[]});
+        return ok({'requests': requests});
       case 'AccountAuditList':
         if (input['before'] != null) await auditGate?.future;
         return ok(_auditPage(input));
@@ -660,6 +662,54 @@ void main() {
       await tester.pumpAndSettle();
       expect(admin.count('AccountRestoreUse'), 0);
       expect(answers, [false]);
+    });
+
+    testWidgets('only an approver gets the restore requests', (tester) async {
+      Future<int> rows(_Admin admin) async {
+        final container = _container(admin);
+        await _pump(
+          tester,
+          container,
+          const WorkspacePage(workspaceId: 'ws-1'),
+        );
+        final found = find
+            .byKey(WorkspacePageKeys.restoreRequests)
+            .evaluate()
+            .length;
+        await tester.pumpWidget(const SizedBox.shrink());
+        container.dispose();
+        return found;
+      }
+
+      expect(await rows(_Admin()), 0);
+      expect(await rows(_Admin()..approverEmail = 'Me@example.test'), 1);
+      // A role without the right to restore: the server sends the waiting
+      // requests to an approver only.
+      expect(await rows(_Admin(role: 'viewer')), 0);
+      final approver = _Admin(role: 'viewer');
+      approver.requests = [approver._request('pending')];
+      expect(await rows(approver), 1);
+    });
+
+    testWidgets('a request that cannot be opened says so', (tester) async {
+      final admin = _Admin();
+      admin.requests = [admin._request('pending')..remove('details')];
+      final container = _container(admin);
+      addTearDown(container.dispose);
+      await _pump(
+        tester,
+        container,
+        const RestoreRequestsScreen(workspaceId: 'ws-1'),
+        size: const Size(320, 700),
+      );
+      expect(find.text("What they want can't be shown here"), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const ValueKey('account.restore.request.rq-1')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Ask them before you approve.'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('a personal backup never asks', (tester) async {

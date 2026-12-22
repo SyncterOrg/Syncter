@@ -700,6 +700,20 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
     // After the pass: backups of a workspace that is gone have left the list.
     await ref.read(backupSettingsWriterProvider).writeAllSaved();
     if (mounted) await _finishAccountSetup();
+    if (!kIsWeb && mounted) await _removeOldRecoveryKeys();
+  }
+
+  /// A recovery key that was replaced still opens the backups that could not
+  /// be reached at that moment. They are tried again at each start.
+  Future<void> _removeOldRecoveryKeys() async {
+    try {
+      final left = await ref
+          .read(engineVaultProvider)
+          .finishRecoveryKeyRemovals();
+      if (left > 0) debugPrint('[AppRoot] old recovery keys left: $left');
+    } on Object catch (error) {
+      debugPrint('[AppRoot] old recovery keys kept: ${error.runtimeType}');
+    }
   }
 
   /// Opens what a signed-in person still has to do before their account works

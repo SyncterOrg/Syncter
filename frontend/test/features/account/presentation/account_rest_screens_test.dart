@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:syncter/src/core/database/app_database.dart';
+import 'package:syncter/src/features/account/presentation/devices_screen.dart';
 import 'package:syncter/src/features/dashboard/data/repository_config_service.dart';
 import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -510,7 +511,52 @@ void main() {
     });
   });
 
+  testWidgets('a device list that did not load can load again', (tester) async {
+    final engine = _Engine({
+      'AccountListDevices': {'success': false, 'code': 'x', 'error': ''},
+    });
+    final container = _container(engine);
+    addTearDown(container.dispose);
+    await _pump(tester, container, const DevicesScreen());
+    await tester.pumpAndSettle();
+    expect(find.text("Couldn't finish that. Try again."), findsOneWidget);
+
+    engine.responses['AccountListDevices'] = _ok({'devices': <Object>[]});
+    await tester.tap(find.text('TRY AGAIN'));
+    await tester.pumpAndSettle();
+    expect(find.text('TRY AGAIN'), findsNothing);
+  });
+
   group('HandOverScreen', () {
+    testWidgets('says when nobody can take over, and loads again', (
+      tester,
+    ) async {
+      final engine = _Engine({
+        'AccountWorkspaceMembers': {'success': false, 'code': 'x', 'error': ''},
+      });
+      final container = _container(engine);
+      addTearDown(container.dispose);
+      await _pump(
+        tester,
+        container,
+        const HandOverScreen(workspaces: [(id: 'ws-1', name: 'Acme Design')]),
+      );
+      await tester.pumpAndSettle();
+      engine.responses['AccountWorkspaceMembers'] = _ok({
+        'members': [
+          {
+            'userId': 'u-owner',
+            'email': 'me@example.test',
+            'roleName': 'Owner',
+            'status': 'active',
+          },
+        ],
+      });
+      await tester.tap(find.text('TRY AGAIN'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Nobody can take over yet.'), findsOneWidget);
+    });
+
     testWidgets('picks an active member and hands over', (tester) async {
       final engine = _Engine({
         'AccountWorkspaceMembers': _ok({

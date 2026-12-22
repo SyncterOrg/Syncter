@@ -3,6 +3,8 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import '../../../core/ffi/repository.dart';
 import '../data/engine_account.dart';
 import '../data/workspace_admin_models.dart';
+import 'account_status_provider.dart';
+import 'workspace_providers.dart';
 
 part 'workspace_admin_providers.g.dart';
 
@@ -68,6 +70,30 @@ Future<List<WorkspaceRestoreRequest>> restoreRequestsFor(
   String workspaceId,
 ) {
   return ref.read(engineAccountProvider).restoreRequests(workspaceId);
+}
+
+/// Whether this account answers the restore requests of the workspace. Any
+/// member can be a named approver, with or without the right to restore; the
+/// server tells the names only to those who may restore, and the waiting
+/// requests only to an approver.
+@riverpod
+Future<bool> answersRestoreRequests(Ref ref, String workspaceId) async {
+  final roles = await ref.watch(workspaceRolesForProvider(workspaceId).future);
+  final workspaces = await ref.watch(accountWorkspacesProvider.future);
+  final workspace = workspaces.where((w) => w.id == workspaceId).firstOrNull;
+  if (holdsWorkspacePermission(roles, workspace, 'restore')) {
+    final status = await ref.watch(engineAccountStatusProvider.future);
+    final approvers = await ref.watch(
+      restoreApproversForProvider(workspaceId).future,
+    );
+    return approvers.any(
+      (a) => a.email.toLowerCase() == status.email.toLowerCase(),
+    );
+  }
+  final requests = await ref.watch(
+    restoreRequestsForProvider(workspaceId).future,
+  );
+  return requests.isNotEmpty;
 }
 
 /// The workspace a backup belongs to: `''` for Personal or an unknown backup.

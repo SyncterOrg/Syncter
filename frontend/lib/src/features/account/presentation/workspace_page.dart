@@ -24,6 +24,7 @@ import 'members_screens.dart';
 import 'policies_screens.dart';
 import 'restore_approval_screens.dart';
 import 'roles_screens.dart';
+import 'space_sheets.dart';
 import 'team_device_screen.dart';
 
 abstract final class WorkspacePageKeys {
@@ -37,6 +38,7 @@ abstract final class WorkspacePageKeys {
   static const audit = ValueKey('account.workspace.audit');
   static const teamDevice = ValueKey('account.workspace.team-device');
   static const twoStep = ValueKey('account.workspace.two-step');
+  static const rename = ValueKey('account.workspace.rename');
   static const keyChange = ValueKey('account.workspace.key-change');
 }
 
@@ -68,6 +70,9 @@ class WorkspacePage extends ConsumerWidget {
         ?.value;
     bool can(String permission) =>
         holdsWorkspacePermission(roles, workspace, permission);
+
+    final answersRequests =
+        ref.watch(answersRestoreRequestsProvider(workspaceId)).value ?? false;
 
     return ToneGateScaffold(
       title: name.isEmpty ? 'Workspace' : name,
@@ -126,7 +131,8 @@ class WorkspacePage extends ConsumerWidget {
                 ),
                 if (can('manage_roles') ||
                     can('manage_policies') ||
-                    can('restore') ||
+                    can('rename_workspace') ||
+                    answersRequests ||
                     can('view_audit_log') ||
                     can('manage_members')) ...[
                   const SizedBox(height: 16),
@@ -153,7 +159,7 @@ class WorkspacePage extends ConsumerWidget {
                               PoliciesScreen(workspaceId: workspaceId),
                             ),
                           ),
-                        if (can('restore'))
+                        if (answersRequests)
                           ToneListRow(
                             key: WorkspacePageKeys.restoreRequests,
                             title: 'Restore requests',
@@ -185,6 +191,13 @@ class WorkspacePage extends ConsumerWidget {
                               context,
                               TeamDeviceScreen(workspaceName: name),
                             ),
+                          ),
+                        if (can('rename_workspace'))
+                          ToneListRow(
+                            key: WorkspacePageKeys.rename,
+                            title: 'Rename workspace',
+                            onTap: () =>
+                                showRenameWorkspaceSheet(context, workspace!),
                           ),
                       ],
                     ),

@@ -461,6 +461,101 @@ final class RestoreRequestsForFamily extends $Family
   String toString() => r'restoreRequestsForProvider';
 }
 
+/// Whether this account answers the restore requests of the workspace. Any
+/// member can be a named approver, with or without the right to restore; the
+/// server tells the names only to those who may restore, and the waiting
+/// requests only to an approver.
+
+@ProviderFor(answersRestoreRequests)
+final answersRestoreRequestsProvider = AnswersRestoreRequestsFamily._();
+
+/// Whether this account answers the restore requests of the workspace. Any
+/// member can be a named approver, with or without the right to restore; the
+/// server tells the names only to those who may restore, and the waiting
+/// requests only to an approver.
+
+final class AnswersRestoreRequestsProvider
+    extends $FunctionalProvider<AsyncValue<bool>, bool, FutureOr<bool>>
+    with $FutureModifier<bool>, $FutureProvider<bool> {
+  /// Whether this account answers the restore requests of the workspace. Any
+  /// member can be a named approver, with or without the right to restore; the
+  /// server tells the names only to those who may restore, and the waiting
+  /// requests only to an approver.
+  AnswersRestoreRequestsProvider._({
+    required AnswersRestoreRequestsFamily super.from,
+    required String super.argument,
+  }) : super(
+         retry: null,
+         name: r'answersRestoreRequestsProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$answersRestoreRequestsHash();
+
+  @override
+  String toString() {
+    return r'answersRestoreRequestsProvider'
+        ''
+        '($argument)';
+  }
+
+  @$internal
+  @override
+  $FutureProviderElement<bool> $createElement($ProviderPointer pointer) =>
+      $FutureProviderElement(pointer);
+
+  @override
+  FutureOr<bool> create(Ref ref) {
+    final argument = this.argument as String;
+    return answersRestoreRequests(ref, argument);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is AnswersRestoreRequestsProvider &&
+        other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$answersRestoreRequestsHash() =>
+    r'd122507ce670d3ad6477f09c34cca64ff01ba383';
+
+/// Whether this account answers the restore requests of the workspace. Any
+/// member can be a named approver, with or without the right to restore; the
+/// server tells the names only to those who may restore, and the waiting
+/// requests only to an approver.
+
+final class AnswersRestoreRequestsFamily extends $Family
+    with $FunctionalFamilyOverride<FutureOr<bool>, String> {
+  AnswersRestoreRequestsFamily._()
+    : super(
+        retry: null,
+        name: r'answersRestoreRequestsProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  /// Whether this account answers the restore requests of the workspace. Any
+  /// member can be a named approver, with or without the right to restore; the
+  /// server tells the names only to those who may restore, and the waiting
+  /// requests only to an approver.
+
+  AnswersRestoreRequestsProvider call(String workspaceId) =>
+      AnswersRestoreRequestsProvider._(argument: workspaceId, from: this);
+
+  @override
+  String toString() => r'answersRestoreRequestsProvider';
+}
+
 /// The workspace a backup belongs to: `''` for Personal or an unknown backup.
 
 @ProviderFor(backupWorkspaceId)

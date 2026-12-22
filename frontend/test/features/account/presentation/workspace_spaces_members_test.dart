@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:riverpod/misc.dart' show Override;
 import 'package:syncter/src/core/database/app_database.dart';
 import 'package:syncter/src/core/theme/app_theme.dart';
+import 'package:syncter/src/core/widgets/tone/tone_select_field.dart';
 import 'package:syncter/src/features/account/application/account_status_provider.dart';
 import 'package:syncter/src/features/account/application/backup_list_cleaner.dart';
 import 'package:syncter/src/features/account/application/workspace_providers.dart';
@@ -33,6 +34,7 @@ class _Engine {
   bool waitingForTeam;
   String? inviteError;
   String? acceptError;
+  String? renameError;
   bool failList = false;
   bool failMembers = false;
   String joinStatus = 'active';
@@ -104,6 +106,7 @@ class _Engine {
           'restore',
           'manage_members',
           'manage_roles',
+          'rename_workspace',
         ],
       },
       {
@@ -122,7 +125,13 @@ class _Engine {
         'permissions': ['restore'],
       },
     ],
-    'custom': <Object>[],
+    'custom': [
+      {
+        'id': 'ops',
+        'name': 'Backup operator',
+        'permissions': ['create_backup'],
+      },
+    ],
   };
 
   Future<Map<String, dynamic>> call(
@@ -192,7 +201,25 @@ class _Engine {
           'memberStatus': 'invited',
         });
       case 'AccountWorkspaceInviteLink':
+        invites = [
+          ...invites,
+          {
+            'id': 'link-new',
+            'kind': 'link',
+            'role': input['role'],
+            'roleName': 'Member',
+            'expiresAt': '2031-01-01T00:00:00Z',
+            'expired': false,
+          },
+        ];
         return ok({'token': 'secret-token-123'});
+      case 'AccountWorkspaceRename':
+        if (renameError != null) return fail(renameError!);
+        workspaces = [
+          for (final w in workspaces)
+            w['id'] == input['workspaceId'] ? {...w, 'name': input['name']} : w,
+        ];
+        return ok({'workspace': workspaces.first});
       case 'AccountWorkspaceAccept':
         if (acceptError != null) return fail(acceptError!);
         return ok({
@@ -428,6 +455,63 @@ void main() {
         'email': 'new@example.test',
         'role': 'member',
       });
+    });
+
+    testWidgets('an invite can give a custom role', (tester) async {
+      final engine = _Engine(role: 'admin', workspaces: [_acme]);
+      final container = _container(engine);
+      addTearDown(container.dispose);
+      await _pump(tester, container, const MembersScreen(workspaceId: 'ws-1'));
+
+      await tester.tap(find.byKey(MemberKeys.invite));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(MemberKeys.email), 'new@example.test');
+      await tester.tap(find.byType(ToneSelectField<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Backup operator').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(MemberKeys.send));
+      await tester.pumpAndSettle();
+      expect(engine.input('AccountWorkspaceInviteEmail')?['role'], 'ops');
+    });
+
+    testWidgets('copying the invite link again gives the same link', (
+      tester,
+    ) async {
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            ..setMockMethodCallHandler(
+              SystemChannels.platform,
+              (call) async => null,
+            );
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      final engine = _Engine(role: 'admin', workspaces: [_acme]);
+      final container = _container(engine);
+      addTearDown(container.dispose);
+      await _pump(tester, container, const MembersScreen(workspaceId: 'ws-1'));
+      Future<void> open() async {
+        await tester.tap(find.byKey(MemberKeys.linkToggle).first);
+        await tester.pumpAndSettle();
+      }
+
+      await open();
+      await tester.tap(find.byKey(MemberKeys.linkToggle).last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(MemberKeys.copyLink));
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      expect(find.byKey(MemberKeys.copyLink), findsNothing);
+
+      await open();
+      await tester.tap(find.byKey(MemberKeys.copyLink));
+      await tester.pumpAndSettle();
+      expect(
+        engine.exports().where((e) => e == 'AccountWorkspaceInviteLink'),
+        hasLength(1),
+      );
     });
 
     testWidgets('a refused email shows its text in the sheet', (tester) async {
@@ -812,6 +896,44 @@ void main() {
       await tester.tap(find.byKey(WorkspacePageKeys.confirm));
       await tester.pumpAndSettle();
       expect(cleaner.forgotten, ['ws-1-backup']);
+    });
+
+    testWidgets('the owner renames the workspace', (tester) async {
+      final engine = _Engine(workspaces: [_acme])
+        ..renameError = 'workspace_name_invalid';
+      final container = _container(engine);
+      addTearDown(container.dispose);
+      await _pump(tester, container, const WorkspacePage(workspaceId: 'ws-1'));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.byKey(WorkspacePageKeys.rename));
+      await tester.tap(find.byKey(WorkspacePageKeys.rename));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(SpaceKeys.name), 'Acme Studio');
+      await tester.tap(find.byKey(SpaceKeys.create));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Use 1 to 64 characters for the name.'),
+        findsOneWidget,
+      );
+
+      engine.renameError = null;
+      await tester.tap(find.byKey(SpaceKeys.create));
+      await tester.pumpAndSettle();
+      expect(engine.input('AccountWorkspaceRename'), {
+        'workspaceId': 'ws-1',
+        'name': 'Acme Studio',
+      });
+      expect(find.text('Acme Studio'), findsOneWidget);
+    });
+
+    testWidgets('a role without the right cannot rename', (tester) async {
+      final engine = _Engine(role: 'member', workspaces: [_acme]);
+      final container = _container(engine);
+      addTearDown(container.dispose);
+      await _pump(tester, container, const WorkspacePage(workspaceId: 'ws-1'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(WorkspacePageKeys.rename), findsNothing);
     });
 
     testWidgets('no delete while the member list is unknown', (tester) async {

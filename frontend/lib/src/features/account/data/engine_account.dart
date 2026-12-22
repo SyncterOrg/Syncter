@@ -761,6 +761,13 @@ class EngineAccount {
     );
   }
 
+  Future<void> workspaceRename(String workspaceId, String name) async {
+    await _run('AccountWorkspaceRename', {
+      'workspaceId': workspaceId,
+      'name': name,
+    });
+  }
+
   Future<void> workspaceLeave(String workspaceId) async {
     await _run('AccountWorkspaceLeave', {'workspaceId': workspaceId});
   }
