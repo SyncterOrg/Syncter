@@ -4,9 +4,12 @@ package engine
 
 import (
 	"context"
+	"errors"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
@@ -80,5 +83,57 @@ func TestSharedExtractionWaitHonoursContext(t *testing.T) {
 	}
 	if running.track.Load() {
 		t.Fatal("a request without progress turned progress on")
+	}
+}
+
+// A panic while the file is written is an error for the request that waits too:
+// it does not get an empty path.
+func TestSharedExtractionThatPanicsIsAnError(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", home)
+	t.Setenv("LocalAppData", home)
+	// A file with content and no repository to read it from.
+	tree := &client_adapter.Tree{Nodes: []*client_adapter.Node{
+		{Name: "a.bin", Type: "file", Content: []client_adapter.ID{{}}},
+	}}
+	extract := func(trackProgress bool) (path, code string, err error, panicked any) {
+		defer func() { panicked = recover() }()
+		result, code, err := extractSingleFileFromTree(context.Background(), nil, "snap", "/a.bin", "test-*", trackProgress, tree)
+		return result.path, code, err, nil
+	}
+	running := func() *extraction {
+		extractionsMu.Lock()
+		defer extractionsMu.Unlock()
+		return extractions["snap:/a.bin"]
+	}
+
+	extractProgressMu.Lock() // the first request stops here until the second one waits
+	goOn := sync.OnceFunc(extractProgressMu.Unlock)
+	defer goOn()
+	first := make(chan any, 1)
+	go func() {
+		_, _, _, panicked := extract(false)
+		first <- panicked
+	}()
+	waitFor(t, "the first request", func() bool { return running() != nil })
+	shared := running()
+	type outcome struct {
+		path, code string
+		err        error
+	}
+	second := make(chan outcome, 1)
+	go func() {
+		path, code, err, _ := extract(true)
+		second <- outcome{path, code, err}
+	}()
+	waitFor(t, "the second request", shared.track.Load)
+	goOn()
+
+	if <-first == nil {
+		t.Fatal("the first request did not panic")
+	}
+	if got := <-second; !errors.Is(got.err, crash.Err) || got.code != crash.Code || got.path != "" {
+		t.Fatalf("the waiting request got path %q, code %q, error %v", got.path, got.code, got.err)
 	}
 }

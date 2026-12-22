@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/restic/restic/pkg/client_adapter"
 )
@@ -112,7 +113,8 @@ func extractSingleFileFromTree(
 		extractionsMu.Unlock()
 		return singleFileExtractResult{path: cached}, "", nil
 	}
-	e := &extraction{done: make(chan struct{})}
+	// A caller that waits gets this failure when a panic stops the extraction.
+	e := &extraction{done: make(chan struct{}), code: crash.Code, err: crash.Err}
 	e.track.Store(trackProgress)
 	extractions[key] = e
 	extractionsMu.Unlock()
