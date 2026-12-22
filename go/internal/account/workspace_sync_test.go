@@ -168,7 +168,7 @@ func (f *fakeTeams) answer(req *http.Request, id, rest string) (int, any) {
 				t.copy = &workspaceCopy{KeyGeneration: t.ws.KeyGeneration, WrappedKey: c.WrappedKey}
 			}
 		}
-		return 200, map[string]any{"success": true}
+		return 200, map[string]any{"success": true, "generation": t.bundle.Generation, "keyGeneration": t.bundle.KeyGeneration}
 	case "GET audit-key":
 		if t.auditPub == "" {
 			return 200, map[string]any{}
@@ -292,6 +292,11 @@ func TestInvitedPersonWithoutKeysDoesNotHoldTheKeyChange(t *testing.T) {
 	mustOK(t, err)
 	if tm.ws.KeyGeneration != 2 || !slices.Equal(res.Rotated, []string{"team"}) || len(res.Blocked) != 0 {
 		t.Fatalf("key generation %d, result %+v; want a new team key", tm.ws.KeyGeneration, res)
+	}
+	// The workspace's backups stay readable when the connection drops right after.
+	teams.down = true
+	if ids := teamKeyIDs(t, a, "team"); !slices.Equal(ids, []string{"team-backup"}) {
+		t.Fatalf("offline after the key change: %v", ids)
 	}
 }
 

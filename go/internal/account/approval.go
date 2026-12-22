@@ -1,6 +1,7 @@
 package account
 
 import (
+	"maps"
 	"strings"
 )
 
@@ -137,8 +138,11 @@ func (s *Service) ApprovalRespond(id, number string, notMe bool) (string, error)
 	if s.bundle == nil {
 		return "", fail("bundle_locked")
 	}
-	if retry, ok := s.copyRetry[id]; ok {
-		return s.uploadApprovalCopy(st, id, retry)
+	if dev, ok := st.ApprovedDevices[id]; ok {
+		if err := s.uploadApprovalCopy(st, id, dev); err != nil {
+			return "", fail("device_copy_failed")
+		}
+		return "approved", nil
 	}
 	body := map[string]any{"notMe": true}
 	if !notMe {
@@ -178,30 +182,54 @@ func (s *Service) ApprovalRespond(id, number string, notMe bool) (string, error)
 	if resp.Status != "approved" {
 		return resp.Status, nil
 	}
-	s.copyRetry[id] = *row
-	return s.uploadApprovalCopy(st, id, *row)
+	// The server counts the request as answered now, so the copy must follow even when
+	// this device stops here.
+	dev := approvedDevice{DeviceID: row.DeviceID, WrappingPublicKey: row.WrappingPublicKey}
+	if st.ApprovedDevices == nil {
+		st.ApprovedDevices = map[string]approvedDevice{}
+	}
+	st.ApprovedDevices[id] = dev
+	if err := s.saveState(st); err != nil {
+		return "", err
+	}
+	if err := s.uploadApprovalCopy(st, id, dev); err != nil {
+		return "", fail("device_copy_failed")
+	}
+	return "approved", nil
 }
 
-// uploadApprovalCopy makes the device copy for an approved request. On
-// failure the row stays in copyRetry so the approver can retry the upload.
-func (s *Service) uploadApprovalCopy(st *state, id string, row approvalRow) (string, error) {
-	if s.bundle == nil {
-		return "", fail("bundle_locked")
-	}
-	sealed, err := sealForDevice(unb64(row.WrappingPublicKey), s.bundle.key)
+// uploadApprovalCopy makes the device copy for an approved request. After a failure
+// the device stays in the account setting, and the next answer or pass tries again.
+func (s *Service) uploadApprovalCopy(st *state, id string, dev approvedDevice) error {
+	sealed, err := sealForDevice(unb64(dev.WrappingPublicKey), s.bundle.key)
 	if err != nil {
-		return "", fail("device_copy_failed")
+		return err
 	}
 	err = s.authedWith(st, "PUT", "/accounts/keys/copies", map[string]string{
 		"kind":       "device",
-		"subject":    row.DeviceID,
+		"subject":    dev.DeviceID,
 		"wrappedKey": sealed,
 	}, nil)
-	if err != nil {
-		return "", fail("device_copy_failed")
+	if err != nil && codeOf(err) != "device_not_found" {
+		return err
 	}
-	delete(s.copyRetry, id)
-	return "approved", nil
+	// A device that was signed out meanwhile needs no copy any more.
+	delete(st.ApprovedDevices, id)
+	if serr := s.saveState(st); err == nil {
+		err = serr
+	}
+	return err
+}
+
+// sendApprovedCopies gives the devices approved here the copies that did not upload.
+func (s *Service) sendApprovedCopies(st *state) error {
+	var first error
+	for id, dev := range maps.Clone(st.ApprovedDevices) {
+		if err := s.uploadApprovalCopy(st, id, dev); err != nil && codeOf(err) != "device_not_found" && first == nil {
+			first = err
+		}
+	}
+	return first
 }
 
 // validNumber accepts exactly two digits from 10 to 99.

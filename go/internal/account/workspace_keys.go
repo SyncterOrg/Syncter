@@ -469,21 +469,6 @@ func (s *Service) rotateTeamKey(st *state, id string) error {
 	}
 }
 
-// applyTeamSignOutLocked writes a sign-out mark that an earlier version left in this
-// device's state into workspace id's bundle, and forgets it. The team key change
-// writes the mark itself now (rotateOnce).
-func (s *Service) applyTeamSignOutLocked(st *state, id string) error {
-	at, ok := st.PendingTeamSignOut[id]
-	if !ok {
-		return nil
-	}
-	if err := s.changeWorkspaceLocked(st, id, signOutMark(at)); err != nil {
-		return err
-	}
-	delete(st.PendingTeamSignOut, id)
-	return s.saveState(st)
-}
-
 // rotateOnce re-locks the workspace bundle under a new team key and makes a
 // copy for every remaining member, then calls the atomic change. Removed
 // members get no copy, so they cannot open the new generation. Members without an
@@ -536,15 +521,20 @@ func (s *Service) rotateOnce(st *state, id string) error {
 		}
 		copies = append(copies, map[string]string{"userId": m.UserID, "wrappedKey": wrapped})
 	}
+	made := workspaceBundle{Ciphertext: sealed}
 	if err := s.authedWith(st, "POST", wsPath(id, "/keys/rotate"), map[string]any{
 		"bundle": map[string]any{"ciphertext": sealed, "generation": keys.Bundle.Generation},
 		"copies": copies,
-	}, nil); err != nil {
+	}, &made); err != nil {
 		return err
 	}
 	// The server now holds the new generation. If this write fails, the next
 	// pass opens the new copy and stores the key then.
-	return s.setTeamKey(st, id, next)
+	if err := s.setTeamKey(st, id, next); err != nil {
+		return err
+	}
+	// The copy for offline reads was locked with the old key.
+	return s.cacheWorkspaceLocked(st, id, &made)
 }
 
 // copyToInvitedLocked makes an invited account's team key copy at invite time

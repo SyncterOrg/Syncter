@@ -65,6 +65,7 @@ func (s *Service) passLocked() (PassResult, error) {
 	// Keys left in the vault from before sign-in move now. A failed move is
 	// retried at the next pass.
 	res.BackupsMoved, _ = s.moveVaultKeysLocked(st)
+	keep(s.sendApprovedCopies(st))
 	handed, err := s.sendHandovers(st)
 	res.HandedOver = handed
 	keep(err)

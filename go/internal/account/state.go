@@ -52,15 +52,17 @@ type state struct {
 	// password keys were not all removed yet. The next pass removes them.
 	AccessKeyCleanup []string `json:"accessKeyCleanup,omitempty"`
 
+	// ApprovedDevices holds the devices approved here that still wait for their copy of
+	// the bundle key, by approval.
+	ApprovedDevices map[string]approvedDevice `json:"approvedDevices,omitempty"`
+
 	// EmptiedBackups lists backups whose files this device deleted for an account
 	// deletion.
 	EmptiedBackups []string `json:"emptiedBackups,omitempty"`
+
 	// PendingSignOutAt is a sign-out time this device could not write into the
 	// account bundle, because the keys were closed. The next pass writes it.
 	PendingSignOutAt int64 `json:"pendingSignOutAt,omitempty"`
-	// PendingTeamSignOut holds, per workspace, a time of a member leaving or being
-	// removed that this device could not write into the workspace bundle yet.
-	PendingTeamSignOut map[string]int64 `json:"pendingTeamSignOut,omitempty"`
 
 	// FormerDeviceIDs are the IDs this device had before it signed in again on top of
 	// its own account, until its backup settings name the new one (claimSettingsLocked).
@@ -341,4 +343,10 @@ func defaultPlatform() string {
 		return "web"
 	}
 	return "linux"
+}
+
+// approvedDevice is a device whose approval the server accepted.
+type approvedDevice struct {
+	DeviceID          string `json:"deviceId"`
+	WrappingPublicKey string `json:"wrappingPublicKey"`
 }

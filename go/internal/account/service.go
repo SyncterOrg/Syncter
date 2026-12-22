@@ -39,9 +39,6 @@ type Service struct {
 
 	bundle  *openBundle
 	pending *pendingSignIn
-	// copyRetry holds approvals that were approved but whose device copy did
-	// not upload. A later AccountApprovalRespond uploads only the copy.
-	copyRetry map[string]approvalRow
 	// passing is set while an account pass runs; a second pass returns at once.
 	passing atomic.Bool
 	// rotateMu serialises access key passes in this process (access_keys.go).
@@ -93,7 +90,6 @@ func NewService(v *vault.Vault) *Service {
 		retryEvery: 2 * time.Second,
 		retryFor:   25 * time.Second,
 		lookupHost: systemLookup,
-		copyRetry:  map[string]approvalRow{},
 	}
 	if v != nil {
 		s.vault = v
@@ -144,7 +140,6 @@ func (s *Service) clearMemory() {
 	}
 	s.access = ""
 	s.accessExp = 0
-	s.copyRetry = map[string]approvalRow{}
 	s.clearPasskeyLocked()
 	s.dropBrowserLocked()
 }

@@ -215,9 +215,6 @@ func (s *Service) accessKeyPlan() ([]accessKeyJob, []string, error) {
 	jobs := dueAccessKeys(b, st.DeviceID)
 	for _, id := range teamIDs(b) {
 		// A workspace this device cannot read now waits for the next pass.
-		if err := s.applyTeamSignOutLocked(st, id); err != nil {
-			continue
-		}
 		wb, err := s.readWorkspaceLocked(st, id)
 		if err != nil {
 			continue
