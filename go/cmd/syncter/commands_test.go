@@ -657,6 +657,8 @@ func TestPairAddEditRemove(t *testing.T) {
 	for _, args := range [][]string{
 		{"pair", "add", "bad", "--from", srcDir, "--to", "conn-1:srv/alpha/data"},
 		{"pair", "add", "bad", "--from", srcDir, "--to", "conn-1:/srv"},
+		{"pair", "add", "bad", "--from", srcDir, "--to", "conn-1:./srv/alpha"},
+		{"pair", "add", "bad", "--from", srcDir, "--to", "conn-1:other/../srv/alpha"},
 		{"pair", "add", "bad", "--from", "conn-1:srv/alpha", "--to", "conn-1:other", "--mode", "move"},
 		{"pair", "edit", "nightly", "--to", "conn-1:srv/alpha"},
 	} {

@@ -641,7 +641,8 @@ func checkPairSides(st *store.Store, p store.SyncPair) error {
 		return err
 	}
 	parts := func(path string) []string {
-		return strings.FieldsFunc(filepath.ToSlash(path), func(r rune) bool { return r == '/' })
+		clean := filepath.ToSlash(filepath.Clean("/" + path))
+		return strings.FieldsFunc(clean, func(r rune) bool { return r == '/' })
 	}
 	check := func(raw json.RawMessage, flag string) error {
 		var sides []pairEndpoint
