@@ -2,13 +2,13 @@
 title: "Repositories use the standard restic layout"
 date: "2026-11-18"
 category: "Privacy"
-summary: "Repositories now use restic's standard on-disk layout and shared operations, so existing restic tools can inspect them with a password key."
+summary: "Repositories use restic's standard on-disk layout and shared operations, so existing restic tools can inspect them with a password key."
 art: "protected"
 ---
 
-Syncter repositories now use restic's standard layout. That keeps the open-format promise concrete: the data on your storage is a restic repository, not a Syncter-only container.
+Syncter repositories use restic's standard layout. That keeps the open-format promise concrete: the data on your storage is a restic repository, not a Syncter-only container.
 
-## What changed
+## One set of operations
 
 The repository layer shares one set of restic operations and writes the standard directory layout. Integration tests check the layout directly.
 
@@ -21,7 +21,5 @@ restic -r <repo> snapshots
 ```
 
 <Callout kind="note" title="Your storage stays yours">
-Syncter still encrypts backups before they leave your device. The standard layout changes where the encrypted pieces live, not who can read them.
+Syncter encrypts backups before they leave your device. The standard layout decides where the encrypted pieces live, not who can read them.
 </Callout>
-
-Older Syncter versions cannot open a repository after this upgrade. Update every device before running a write from a newer app.
