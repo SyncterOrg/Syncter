@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/ffi/scheduler_transport.dart';
@@ -482,6 +483,7 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
             controller: _debounceController,
             hint: '60',
             keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
           ),
         ],
       ],
@@ -494,6 +496,7 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
           label: label,
           controller: controller,
           keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
         );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

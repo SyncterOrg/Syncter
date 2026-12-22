@@ -149,6 +149,21 @@ void main() {
     expect(after.retention.keepHourly, saved.retention.keepHourly);
   });
 
+  testWidgets('a keep count can not be negative', (tester) async {
+    await openScreen(tester);
+
+    await tester.enterText(find.byType(TextField).first, '-');
+    expect(
+      tester.widget<TextField>(find.byType(TextField).first).controller!.text,
+      isEmpty,
+    );
+    await tester.enterText(find.byType(TextField).first, '-3');
+    expect(
+      tester.widget<TextField>(find.byType(TextField).first).controller!.text,
+      '3',
+    );
+  });
+
   testWidgets('saving sync rules wakes the native scheduler', (tester) async {
     final ffi = FakeSchedulerFfi()
       ..on('SyncterSchedulerWake', (_) => schedulerOk({'woken': true}));

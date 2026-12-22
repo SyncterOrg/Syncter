@@ -7,6 +7,7 @@ import '../../../core/ffi/repository.dart';
 import '../../../core/ffi/scheduler.dart';
 import '../../../core/ffi/scheduler_transport.dart';
 import '../../../core/ffi/selected_repository_session.dart';
+import '../../../core/utils/user_facing_errors.dart';
 import '../../backup/application/backup_queue_controller.dart';
 import '../../dashboard/data/activity_ledger_service.dart';
 import '../../dashboard/data/repository_config_service.dart';
@@ -388,12 +389,16 @@ class MaintenanceRunner {
           // There is no UI field for the prune threshold yet; 5% is the
           // engine default.
           _beginStep(config, MaintenanceJobKind.prune);
-          await step(
-            () => _call(config, (repo, backupId) {
-              _throwIfCancelled(config.id);
-              return repo.prune(backupId, '5');
-            }),
-          );
+          await step(() async {
+            try {
+              await _call(config, (repo, backupId) {
+                _throwIfCancelled(config.id);
+                return repo.prune(backupId, '5');
+              });
+            } on FfiException catch (error) {
+              if (error.code != pruneNoVersionsCode) rethrow;
+            }
+          });
         }
       }
     } on FfiException {

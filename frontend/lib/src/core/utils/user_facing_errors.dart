@@ -56,6 +56,11 @@ bool isCancelledError(Object error) =>
     _errorCode(error) == 'CANCELLED' ||
     error.toString().toLowerCase().contains('cancelled');
 
+/// The code of a clean-up of a backup without any version. The engine keeps
+/// the stored data then, and the clean-up after the next backup frees it, so
+/// this is no failure.
+const pruneNoVersionsCode = 'PRUNE_NO_VERSIONS';
+
 String uiErrorMessage(
   Object error, {
   String fallback = 'Something went wrong. Please try again.',
@@ -660,6 +665,49 @@ UiErrorCopy? _copyForCode(
         title: 'Sign in to use this workspace',
         message: 'Sign in to your account, then try again.',
         tone: UiErrorTone.error,
+        details: details,
+      );
+    case 'REPOSITORY_CHANGED':
+      return UiErrorCopy(
+        code: code,
+        title: 'Another backup is stored here now',
+        message:
+            'Check the drive or server. To use the other backup, connect it '
+            'again.',
+        tone: UiErrorTone.error,
+        details: details,
+      );
+    case 'LOCK_DAMAGED':
+      return UiErrorCopy(
+        code: code,
+        title: 'A lock of this backup is damaged',
+        message:
+            'If no other device uses this backup, open Unlock backup in its '
+            'settings and remove all locks. Then try again.',
+        tone: UiErrorTone.error,
+        details: details,
+      );
+    case 'BUSY':
+      return UiErrorCopy(
+        code: code,
+        title: 'This backup is in use on this device',
+        message: 'Wait until the running job ends, then try again.',
+        tone: UiErrorTone.warning,
+        details: details,
+      );
+    case 'INVALID_POLICY':
+      return UiErrorCopy(
+        code: code,
+        title: 'Check the keep counts',
+        message: 'Each count must be 0 or more.',
+        tone: UiErrorTone.error,
+        details: details,
+      );
+    case pruneNoVersionsCode:
+      return UiErrorCopy(
+        code: code,
+        title: 'No versions are left',
+        message: 'The space is freed after the next backup.',
         details: details,
       );
     case 'permission_denied':

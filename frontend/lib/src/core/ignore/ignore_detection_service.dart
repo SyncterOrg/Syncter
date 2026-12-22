@@ -189,6 +189,28 @@ class AppIgnoreDetectionService implements IgnoreDetectionService {
   }
 }
 
+/// Whether a backup can read a typed exclude pattern.
+typedef ExcludePatternCheck = Future<bool> Function(String pattern);
+
+/// Asks the engine about a pattern before it is saved. A check that itself
+/// fails does not refuse the pattern: a backup skips an unreadable one and
+/// says so.
+@riverpod
+ExcludePatternCheck excludePatternCheck(Ref ref) => (pattern) async {
+  try {
+    final response = await FFIBridge.detectIgnoreFiles({
+      'paths': const <String>[],
+      'patterns': [pattern],
+    });
+    final data = response['data'];
+    final refused = data is Map ? data['invalid_patterns'] : null;
+    return refused is! List || refused.isEmpty;
+  } on Object catch (error) {
+    debugPrint('[ExcludePatternCheck] pattern not checked: $error');
+    return true;
+  }
+};
+
 @riverpod
 IgnoreDetectionService ignoreDetectionService(Ref ref) {
   return AppIgnoreDetectionService(variant: AppRuntime.variant);

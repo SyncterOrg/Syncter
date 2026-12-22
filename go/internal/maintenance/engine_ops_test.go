@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
+	"github.com/SyncterOrg/Syncter/go/internal/session"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
 	"github.com/SyncterOrg/Syncter/go/internal/vault"
 )
@@ -101,5 +102,17 @@ func TestEngineOpsCancelsOnlyMaintenanceOwner(t *testing.T) {
 				t.Fatal("maintenance cancel also cancelled a UI operation of the same kind")
 			}
 		})
+	}
+}
+
+// A backup without any version left is no failed clean-up: its data stays and
+// the clean-up after the next backup frees the space.
+func TestPruneWithoutVersionsIsNoFailure(t *testing.T) {
+	if err := pruneResult(&session.EngineError{Code: "PRUNE_NO_VERSIONS", Message: "no version was found"}); err != nil {
+		t.Fatalf("err = %v, want nil", err)
+	}
+	failed := &session.EngineError{Code: "PRUNE_ERROR", Message: "disk error"}
+	if err := pruneResult(failed); err != failed {
+		t.Fatalf("err = %v, want the engine's error", err)
 	}
 }

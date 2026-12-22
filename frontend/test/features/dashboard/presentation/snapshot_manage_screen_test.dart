@@ -220,6 +220,19 @@ void main() {
     expect(find.text('RETENTION POLICY'), findsOneWidget);
   });
 
+  testWidgets('a keep count can not be negative', (tester) async {
+    await pump(tester);
+
+    await tester.enterText(find.byType(TextFormField).first, '-3');
+    expect(
+      tester
+          .widget<EditableText>(find.byType(EditableText).first)
+          .controller
+          .text,
+      '3',
+    );
+  });
+
   testWidgets('after a delete hides Backup settings in the sidebar', (
     tester,
   ) async {

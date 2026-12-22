@@ -592,6 +592,13 @@ class RestoreController extends _$RestoreController {
     Map<String, dynamic> result,
   ) async {
     final results = ref.read(jobResultsProvider.notifier);
+    // Pipes, sockets and devices: only a restore can bring them back.
+    final leftOut = switch ((result['skipped_count'] as num?)?.toInt() ?? 0) {
+      0 => null,
+      1 => "1 special file can't be stored in a ZIP file and was left out.",
+      final count =>
+        "$count special files can't be stored in a ZIP file and were left out.",
+    };
     switch (entry.kind) {
       case TransferKinds.downloadArchive:
         final localPath = (result['local_path'] as String?)?.trim() ?? '';
@@ -610,6 +617,7 @@ class RestoreController extends _$RestoreController {
         }
         await results.report(
           message: error ?? 'Prepared $name for download.',
+          sub: error == null ? leftOut : null,
           type: error == null ? ToneToastType.success : ToneToastType.error,
           actionLabel: error == null || localPath.isEmpty ? null : 'Retry',
           onAction: () => _reportSuccess(entry, result).ignore(),
@@ -620,6 +628,7 @@ class RestoreController extends _$RestoreController {
           message:
               'Saved version archive to '
               '${saved.isEmpty ? entry.outputPath : saved}.',
+          sub: leftOut,
           type: ToneToastType.success,
         );
       default:

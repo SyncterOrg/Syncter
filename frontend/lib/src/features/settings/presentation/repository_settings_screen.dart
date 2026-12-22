@@ -1078,13 +1078,31 @@ class _RepositorySettingsScreenState
         onCancel: () => ffi.cancelOperation(EngineOperation.repair),
       );
       final inspected = result['results'];
-      final count = inspected is List ? inspected.length : 0;
+      final changed =
+          (result['changed_count'] as num?)?.toInt() ??
+          (inspected is List ? inspected.length : 0);
+      final unreadable = (result['unreadable_count'] as num?)?.toInt() ?? 0;
+      final versions = changed == 1 ? '1 version' : '$changed versions';
       unawaited(
         results.report(
-          message: settings.dryRun
-              ? 'Would inspect $count version(s).'
-              : 'Repaired $count version(s).',
-          type: settings.dryRun ? ToneToastType.info : ToneToastType.success,
+          message: switch ((changed, settings.dryRun)) {
+            (0, _) when unreadable > 0 => 'No version can be repaired.',
+            (0, _) => 'No version needs a repair.',
+            (_, true) => '$versions can be repaired.',
+            (_, false) => 'Repaired $versions.',
+          },
+          sub: switch (unreadable) {
+            0 => null,
+            1 => "1 version can't be read, so it can't be repaired.",
+            _ =>
+              "$unreadable versions can't be read, so they can't be "
+                  'repaired.',
+          },
+          type: unreadable > 0
+              ? ToneToastType.warning
+              : settings.dryRun || changed == 0
+              ? ToneToastType.info
+              : ToneToastType.success,
         ),
       );
     } on Object catch (error) {
@@ -1658,6 +1676,9 @@ class _RepositorySettingsScreenState
     } catch (error) {
       debugPrint('[RepositorySettings] prune failed: $error');
       final cancelled = isCancelledError(error);
+      final failed =
+          !cancelled &&
+          !(error is FfiException && error.code == pruneNoVersionsCode);
       final message = cancelled
           ? 'Cleanup cancelled. Unused data stays until the next cleanup.'
           : uiErrorMessage(
@@ -1673,8 +1694,8 @@ class _RepositorySettingsScreenState
       unawaited(
         results.report(
           message: message,
-          type: cancelled ? ToneToastType.info : ToneToastType.error,
-          icon: cancelled ? null : 'triangle-alert',
+          type: failed ? ToneToastType.error : ToneToastType.info,
+          icon: failed ? 'triangle-alert' : null,
         ),
       );
     } finally {

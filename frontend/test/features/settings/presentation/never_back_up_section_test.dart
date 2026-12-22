@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -244,6 +246,32 @@ void main() {
     expect(repositories.saved.single.entries, [
       const ExcludeEntry.pattern('*.tmp'),
     ]);
+  });
+
+  testWidgets('a pattern the engine refuses is not saved', (tester) async {
+    FFIBridge.debugSyncCallOverride = (name, input) => {
+      'success': true,
+      if (name == 'RcloneDetectIgnoreFiles')
+        'data': {
+          'folders': <Object>[],
+          'invalid_patterns': [
+            for (final pattern 
+                in (jsonDecode(input) as Map)['patterns'] as List)
+              {'pattern': pattern, 'reason': 'syntax error in pattern'},
+          ],
+        },
+    };
+    await pumpSection(tester, repository: _repo());
+    await tester.tap(find.text('Add path'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Type a pattern'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'photo[1');
+    await tester.pump();
+    await tester.tap(find.text('ADD'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining("This pattern can't be read."), findsOneWidget);
+    expect(repositories.saved, isEmpty);
   });
 
   testWidgets('section holds at 320 px with 1.3x text', (tester) async {

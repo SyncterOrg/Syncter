@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../ignore/exclude_rules.dart';
+import '../../ignore/ignore_detection_service.dart';
 import '../../ignore/ignore_problem.dart';
 import '../../ignore/pending_ignore_ask.dart';
 import 'tone_button.dart';
@@ -26,10 +27,12 @@ enum _PathKind { file, folder }
 ///
 /// Returns the entry the user added, or null when they cancelled. [pickPath]
 /// opens the system picker; it returns the chosen path or null. [allowPath]
-/// is false on the standalone web build, which has no local path picker
+/// is false on the standalone web build, which has no local path picker.
+/// [canRead] tells whether a backup can read a typed pattern.
 Future<ExcludeEntry?> showAddPathFlow(
   BuildContext context, {
   required bool allowPath,
+  required ExcludePatternCheck canRead,
   required Future<String?> Function(bool file) pickPath,
 }) async {
   final choice = await showToneSheet<_AddPathChoice>(
@@ -75,7 +78,7 @@ Future<ExcludeEntry?> showAddPathFlow(
   if (choice == null || !context.mounted) return null;
 
   if (choice == _AddPathChoice.pattern) {
-    final pattern = await showTypePatternSheet(context);
+    final pattern = await showTypePatternSheet(context, canRead: canRead);
     return pattern == null ? null : ExcludeEntry.pattern(pattern);
   }
 
@@ -122,20 +125,26 @@ Future<ExcludeEntry?> showAddPathFlow(
 }
 
 /// "Type a pattern": title, the subtitle, a Pattern field and
-/// Add / Cancel.
-Future<String?> showTypePatternSheet(BuildContext context) {
+/// Add / Cancel. A pattern that no backup can read is refused in the sheet.
+Future<String?> showTypePatternSheet(
+  BuildContext context, {
+  required ExcludePatternCheck canRead,
+}) {
   return showToneSheet<String>(
     context,
     title: 'Type a pattern',
     subtitle:
         'Patterns match file and folder names, like *.tmp, node_modules or '
         'build/**.',
-    builder: (sheetContext) => _TypePatternBody(key: ignoreTypePatternSheetKey),
+    builder: (sheetContext) =>
+        _TypePatternBody(key: ignoreTypePatternSheetKey, canRead: canRead),
   );
 }
 
 class _TypePatternBody extends StatefulWidget {
-  const _TypePatternBody({super.key});
+  const _TypePatternBody({super.key, required this.canRead});
+
+  final ExcludePatternCheck canRead;
 
   @override
   State<_TypePatternBody> createState() => _TypePatternBodyState();
@@ -143,6 +152,8 @@ class _TypePatternBody extends StatefulWidget {
 
 class _TypePatternBodyState extends State<_TypePatternBody> {
   final _controller = TextEditingController();
+  bool _checking = false;
+  String? _refused;
 
   @override
   void initState() {
@@ -160,11 +171,24 @@ class _TypePatternBodyState extends State<_TypePatternBody> {
 
   void _onChanged() => setState(() {});
 
-  bool get _canAdd => _controller.text.trim().isNotEmpty;
+  String get _pattern => _controller.text.trim();
 
-  void _add() {
+  bool get _canAdd => _pattern.isNotEmpty && !_checking;
+
+  Future<void> _add() async {
     if (!_canAdd) return;
-    Navigator.of(context).pop(_controller.text.trim());
+    final pattern = _pattern;
+    setState(() => _checking = true);
+    final readable = await widget.canRead(pattern);
+    if (!mounted) return;
+    if (readable) {
+      Navigator.of(context).pop(pattern);
+      return;
+    }
+    setState(() {
+      _checking = false;
+      _refused = pattern;
+    });
   }
 
   @override
@@ -177,6 +201,10 @@ class _TypePatternBodyState extends State<_TypePatternBody> {
           label: 'Pattern',
           controller: _controller,
           hint: '*.tmp',
+          errorText: _refused == _pattern
+              ? "This pattern can't be read. Check its brackets and "
+                    'backslashes.'
+              : null,
           autofocus: true,
           maxLength: 200,
           textInputAction: TextInputAction.done,

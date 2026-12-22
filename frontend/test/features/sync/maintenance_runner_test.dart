@@ -46,6 +46,7 @@ class _Behaviour {
   final calls = <String>[];
   FfiException? checkError;
   Map<String, dynamic> checkResult = const {'healthy': true};
+  FfiException? pruneError;
 
   /// When set, forget waits on it. A cancel of forget fails it as cancelled.
   Completer<void>? forgetGate;
@@ -119,7 +120,11 @@ class _Handle implements FFIRepository {
     bool repackUncompressed = false,
     int maxRepackBytes = 0,
     int smallPackBytes = 0,
-  }) async => behaviour.calls.add('prune $path $backupId $unusedPercent');
+  }) async {
+    behaviour.calls.add('prune $path $backupId $unusedPercent');
+    final error = behaviour.pruneError;
+    if (error != null) throw error;
+  }
 
   @override
   Future<int> unlockRepository(
@@ -330,6 +335,23 @@ void main() {
     expect(entry.title, 'Maintenance completed');
     expect(entry.detail, 'Health check passed. Removed 2 old versions.');
   });
+
+  for (final (code, status) in [
+    ('PRUNE_NO_VERSIONS', 'success'),
+    ('PRUNE_ERROR', 'error'),
+  ]) {
+    test('a clean-up that ends with $code is recorded as $status', () async {
+      behaviour.pruneError = FfiException('nothing was deleted', code: code);
+      await savePolicy(
+        retention: const RetentionPolicy(autoCheck: false, autoCleanup: true),
+      );
+
+      await runner.evaluateMaintenance();
+
+      expect(behaviour.calls, ['forget /a a', 'prune /a a 5']);
+      expect(ledger.entries.single.status, status);
+    });
+  }
 
   test('the legacy autoPrune key never enables cleanup', () async {
     await database

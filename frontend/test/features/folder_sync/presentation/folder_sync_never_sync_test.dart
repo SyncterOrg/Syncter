@@ -201,6 +201,7 @@ void main() {
           folderSyncMetadataSyncServiceProvider.overrideWithValue(
             _NoopMetadata(),
           ),
+          excludePatternCheckProvider.overrideWithValue((_) async => true),
           ignoreDetectionServiceProvider.overrideWithValue(fake),
         ],
         child: MaterialApp(

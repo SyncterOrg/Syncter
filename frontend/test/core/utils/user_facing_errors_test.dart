@@ -106,6 +106,40 @@ void main() {
       );
     });
 
+    for (final (code, message) in [
+      (
+        'REPOSITORY_CHANGED',
+        'Another backup is stored here now. Check the drive or server. To use '
+            'the other backup, connect it again.',
+      ),
+      (
+        'LOCK_DAMAGED',
+        'A lock of this backup is damaged. If no other device uses this '
+            'backup, open Unlock backup in its settings and remove all locks. '
+            'Then try again.',
+      ),
+      (
+        'BUSY',
+        'This backup is in use on this device. Wait until the running job '
+            'ends, then try again.',
+      ),
+      (
+        'INVALID_POLICY',
+        'Check the keep counts. Each count must be 0 or more.',
+      ),
+      (
+        'PRUNE_NO_VERSIONS',
+        'No versions are left. The space is freed after the next backup.',
+      ),
+    ]) {
+      test('$code says what to do', () {
+        expect(
+          uiErrorMessage(FfiException('raw engine text', code: code)),
+          message,
+        );
+      });
+    }
+
     test('DISK_FULL maps by code without message text', () {
       const error = FfiException('arbitrary', code: 'DISK_FULL');
       final copy = uiErrorCopy(error);
