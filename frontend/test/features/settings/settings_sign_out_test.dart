@@ -7,11 +7,14 @@ import 'package:http/testing.dart';
 import 'package:riverpod/misc.dart' show Override;
 import 'package:syncter/src/core/database/app_database.dart';
 import 'package:syncter/src/core/theme/app_theme.dart';
+import 'package:syncter/src/core/vault/vault_providers.dart';
 import 'package:syncter/src/features/activity/application/settings_sync_job.dart';
 import 'package:syncter/src/features/account/application/account_status_provider.dart';
+import 'package:syncter/src/features/account/application/workspace_providers.dart';
 import 'package:syncter/src/features/account/data/engine_account.dart';
+import 'package:syncter/src/features/account/data/workspace_space_store.dart';
+import 'package:syncter/src/features/account/presentation/sign_out_sheet.dart';
 import 'package:syncter/src/features/auth/data/sync_client_service.dart';
-import 'package:syncter/src/features/settings/application/pending_sign_out_provider.dart';
 import 'package:syncter/src/features/settings/data/backup_defaults_service.dart';
 import 'package:syncter/src/features/settings/data/sync_preferences_service.dart';
 import 'package:syncter/src/features/settings/presentation/settings_screen.dart';
@@ -42,68 +45,6 @@ void main() {
     await database.close();
   });
 
-  Future<SyncClientService> pumpSignedInPushedSettings(
-    WidgetTester tester,
-  ) async {
-    final service = authTestService(
-      database,
-      MockClient((request) async => http.Response('{}', 404)),
-      sessionStore: seededAuthSessionStore(),
-      accessTokenSource: engine.accessToken,
-    );
-
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = authTestSizes.first;
-    addTearDown(() {
-      tester.view.resetPhysicalSize();
-      tester.view.resetDevicePixelRatio();
-    });
-
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          appDatabaseProvider.overrideWithValue(database),
-          syncClientServiceProvider.overrideWithValue(service),
-          ...engine.overrides(),
-          globalBackupDefaultsProvider.overrideWith(
-            (ref) async => const GlobalBackupDefaults(),
-          ),
-        ],
-        child: MaterialApp(
-          theme: AppThemeBuilder.build(
-            preset: AppThemeCatalog.presets.first,
-            brightness: Brightness.dark,
-          ),
-          home: Builder(
-            builder: (context) => Scaffold(
-              body: Center(
-                child: TextButton(
-                  key: const ValueKey('host.open'),
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const SettingsScreen(),
-                    ),
-                  ),
-                  child: const Text('Open'),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('host.open')));
-    await pumpUntil(
-      tester,
-      () => find.text('user@example.com').evaluate().isNotEmpty,
-      reason: 'The signed-in settings did not load.',
-    );
-    // Let the 280 ms page slide finish before the test taps on the page.
-    await tester.pump(const Duration(milliseconds: 300));
-    return service;
-  }
-
   Future<SyncClientService> pumpSignedInSettings(
     WidgetTester tester, {
     List<Override> extraOverrides = const [],
@@ -128,6 +69,8 @@ void main() {
           appDatabaseProvider.overrideWithValue(database),
           syncClientServiceProvider.overrideWithValue(service),
           ...engine.overrides(),
+          vaultGateControllerProvider.overrideWith(_OpenVaultGate.new),
+          workspaceSpaceStoreProvider.overrideWithValue(_MemorySpaceStore()),
           globalBackupDefaultsProvider.overrideWith(
             (ref) async => const GlobalBackupDefaults(),
           ),
@@ -163,342 +106,79 @@ void main() {
     await tester.pump();
   }
 
-  testWidgets('sign out acts at once and commits when the toast expires', (
+  testWidgets('sign out says what stops, then signs out at once', (
     tester,
   ) async {
     final service = await pumpSignedInSettings(tester);
 
     await tapSignOut(tester);
-
-    // The signed-out view shows immediately, while the call waits.
-    expect(find.text('Signed out'), findsOneWidget);
-    expect(find.text('Sign in to sync'), findsOneWidget);
-    expect(await service.getAuthToken(), isNotNull);
-
-    await tester.pump(const Duration(seconds: 5));
-    await pumpUntil(
-      tester,
-      () => true,
-      reason: 'The undo window should elapse without an error.',
-      steps: 20,
-    );
-    await pumpUntil(
-      tester,
-      () => find.text('Signed out').evaluate().isEmpty,
-      reason: 'The sign-out toast did not close.',
-      steps: 50,
-    );
-
-    expect(await service.getAuthToken(), isNull);
-    expect(find.text('Sign in to sync'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('undo keeps the session', (tester) async {
-    final service = await pumpSignedInSettings(tester);
-
-    await tapSignOut(tester);
-    expect(find.text('Signed out'), findsOneWidget);
-
-    // The toast slides in over 240 ms; tap Undo once it has landed.
-    await tester.pump(const Duration(milliseconds: 240));
-    await tester.tap(find.text('UNDO'));
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.pump(const Duration(milliseconds: 240));
-
-    expect(find.text('user@example.com'), findsOneWidget);
-    expect(find.text('Signed out'), findsNothing);
-
-    await tester.pump(const Duration(seconds: 6));
-    await tester.pump();
-
-    expect(await service.getAuthToken(), isNotNull);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('sign-out commits once after leaving the screen', (tester) async {
-    final service = await pumpSignedInPushedSettings(tester);
-
-    await tapSignOut(tester);
-    expect(find.text('Signed out'), findsOneWidget);
-    expect(find.text('Sign in to sync'), findsOneWidget);
-    expect(await service.getAuthToken(), isNotNull);
-
-    // Leaving the screen during the undo window must still commit the
-    // confirmed sign-out when the toast expires.
-    await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    expect(find.byType(SettingsScreen), findsNothing);
 
-    await tester.pump(const Duration(seconds: 5));
-    await pumpUntil(
-      tester,
-      () => true,
-      reason: 'The undo window should elapse without an error.',
-      steps: 20,
-    );
-    await tester.pump(const Duration(seconds: 5));
-
-    expect(await service.getAuthToken(), isNull);
-    expect(tester.takeException(), isNull);
-  });
-
-  Future<({SyncClientService service})> pumpPaletteAndSettings(
-    WidgetTester tester, {
-    required AppDatabase database,
-  }) async {
-    final service = authTestService(
-      database,
-      MockClient((request) async => http.Response('{}', 404)),
-      sessionStore: seededAuthSessionStore(),
-      accessTokenSource: engine.accessToken,
-    );
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = authTestSizes.first;
-    addTearDown(() {
-      tester.view.resetPhysicalSize();
-      tester.view.resetDevicePixelRatio();
-    });
-
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          appDatabaseProvider.overrideWithValue(database),
-          syncClientServiceProvider.overrideWithValue(service),
-          ...engine.overrides(),
-          globalBackupDefaultsProvider.overrideWith(
-            (ref) async => const GlobalBackupDefaults(),
-          ),
-        ],
-        child: MaterialApp(
-          theme: AppThemeBuilder.build(
-            preset: AppThemeCatalog.presets.first,
-            brightness: Brightness.dark,
-          ),
-          home: Stack(
-            children: [
-              const SettingsScreen(),
-              Positioned(
-                right: 8,
-                bottom: 8,
-                child: Builder(
-                  builder: (context) => TextButton(
-                    key: const ValueKey('palette.signOut'),
-                    onPressed: () =>
-                        startPendingSignOut(context, logPrefix: 'PaletteTest'),
-                    child: const Text('Palette sign out'),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    await pumpUntil(
-      tester,
-      () => find.text('user@example.com').evaluate().isNotEmpty,
-      reason: 'The signed-in settings did not load.',
-    );
-    return (service: service);
-  }
-
-  testWidgets(
-    'palette sign out shows Settings signed out during the undo window; Undo restores it',
-    (tester) async {
-      final setup = await pumpPaletteAndSettings(tester, database: database);
-
-      await tester.tap(find.byKey(const ValueKey('palette.signOut')));
-      await tester.pump();
-
-      expect(find.text('Signed out'), findsOneWidget);
-      expect(find.text('Sign in to sync'), findsOneWidget);
-      expect(find.text('user@example.com'), findsNothing);
-      expect(await setup.service.getAuthToken(), isNotNull);
-      expect(engine.signOutCalls, 0);
-
-      // The toast slides in over 240 ms; tap Undo once it has landed.
-      await tester.pump(const Duration(milliseconds: 240));
-      await tester.tap(find.text('UNDO'));
-      await tester.pump(const Duration(milliseconds: 300));
-      await tester.pump(const Duration(milliseconds: 240));
-
-      expect(find.text('Signed out'), findsNothing);
-      expect(find.text('Sign in to sync'), findsNothing);
-      expect(find.text('user@example.com'), findsOneWidget);
-      expect(engine.signOutCalls, 0);
-
-      await tester.pump(const Duration(seconds: 6));
-      await tester.pump();
-      expect(engine.signOutCalls, 0);
-      expect(await setup.service.getAuthToken(), isNotNull);
-    },
-  );
-
-  testWidgets('palette sign out commits exactly once even when tapped twice', (
-    tester,
-  ) async {
-    final setup = await pumpPaletteAndSettings(tester, database: database);
-
-    await tester.tap(find.byKey(const ValueKey('palette.signOut')));
-    await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('palette.signOut')));
-    await tester.pump();
-
-    expect(find.text('Signed out'), findsOneWidget);
+    expect(find.text('Sign out of this device?'), findsOneWidget);
+    expect(find.text('2 backups'), findsOneWidget);
+    expect(find.text('Not in your account yet'), findsNothing);
     expect(engine.signOutCalls, 0);
 
-    await tester.pump(const Duration(seconds: 5));
+    await tester.tap(find.byKey(SignOutKeys.confirm));
     await pumpUntil(
       tester,
-      () => engine.signOutCalls == 1,
-      reason: 'The sign-out commit did not run.',
-      steps: 50,
+      () => find.text('Sign out of this device?').evaluate().isEmpty,
+      reason: 'The sign-out did not finish.',
     );
-    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
 
     expect(engine.signOutCalls, 1);
-    expect(await setup.service.getAuthToken(), isNull);
+    expect(await service.getAuthToken(), isNull);
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, 5000));
+    await tester.pumpAndSettle();
+    expect(find.text('Sign in to sync'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('failed sign out resets the pending state and shows the toast', (
-    tester,
-  ) async {
-    final service = authTestService(
-      database,
-      MockClient((request) async => http.Response('{}', 404)),
-      sessionStore: seededAuthSessionStore(),
-      accessTokenSource: engine.accessToken,
-    );
-    engine.failSignOut = true;
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = authTestSizes.first;
-    addTearDown(() {
-      tester.view.resetPhysicalSize();
-      tester.view.resetDevicePixelRatio();
-    });
-
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          appDatabaseProvider.overrideWithValue(database),
-          syncClientServiceProvider.overrideWithValue(service),
-          ...engine.overrides(),
-          globalBackupDefaultsProvider.overrideWith(
-            (ref) async => const GlobalBackupDefaults(),
-          ),
-        ],
-        child: MaterialApp(
-          theme: AppThemeBuilder.build(
-            preset: AppThemeCatalog.presets.first,
-            brightness: Brightness.dark,
-          ),
-          home: const SettingsScreen(),
-        ),
-      ),
-    );
-    await pumpUntil(
-      tester,
-      () => find.text('user@example.com').evaluate().isNotEmpty,
-      reason: 'The signed-in settings did not load.',
-    );
-    final container = ProviderScope.containerOf(
-      tester.element(find.byType(SettingsScreen)),
-      listen: false,
-    );
+  testWidgets('cancel keeps the session', (tester) async {
+    final service = await pumpSignedInSettings(tester);
 
     await tapSignOut(tester);
-    expect(find.text('Signed out'), findsOneWidget);
-    expect(container.read(pendingSignOutProvider), isTrue);
-    expect(find.text('user@example.com'), findsNothing);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('CANCEL'));
+    await tester.pumpAndSettle();
 
-    await tester.pump(const Duration(seconds: 5));
-    await pumpUntil(
-      tester,
-      () => engine.signOutCalls == 1,
-      reason: 'The sign-out commit did not run.',
-      steps: 50,
-    );
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
-
-    expect(engine.signOutCalls, 1);
-    expect(find.text('Could not sign out. Try again.'), findsOneWidget);
-    expect(container.read(pendingSignOutProvider), isFalse);
+    expect(engine.signOutCalls, 0);
     expect(find.text('user@example.com'), findsOneWidget);
     expect(await service.getAuthToken(), isNotNull);
-    expect(tester.takeException(), isNull);
   });
 
-  testWidgets(
-    'pending state clears after commit so a later sign-in shows the account',
-    (tester) async {
-      final service = authTestService(
-        database,
-        MockClient((request) async => http.Response('{}', 404)),
-        sessionStore: seededAuthSessionStore(),
-        accessTokenSource: engine.accessToken,
-      );
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = authTestSizes.first;
-      addTearDown(() {
-        tester.view.resetPhysicalSize();
-        tester.view.resetDevicePixelRatio();
-      });
+  testWidgets('a refused sign-out says why and keeps the person signed in', (
+    tester,
+  ) async {
+    engine
+      ..keysNotMoved = 1
+      ..failSignOut = true;
+    final service = await pumpSignedInSettings(tester);
 
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            appDatabaseProvider.overrideWithValue(database),
-            syncClientServiceProvider.overrideWithValue(service),
-            ...engine.overrides(),
-            globalBackupDefaultsProvider.overrideWith(
-              (ref) async => const GlobalBackupDefaults(),
-            ),
-          ],
-          child: MaterialApp(
-            theme: AppThemeBuilder.build(
-              preset: AppThemeCatalog.presets.first,
-              brightness: Brightness.dark,
-            ),
-            home: const SettingsScreen(),
-          ),
-        ),
-      );
-      await pumpUntil(
-        tester,
-        () => find.text('user@example.com').evaluate().isNotEmpty,
-        reason: 'The signed-in settings did not load.',
-      );
-      final container = ProviderScope.containerOf(
-        tester.element(find.byType(SettingsScreen)),
-        listen: false,
-      );
+    await tapSignOut(tester);
+    await tester.pumpAndSettle();
+    expect(find.text('Not in your account yet'), findsOneWidget);
+    expect(
+      find.text('1 item. Syncter saves it to your account first.'),
+      findsOneWidget,
+    );
 
-      await tapSignOut(tester);
-      await tester.pump(const Duration(seconds: 5));
-      await pumpUntil(
-        tester,
-        () => !container.read(pendingSignOutProvider),
-        reason: 'The pending sign-out state did not clear.',
-        steps: 50,
-      );
-      await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.byKey(SignOutKeys.confirm));
+    await tester.pumpAndSettle();
 
-      expect(container.read(pendingSignOutProvider), isFalse);
-      expect(find.text('Sign in to sync'), findsOneWidget);
+    expect(engine.signOutCalls, 1);
+    expect(
+      find.text('Connect to the internet, then sign out.'),
+      findsOneWidget,
+    );
+    expect(await service.getAuthToken(), isNotNull);
 
-      engine.signedIn = true;
-      container.invalidate(engineAccountStatusProvider);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
-
-      expect(find.text('user@example.com'), findsOneWidget);
-      expect(find.text('Sign in to sync'), findsNothing);
-      expect(tester.takeException(), isNull);
-    },
-  );
+    await tester.tap(find.text('CANCEL'));
+    await tester.pumpAndSettle();
+    expect(find.text('user@example.com'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('Sync now runs the Syncing settings job', (tester) async {
     final job = _RecordingSettingsSyncJob();
@@ -533,6 +213,24 @@ void main() {
   });
 }
 
+class _OpenVaultGate extends VaultGateController {
+  @override
+  VaultGateState build() => VaultGateState.unlocked;
+
+  @override
+  Future<void> refresh() async {}
+}
+
+class _MemorySpaceStore implements WorkspaceSpaceStore {
+  String value = '';
+
+  @override
+  Future<String> read() async => value;
+
+  @override
+  Future<void> write(String workspaceId) async => value = workspaceId;
+}
+
 class _TestSyncPreferencesController extends SyncPreferencesController {
   @override
   Future<SyncPreferences> build() async => SyncPreferences.defaults;
@@ -545,9 +243,7 @@ class _RecordingSettingsSyncJob extends SettingsSyncJob {
   bool build() => false;
 
   @override
-  Future<void> run({
-    bool pushLocalRepositories = false,
-  }) async {
+  Future<void> run({bool pushLocalRepositories = false}) async {
     runs++;
   }
 }
@@ -557,6 +253,7 @@ class _RecordingSettingsSyncJob extends SettingsSyncJob {
 class _FakeEngine {
   bool signedIn = true;
   bool failSignOut = false;
+  int keysNotMoved = 0;
   int signOutCalls = 0;
 
   Future<String?> accessToken() async => signedIn ? authTestAccessToken : null;
@@ -589,11 +286,29 @@ class _FakeEngine {
         },
       };
     }
+    if (export == 'AccountSignOutCheck') {
+      return {
+        'success': true,
+        'exit_code': 0,
+        'data': {
+          'signedIn': true,
+          'backupsStopping': 2,
+          'keysNotMoved': keysNotMoved,
+        },
+      };
+    }
     if (export != 'AccountSignOutThisDevice') {
       return {'success': true, 'exit_code': 0, 'data': <String, dynamic>{}};
     }
     signOutCalls++;
-    if (failSignOut) throw StateError('sign out failed');
+    if (failSignOut) {
+      return {
+        'success': false,
+        'exit_code': 1,
+        'code': 'keys_not_moved',
+        'error': 'Connect to the internet, then sign out.',
+      };
+    }
     signedIn = false;
     return {'success': true, 'exit_code': 0, 'data': <String, dynamic>{}};
   }

@@ -10,9 +10,9 @@ import '../../../core/widgets/tone/tone_sheet.dart';
 import '../../../core/widgets/tone/tone_text.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
 import '../data/engine_account.dart';
-import 'account_flow.dart';
 import 'account_messages.dart';
 import 'gate_ui.dart';
+import 'sign_out_sheet.dart';
 
 abstract final class DeviceKeys {
   static const list = ValueKey('account.devices.list');
@@ -23,9 +23,7 @@ abstract final class DeviceKeys {
 }
 
 /// The Devices page: every device signed in to the account, with rename and
-/// sign-out. Signing out another device asks first; signing out this device
-/// asks with the number of backups that stop here, and the engine refuses it
-/// while keys are still only on this device.
+/// sign-out. Both kinds of sign-out ask first.
 class DevicesScreen extends ConsumerStatefulWidget {
   const DevicesScreen({super.key});
 
@@ -172,70 +170,6 @@ class _DevicesScreenState extends ConsumerState<DevicesScreen> {
     return result ?? false;
   }
 
-  Future<void> _signOutThis() async {
-    if (_busy) return;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    int stopping = 0;
-    bool keysNotMoved = false;
-    try {
-      final check = await _account.signOutCheck();
-      stopping = check.backupsStopping;
-      keysNotMoved = check.keysNotMoved;
-    } on Object catch (error) {
-      debugPrint('[DevicesScreen] sign-out check failed: $error');
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _error = accountErrorText(
-          error,
-          fallback: "Couldn't check this device. Try again.",
-        );
-      });
-      return;
-    }
-    if (!mounted) return;
-    setState(() => _busy = false);
-    // Keys that are only on this device stop the sign-out: the engine says so
-    // and the person stays signed in.
-    if (!keysNotMoved) {
-      final confirmed = await _confirmSheet(
-        title: 'Sign out of this device?',
-        subtitle: 'Its keys are removed from this device. Backups here stop until you sign in again.',
-        rows: [
-          (
-            'Backups that stop',
-            stopping == 0
-                ? 'None'
-                : stopping == 1
-                ? '1 backup'
-                : '$stopping backups',
-          ),
-        ],
-        commit: 'Sign out',
-      );
-      if (!confirmed || !mounted) return;
-    }
-    setState(() => _busy = true);
-    try {
-      await _account.signOutThisDevice();
-      if (!mounted) return;
-      await completeAccountFlow(ref, Navigator.of(context));
-    } on Object catch (error) {
-      debugPrint('[DevicesScreen] sign-out failed: $error');
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _error = accountErrorText(
-          error,
-          fallback: "Couldn't sign out this device. Try again.",
-        );
-      });
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final devices = _devices;
@@ -283,7 +217,9 @@ class _DevicesScreenState extends ConsumerState<DevicesScreen> {
             label: 'Sign out this device',
             kind: ToneButtonKind.secondary,
             expand: true,
-            onPressed: _busy || devices == null ? null : _signOutThis,
+            onPressed: _busy || devices == null
+                ? null
+                : () => showSignOutSheet(context),
           ),
         ],
       ),

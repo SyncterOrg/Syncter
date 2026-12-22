@@ -18,16 +18,20 @@ import '../../../core/widgets/tone/tone_button.dart';
 import '../../../core/widgets/tone/tone_card.dart';
 import '../../../core/widgets/tone/tone_field.dart';
 import '../../../core/widgets/tone/tone_link.dart';
+import '../../../core/widgets/tone/tone_pushed_header.dart';
 import '../../../core/widgets/tone/tone_row.dart';
 import '../../../core/widgets/tone/tone_section_header.dart';
 import '../../../core/widgets/tone/tone_sheet.dart';
 import '../../../core/widgets/tone/tone_skeleton.dart';
-import '../../../core/widgets/tone/tone_toast.dart';
 import '../../../core/widgets/tone/tone_toggle.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
+import '../../account/application/account_pass_runner.dart';
 import '../../account/application/account_status_provider.dart';
+import '../../account/application/recovery_key_unsaved.dart';
 import '../../account/application/workspace_providers.dart';
 import '../../account/data/engine_account.dart';
+import '../../account/presentation/account_flow.dart';
+import '../../account/presentation/add_device_screen.dart';
 import '../../account/presentation/members_screens.dart';
 import '../../account/presentation/space_sheets.dart';
 import '../../account/presentation/workspace_page.dart';
@@ -36,6 +40,8 @@ import '../../account/presentation/alerts_screen.dart';
 import '../../account/presentation/devices_screen.dart';
 import '../../account/presentation/recovery_key_settings_screen.dart';
 import '../../account/presentation/sign_in_screen.dart';
+import '../../account/presentation/sign_out_sheet.dart';
+import '../../account/presentation/sign_up_screen.dart';
 import 'two_step_screen.dart';
 import '../../app_lock/application/app_lock_controller.dart';
 import '../../app_lock/data/app_lock_store.dart';
@@ -52,7 +58,6 @@ import '../../files/presentation/name_search_screens.dart';
 import '../../files/presentation/offline_space_screen.dart';
 import '../../folder_sync/application/folder_sync_conflicts.dart';
 import '../../sync/presentation/sync_conflicts_screen.dart';
-import '../application/pending_sign_out_provider.dart';
 import '../data/backup_defaults_service.dart';
 import '../data/sync_preferences_service.dart';
 import 'desktop_background_section.dart';
@@ -81,7 +86,10 @@ enum _SettingsSection {
 }
 
 class SettingsScreen extends ConsumerStatefulWidget {
-  const SettingsScreen({super.key});
+  const SettingsScreen({super.key, this.pushed = false});
+
+  /// Opened from the first-run screen, outside the tabs: it needs a way back.
+  final bool pushed;
 
   @override
   ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
@@ -130,9 +138,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         appearanceAsync.asData?.value ?? AppearanceSettings.defaults;
     final serverUrlAsync = ref.watch(syncServerUrlProvider);
     final defaultsAsync = ref.watch(globalBackupDefaultsProvider);
-    final accountStatus = ref.watch(engineAccountStatusProvider).asData?.value;
-    final signingOut = ref.watch(pendingSignOutProvider);
-    final hasAccount = (accountStatus?.signedIn ?? false) && !signingOut;
+    final accountStatus = ref.watch(engineAccountStatusProvider).value;
+    final hasAccount = accountStatus?.signedIn ?? false;
     final email = hasAccount && accountStatus != null
         ? accountStatus.email
         : null;
@@ -152,20 +159,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final twoStepOff =
         hasAccount &&
         ref.watch(accountTwoStepStatusProvider).asData?.value.enabled == false;
-    final twoStepBanner = twoStepOff
-        ? ToneBanner(
-            role: ToneRole.amber,
-            title: '2FA is off',
-            body: 'Turn it on to protect your account.',
-            actionLabel: 'Turn on',
-            onAction: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const TwoStepScreen()),
-            ),
-          )
-        : null;
+    final accountBanner = _accountBanner(context, accountStatus, twoStepOff);
 
-    final engineSignedIn =
-        ref.watch(engineAccountStatusProvider).asData?.value.signedIn ?? false;
+    final engineSignedIn = hasAccount;
     final lock = ref.watch(appLockControllerProvider);
 
     final navItems = <(_SettingsSection, String, String)>[
@@ -321,19 +317,24 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       );
     }
 
-    final header = Semantics(
-      header: true,
-      child: Text(
-        'Settings',
-        style: wide
-            ? context.tonePushedTitle.copyWith(
-                fontSize: 30,
-                height: 32 / 30,
-                letterSpacing: -1.0,
-              )
-            : context.toneTabTitle,
-      ),
-    );
+    final header = widget.pushed
+        ? TonePushedHeader(
+            title: 'Settings',
+            onBack: () => Navigator.of(context).maybePop(),
+          )
+        : Semantics(
+            header: true,
+            child: Text(
+              'Settings',
+              style: wide
+                  ? context.tonePushedTitle.copyWith(
+                      fontSize: 30,
+                      height: 32 / 30,
+                      letterSpacing: -1.0,
+                    )
+                  : context.toneTabTitle,
+            ),
+          );
 
     final inlineIds = <String>[
       if (ref
@@ -353,8 +354,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           children: [
             header,
             const SizedBox(height: 23),
-            if (twoStepBanner != null) ...[
-              twoStepBanner,
+            if (accountBanner != null) ...[
+              accountBanner,
               const SizedBox(height: 24),
             ],
             Expanded(child: body),
@@ -371,8 +372,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             const SizedBox(height: 2),
             header,
             const SizedBox(height: 42),
-            if (twoStepBanner != null) ...[
-              twoStepBanner,
+            if (accountBanner != null) ...[
+              accountBanner,
               const SizedBox(height: 24),
             ],
             body,
@@ -382,6 +383,74 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       );
     }
     return InlineJobRegistration(jobIds: inlineIds, child: page);
+  }
+
+  /// The one thing that matters most about the account right now, or null.
+  Widget? _accountBanner(
+    BuildContext context,
+    EngineAccountStatus? account,
+    bool twoStepOff,
+  ) {
+    final keysMissing = ref.watch(accountKeysMissingProvider);
+    final keyUnsaved = ref.watch(recoveryKeyUnsavedProvider).value ?? false;
+    final signedIn = account?.signedIn ?? false;
+
+    // Account flows are full screens; keep them above the tab bar.
+    void openFlow(Widget screen) => Navigator.of(
+      context,
+      rootNavigator: true,
+    ).push(accountFlowRoute((_) => screen));
+    void open(Widget screen) =>
+        Navigator.of(context)
+            .push(MaterialPageRoute<void>(builder: (_) => screen));
+
+    if (account != null && account.sessionExpired) {
+      return ToneBanner(
+        role: ToneRole.amber,
+        title: 'This session ended. Sign in again.',
+        body: 'Backups on this device go on.',
+        actionLabel: 'Sign in',
+        onAction: () =>
+            openFlow(SignInScreen(email: account.email, sessionEnded: true)),
+      );
+    }
+    if (account != null && signedIn && !account.emailVerified) {
+      return ToneBanner(
+        role: ToneRole.amber,
+        title: 'Confirm your email',
+        body: 'Enter the code we sent you to finish your account.',
+        actionLabel: 'Enter code',
+        onAction: () => openFlow(SignUpScreen(confirmEmail: account.email)),
+      );
+    }
+    if (signedIn && keysMissing) {
+      return ToneBanner(
+        role: ToneRole.amber,
+        title: "This device can't open your account's backups yet",
+        body: 'Approve it on another device, or use your recovery key.',
+        actionLabel: 'Add device',
+        onAction: () => openFlow(const AddDeviceScreen(signedInBefore: true)),
+      );
+    }
+    if (keyUnsaved) {
+      return ToneBanner(
+        role: ToneRole.amber,
+        title: 'Save your recovery key',
+        body: 'You need it if you lose this device.',
+        actionLabel: 'Open',
+        onAction: () => open(const RecoveryKeySettingsScreen()),
+      );
+    }
+    if (twoStepOff) {
+      return ToneBanner(
+        role: ToneRole.amber,
+        title: '2FA is off',
+        body: 'Turn it on to protect your account.',
+        actionLabel: 'Turn on',
+        onAction: () => open(const TwoStepScreen()),
+      );
+    }
+    return null;
   }
 
   Widget _buildNav(
@@ -491,7 +560,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         Navigator.of(
           context,
           rootNavigator: true,
-        ).push(MaterialPageRoute(builder: (context) => const SignInScreen()));
+        ).push(accountFlowRoute((_) => const SignInScreen()));
       }
 
       return ToneGroup(
@@ -511,11 +580,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       );
     }
 
-    void editServer() {
-      setState(() => _section = _SettingsSection.syncDevices);
-      _showSyncServerSheet(context, ref);
-    }
-
     return ToneGroup(
       label: 'Sync across devices',
       children: [
@@ -528,19 +592,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ToneListRow(
           title: 'Sync server',
           subtitle: switch (serverUrlAsync) {
-            AsyncData(:final value) => value,
+            AsyncData(:final value) => '$value\nSign out to change it.',
             AsyncError() => 'Sync server is unavailable.',
             _ => 'Loading sync server…',
           },
           trailingChevron: false,
           minHeight: rowH,
-          trailing: Semantics(
-            button: true,
-            label: 'Edit sync server address',
-            excludeSemantics: true,
-            onTap: editServer,
-            child: ToneRowAction(label: 'Edit', onTap: editServer),
-          ),
         ),
         ToneListRow(
           title: 'Account security',
@@ -1010,107 +1067,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           trailingChevron: false,
           minHeight: rowH,
           titleColor: ToneRole.rose.accent(Theme.of(context).brightness),
-          onTap: _startSignOut,
+          onTap: () => showSignOutSheet(context),
         ),
       ],
-    );
-  }
-
-  Future<void> _showSyncServerSheet(BuildContext context, WidgetRef ref) async {
-    final String currentUrl;
-    try {
-      currentUrl = await ref.read(syncClientServiceProvider).getServerUrl();
-    } catch (error) {
-      if (!context.mounted) return;
-      showToneToast(
-        context,
-        message: uiErrorMessage(
-          error,
-          fallback: 'Could not load the sync server address. Please try again.',
-        ),
-        type: ToneToastType.error,
-      );
-      return;
-    }
-    if (!context.mounted) return;
-
-    final controller = TextEditingController(text: currentUrl);
-    var saving = false;
-    await showToneSheet<void>(
-      context,
-      title: 'Sync server address',
-      builder: (sheetContext) {
-        return ToneSheetControllerOwner(
-          controller: controller,
-          child: StatefulBuilder(
-            builder: (sheetContext, setSheetState) {
-              Future<void> save() async {
-                if (saving) return;
-                setSheetState(() => saving = true);
-                try {
-                  await ref
-                      .read(syncClientServiceProvider)
-                      .setServerUrl(controller.text);
-                } catch (error) {
-                  if (!sheetContext.mounted) return;
-                  setSheetState(() => saving = false);
-                  showToneToast(
-                    sheetContext,
-                    message: uiErrorMessage(
-                      error,
-                      fallback:
-                          'Could not save the sync server address. '
-                          'Please try again.',
-                    ),
-                    type: ToneToastType.error,
-                  );
-                  return;
-                }
-                if (!sheetContext.mounted) return;
-                ref.invalidate(syncServerUrlProvider);
-                Navigator.of(sheetContext).pop();
-                if (mounted) {
-                  showToneToast(
-                    context,
-                    message: 'Sync server address updated',
-                    type: ToneToastType.success,
-                  );
-                }
-              }
-
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  ToneField(
-                    controller: controller,
-                    label: 'Sync server address',
-                    hint: 'https://example.com',
-                    keyboardType: TextInputType.url,
-                    textInputAction: TextInputAction.done,
-                    autofocus: true,
-                    onFieldSubmitted: (_) => save(),
-                  ),
-                  const SizedBox(height: 2),
-                  ToneButton(
-                    label: 'Save',
-                    onPressed: saving ? null : save,
-                    loading: saving,
-                    expand: true,
-                  ),
-                  const SizedBox(height: 8),
-                  ToneSheetGhostButton(
-                    label: 'Cancel',
-                    onPressed: saving
-                        ? null
-                        : () => Navigator.of(sheetContext).pop(),
-                  ),
-                ],
-              );
-            },
-          ),
-        );
-      },
     );
   }
 
@@ -1342,21 +1301,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           },
         ),
       ),
-    );
-  }
-
-  void _startSignOut() {
-    startPendingSignOut(
-      context,
-      logPrefix: 'SettingsScreen',
-      onError: (_) {
-        if (!mounted) return;
-        showToneToast(
-          context,
-          message: 'Could not sign out. Try again.',
-          type: ToneToastType.error,
-        );
-      },
     );
   }
 
