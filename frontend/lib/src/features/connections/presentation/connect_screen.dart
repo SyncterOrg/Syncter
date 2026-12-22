@@ -30,6 +30,7 @@ import '../../account/application/workspace_providers.dart';
 import '../../auth/data/sync_client_service.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/domain/repository_config.dart';
+import '../../dashboard/domain/storage_kind.dart';
 import '../../permissions/presentation/permission_widgets.dart';
 import '../../settings/presentation/tone_form_widgets.dart';
 import '../../setup/presentation/repository_create_screen.dart';
@@ -610,11 +611,8 @@ bool _isOAuthProvider(String? provider) =>
 /// still shows.
 String? _providerOf(RepositoryConfig? backup) {
   if (backup == null) return null;
-  final display = storageLoginDisplayOf(backup.rcloneConfig);
-  final type = display['type'] ?? backup.type;
-  if (type == 's3' && display['provider'] == 'Cloudflare') return 'cloudflare';
-  if (type == 'drive') return 'google';
-  return _connectProviderLabel(type) == null ? null : type;
+  final kind = storageKindOf(backup);
+  return kind == 'local' ? null : kind;
 }
 
 _ProviderAttempt _attemptFrom(String provider, RepositoryConfig backup) {

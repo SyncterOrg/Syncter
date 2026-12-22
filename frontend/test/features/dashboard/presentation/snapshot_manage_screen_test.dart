@@ -29,6 +29,8 @@ class _FakeRepo implements FFIRepository {
   int applyCalls = 0;
   int previewCalls = 0;
   List<String> removedIds = ['snapshot-new', 'snapshot-old'];
+  final filters = <Map<String, dynamic>?>[];
+  Object? forgetError;
 
   @override
   Future<List<String>> forgetSnapshots({
@@ -36,6 +38,7 @@ class _FakeRepo implements FFIRepository {
     required String backupId,
   }) async {
     forgetCalls++;
+    if (forgetError != null) throw forgetError!;
     forgottenIds = List.of(snapshotIds);
     forgottenBatches.add(List.of(snapshotIds));
     return snapshotIds;
@@ -46,8 +49,10 @@ class _FakeRepo implements FFIRepository {
     required String backupId,
     required Map<String, dynamic> policy,
     Map<String, bool>? groupBy,
+    Map<String, dynamic>? filter,
     bool dryRun = false,
   }) async {
+    filters.add(filter);
     if (dryRun) {
       previewCalls++;
     } else {
@@ -355,6 +360,51 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
     expect(fake.applyCalls, 1);
+  });
+
+  testWidgets('a policy covers only the folder and device on screen', (
+    tester,
+  ) async {
+    final fake = (await pump(tester)).$2;
+    await tester.enterText(find.byType(TextFormField).first, '1');
+    await tester.pump();
+    await tester.tap(find.text('APPLY POLICY'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('REMOVE'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    const group = {
+      'host': 'MacBook Pro',
+      'paths': ['/Users/maa/Pictures'],
+    };
+    // The preview and the run itself.
+    expect(fake.filters, [group, group]);
+  });
+
+  testWidgets('a delete that fails says so and brings the versions back', (
+    tester,
+  ) async {
+    final fake = (await pump(tester)).$2;
+    fake.forgetError = Exception('boom');
+    await tester.tap(find.byType(ToneCheckbox).first);
+    await tester.pump();
+    await tester.tap(find.text('Delete 1'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(
+      find.text('The versions could not be deleted. Try again.'),
+      findsOneWidget,
+    );
+    expect(find.byType(ToneCheckbox), findsNWidgets(2));
+    await tester.pump(const Duration(seconds: 7));
+    await tester.pump(const Duration(seconds: 1));
   });
 
   testWidgets('leaving the screen during the window still deletes', (

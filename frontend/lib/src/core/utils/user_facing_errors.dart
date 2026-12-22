@@ -56,6 +56,17 @@ bool isCancelledError(Object error) =>
     _errorCode(error) == 'CANCELLED' ||
     error.toString().toLowerCase().contains('cancelled');
 
+/// Whether signing in to the storage again can solve [error]: the sign-in
+/// expired or was refused, or the server shows a new identity.
+bool storageNeedsSignIn(Object? error) {
+  if (error == null) return false;
+  final code = _errorCode(error);
+  if (code == 'REMOTE_AUTH_EXPIRED' || code == 'HOST_KEY_CHANGED') return true;
+  // A wrong key of the backup also says "authentication", with its own code.
+  if (code == 'WRONG_PASSWORD' || code == 'AUTH_ERROR') return false;
+  return _storageRefusedSignIn(error.toString().toLowerCase());
+}
+
 String uiErrorMessage(
   Object error, {
   String fallback = 'Something went wrong. Please try again.',
@@ -717,18 +728,21 @@ bool _allExcluded(Object error) {
   return false;
 }
 
+/// The storage's own sign-in failed, not the key of the backup.
+bool _storageRefusedSignIn(String lowerCaseText) =>
+    lowerCaseText.contains('unable to authenticate') ||
+    lowerCaseText.contains('invalidaccesskeyid') ||
+    lowerCaseText.contains('signaturedoesnotmatch') ||
+    lowerCaseText.contains('attempted logon is invalid') ||
+    lowerCaseText.contains('logon failure') ||
+    lowerCaseText.contains('authentication failed');
+
 String _legacyMessage(Object error, String fallback) {
   final text = error.toString().toLowerCase();
   if (text.contains('timeout') || text.contains('timed out')) {
     return 'That took too long and timed out. Check your connection and try again.';
   }
-  // The storage's own sign-in, not the key of the backup.
-  if (text.contains('unable to authenticate') ||
-      text.contains('invalidaccesskeyid') ||
-      text.contains('signaturedoesnotmatch') ||
-      text.contains('attempted logon is invalid') ||
-      text.contains('logon failure') ||
-      text.contains('authentication failed')) {
+  if (_storageRefusedSignIn(text)) {
     return 'The storage refused the sign-in. Check the user name, password or keys and try again.';
   }
   if (text.contains('wrong_password') ||

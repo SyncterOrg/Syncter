@@ -40,31 +40,10 @@ import '../data/repository_metadata_cache_service.dart';
 import '../domain/repository_config.dart';
 import '../domain/snapshot_group.dart';
 import '../domain/snapshot_summary.dart';
+import '../domain/storage_kind.dart';
 import 'activity_screen.dart';
 import 'version_history_screen.dart';
 import '../../../core/widgets/tone/tone_button_pair.dart';
-
-String _backupKind(RepositoryConfig repository) {
-  switch (repository.type) {
-    case 'local':
-      return 'This device';
-    case 'google':
-      return 'Google Drive';
-    case 'onedrive':
-      return 'OneDrive';
-    case 'sftp':
-      return 'SFTP';
-    case 'smb':
-      return 'SMB';
-    case 'webdav':
-      return 'WebDAV';
-    case 's3':
-    case 'b2':
-      return 'Cloud storage';
-    default:
-      return 'Backup';
-  }
-}
 
 class RepositoryDetailScreen extends ConsumerWidget {
   final RepositoryConfig repository;
@@ -283,8 +262,8 @@ class RepositoryDetailScreen extends ConsumerWidget {
             TonePushedHeader(
               title: repository.name,
               subtitle: repository.type == 'local'
-                  ? '${_backupKind(repository)} · Local disk'
-                  : _backupKind(repository),
+                  ? '${storageKindLabel(repository)} · Local disk'
+                  : storageKindLabel(repository),
               onBack: () => Navigator.of(context).maybePop(),
               wideEdgeOutset: 80,
               wideSubtitleGap: 4,

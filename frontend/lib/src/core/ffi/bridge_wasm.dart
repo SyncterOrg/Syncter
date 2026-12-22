@@ -584,12 +584,14 @@ class FFIBridge {
     required String backupId,
     required Map<String, dynamic> policy,
     Map<String, bool>? groupBy,
+    Map<String, dynamic>? filter,
     bool dryRun = false,
   }) {
     return _invoke('forgetByPolicy', {
       'backupId': backupId,
       'policy': policy,
       'groupBy': groupBy ?? {'host': true, 'path': true, 'tag': false},
+      if (filter != null) 'filter': filter,
       'dryRun': dryRun,
     });
   }

@@ -207,7 +207,7 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
         context,
         message: uiErrorMessage(
           e,
-          fallback: 'The versions could not be loaded. Try again.',
+          fallback: 'The versions could not be deleted. Try again.',
         ),
         type: ToneToastType.error,
       );
@@ -227,6 +227,13 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
     if (_keepYearly > 0) policy['yearly'] = _keepYearly;
     return policy;
   }
+
+  /// The policy is for the versions on this screen, not for the other folders
+  /// and devices of the backup.
+  Map<String, dynamic> get _groupFilter => {
+    'host': widget.group.hostname,
+    'paths': widget.group.paths,
+  };
 
   int _removedCount(Map<String, dynamic> result) {
     final removedRaw = result['removed'];
@@ -269,6 +276,7 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
       final preview = await ffi.forgetByPolicy(
         backupId: _backupId,
         policy: policy,
+        filter: _groupFilter,
         dryRun: true,
       );
       removed = _removedCount(preview);
@@ -462,6 +470,7 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
       final result = await ffi.forgetByPolicy(
         backupId: backupId,
         policy: policy,
+        filter: _groupFilter,
         dryRun: dryRun,
       );
       final removed = _removedCount(result);
@@ -498,7 +507,9 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
         context,
         message: uiErrorMessage(
           e,
-          fallback: 'The versions could not be loaded. Try again.',
+          fallback: dryRun
+              ? 'The retention preview failed. Nothing was removed.'
+              : 'The versions could not be deleted. Try again.',
         ),
         type: ToneToastType.error,
       );

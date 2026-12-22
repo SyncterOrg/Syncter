@@ -460,6 +460,34 @@ void main() {
       expect(writeCard.actionLabel, 'Choose another folder');
     });
 
+    test('a server with a new identity says what it means', () {
+      final copy = uiErrorCopy(
+        const FfiException('knownhosts: key mismatch', code: 'HOST_KEY_CHANGED'),
+      );
+      expect(copy.title, 'This server shows a new identity');
+      expect(copy.message, contains('another computer answers in its place'));
+      expect(copy.actionLabel, 'Reconnect');
+    });
+
+    test('only a storage that wants a new sign-in needs one', () {
+      for (final error in const [
+        FfiException('x', code: 'REMOTE_AUTH_EXPIRED'),
+        FfiException('x', code: 'HOST_KEY_CHANGED'),
+        FfiException('ssh: unable to authenticate, attempted methods [none]'),
+        FfiException('InvalidAccessKeyId: status code 403'),
+      ]) {
+        expect(storageNeedsSignIn(error), isTrue, reason: '$error');
+      }
+      for (final error in [
+        null,
+        const FfiException('authentication failed', code: 'WRONG_PASSWORD'),
+        const FfiException('no route to host'),
+        Exception('stats unavailable'),
+      ]) {
+        expect(storageNeedsSignIn(error), isFalse, reason: '$error');
+      }
+    });
+
     test('the skipped line helpers never say backed up on a sync state', () {
       expect(syncSkippedFilesBody('Photo edits'), 'The rest of Photo edits is synced.');
       expect(skippedReasonLabel('missing', sync: true), 'Deleted during the sync');

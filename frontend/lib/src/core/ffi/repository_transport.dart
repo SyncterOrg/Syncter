@@ -219,6 +219,7 @@ abstract class _RepositoryTransport {
     required String backupId,
     required Map<String, dynamic> policy,
     Map<String, bool>? groupBy,
+    Map<String, dynamic>? filter,
     bool dryRun = false,
   });
 
@@ -796,6 +797,7 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
     required String backupId,
     required Map<String, dynamic> policy,
     Map<String, bool>? groupBy,
+    Map<String, dynamic>? filter,
     bool dryRun = false,
   }) async {
     return _onOwnConnection(() async {
@@ -803,6 +805,7 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
         backupId: backupId,
         policy: policy,
         groupBy: groupBy,
+        filter: filter,
         dryRun: dryRun,
       );
       _require(result, 'forgetByPolicy');
@@ -1436,6 +1439,7 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
     required String backupId,
     required Map<String, dynamic> policy,
     Map<String, bool>? groupBy,
+    Map<String, dynamic>? filter,
     bool dryRun = false,
   }) async {
     final result = await _invoke(
@@ -1444,6 +1448,7 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
         'backupId': backupId,
         'policy': policy,
         if (groupBy != null) 'groupBy': groupBy,
+        if (filter != null) 'filter': filter,
         'dryRun': dryRun,
       }),
     );

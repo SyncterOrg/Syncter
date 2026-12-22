@@ -773,6 +773,7 @@ class FFIBridge {
     required String backupId,
     required Map<String, dynamic> policy,
     Map<String, bool>? groupBy,
+    Map<String, dynamic>? filter,
     bool dryRun = false,
   }) async {
     final stopwatch = Stopwatch()..start();
@@ -785,6 +786,7 @@ class FFIBridge {
       'backupId': backupId,
       'policy': policy,
       'group_by': groupBy ?? {'host': true, 'path': true, 'tag': false},
+      if (filter != null) 'filter': filter,
       'dry_run': dryRun,
     });
     try {

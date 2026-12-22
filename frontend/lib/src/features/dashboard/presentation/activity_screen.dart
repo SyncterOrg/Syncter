@@ -55,6 +55,7 @@ String _historyWhen(DateTime time) {
   final now = DateTime.now();
   final diff = now.difference(time);
   if (diff.inMinutes < 1) return 'Just now';
+  if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
   if (diff.inHours < 24) return '${diff.inHours}h ago';
   final local = time.toLocal();
   final yesterday = now.subtract(const Duration(days: 1));

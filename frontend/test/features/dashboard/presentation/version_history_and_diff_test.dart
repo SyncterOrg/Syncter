@@ -12,6 +12,7 @@ import 'package:syncter/src/core/widgets/tone/tone_skeleton.dart';
 import 'package:syncter/src/core/widgets/tone/tone_tokens.dart';
 import 'package:syncter/src/features/backup/application/backup_plan_provider.dart';
 import 'package:syncter/src/features/dashboard/application/repository_browser_controller.dart';
+import 'package:syncter/src/features/dashboard/application/storage_check.dart';
 import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
 import 'package:syncter/src/features/dashboard/domain/snapshot_group.dart';
 import 'package:syncter/src/features/dashboard/domain/snapshot_summary.dart';
@@ -292,6 +293,7 @@ void main() {
     required FFIRepository repo,
     List<SnapshotSummary>? snapshots,
     bool desktop = true,
+    int unreadable = 0,
   }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = desktop ? const Size(1440, 900) : const Size(390, 844);
@@ -316,6 +318,11 @@ void main() {
         ),
       ],
     );
+    if (unreadable > 0) {
+      container
+          .read(storageCheckProvider(_repository.id).notifier)
+          .passed(unreadable: unreadable);
+    }
     addTearDown(container.dispose);
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -343,6 +350,20 @@ void main() {
     final manage = tester.widget<Text>(find.text('Manage'));
     expect(manage.style?.color, ToneRole.device.accent(Brightness.dark));
     expect(manage.style?.fontWeight, FontWeight.w600);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 100));
+  });
+
+  testWidgets('versions that cannot be read are named under the list', (
+    tester,
+  ) async {
+    await pumpHistory(tester, repo: _DiffRepo(), desktop: false, unreadable: 2);
+    expect(
+      find.text(
+        "2 versions of this backup can't be read, so they are not listed.",
+      ),
+      findsOneWidget,
+    );
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 100));
   });

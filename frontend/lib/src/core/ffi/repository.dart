@@ -1399,18 +1399,22 @@ class FFIRepository {
         .forgetSnapshots(snapshotIds: snapshotIds, backupId: backupId);
   }
 
-  /// Forget snapshots according to a retention policy.
+  /// Forget snapshots according to a retention policy. With a [filter]
+  /// (`{"host": …, "paths": […]}`) only versions of exactly that host and
+  /// those paths are looked at.
   /// Returns `{groups, removed, dry_run}`.
   Future<Map<String, dynamic>> forgetByPolicy({
     required String backupId,
     required Map<String, dynamic> policy,
     Map<String, bool>? groupBy,
+    Map<String, dynamic>? filter,
     bool dryRun = false,
   }) async {
     return _requireConnectedTransport('forgetByPolicy').forgetByPolicy(
       backupId: backupId,
       policy: policy,
       groupBy: groupBy,
+      filter: filter,
       dryRun: dryRun,
     );
   }

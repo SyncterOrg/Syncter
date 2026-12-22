@@ -19,6 +19,7 @@ import 'package:syncter/src/features/activity/domain/latest_run.dart';
 import 'package:syncter/src/features/backup/application/backup_plan_provider.dart';
 import 'package:syncter/src/features/backup/application/backup_queue_controller.dart';
 import 'package:syncter/src/features/backup/presentation/backup_plan_screen.dart';
+import 'package:syncter/src/features/dashboard/application/device_condition_changes.dart';
 import 'package:syncter/src/features/dashboard/application/device_name_provider.dart';
 import 'package:syncter/src/features/dashboard/application/recent_files_controller.dart';
 import 'package:syncter/src/features/dashboard/application/repository_browser_controller.dart';
@@ -261,6 +262,9 @@ void main() {
           _repository.id,
         ).overrideWith((ref) async => policy),
         deviceConditionsProvider.overrideWithValue(_Conditions()),
+        deviceConditionChangesProvider.overrideWith(
+          (ref) => const Stream<int>.empty(),
+        ),
         deviceNameLookupProvider.overrideWith(
           (ref) => () async => deviceName,
         ),
