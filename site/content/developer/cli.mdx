@@ -2358,9 +2358,10 @@ Usage:
   syncter key add [flags]
 
 Flags:
-  -h, --help          help for add
-      --host string   hostname stored with the key
-      --user string   username stored with the key
+      --approval string   approved restore request ID, required for a workspace backup that needs approval
+  -h, --help              help for add
+      --host string       hostname stored with the key
+      --user string       username stored with the key
 
 Global Flags:
       --data-dir string   Syncter data directory (default: the desktop app's)
@@ -2465,7 +2466,6 @@ Flags:
       --charging-only                 wait for a charger when the battery is low
       --clear-excludes                clear Never sync entries and both follow answers before applying other flags
       --debounce int                  onChange schedule: seconds to wait for changes to settle (default 5)
-      --encryption string             encrypt the files at the destination: required or none (default "required")
       --exclude-path stringArray      exclude a file or folder path (repeatable)
       --exclude-pattern stringArray   exclude a gitignore-style pattern, e.g. "*.tmp" or "build/**" (repeatable)
       --filter stringArray            rclone filter rule, e.g. "- .git/**" (repeatable)
@@ -2481,7 +2481,6 @@ Flags:
       --no-trash                      delete files instead of moving them to trash
       --schedule string               schedule type: manual, interval or onChange (default "onChange")
       --to string                     destination <connection>:<path> (remote only)
-      --yes                           copy without encryption without asking
 
 Global Flags:
       --data-dir string   Syncter data directory (default: the desktop app's)
@@ -2537,7 +2536,6 @@ Flags:
       --charging-only                 wait for a charger when the battery is low
       --clear-excludes                clear Never sync entries and both follow answers before applying other flags
       --debounce int                  onChange schedule: seconds to wait for changes to settle (default 5)
-      --encryption string             encrypt the files at the destination: required or none (default "required")
       --exclude-path stringArray      exclude a file or folder path (repeatable)
       --exclude-pattern stringArray   exclude a gitignore-style pattern, e.g. "*.tmp" or "build/**" (repeatable)
       --filter stringArray            rclone filter rule, e.g. "- .git/**" (repeatable)
@@ -2554,7 +2552,6 @@ Flags:
       --no-trash                      delete files instead of moving them to trash
       --schedule string               schedule type: manual, interval or onChange (default "onChange")
       --to string                     destination <connection>:<path> (remote only)
-      --yes                           copy without encryption without asking
 
 Global Flags:
       --data-dir string   Syncter data directory (default: the desktop app's)
