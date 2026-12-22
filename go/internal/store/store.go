@@ -237,8 +237,8 @@ func (s *Store) RemoveRepositorySnapshotData(repositoryID string) error {
 
 const connectionColumns = `id, provider, display_name, rclone_config, COALESCE(token_expires_at, 0), created_at, updated_at`
 
-// Connection is a cloud provider connection row. RcloneConfig holds the login
-// token and display fields; it is never serialized.
+// Connection is a cloud provider connection row. RcloneConfig holds the token
+// of the stored login and the fields that are no secret.
 type Connection struct {
 	ID             string `json:"id"`
 	Provider       string `json:"provider"`
