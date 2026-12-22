@@ -12,11 +12,14 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -393,24 +396,41 @@ func Save(path string, r *Record) error {
 	if err := f.Close(); err != nil {
 		return fmt.Errorf("vault: close temp file: %w", err)
 	}
-	if _, err := os.Stat(path); err == nil {
-		if data, readErr := os.ReadFile(path); readErr == nil {
-			// A backup is best effort; the temp file is still intact.
+	if data, readErr := os.ReadFile(path); readErr == nil {
+		// Only a readable vault becomes the backup copy, so a damaged file never
+		// replaces the last good one. A backup is best effort; the temp file is
+		// still intact.
+		if _, decodeErr := DecodeRecord(data); decodeErr == nil {
 			_ = os.WriteFile(path+".bak", data, 0600)
 		}
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := replaceFile(tmp, path); err != nil {
 		return fmt.Errorf("vault: replace vault file: %w", err)
 	}
 	return nil
 }
 
+// replaceFile renames tmp over path. Windows refuses that for the moment in which
+// another process reads path, so it tries again for half a second.
+func replaceFile(tmp, path string) error {
+	err := os.Rename(tmp, path)
+	for i := 0; err != nil && runtime.GOOS == "windows" && i < 20; i++ {
+		time.Sleep(25 * time.Millisecond)
+		err = os.Rename(tmp, path)
+	}
+	return err
+}
+
 // Vault is a local encrypted vault. One password (or a recovery code) unlocks
 // it; the vault holds the random per-backup restic passwords and other
-// secrets.
+// secrets. It is safe for use from several goroutines.
 type Vault struct {
-	Path   string
-	Record *Record
+	Path string
+
+	// mu guards the fields below. Writers replace record and data, never change
+	// them in place.
+	mu     sync.RWMutex
+	record *Record
 	key    []byte
 	data   *Data
 }
@@ -421,7 +441,7 @@ func Open(path string) (*Vault, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Vault{Path: path, Record: rec}, nil
+	return &Vault{Path: path, record: rec}, nil
 }
 
 // Create makes a new vault at path and leaves it unlocked. It refuses to
@@ -493,25 +513,27 @@ func Create(path, password string, withRecovery bool, params KDFParams) (*Vault,
 	if err := Save(path, rec); err != nil {
 		return nil, "", err
 	}
-	return &Vault{Path: path, Record: rec, key: vaultKey, data: data}, recoveryCode, nil
+	return &Vault{Path: path, record: rec, key: vaultKey, data: data}, recoveryCode, nil
 }
 
 // Unlock derives the key-encryption key from the password and decrypts the
 // vault.
 func (v *Vault) Unlock(password string) error {
-	if v.Record == nil {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.record == nil {
 		return errUninitialized()
 	}
-	salt, err := base64.StdEncoding.DecodeString(v.Record.Salt)
+	salt, err := base64.StdEncoding.DecodeString(v.record.Salt)
 	if err != nil {
 		return errCorrupt()
 	}
-	kek := deriveKek(password, salt, paramsOf(v.Record))
-	vaultKey, err := decrypt(kek, &v.Record.PasswordEnvelope)
+	kek := deriveKek(password, salt, paramsOf(v.record))
+	vaultKey, err := decrypt(kek, &v.record.PasswordEnvelope)
 	if err != nil {
 		return err
 	}
-	data, err := decryptData(vaultKey, &v.Record.DataEnvelope)
+	data, err := decryptData(vaultKey, &v.record.DataEnvelope)
 	if err != nil {
 		return err
 	}
@@ -523,13 +545,15 @@ func (v *Vault) Unlock(password string) error {
 // UnlockWithKey unlocks an already loaded record with the raw 32-byte vault
 // key. It never logs the key.
 func (v *Vault) UnlockWithKey(vaultKey []byte) error {
-	if v.Record == nil {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.record == nil {
 		return errUninitialized()
 	}
 	if len(vaultKey) != 32 {
 		return errCorrupt()
 	}
-	data, err := decryptData(vaultKey, &v.Record.DataEnvelope)
+	data, err := decryptData(vaultKey, &v.record.DataEnvelope)
 	if err != nil {
 		return err
 	}
@@ -560,7 +584,7 @@ func UnlockWithKey(path string, vaultKey []byte) (*Vault, error) {
 	if err != nil {
 		return nil, err
 	}
-	v := &Vault{Path: path, Record: rec}
+	v := &Vault{Path: path, record: rec}
 	if err := v.UnlockWithKey(vaultKey); err != nil {
 		return nil, err
 	}
@@ -570,7 +594,12 @@ func UnlockWithKey(path string, vaultKey []byte) (*Vault, error) {
 // KeyCopy returns a copy of the in-memory vault key, or nil when locked.
 // Callers must not log it or persist it in plaintext.
 func (v *Vault) KeyCopy() []byte {
-	if v == nil || v.key == nil {
+	if v == nil {
+		return nil
+	}
+	v.mu.RLock()
+	defer v.mu.RUnlock()
+	if v.key == nil {
 		return nil
 	}
 	return append([]byte(nil), v.key...)
@@ -578,11 +607,13 @@ func (v *Vault) KeyCopy() []byte {
 
 // UnlockWithRecovery unlocks the vault with the recovery code.
 func (v *Vault) UnlockWithRecovery(code string) error {
-	if v.Record == nil {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.record == nil {
 		return errUninitialized()
 	}
-	envelope := v.Record.RecoveryEnvelope
-	if envelope == nil || v.Record.RecoverySalt == "" {
+	envelope := v.record.RecoveryEnvelope
+	if envelope == nil || v.record.RecoverySalt == "" {
 		return &Error{
 			Code:    "recovery_not_configured",
 			Message: "No recovery code is set up for this vault.",
@@ -592,16 +623,16 @@ func (v *Vault) UnlockWithRecovery(code string) error {
 	if err != nil {
 		return err
 	}
-	salt, err := base64.StdEncoding.DecodeString(v.Record.RecoverySalt)
+	salt, err := base64.StdEncoding.DecodeString(v.record.RecoverySalt)
 	if err != nil {
 		return errCorrupt()
 	}
-	kek := deriveKek(normalized, salt, paramsOf(v.Record))
+	kek := deriveKek(normalized, salt, paramsOf(v.record))
 	vaultKey, err := decrypt(kek, envelope)
 	if err != nil {
 		return err
 	}
-	data, err := decryptData(vaultKey, &v.Record.DataEnvelope)
+	data, err := decryptData(vaultKey, &v.record.DataEnvelope)
 	if err != nil {
 		return err
 	}
@@ -612,11 +643,19 @@ func (v *Vault) UnlockWithRecovery(code string) error {
 
 // Unlocked reports whether the vault key and data are held in memory.
 func (v *Vault) Unlocked() bool {
+	v.mu.RLock()
+	defer v.mu.RUnlock()
+	return v.unlocked()
+}
+
+func (v *Vault) unlocked() bool {
 	return v.key != nil && v.data != nil
 }
 
 // Lock drops the decrypted vault from memory.
 func (v *Vault) Lock() {
+	v.mu.Lock()
+	defer v.mu.Unlock()
 	for i := range v.key {
 		v.key[i] = 0
 	}
@@ -626,6 +665,8 @@ func (v *Vault) Lock() {
 
 // BackupKey returns the stored restic password for a repository.
 func (v *Vault) BackupKey(repositoryID string) (string, bool) {
+	v.mu.RLock()
+	defer v.mu.RUnlock()
 	if v.data == nil {
 		return "", false
 	}
@@ -635,6 +676,8 @@ func (v *Vault) BackupKey(repositoryID string) (string, bool) {
 
 // BackupKeys returns a copy of all stored restic passwords.
 func (v *Vault) BackupKeys() map[string]string {
+	v.mu.RLock()
+	defer v.mu.RUnlock()
 	out := make(map[string]string)
 	if v.data != nil {
 		for id, value := range v.data.BackupKeys {
@@ -646,7 +689,7 @@ func (v *Vault) BackupKeys() map[string]string {
 
 // SetBackupKey stores a restic password for a repository.
 func (v *Vault) SetBackupKey(repositoryID, password string) error {
-	return v.update(func(rec *Record, data *Data) (bool, error) {
+	return v.update(func(rec *Record, data *Data, key []byte) (bool, error) {
 		data.BackupKeys[repositoryID] = password
 		return true, nil
 	})
@@ -654,24 +697,35 @@ func (v *Vault) SetBackupKey(repositoryID, password string) error {
 
 // RemoveBackupKey deletes the stored restic password for a repository.
 func (v *Vault) RemoveBackupKey(repositoryID string) error {
-	return v.update(func(rec *Record, data *Data) (bool, error) {
+	return v.update(func(rec *Record, data *Data, key []byte) (bool, error) {
 		delete(data.BackupKeys, repositoryID)
 		return true, nil
 	})
 }
 
-// EditData applies edit to the vault data and saves it in one write, so several
-// changes land together or not at all.
-func (v *Vault) EditData(edit func(d *Data)) error {
-	return v.update(func(rec *Record, data *Data) (bool, error) {
-		edit(data)
-		return true, nil
+// ErrNoChange ends an EditData that has nothing to write.
+var ErrNoChange = errors.New("vault: nothing to change")
+
+// EditData applies edit to the vault data as it is stored now and saves it in one
+// write, so several changes land together or not at all and nothing another
+// writer stored is lost. An error from edit writes nothing; ErrNoChange does so
+// without failing. edit replaces the values of settings and never changes one in
+// place, and must not call methods of v.
+func (v *Vault) EditData(edit func(d *Data) error) error {
+	err := v.update(func(rec *Record, data *Data, key []byte) (bool, error) {
+		return true, edit(data)
 	})
+	if errors.Is(err, ErrNoChange) {
+		return nil
+	}
+	return err
 }
 
 // Setting returns a stored setting. The second result is false when the key
 // is absent or the vault is locked.
 func (v *Vault) Setting(key string) (any, bool) {
+	v.mu.RLock()
+	defer v.mu.RUnlock()
 	if v.data == nil {
 		return nil, false
 	}
@@ -681,7 +735,7 @@ func (v *Vault) Setting(key string) (any, bool) {
 
 // SetSetting stores a setting. A nil value removes the key.
 func (v *Vault) SetSetting(key string, value any) error {
-	return v.update(func(rec *Record, data *Data) (bool, error) {
+	return v.update(func(rec *Record, data *Data, _ []byte) (bool, error) {
 		if value == nil {
 			delete(data.Settings, key)
 		} else {
@@ -696,18 +750,13 @@ func (v *Vault) ChangePassword(newPassword string) error {
 	if err := validatePassword(newPassword); err != nil {
 		return err
 	}
-	if err := v.requireUnlocked(); err != nil {
-		return err
-	}
-	salt := randomBytes(16)
-	kek := deriveKek(newPassword, salt, paramsOf(v.Record))
-	envelope, err := encrypt(kek, v.key)
-	if err != nil {
-		return err
-	}
-	saltB64 := base64.StdEncoding.EncodeToString(salt)
-	return v.update(func(rec *Record, data *Data) (bool, error) {
-		rec.Salt = saltB64
+	return v.update(func(rec *Record, data *Data, key []byte) (bool, error) {
+		salt := randomBytes(16)
+		envelope, err := encrypt(deriveKek(newPassword, salt, paramsOf(rec)), key)
+		if err != nil {
+			return false, err
+		}
+		rec.Salt = base64.StdEncoding.EncodeToString(salt)
 		rec.PasswordEnvelope = envelope
 		rec.PasskeyOnly = false
 		return false, nil
@@ -717,23 +766,18 @@ func (v *Vault) ChangePassword(newPassword string) error {
 // EnableRecovery creates or replaces the recovery envelope. It returns the
 // new recovery code once.
 func (v *Vault) EnableRecovery() (string, error) {
-	if err := v.requireUnlocked(); err != nil {
-		return "", err
-	}
-	salt := randomBytes(16)
 	code := NewRecoveryCode()
 	normalized, err := NormalizeRecoveryCode(code)
 	if err != nil {
 		return "", err
 	}
-	kek := deriveKek(normalized, salt, paramsOf(v.Record))
-	envelope, err := encrypt(kek, v.key)
-	if err != nil {
-		return "", err
-	}
-	saltB64 := base64.StdEncoding.EncodeToString(salt)
-	if err := v.update(func(rec *Record, data *Data) (bool, error) {
-		rec.RecoverySalt = saltB64
+	if err := v.update(func(rec *Record, data *Data, key []byte) (bool, error) {
+		salt := randomBytes(16)
+		envelope, err := encrypt(deriveKek(normalized, salt, paramsOf(rec)), key)
+		if err != nil {
+			return false, err
+		}
+		rec.RecoverySalt = base64.StdEncoding.EncodeToString(salt)
 		rec.RecoveryEnvelope = &envelope
 		return false, nil
 	}); err != nil {
@@ -744,42 +788,41 @@ func (v *Vault) EnableRecovery() (string, error) {
 
 // DisableRecovery removes the recovery envelope.
 func (v *Vault) DisableRecovery() error {
-	return v.update(func(rec *Record, data *Data) (bool, error) {
+	return v.update(func(rec *Record, data *Data, key []byte) (bool, error) {
 		rec.RecoverySalt = ""
 		rec.RecoveryEnvelope = nil
 		return false, nil
 	})
 }
 
-func (v *Vault) requireUnlocked() error {
-	if v.Record == nil {
-		return errUninitialized()
-	}
-	if !v.Unlocked() {
-		return errLocked()
-	}
-	return nil
-}
-
 // Refresh re-reads the vault so keys another process (the desktop app) wrote
 // since this one unlocked it become visible. A long-running daemon calls it
 // before each round of work.
 func (v *Vault) Refresh() error {
-	if err := v.requireUnlocked(); err != nil {
-		return err
+	// The rename in Save is atomic, so a read needs no file lock. The process
+	// lock keeps an older read from replacing the result of a write.
+	unlock := lockInProcess(v.Path)
+	defer unlock()
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.reload()
+}
+
+// reload adopts the vault on disk when it differs from the one in memory. A
+// replacement vault can start at the same generation; its data envelope
+// still has a different nonce. The caller holds v.mu.
+func (v *Vault) reload() error {
+	if v.record == nil {
+		return errUninitialized()
+	}
+	if !v.unlocked() {
+		return errLocked()
 	}
 	disk, err := Load(v.Path)
 	if err != nil {
 		return err
 	}
-	return v.rebase(disk)
-}
-
-// rebase adopts disk when it differs from the in-memory record. A
-// replacement vault can start at the same generation; its data envelope
-// still has a different nonce.
-func (v *Vault) rebase(disk *Record) error {
-	if disk.Generation == v.Record.Generation && disk.DataEnvelope.Nonce == v.Record.DataEnvelope.Nonce {
+	if disk.Generation == v.record.Generation && disk.DataEnvelope.Nonce == v.record.DataEnvelope.Nonce {
 		return nil
 	}
 	data, err := decryptData(v.key, &disk.DataEnvelope)
@@ -789,16 +832,36 @@ func (v *Vault) rebase(disk *Record) error {
 			Message: "The vault was replaced on disk; unlock it again.",
 		}
 	}
-	v.Record = disk
+	v.record = disk
 	v.data = data
 	return nil
 }
 
-// lockVault takes the cross-process exclusive lock on the vault at path and
-// returns the release function. The lock file is opened once per operation
-// because closing any descriptor of a file drops this process's fcntl locks
-// on it.
+// processLocks holds one mutex per vault path. File locks keep other processes
+// out, but every goroutine of one process gets them at once.
+var processLocks sync.Map
+
+// lockInProcess takes this process's lock on the vault at path.
+func lockInProcess(path string) (unlock func()) {
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	mu, _ := processLocks.LoadOrStore(filepath.Clean(path), &sync.Mutex{})
+	mu.(*sync.Mutex).Lock()
+	return mu.(*sync.Mutex).Unlock
+}
+
+// lockVault takes the exclusive lock on the vault at path, in this process and
+// across processes, and returns the release function. It is not re-entrant. The
+// lock file is opened once per operation because closing any descriptor of a file
+// drops this process's fcntl locks on it.
 func lockVault(path string) (unlock func(), err error) {
+	release := lockInProcess(path)
+	defer func() {
+		if err != nil {
+			release()
+		}
+	}()
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return nil, fmt.Errorf("vault: create directory: %w", err)
 	}
@@ -813,31 +876,49 @@ func lockVault(path string) (unlock func(), err error) {
 	return func() {
 		_ = unlockFile(f)
 		_ = f.Close()
+		release()
 	}, nil
 }
 
-// update applies mutate on top of the newest vault on disk under the vault
-// file lock. Another process (the desktop app) may have written the vault
-// since this one loaded it; its changes are kept.
-func (v *Vault) update(mutate func(rec *Record, data *Data) (dataChanged bool, err error)) error {
-	if err := v.requireUnlocked(); err != nil {
+// SetAside renames the vault at path and its backup copy to
+// "<name>.<yyyymmdd-hhmmss>.old", so a new vault can be made in its place. It
+// deletes nothing. A missing file is skipped.
+func SetAside(path string) error {
+	unlock, err := lockVault(path)
+	if err != nil {
 		return err
 	}
+	defer unlock()
+	stamp := time.Now().Format("20060102-150405")
+	// The backup copy goes first: with the vault file gone, Load would answer
+	// from the backup copy.
+	for _, name := range []string{path + ".bak", path} {
+		err := os.Rename(name, fmt.Sprintf("%s.%s.old", name, stamp))
+		if err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("vault: set the vault aside: %w", err)
+		}
+	}
+	return nil
+}
+
+// update applies mutate on top of the newest vault on disk under the vault
+// lock. Another process (the desktop app) may have written the vault since this
+// one loaded it; its changes are kept. mutate gets the vault key, which it must
+// not keep, and must not call methods of v.
+func (v *Vault) update(mutate func(rec *Record, data *Data, key []byte) (dataChanged bool, err error)) error {
 	unlock, err := lockVault(v.Path)
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	disk, err := Load(v.Path)
-	if err != nil {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if err := v.reload(); err != nil {
 		return err
 	}
-	if err := v.rebase(disk); err != nil {
-		return err
-	}
-	next := *v.Record
-	data := cloneData(v.data)
-	changed, err := mutate(&next, data)
+	next := *v.record
+	data := v.data.Clone()
+	changed, err := mutate(&next, data, v.key)
 	if err != nil {
 		return err
 	}
@@ -852,12 +933,12 @@ func (v *Vault) update(mutate func(rec *Record, data *Data) (dataChanged bool, e
 		}
 		next.DataEnvelope = envelope
 	}
-	next.Generation = v.Record.Generation + 1
+	next.Generation = v.record.Generation + 1
 	next.UpdatedAt = time.Now().UTC().Format(updatedAtLayout)
 	if err := Save(v.Path, &next); err != nil {
 		return err
 	}
-	v.Record = &next
+	v.record = &next
 	v.data = data
 	return nil
 }
@@ -881,7 +962,9 @@ func paramsOf(rec *Record) KDFParams {
 	}
 }
 
-func cloneData(d *Data) *Data {
+// Clone copies the two maps. The values of settings are shared, so they are
+// replaced and never changed in place.
+func (d *Data) Clone() *Data {
 	out := &Data{
 		BackupKeys: make(map[string]string, len(d.BackupKeys)),
 		Settings:   make(map[string]any, len(d.Settings)),
