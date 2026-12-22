@@ -4,7 +4,7 @@
 
 | Component | Version |
 |---|---|
-| Flutter | 3.47.7 stable (Dart 3.13.5) |
+| Flutter | 3.50.1 stable (Dart 3.14.0) |
 | Android Gradle Plugin | 9.1.0 |
 | Gradle wrapper | 9.3.1 |
 | Kotlin | 2.4.0 (AGP built-in Kotlin; no standalone `kotlin-android` plugin) |
