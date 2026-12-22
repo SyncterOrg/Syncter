@@ -34,7 +34,7 @@ func RepositoryLayout(ctx context.Context, be *backend.RcloneBackend) (LayoutSta
 // to run again after an interruption. Devices on Syncter versions without
 // standard-layout support can no longer open the repository afterwards.
 func UpgradeLayout(ctx context.Context, be *backend.RcloneBackend, repo *client_adapter.Repository, onProgress func(backend.MigrationProgress)) (backend.MigrationProgress, error) {
-	unlock, ctx, err := lock(ctx, repo, true)
+	unlock, ctx, err := Lock(ctx, repo, true)
 	if err != nil {
 		return backend.MigrationProgress{}, err
 	}

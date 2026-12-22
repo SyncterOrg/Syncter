@@ -244,9 +244,8 @@ func TestBackupExcludeRulesOtherWarningsUnchanged(t *testing.T) {
 		Password:     "pw",
 		ExcludeRules: rawRules,
 	})
-	// A typed pattern that cannot be parsed keeps today's warning behaviour:
-	// the version is saved but the run reports incomplete source data.
-	if res.Success || res.ExitCode != 3 || res.Code != "INCOMPLETE_SOURCE_DATA" {
+	// The version is saved, so this is a backup with a warning, not a failure.
+	if !res.Success || res.ExitCode != 3 || res.Code != "INCOMPLETE_SOURCE_DATA" {
 		t.Fatalf("backup = %+v, want saved with warnings (exit 3)", res)
 	}
 	warnings, _ := res.Data["warnings"].([]interface{})

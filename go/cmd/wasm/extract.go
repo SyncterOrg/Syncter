@@ -3,11 +3,10 @@
 package main
 
 import (
-	"archive/zip"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
 	"mime"
 	pathpkg "path"
 	"path/filepath"
@@ -15,16 +14,11 @@ import (
 	"strings"
 	"syscall/js"
 
+	"github.com/SyncterOrg/Syncter/go/internal/adapter"
 	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
 	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/restic/restic/pkg/client_adapter"
 )
-
-type archiveSelection struct {
-	archivePath string
-	node        *client_adapter.Node
-	isDirectory bool
-}
 
 func loadFileParentTree(ctx context.Context, repo *client_adapter.Repository, snapshotID string, treeID *client_adapter.ID, filePath string) (*client_adapter.Tree, error) {
 	dir := filePath[:max(0, lastSlash(filePath))]
@@ -47,8 +41,14 @@ type browserBlobWriter struct {
 	blobCtor       js.Value
 	urlAPI         js.Value
 	parts          js.Value
+	pending        int // bytes in arrays at the end of parts
 	mimeType       string
 }
+
+// blobPartBytes is how much of a download stays in arrays. The browser can
+// move a Blob to disk, while arrays stay in the memory of the tab, which a ZIP
+// of several GB would end.
+const blobPartBytes = 16 << 20
 
 type browserDirectoryFileWriter struct {
 	writable       js.Value
@@ -84,6 +84,13 @@ func (writer *browserBlobWriter) Write(data []byte) (int, error) {
 		return copied, fmt.Errorf("copied %d of %d bytes into browser buffer", copied, len(data))
 	}
 	writer.parts.Call("push", buffer)
+	if writer.pending += len(data); writer.pending >= blobPartBytes {
+		// A Blob made of Blobs refers to them and copies nothing.
+		part := writer.blobCtor.New(writer.parts)
+		writer.parts = js.Global().Get("Array").New()
+		writer.parts.Call("push", part)
+		writer.pending = 0
+	}
 	return len(data), nil
 }
 
@@ -272,79 +279,6 @@ func normalizedSnapshotFilePath(filePath string) string {
 	return cleaned
 }
 
-func appendSnapshotArchiveSelections(
-	ctx context.Context,
-	repo *client_adapter.Repository,
-	treeID client_adapter.ID,
-	prefix string,
-	selections *[]archiveSelection,
-	totalBytes *uint64,
-	fileCount *uint64,
-) error {
-	tree, err := cachedLoadTree(ctx, repo, treeID)
-	if err != nil {
-		return fmt.Errorf("load tree %s: %w", treeID, err)
-	}
-
-	nodes := append([]*client_adapter.Node(nil), tree.Nodes...)
-	sort.Slice(nodes, func(i, j int) bool {
-		return nodes[i].Name < nodes[j].Name
-	})
-
-	for _, node := range nodes {
-		if node == nil || strings.TrimSpace(node.Name) == "" {
-			continue
-		}
-
-		archivePath := strings.TrimPrefix(
-			pathpkg.Clean(pathpkg.Join("/", prefix, node.Name)),
-			"/",
-		)
-
-		switch node.Type {
-		case "dir":
-			*selections = append(*selections, archiveSelection{
-				archivePath: archivePath + "/",
-				node:        node,
-				isDirectory: true,
-			})
-			if node.Subtree != nil {
-				if err := appendSnapshotArchiveSelections(
-					ctx,
-					repo,
-					*node.Subtree,
-					archivePath,
-					selections,
-					totalBytes,
-					fileCount,
-				); err != nil {
-					return err
-				}
-			}
-		case "file":
-			*totalBytes += node.Size
-			*fileCount++
-			*selections = append(*selections, archiveSelection{
-				archivePath: archivePath,
-				node:        node,
-			})
-		}
-	}
-
-	return nil
-}
-
-func snapshotArchiveName(snapshotID string) string {
-	trimmed := strings.TrimSpace(snapshotID)
-	if len(trimmed) > 12 {
-		trimmed = trimmed[:12]
-	}
-	if trimmed == "" {
-		trimmed = "snapshot"
-	}
-	return fmt.Sprintf("snapshot-%s.zip", trimmed)
-}
-
 func loadSnapshotFileNode(ctx context.Context, repo *client_adapter.Repository, snapshotID string, treeID *client_adapter.ID, filePath string) (*client_adapter.Node, error) {
 	normalizedPath := normalizedSnapshotFilePath(filePath)
 	if normalizedPath == "" {
@@ -369,30 +303,60 @@ func loadSnapshotFileNode(ctx context.Context, repo *client_adapter.Repository, 
 	return nil, fmt.Errorf("file not found: %s", normalizedPath)
 }
 
-func writeSnapshotNodeContent(
-	ctx context.Context,
-	repo *client_adapter.Repository,
-	node *client_adapter.Node,
-	writer io.Writer,
-	onChunk func(uint64),
-) error {
-	if node == nil {
-		return fmt.Errorf("missing snapshot node")
+// readLocked runs fn under the shared repository lock, with a current index,
+// so that no device cleans up data that fn still needs.
+func readLocked(ctx context.Context, repo *client_adapter.Repository, fn func(context.Context) error) error {
+	unlock, lockedCtx, err := resticops.LockForRead(ctx, repo)
+	if err != nil {
+		return err
 	}
-	if len(node.Content) == 0 {
-		return nil
+	defer unlock()
+	err = fn(lockedCtx)
+	if err != nil && lockedCtx.Err() != nil && ctx.Err() == nil {
+		return &resticops.Error{Code: "REPO_LOCK_ERROR", Err: errors.New("the lock on the backup was lost; try again")}
 	}
+	return err
+}
 
-	return resticops.ReadFileContent(ctx, repo, node.Content, func(chunk []byte) error {
-		written, err := writer.Write(chunk)
-		if err != nil {
-			return fmt.Errorf("content write: %w", err)
+func listArchive(ctx context.Context, repo *client_adapter.Repository, sn *client_adapter.Snapshot) (*resticops.Archive, error) {
+	return resticops.ListArchive(ctx, sn.Tree, func(ctx context.Context, id client_adapter.ID) (*client_adapter.Tree, error) {
+		return cachedLoadTree(ctx, repo, id)
+	})
+}
+
+// zipToObjectURL writes the archive list returns as a ZIP the browser can
+// download.
+func zipToObjectURL(ctx context.Context, repo *client_adapter.Repository, list func(context.Context) (*resticops.Archive, error)) (url string, archive *resticops.Archive, files uint64, err error) {
+	defer setExtractProgressInactive()
+	err = readLocked(ctx, repo, func(ctx context.Context) error {
+		if archive, err = list(ctx); err != nil {
+			return &resticops.Error{Code: "LOAD_ERROR", Err: err}
 		}
-		if onChunk != nil {
-			onChunk(uint64(written))
+		resetExtractProgress()
+		updateExtractProgress(0, archive.Files, 0, archive.Bytes)
+		blob, err := newBrowserBlobWriter("application/zip")
+		if err != nil {
+			return &resticops.Error{Code: "IO_ERROR", Err: err}
+		}
+		files, err = archive.WriteZip(ctx, repo, blob, func(current string, files, bytes uint64) {
+			setExtractProgressCurrentPath(current)
+			updateExtractProgress(files, archive.Files, bytes, archive.Bytes)
+		})
+		if err != nil {
+			return err
+		}
+		if url, err = blob.ObjectURL(); err != nil {
+			return &resticops.Error{Code: "IO_ERROR", Err: fmt.Errorf("download URL: %w", err)}
 		}
 		return nil
 	})
+	return url, archive, files, err
+}
+
+// encodeZipError is the answer of a ZIP that was not made.
+func encodeZipError(err error, files uint64) string {
+	code, exitCode := resticErrorMetadata(err, browserWriteErrorCode(err, resticops.Code(err, "BLOB_ERROR"), "EXPORT_PERMISSION_DENIED"))
+	return encodeResponseWithExitCodeJSON(false, map[string]interface{}{"files_written": files}, err.Error(), code, exitCode)
 }
 
 func extractSingleFileFromTreeToObjectURL(ctx context.Context, repo *client_adapter.Repository, snapshotID string, filePath string, trackProgress bool, tree *client_adapter.Tree) (string, string, error) {
@@ -425,7 +389,7 @@ func extractSingleFileFromTreeToObjectURL(ctx context.Context, repo *client_adap
 	blobCount := len(node.Content)
 	bytesWritten := uint64(0)
 	if blobCount > 0 {
-		err := writeSnapshotNodeContent(ctx, repo, node, blobWriter, func(delta uint64) {
+		err := resticops.WriteNodeContent(ctx, repo, node, blobWriter, func(delta uint64) {
 			bytesWritten += delta
 			if trackProgress {
 				updateExtractProgress(0, 1, bytesWritten, node.Size)
@@ -510,77 +474,26 @@ func extractSelectionFromJSON(payload string) (out string) {
 		}, "", "")
 	}
 
-	selections := make([]archiveSelection, 0, len(normalizedPaths))
-	totalBytes := uint64(0)
-	for _, normalizedPath := range normalizedPaths {
-		node, err := loadSnapshotFileNode(ctx, repo, req.SnapshotID, snapshot.Tree, normalizedPath)
-		if err != nil {
-			return encodeResponseJSON(false, nil, err.Error(), "LOAD_ERROR")
+	archiveURL, archive, filesWritten, err := zipToObjectURL(ctx, repo, func(ctx context.Context) (*resticops.Archive, error) {
+		archive := &resticops.Archive{}
+		for _, normalizedPath := range normalizedPaths {
+			node, err := loadSnapshotFileNode(ctx, repo, req.SnapshotID, snapshot.Tree, normalizedPath)
+			if err != nil {
+				return nil, err
+			}
+			archive.AddFile(strings.TrimPrefix(normalizedPath, "/"), node)
 		}
-		totalBytes += node.Size
-		selections = append(selections, archiveSelection{
-			archivePath: strings.TrimPrefix(normalizedPath, "/"),
-			node:        node,
-		})
-	}
-
-	resetExtractProgress()
-	updateExtractProgress(0, uint64(len(selections)), 0, totalBytes)
-
-	blobWriter, err := newBrowserBlobWriter("application/zip")
+		return archive, nil
+	})
 	if err != nil {
-		setExtractProgressInactive()
-		return encodeResponseJSON(false, map[string]interface{}{"files_written": uint64(0)}, fmt.Sprintf("download URL: %v", err),
-			browserWriteErrorCode(err, "IO_ERROR", "EXPORT_PERMISSION_DENIED"))
-	}
-	archiveWriter := zip.NewWriter(blobWriter)
-	bytesWritten := uint64(0)
-	filesFinished := uint64(0)
-	for _, selection := range selections {
-		header := &zip.FileHeader{Name: selection.archivePath, Method: zip.Deflate}
-		header.SetModTime(selection.node.ModTime)
-		entryWriter, err := archiveWriter.CreateHeader(header)
-		if err != nil {
-			setExtractProgressInactive()
-			return encodeResponseJSON(false, map[string]interface{}{"files_written": filesFinished}, fmt.Sprintf("zip entry: %v", err),
-				browserWriteErrorCode(err, "IO_ERROR", "EXPORT_PERMISSION_DENIED"))
-		}
-		currentPath := "/" + strings.TrimPrefix(selection.archivePath, "/")
-		setExtractProgressCurrentPath(currentPath)
-
-		err = writeSnapshotNodeContent(ctx, repo, selection.node, entryWriter, func(delta uint64) {
-			bytesWritten += delta
-			setExtractProgressCurrentPath(currentPath)
-			updateExtractProgress(filesFinished, uint64(len(selections)), bytesWritten, totalBytes)
-		})
-		if err != nil {
-			setExtractProgressInactive()
-			return encodeResponseJSON(false, map[string]interface{}{"files_written": filesFinished}, err.Error(),
-				browserWriteErrorCode(err, "BLOB_ERROR", "EXPORT_PERMISSION_DENIED"))
-		}
-
-		filesFinished++
-		updateExtractProgress(filesFinished, uint64(len(selections)), bytesWritten, totalBytes)
-	}
-	if err := archiveWriter.Close(); err != nil {
-		setExtractProgressInactive()
-		return encodeResponseJSON(false, map[string]interface{}{"files_written": filesFinished}, fmt.Sprintf("zip finalize: %v", err),
-			browserWriteErrorCode(err, "IO_ERROR", "EXPORT_PERMISSION_DENIED"))
-	}
-
-	archiveURL, err := blobWriter.ObjectURL()
-	if err != nil {
-		setExtractProgressInactive()
-		return encodeResponseJSON(false, map[string]interface{}{"files_written": filesFinished}, fmt.Sprintf("download URL: %v", err),
-			browserWriteErrorCode(err, "IO_ERROR", "EXPORT_PERMISSION_DENIED"))
+		return encodeZipError(err, filesWritten)
 	}
 	storeBrowserExtractedFile(req.SnapshotID, selectionCacheKey, archiveURL)
-	setExtractProgressInactive()
 
 	return encodeResponseJSON(true, map[string]interface{}{
 		"local_path":    archiveURL,
-		"file_count":    len(selections),
-		"files_written": filesFinished,
+		"file_count":    archive.Files,
+		"files_written": filesWritten,
 		"archive_name":  "restic-selection.zip",
 	}, "", "")
 }
@@ -614,88 +527,23 @@ func extractSnapshotArchiveFromJSON(payload string) (out string) {
 		return encodeResponseJSON(false, nil, fmt.Sprintf("load snapshot: %v", err), "LOAD_ERROR")
 	}
 
-	selections := make([]archiveSelection, 0, 64)
-	totalBytes := uint64(0)
-	fileCount := uint64(0)
-	if snapshot.Tree != nil {
-		if err := appendSnapshotArchiveSelections(
-			ctx,
-			repo,
-			*snapshot.Tree,
-			"",
-			&selections,
-			&totalBytes,
-			&fileCount,
-		); err != nil {
-			return encodeResponseJSON(false, nil, err.Error(), "LOAD_ERROR")
-		}
-	}
-
-	resetExtractProgress()
-	updateExtractProgress(0, fileCount, 0, totalBytes)
-
-	blobWriter, err := newBrowserBlobWriter("application/zip")
+	archiveURL, archive, filesWritten, err := zipToObjectURL(ctx, repo, func(ctx context.Context) (*resticops.Archive, error) {
+		return listArchive(ctx, repo, snapshot)
+	})
 	if err != nil {
-		setExtractProgressInactive()
-		return encodeResponseJSON(false, map[string]interface{}{"files_written": uint64(0)}, fmt.Sprintf("download URL: %v", err),
-			browserWriteErrorCode(err, "IO_ERROR", "EXPORT_PERMISSION_DENIED"))
+		return encodeZipError(err, filesWritten)
 	}
-	archiveWriter := zip.NewWriter(blobWriter)
-	bytesWritten := uint64(0)
-	filesFinished := uint64(0)
-	for _, selection := range selections {
-		method := uint16(zip.Deflate)
-		if selection.isDirectory {
-			method = zip.Store
-		}
-		header := &zip.FileHeader{Name: selection.archivePath, Method: method}
-		header.SetModTime(selection.node.ModTime)
-		entryWriter, err := archiveWriter.CreateHeader(header)
-		if err != nil {
-			setExtractProgressInactive()
-			return encodeResponseJSON(false, map[string]interface{}{"files_written": filesFinished}, fmt.Sprintf("zip entry: %v", err),
-				browserWriteErrorCode(err, "IO_ERROR", "EXPORT_PERMISSION_DENIED"))
-		}
-		if selection.isDirectory {
-			continue
-		}
-
-		currentPath := "/" + strings.TrimPrefix(selection.archivePath, "/")
-		setExtractProgressCurrentPath(currentPath)
-
-		err = writeSnapshotNodeContent(ctx, repo, selection.node, entryWriter, func(delta uint64) {
-			bytesWritten += delta
-			setExtractProgressCurrentPath(currentPath)
-			updateExtractProgress(filesFinished, fileCount, bytesWritten, totalBytes)
-		})
-		if err != nil {
-			setExtractProgressInactive()
-			return encodeResponseJSON(false, map[string]interface{}{"files_written": filesFinished}, err.Error(),
-				browserWriteErrorCode(err, "BLOB_ERROR", "EXPORT_PERMISSION_DENIED"))
-		}
-
-		filesFinished++
-		updateExtractProgress(filesFinished, fileCount, bytesWritten, totalBytes)
-	}
-	if err := archiveWriter.Close(); err != nil {
-		setExtractProgressInactive()
-		return encodeResponseJSON(false, map[string]interface{}{"files_written": filesFinished}, fmt.Sprintf("zip finalize: %v", err),
-			browserWriteErrorCode(err, "IO_ERROR", "EXPORT_PERMISSION_DENIED"))
-	}
-
-	archiveURL, err := blobWriter.ObjectURL()
-	if err != nil {
-		setExtractProgressInactive()
-		return encodeResponseJSON(false, map[string]interface{}{"files_written": filesFinished}, fmt.Sprintf("download URL: %v", err),
-			browserWriteErrorCode(err, "IO_ERROR", "EXPORT_PERMISSION_DENIED"))
-	}
-	setExtractProgressInactive()
+	// One link for whole versions: the next one releases it, and so does
+	// closing the backup. The browser has its own copy once a download began.
+	storeBrowserExtractedFile("", "__archive__", archiveURL)
 
 	return encodeResponseJSON(true, map[string]interface{}{
 		"local_path":    archiveURL,
-		"file_count":    fileCount,
-		"files_written": filesFinished,
-		"archive_name":  snapshotArchiveName(req.SnapshotID),
+		"file_count":    archive.Files,
+		"files_written": filesWritten,
+		"skipped_count": archive.Skipped.Count(),
+		"skipped":       archive.Skipped.List(),
+		"archive_name":  resticops.ArchiveName(req.SnapshotID),
 	}, "", "")
 }
 
@@ -760,84 +608,88 @@ func restoreSnapshotToDirectoryFromJSON(payload string) (out string) {
 		return encodeResponseJSON(false, nil, fmt.Sprintf("load snapshot: %v", err), "LOAD_ERROR")
 	}
 
-	selections := make([]archiveSelection, 0, 64)
-	totalBytes := uint64(0)
-	fileCount := uint64(0)
-	if snapshot.Tree != nil {
-		if err := appendSnapshotArchiveSelections(
-			ctx,
-			repo,
-			*snapshot.Tree,
-			"",
-			&selections,
-			&totalBytes,
-			&fileCount,
-		); err != nil {
-			return encodeResponseJSON(false, nil, err.Error(), "LOAD_ERROR")
-		}
-	}
-
-	resetExtractProgress()
-	updateExtractProgress(0, fileCount, 0, totalBytes)
-
-	bytesWritten := uint64(0)
-	filesFinished := uint64(0)
-	for _, selection := range selections {
-		relativePath := selection.archivePath
-		if selection.isDirectory {
-			relativePath = strings.TrimSuffix(relativePath, "/")
-		}
-		if restorePrefix != "" {
-			relativePath = pathpkg.Join(restorePrefix, relativePath)
-		}
-
-		if selection.isDirectory {
-			if err := createBrowserRestoreDirectory(rootHandle, relativePath); err != nil {
-				setExtractProgressInactive()
-				code := browserWriteErrorCode(err, "IO_ERROR", "RESTORE_PERMISSION_DENIED")
-				return encodeResponseJSON(false, map[string]interface{}{"files_written": filesFinished}, fmt.Sprintf("restore directory %q: %v", relativePath, err), code)
-			}
-			continue
-		}
-
-		fileWriter, err := openBrowserRestoreFileWriter(rootHandle, relativePath)
+	var (
+		outcome      resticops.RestoreOutcome
+		bytesWritten uint64
+		skipped      int
+	)
+	err = readLocked(ctx, repo, func(ctx context.Context) error {
+		archive, err := listArchive(ctx, repo, snapshot)
 		if err != nil {
-			setExtractProgressInactive()
-			code := browserWriteErrorCode(err, "IO_ERROR", "RESTORE_PERMISSION_DENIED")
-			return encodeResponseJSON(false, map[string]interface{}{"files_written": filesFinished}, err.Error(), code)
+			return &resticops.Error{Code: "LOAD_ERROR", Err: err}
 		}
-
-		currentPath := "/" + strings.TrimPrefix(relativePath, "/")
-		setExtractProgressCurrentPath(currentPath)
-
-		writeErr := writeSnapshotNodeContent(ctx, repo, selection.node, fileWriter, func(delta uint64) {
-			bytesWritten += delta
-			setExtractProgressCurrentPath(currentPath)
-			updateExtractProgress(filesFinished, fileCount, bytesWritten, totalBytes)
-		})
-		if writeErr != nil {
-			_ = fileWriter.Abort()
-			setExtractProgressInactive()
-			code := browserWriteErrorCode(writeErr, "BLOB_ERROR", "RESTORE_PERMISSION_DENIED")
-			return encodeResponseJSON(false, map[string]interface{}{"files_written": filesFinished}, writeErr.Error(), code)
+		skipped = archive.Skipped.Count()
+		resetExtractProgress()
+		updateExtractProgress(0, archive.Files, 0, archive.Bytes)
+		for _, item := range archive.Items {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if item.Node.Type == client_adapter.NodeTypeSymlink {
+				skipped++ // a page cannot make links
+				continue
+			}
+			relativePath := strings.TrimSuffix(item.Path, "/")
+			if restorePrefix != "" {
+				relativePath = pathpkg.Join(restorePrefix, relativePath)
+			}
+			if item.Node.Type == client_adapter.NodeTypeDir {
+				err = createBrowserRestoreDirectory(rootHandle, relativePath)
+			} else {
+				setExtractProgressCurrentPath("/" + relativePath)
+				err = restoreFileToBrowser(ctx, repo, rootHandle, relativePath, item.Node, func(delta uint64) {
+					bytesWritten += delta
+					updateExtractProgress(outcome.Restored, archive.Files, bytesWritten, archive.Bytes)
+				})
+				if err == nil {
+					outcome.Restored++
+					updateExtractProgress(outcome.Restored, archive.Files, bytesWritten, archive.Bytes)
+				}
+			}
+			if err == nil {
+				continue
+			}
+			// One bad file does not stop the others. A full disk or a folder the
+			// browser may no longer write to stops all of them, and so does a
+			// storage that cannot be reached.
+			nameRefused := strings.Contains(strings.ToLower(err.Error()), "name is not allowed")
+			allFail := browserWriteErrorCode(err, "", "RESTORE_PERMISSION_DENIED") != "" && !nameRefused
+			if allFail || adapter.IsUnreachable(err) || ctx.Err() != nil {
+				return err
+			}
+			outcome.Fail("/"+relativePath, err)
 		}
-		if err := fileWriter.Close(); err != nil {
-			_ = fileWriter.Abort()
-			setExtractProgressInactive()
-			code := browserWriteErrorCode(err, "IO_ERROR", "RESTORE_PERMISSION_DENIED")
-			return encodeResponseJSON(false, map[string]interface{}{"files_written": filesFinished}, err.Error(), code)
-		}
-
-		filesFinished++
-		updateExtractProgress(filesFinished, fileCount, bytesWritten, totalBytes)
-	}
-
+		return nil
+	})
 	setExtractProgressInactive()
-	return encodeResponseJSON(true, map[string]interface{}{
-		"files_written": filesFinished,
+	data := map[string]interface{}{
+		"files_written": outcome.Restored,
 		"bytes_written": bytesWritten,
+		"skipped_count": skipped,
 		"subpath":       restorePrefix,
-	}, "", "")
+	}
+	if err != nil {
+		code, exitCode := resticErrorMetadata(err, browserWriteErrorCode(err, resticops.Code(err, "IO_ERROR"), "RESTORE_PERMISSION_DENIED"))
+		return encodeResponseWithExitCodeJSON(false, data, err.Error(), code, exitCode)
+	}
+	if code, message := outcome.AddTo(data); code != "" {
+		return encodeResponseWithExitCodeJSON(true, data, message, code, client_adapter.ResticExitIncompleteSourceData)
+	}
+	return encodeResponseJSON(true, data, "", "")
+}
+
+// restoreFileToBrowser writes one file into the folder the person chose. The
+// browser keeps the old content until the new one is complete.
+func restoreFileToBrowser(ctx context.Context, repo *client_adapter.Repository, root js.Value, relativePath string, node *client_adapter.Node, onChunk func(uint64)) error {
+	file, err := openBrowserRestoreFileWriter(root, relativePath)
+	if err != nil {
+		return err
+	}
+	if err := resticops.WriteNodeContent(ctx, repo, node, file, onChunk); err != nil {
+		_ = file.Abort()
+		return err
+	}
+	return file.Close()
 }
 
 func extractSingleFileToObjectURL(ctx context.Context, repo *client_adapter.Repository, snapshotID string, sn *client_adapter.Snapshot, filePath string, trackProgress bool) (string, string, error) {

@@ -112,7 +112,7 @@ func RcloneExtractFile(snapshotID string, filePath string, password string) (out
 		return encodeResponse(false, nil, fmt.Sprintf("load snapshot: %v", err), "LOAD_ERROR")
 	}
 
-	result, code, err := extractSingleFileToTemp(ctx, repo, sID, sn, fPath, "restic-preview-*", false)
+	result, code, err := extractSingleFileToTemp(ctx, repo, sID, sn, fPath, "preview-*", false)
 	if err != nil {
 		return encodeResponse(false, nil, err.Error(), code)
 	}
@@ -171,7 +171,7 @@ func RcloneExtractFileWithProgress(inputJSON string) (out string) {
 				sID,
 				fPath,
 				parentTreeID,
-				"restic-extract-progress-*",
+				"open-*",
 				true,
 			)
 			if hintErr == nil {
@@ -207,7 +207,7 @@ func RcloneExtractFileWithProgress(inputJSON string) (out string) {
 		sID,
 		sn,
 		fPath,
-		"restic-extract-progress-*",
+		"open-*",
 		true,
 	)
 	if err != nil {
@@ -281,33 +281,36 @@ func RcloneExtractSelection(inputJSON string) (out string) {
 		Overwrite: 1,
 	})
 	res.SelectFilter = resticops.SelectionFilter(req.Paths)
-	res.Error = func(_ string, err error) error { return err }
 
 	destPath := req.DestPath
-	if destPath == "" {
-		destPath, err = os.MkdirTemp("", "restic-selection-*")
+	ownFolder := destPath == ""
+	if ownFolder {
+		destPath, err = newDecryptedDir("selection-*")
 		if err != nil {
+			setExtractProgressInactive()
 			return encodeResponse(false, map[string]interface{}{"files_written": uint64(0)},
 				fmt.Sprintf("mktemp: %v", err), resticops.WriteErrorCode(err, "IO_ERROR", "RESTORE_PERMISSION_DENIED"))
 		}
 	}
 
 	restoreCompletedFiles.Store(0)
-	var fileCount uint64
-	err = withIndexReload(ctx, repo, func() (e error) {
-		fileCount, e = res.RestoreTo(ctx, destPath)
-		return e
-	})
+	outcome, err := runRestorer(ctx, repo, res, destPath)
+	setExtractProgressInactive()
 	if err != nil {
-		return encodeResponse(false, map[string]interface{}{
-			"files_written": restoreCompletedFiles.Load(),
-			"dest_path":     destPath,
-		}, fmt.Sprintf("restore: %v", err), resticops.WriteErrorCode(err, "RESTORE_ERROR", "RESTORE_PERMISSION_DENIED"))
+		data := map[string]interface{}{"files_written": restoreCompletedFiles.Load()}
+		if ownFolder {
+			// Nobody knows this folder, so nobody could use or delete it.
+			_ = os.RemoveAll(destPath)
+		} else {
+			data["dest_path"] = destPath
+		}
+		return encodeRestoreError(err, data, fmt.Sprintf("restore: %v", err))
 	}
 
-	return encodeResponse(true, map[string]interface{}{
+	return encodeRestored(outcome, map[string]interface{}{
 		"dest_path":     destPath,
-		"file_count":    fileCount,
-		"files_written": fileCount,
-	}, "", "")
+		"local_path":    destPath,
+		"file_count":    outcome.Restored,
+		"files_written": outcome.Restored,
+	})
 }

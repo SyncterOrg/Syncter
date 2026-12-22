@@ -29,8 +29,8 @@ func ResticUnlock(inputJSON string) (out string) {
 	if req.RemoveAll && !req.Confirm {
 		return encodeResponse(false, nil, "remove_all requires confirm", "CONFIRM_REQUIRED")
 	}
-	if req.RemoveAll && (copyProgressActive() || resticOperationActive()) {
-		return encodeResponse(false, nil, "refusing to remove all locks while a local check, repair or copy is running", "BUSY")
+	if req.RemoveAll && (copyProgressActive() || resticOperationActive() || readersRunning.Load() > 0 || CurrentBackupProgress().Running) {
+		return encodeResponse(false, nil, "refusing to remove all locks while a backup, restore, check, repair or copy is running on this device", "BUSY")
 	}
 
 	ctx := context.Background()

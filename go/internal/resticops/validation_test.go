@@ -53,4 +53,10 @@ func TestValidateExpirePolicy(t *testing.T) {
 			t.Errorf("code = %q, want EMPTY_POLICY", Code(err, ""))
 		}
 	}
+	// A negative count keeps nothing of its kind, so this would remove all.
+	for _, policy := range []client_adapter.ExpirePolicy{{Last: -5}, {Daily: 7, Weekly: -2}} {
+		if err := ValidateExpirePolicy(policy); Code(err, "") != "INVALID_POLICY" {
+			t.Errorf("ValidateExpirePolicy(%+v) = %v, want INVALID_POLICY", policy, err)
+		}
+	}
 }

@@ -3,15 +3,13 @@
 package engine
 
 import (
-	"archive/zip"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
-	pathpkg "path"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
@@ -19,110 +17,47 @@ import (
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
-type archiveSelection struct {
-	archivePath string
-	node        *client_adapter.Node
-	isDirectory bool
+// archiveFile is a ZIP while it is written. It gets its real name when it is
+// complete, so a failed or cancelled export neither leaves half a ZIP nor
+// touches a file that was there before.
+type archiveFile struct {
+	*os.File
+	target string
 }
 
-func appendSnapshotArchiveSelections(
-	ctx context.Context,
-	repo *client_adapter.Repository,
-	treeID client_adapter.ID,
-	prefix string,
-	selections *[]archiveSelection,
-	totalBytes *uint64,
-	fileCount *uint64,
-) error {
-	tree, err := cachedLoadTree(ctx, repo, treeID)
+func createArchive(target string) (*archiveFile, error) {
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		return nil, err
+	}
+	id := make([]byte, 4)
+	if _, err := rand.Read(id); err != nil {
+		return nil, err
+	}
+	const flags = os.O_WRONLY | os.O_CREATE | os.O_EXCL
+	file, err := os.OpenFile(target+".part-"+hex.EncodeToString(id), flags, 0o644)
+	if resticops.IsPermissionError(err) {
+		// A sandboxed app may write the file the person chose in the save
+		// panel, but no other file beside it.
+		file, err = os.Create(target)
+	}
 	if err != nil {
-		return fmt.Errorf("load tree %s: %w", treeID, err)
+		return nil, err
 	}
-
-	nodes := append([]*client_adapter.Node(nil), tree.Nodes...)
-	sort.Slice(nodes, func(i, j int) bool {
-		return nodes[i].Name < nodes[j].Name
-	})
-
-	for _, node := range nodes {
-		if node == nil || strings.TrimSpace(node.Name) == "" {
-			continue
-		}
-
-		archivePath := strings.TrimPrefix(
-			pathpkg.Clean(pathpkg.Join("/", prefix, node.Name)),
-			"/",
-		)
-
-		switch node.Type {
-		case "dir":
-			*selections = append(*selections, archiveSelection{
-				archivePath: archivePath + "/",
-				node:        node,
-				isDirectory: true,
-			})
-			if node.Subtree != nil {
-				if err := appendSnapshotArchiveSelections(
-					ctx,
-					repo,
-					*node.Subtree,
-					archivePath,
-					selections,
-					totalBytes,
-					fileCount,
-				); err != nil {
-					return err
-				}
-			}
-		case "file":
-			*totalBytes += node.Size
-			*fileCount++
-			*selections = append(*selections, archiveSelection{
-				archivePath: archivePath,
-				node:        node,
-			})
-		}
-	}
-
-	return nil
-
+	return &archiveFile{File: file, target: target}, nil
 }
 
-func snapshotArchiveName(snapshotID string) string {
-	trimmed := strings.TrimSpace(snapshotID)
-	if len(trimmed) > 12 {
-		trimmed = trimmed[:12]
+// finish closes the file and gives it its name, or removes it after an error.
+func (a *archiveFile) finish(err error) error {
+	if closeErr := a.Close(); err == nil {
+		err = closeErr
 	}
-	if trimmed == "" {
-		trimmed = "snapshot"
+	if err == nil && a.Name() != a.target {
+		err = os.Rename(a.Name(), a.target)
 	}
-	return fmt.Sprintf("snapshot-%s.zip", trimmed)
-}
-
-func writeSnapshotNodeContent(
-	ctx context.Context,
-	repo *client_adapter.Repository,
-	node *client_adapter.Node,
-	writer io.Writer,
-	onChunk func(uint64),
-) error {
-	if node == nil {
-		return fmt.Errorf("missing snapshot node")
+	if err != nil {
+		_ = os.Remove(a.Name())
 	}
-	if len(node.Content) == 0 {
-		return nil
-	}
-
-	return resticops.ReadFileContent(ctx, repo, node.Content, func(chunk []byte) error {
-		written, err := writer.Write(chunk)
-		if err != nil {
-			return fmt.Errorf("content write: %w", err)
-		}
-		if onChunk != nil {
-			onChunk(uint64(written))
-		}
-		return nil
-	})
+	return err
 }
 
 func RcloneExportSnapshotArchive(inputJSON string) (out string) {
@@ -159,90 +94,44 @@ func RcloneExportSnapshotArchive(inputJSON string) (out string) {
 		return encodeResponse(false, nil, fmt.Sprintf("load snapshot: %v", err), "LOAD_ERROR")
 	}
 
-	selections := make([]archiveSelection, 0, 64)
-	totalBytes := uint64(0)
-	fileCount := uint64(0)
-	if snapshot.Tree != nil {
-		if err := appendSnapshotArchiveSelections(
-			ctx,
-			repo,
-			*snapshot.Tree,
-			"",
-			&selections,
-			&totalBytes,
-			&fileCount,
-		); err != nil {
-			return encodeResponse(false, nil, err.Error(), "LOAD_ERROR")
-		}
-	}
-
-	if err := os.MkdirAll(filepath.Dir(req.OutputPath), 0o755); err != nil {
-		return encodeResponse(false, map[string]interface{}{"files_written": uint64(0)},
-			fmt.Sprintf("mkdir: %v", err), resticops.WriteErrorCode(err, "IO_ERROR", "EXPORT_PERMISSION_DENIED"))
-	}
-
-	archiveFile, err := os.Create(req.OutputPath)
-	if err != nil {
-		return encodeResponse(false, map[string]interface{}{"files_written": uint64(0)},
-			fmt.Sprintf("create archive: %v", err), resticops.WriteErrorCode(err, "IO_ERROR", "EXPORT_PERMISSION_DENIED"))
-	}
-	complete := false
-	defer func() {
-		_ = archiveFile.Close()
-		if !complete {
-			_ = os.Remove(req.OutputPath) // a cancelled or failed export would look usable
-		}
-	}()
-
-	resetExtractProgress()
-	updateExtractProgress(0, fileCount, 0, totalBytes)
-
-	archiveWriter := zip.NewWriter(archiveFile)
-	bytesWritten := uint64(0)
-	filesFinished := uint64(0)
-	for _, selection := range selections {
-		method := uint16(zip.Deflate)
-		if selection.isDirectory {
-			method = zip.Store
-		}
-		header := &zip.FileHeader{Name: selection.archivePath, Method: method}
-		header.SetModTime(selection.node.ModTime)
-		entryWriter, err := archiveWriter.CreateHeader(header)
-		if err != nil {
-			setExtractProgressInactive()
-			return encodeResponse(false, map[string]interface{}{"files_written": filesFinished},
-				fmt.Sprintf("zip entry: %v", err), resticops.WriteErrorCode(err, "IO_ERROR", "EXPORT_PERMISSION_DENIED"))
-		}
-		if selection.isDirectory {
-			continue
-		}
-
-		setExtractProgressCurrentPath("/" + strings.TrimPrefix(selection.archivePath, "/"))
-		err = writeSnapshotNodeContent(ctx, repo, selection.node, entryWriter, func(delta uint64) {
-			bytesWritten += delta
-			updateExtractProgress(filesFinished, fileCount, bytesWritten, totalBytes)
+	var (
+		archive *resticops.Archive
+		written uint64
+	)
+	defer setExtractProgressInactive()
+	err = readLocked(ctx, repo, func(ctx context.Context) error {
+		archive, err = resticops.ListArchive(ctx, snapshot.Tree, func(ctx context.Context, id client_adapter.ID) (*client_adapter.Tree, error) {
+			return cachedLoadTree(ctx, repo, id)
 		})
 		if err != nil {
-			setExtractProgressInactive()
-			return encodeResponse(false, map[string]interface{}{"files_written": filesFinished},
-				err.Error(), resticops.WriteErrorCode(err, "BLOB_ERROR", "EXPORT_PERMISSION_DENIED"))
+			return &resticops.Error{Code: "LOAD_ERROR", Err: err}
 		}
-
-		filesFinished++
-		updateExtractProgress(filesFinished, fileCount, bytesWritten, totalBytes)
+		file, err := createArchive(req.OutputPath)
+		if err != nil {
+			return &resticops.Error{Code: "IO_ERROR", Err: fmt.Errorf("create archive: %w", err)}
+		}
+		resetExtractProgress()
+		updateExtractProgress(0, archive.Files, 0, archive.Bytes)
+		written, err = archive.WriteZip(ctx, repo, file, func(current string, files, bytes uint64) {
+			setExtractProgressCurrentPath(current)
+			updateExtractProgress(files, archive.Files, bytes, archive.Bytes)
+		})
+		if err = file.finish(err); err != nil && resticops.Code(err, "") == "" {
+			err = &resticops.Error{Code: "IO_ERROR", Err: fmt.Errorf("finish archive: %w", err)}
+		}
+		return err
+	})
+	if err != nil {
+		code, exitCode := resticErrorMetadata(err, resticops.WriteErrorCode(err, resticops.Code(err, "BLOB_ERROR"), "EXPORT_PERMISSION_DENIED"))
+		return encodeResponseWithExitCode(false, map[string]interface{}{"files_written": written}, err.Error(), code, exitCode)
 	}
-	if err := archiveWriter.Close(); err != nil {
-		setExtractProgressInactive()
-		return encodeResponse(false, map[string]interface{}{"files_written": filesFinished},
-			fmt.Sprintf("zip finalize: %v", err), resticops.WriteErrorCode(err, "IO_ERROR", "EXPORT_PERMISSION_DENIED"))
-	}
-	complete = true
 
-	setExtractProgressInactive()
 	return encodeResponse(true, map[string]interface{}{
 		"local_path":    req.OutputPath,
-		"file_count":    fileCount,
-		"files_written": filesFinished,
-		"archive_name":  snapshotArchiveName(req.SnapshotID),
+		"file_count":    archive.Files,
+		"files_written": written,
+		"skipped_count": archive.Skipped.Count(),
+		"skipped":       archive.Skipped.List(),
+		"archive_name":  resticops.ArchiveName(req.SnapshotID),
 	}, "", "")
 }

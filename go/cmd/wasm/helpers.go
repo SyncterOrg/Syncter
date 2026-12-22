@@ -5,9 +5,7 @@ package main
 import (
 	"context"
 	"fmt"
-	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/backend"
@@ -122,88 +120,6 @@ func initDetachedRepoWithCompression(ctx context.Context, pwd, compression strin
 		return nil, fmt.Errorf("no backend connected")
 	}
 	return openRepoOnBackend(ctx, backendRef, pwd, client_adapter.Options{Compression: mode}, keyHint)
-}
-
-func snapshotSummaryData(snapshotID string, sn *client_adapter.Snapshot) map[string]interface{} {
-	excludes := sn.Excludes
-	if excludes == nil {
-		excludes = []string{}
-	}
-	data := map[string]interface{}{
-		"id":       snapshotID,
-		"time":     sn.Time.Format("2006-01-02T15:04:05Z07:00"),
-		"paths":    sn.Paths,
-		"hostname": sn.Hostname,
-		"username": sn.Username,
-		"tags":     sn.Tags,
-		"excludes": excludes,
-	}
-	// Older snapshots carry no summary; omit the keys so the app hides the
-	// file count and size instead of showing zero.
-	if sn.Summary != nil {
-		data["files"] = sn.Summary.TotalFilesProcessed
-		data["size"] = sn.Summary.TotalBytesProcessed
-	}
-	return data
-}
-
-func loadSnapshotSummaries(ctx context.Context, repo *client_adapter.Repository, snapshotIDs []string) ([]map[string]interface{}, error) {
-	startedAt := time.Now()
-
-	type indexedSummary struct {
-		index int
-		data  map[string]interface{}
-	}
-
-	var mu sync.Mutex
-	collected := make([]indexedSummary, 0, len(snapshotIDs))
-	var wg sync.WaitGroup
-	// As many as the backend allows: on first load each snapshot is one
-	// request to the remote.
-	sem := make(chan struct{}, max(4, int(repo.Connections())))
-	skipped := 0
-
-	for i, snapshotID := range snapshotIDs {
-		wg.Add(1)
-		go func(index int, id string) {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-
-			parsedID, err := client_adapter.ParseID(id)
-			if err != nil {
-				mu.Lock()
-				skipped++
-				mu.Unlock()
-				return
-			}
-
-			snapshot, err := client_adapter.LoadSnapshot(ctx, repo, parsedID)
-			if err != nil {
-				mu.Lock()
-				skipped++
-				mu.Unlock()
-				return
-			}
-
-			mu.Lock()
-			collected = append(collected, indexedSummary{index: index, data: snapshotSummaryData(id, snapshot)})
-			mu.Unlock()
-		}(i, snapshotID)
-	}
-	wg.Wait()
-
-	sort.Slice(collected, func(i, j int) bool {
-		return collected[i].index < collected[j].index
-	})
-
-	summaries := make([]map[string]interface{}, 0, len(collected))
-	for _, collectedSummary := range collected {
-		summaries = append(summaries, collectedSummary.data)
-	}
-
-	debugElapsed(startedAt, "wasm.loadSnapshotSummaries", "requested=%d returned=%d skipped=%d", len(snapshotIDs), len(summaries), skipped)
-	return summaries, nil
 }
 
 func normalizeBrowsePath(absPath string) string {

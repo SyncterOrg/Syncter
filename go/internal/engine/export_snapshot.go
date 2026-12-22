@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
+	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
@@ -97,7 +98,7 @@ func rcloneGetSnapshot(ctx context.Context, snapshotID string, password string) 
 	debuglog.Printf("[DEBUG RcloneGetSnapshot] OK: id=%q time=%v", id, sn.Time)
 	debugElapsed(startedAt, "RcloneGetSnapshot", "snapshot=%q", id)
 
-	return encodeResponse(true, snapshotSummaryData(id, sn), "", "")
+	return encodeResponse(true, resticops.SnapshotSummary(id, sn), "", "")
 }
 
 func RcloneGetSnapshotSummariesBatch(inputJSON string) string {
@@ -119,18 +120,23 @@ func RcloneGetSnapshotSummariesBatch(inputJSON string) string {
 		return encodeResticError(err, fmt.Sprintf("failed to open repo: %v", err), "REPO_ERROR")
 	}
 
-	summaries, err := loadSnapshotSummaries(ctx, repo, request.SnapshotIDs)
+	summaries, unreadable, err := resticops.SnapshotSummaries(ctx, repo, request.SnapshotIDs)
 	if err != nil {
 		debuglog.Printf("[DEBUG RcloneGetSnapshotSummariesBatch] load ERROR: %v", err)
-		return encodeResponse(false, nil, fmt.Sprintf("failed to load snapshots: %v", err), "LOAD_ERROR")
+		return encodeResticError(err, fmt.Sprintf("failed to load snapshots: %v", err), "LOAD_ERROR")
 	}
 
 	debugElapsed(
 		startedAt,
 		"RcloneGetSnapshotSummariesBatch",
-		"requested=%d returned=%d",
+		"requested=%d returned=%d unreadable=%d",
 		len(request.SnapshotIDs),
 		len(summaries),
+		unreadable,
 	)
-	return encodeResponse(true, summaries, "", "")
+	// The data is a list, so the number of missing versions goes beside it.
+	raw, _ := json.Marshal(map[string]interface{}{
+		"success": true, "exit_code": client_adapter.ResticExitSuccess, "data": summaries, "unreadable_count": unreadable,
+	})
+	return string(raw)
 }

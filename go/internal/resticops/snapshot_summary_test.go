@@ -1,6 +1,4 @@
-//go:build !js
-
-package engine
+package resticops
 
 import (
 	"encoding/json"
@@ -24,7 +22,7 @@ func TestSnapshotSummaryDataIncludesVersionTotals(t *testing.T) {
 		t.Fatalf("unmarshal snapshot: %v", err)
 	}
 
-	data := snapshotSummaryData("snap-1", &withSummary)
+	data := SnapshotSummary("snap-1", &withSummary)
 	if data["files"] != uint(2870) {
 		t.Fatalf("files = %v, want 2870", data["files"])
 	}
@@ -40,7 +38,7 @@ func TestSnapshotSummaryDataIncludesVersionTotals(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"time": "2026-12-14T09:41:00Z", "paths": ["/x"]}`), &withoutSummary); err != nil {
 		t.Fatalf("unmarshal snapshot: %v", err)
 	}
-	legacy := snapshotSummaryData("snap-2", &withoutSummary)
+	legacy := SnapshotSummary("snap-2", &withoutSummary)
 	if _, ok := legacy["files"]; ok {
 		t.Fatalf("legacy snapshot should omit files, got %v", legacy["files"])
 	}

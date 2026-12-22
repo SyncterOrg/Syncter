@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
@@ -32,20 +33,28 @@ func runKeyRequest(inputJSON string, action func(context.Context, *keyRequest) (
 	ctx = req.repoTarget.context(ctx)
 	result, err := action(ctx, &req)
 	if err != nil {
-		return encodeResponse(false, nil, err.Error(), "KEY_ERROR")
+		return encodeResticError(err, err.Error(), resticops.Code(err, "KEY_ERROR"))
 	}
 	return encodeResponse(true, result, "", "")
 }
 
+// openLockedForKeys opens and locks the repository. Work with the returned
+// context: it ends when the lock is lost.
+func openLockedForKeys(ctx context.Context, password string, exclusive bool) (*client_adapter.Repository, func(), context.Context, error) {
+	repo, err := initRepo(ctx, password)
+	if err != nil {
+		code, _ := resticErrorMetadata(err, "REPO_ERROR") // a wrong password has its own
+		return nil, nil, nil, &resticops.Error{Code: code, Err: err}
+	}
+	unlock, lockedCtx, err := resticops.Lock(ctx, repo, exclusive)
+	return repo, unlock, lockedCtx, err
+}
+
 func ResticListKeys(inputJSON string) string {
 	return runKeyRequest(inputJSON, func(ctx context.Context, req *keyRequest) (interface{}, error) {
-		repo, err := initRepo(ctx, req.Password)
+		repo, unlock, ctx, err := openLockedForKeys(ctx, req.Password, false)
 		if err != nil {
 			return nil, err
-		}
-		unlock, _, err := client_adapter.NewSharedLock(ctx, repo, client_adapter.RepositoryLockRetry, nil)
-		if err != nil {
-			return nil, fmt.Errorf("lock repository: %w", err)
 		}
 		defer unlock()
 		keys, err := client_adapter.ListRepositoryKeys(ctx, repo)
@@ -61,13 +70,9 @@ func ResticAddKey(inputJSON string) string {
 		if strings.TrimSpace(req.NewPassword) == "" {
 			return nil, fmt.Errorf("new_password is required")
 		}
-		repo, err := initRepo(ctx, req.Password)
+		repo, unlock, ctx, err := openLockedForKeys(ctx, req.Password, true)
 		if err != nil {
 			return nil, err
-		}
-		unlock, _, err := client_adapter.NewExclusiveLock(ctx, repo, client_adapter.RepositoryLockRetry, nil)
-		if err != nil {
-			return nil, fmt.Errorf("lock repository: %w", err)
 		}
 		defer unlock()
 		originalKeyID := repo.KeyID().String()
@@ -96,13 +101,9 @@ func ResticRemoveKey(inputJSON string) string {
 		if strings.TrimSpace(req.ID) == "" {
 			return nil, fmt.Errorf("id is required")
 		}
-		repo, err := initRepo(ctx, req.Password)
+		repo, unlock, ctx, err := openLockedForKeys(ctx, req.Password, true)
 		if err != nil {
 			return nil, err
-		}
-		unlock, _, err := client_adapter.NewExclusiveLock(ctx, repo, client_adapter.RepositoryLockRetry, nil)
-		if err != nil {
-			return nil, fmt.Errorf("lock repository: %w", err)
 		}
 		defer unlock()
 		if err := client_adapter.RemoveRepositoryKey(ctx, repo, req.ID); err != nil {

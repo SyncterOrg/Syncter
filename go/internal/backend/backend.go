@@ -6,14 +6,17 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"os"
 	"path"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/adapter"
 	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
 	"github.com/SyncterOrg/Syncter/go/internal/rclone"
+	"github.com/rclone/rclone/fs"
 	"github.com/rclone/rclone/fs/fserrors"
 
 	// Import client adapter from fork
@@ -179,7 +182,26 @@ func (rb *RcloneBackend) IsPermanentError(err error) bool {
 	if err == nil {
 		return false
 	}
-	return rb.IsNotExist(err) || errors.Is(err, context.Canceled) || fserrors.IsNoRetryError(err) || fserrors.IsFatalError(err)
+	return rb.IsNotExist(err) || errors.Is(err, context.Canceled) || fserrors.IsNoRetryError(err) || fserrors.IsFatalError(err) ||
+		IsReadOnly(err)
+}
+
+// IsReadOnly reports that the storage refuses to be written to: a read-only
+// disk or share, or a login without the right to write.
+func IsReadOnly(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, os.ErrPermission) || errors.Is(err, fs.ErrorPermissionDenied) || errors.Is(err, syscall.EROFS) {
+		return true
+	}
+	s := strings.ToLower(err.Error())
+	for _, marker := range []string{"read-only file system", "permission denied", "accessdenied", "access denied"} {
+		if strings.Contains(s, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 func (rb *RcloneBackend) IsNotExist(err error) bool {

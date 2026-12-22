@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -186,6 +187,15 @@ func newRcloneFS(ctx context.Context, remoteName, path string, repository bool) 
 // Type returns the rclone backend type ("s3", "sftp", "local", ...).
 func (rfs *RcloneFS) Type() string {
 	return rfs.remoteType
+}
+
+// LocalPath returns the operating system path of name when the storage is a
+// local folder.
+func (rfs *RcloneFS) LocalPath(name string) (string, bool) {
+	if rfs.remoteType != "local" || rfs.path == "" {
+		return "", false
+	}
+	return filepath.Join(rfs.path, filepath.FromSlash(name)), true
 }
 
 // Context returns the context associated with this FS

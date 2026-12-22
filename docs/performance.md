@@ -168,8 +168,9 @@ Fixes found while driving the app:
   and the app passes its own temporary directory.
 - A backup failed with "incomplete source data" when restic could not read a
   protected attribute (`com.apple.macl`) of a folder *above* the chosen
-  folder (such as the home folder). Those warnings are now ignored; warnings
-  inside the chosen folders still fail the backup.
+  folder (such as the home folder). Those warnings are now ignored; with
+  warnings inside the chosen folders the version is saved and the backup
+  completes with a warning.
 - Debug FFI logs printed the repository password of every backup request.
   `_ffiLogCall` now masks secret-looking keys itself.
 - A backup request names its repository. If another screen switched the

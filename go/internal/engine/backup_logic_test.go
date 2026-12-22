@@ -42,6 +42,12 @@ func TestBackupRefreshesIndexAfterExternalPrune(t *testing.T) {
 		cachedRepo, cachedRepoPwd, cachedRepoCompression, cachedKeyHint = nil, "", "", ""
 	})
 
+	// A version that stays: a clean-up refuses a backup without any version.
+	kept := t.TempDir()
+	if err := os.WriteFile(filepath.Join(kept, "other"), []byte("other content"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	runBackup(context.Background(), backupRequest{Sources: []string{kept}, Password: "pw"})
 	req := backupRequest{Sources: []string{source}, Password: "pw"}
 	runBackup(context.Background(), req)
 	external := func() *client_adapter.Repository {
@@ -62,7 +68,9 @@ func TestBackupRefreshesIndexAfterExternalPrune(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		ids = append(ids, id.String())
+		if sn.Paths[0] == source {
+			ids = append(ids, id.String())
+		}
 		return nil
 	})
 	if err != nil || len(ids) != 1 {
@@ -76,8 +84,8 @@ func TestBackupRefreshesIndexAfterExternalPrune(t *testing.T) {
 	}
 	runBackup(context.Background(), req)
 	reopened := external()
-	if n := countSnapshots(t, reopened); n != 1 {
-		t.Fatalf("second backup snapshot count = %d, want 1", n)
+	if n := countSnapshots(t, reopened); n != 2 {
+		t.Fatalf("snapshot count = %d, want the kept one and the second backup", n)
 	}
 	result, err := resticops.Check(ctx, reopened, true)
 	if err != nil {

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -35,6 +36,9 @@ type resticCopyResponse struct {
 	Copied  []client_adapter.CopiedSnapshot `json:"copied"`
 	Skipped []string                        `json:"skipped"`
 	Stats   client_adapter.CopyStats        `json:"stats"`
+	// UnreadableCount is how many versions of the source were not looked at
+	// because their own file is damaged.
+	UnreadableCount int `json:"unreadable_count"`
 }
 
 var copyProgressMu sync.Mutex
@@ -91,16 +95,8 @@ func openCopyRepository(ctx context.Context, remote, path, password string) (*cl
 	if err != nil {
 		return nil, fmt.Errorf("open backend: %w", err)
 	}
-	repo, err := client_adapter.NewRepository(be.ForRepository(), client_adapter.Options{})
-	if err != nil {
-		return nil, fmt.Errorf("open repository: %w", err)
-	}
-	if err := repo.SearchKey(ctx, password, 10, ""); err != nil {
-		return nil, fmt.Errorf("unlock repository: %w", err)
-	}
-	resticops.UseCache(repo, be, debuglog.Printf)
 	// The index is loaded by the caller once the repository is locked.
-	return repo, nil
+	return resticops.OpenRepository(ctx, be, password, resticops.OpenOptions{SkipIndex: true, Logf: debuglog.Printf})
 }
 
 func runResticCopy(ctx context.Context, req *resticCopyRequest) (*resticCopyResponse, error) {
@@ -131,111 +127,102 @@ func runResticCopy(ctx context.Context, req *resticCopyRequest) (*resticCopyResp
 	// keeps prune/forget from removing data underneath the copy while still
 	// allowing backups to either repository. Locks are taken in a stable
 	// order, and each lock context derives from the previous one, so losing
-	// either lock cancels the copy.
+	// either lock cancels the copy. Each index is loaded under its lock: the
+	// copy skips blobs the destination index already lists, and an older one
+	// could still list blobs that a prune removed in the meantime.
 	type copyLock struct {
 		name string
 		repo *client_adapter.Repository
+		take func(context.Context, *client_adapter.Repository) (func(), context.Context, error)
 	}
 	locks := []copyLock{
-		{name: copyLockName(req.SourceRemote, req.SourcePath), repo: src},
-		{name: copyLockName(req.DestinationRemote, req.DestinationPath), repo: dst},
+		{copyLockName(req.SourceRemote, req.SourcePath), src, resticops.LockForRead},
+		{copyLockName(req.DestinationRemote, req.DestinationPath), dst, resticops.LockForBackup},
 	}
 	sort.Slice(locks, func(i, j int) bool { return locks[i].name < locks[j].name })
 	for _, lock := range locks {
-		unlock, lockCtx, err := client_adapter.NewSharedLock(ctx, lock.repo, client_adapter.RepositoryLockRetry, nil)
+		unlock, lockCtx, err := lock.take(ctx, lock.repo)
 		if err != nil {
-			return nil, fmt.Errorf("lock repository %s: %w", lock.name, err)
+			return nil, fmt.Errorf("%s: %w", lock.name, err)
 		}
 		defer unlock()
 		ctx = lockCtx
 	}
 
-	// Load the indexes only now: the copy skips blobs the destination index
-	// already lists, so an index read before locking could still list blobs
-	// that a prune removed in the meantime.
-	if err := src.LoadIndex(ctx, nil); err != nil {
-		return nil, fmt.Errorf("source: load repository index: %w", err)
-	}
-	if err := dst.LoadIndex(ctx, nil); err != nil {
-		return nil, fmt.Errorf("destination: load repository index: %w", err)
-	}
-
-	existing := make(map[string]bool)
-	if err := client_adapter.ForAllSnapshots(ctx, dst, nil, func(id client_adapter.ID, sn *client_adapter.Snapshot, err error) error {
-		if err != nil {
-			return nil
-		}
-		existing[id.String()] = true
-		if sn.Original != nil {
-			existing[sn.Original.String()] = true
-		}
+	response := &resticCopyResponse{Copied: []client_adapter.CopiedSnapshot{}, Skipped: []string{}}
+	there := client_adapter.NewCopyIndex(nil)
+	if _, err := forReadableSnapshots(ctx, dst, func(sn *client_adapter.Snapshot) error {
+		there.Add(sn)
 		return nil
 	}); err != nil {
 		return nil, fmt.Errorf("list destination snapshots: %w", err)
 	}
 
 	var ids []client_adapter.ID
-	var skipped []string
+	pick := func(sn *client_adapter.Snapshot) error {
+		if there.Find(sn) != nil {
+			response.Skipped = append(response.Skipped, sn.ID().String())
+			return nil
+		}
+		ids = append(ids, *sn.ID())
+		return nil
+	}
 	if len(req.SnapshotIDs) > 0 {
 		for _, raw := range req.SnapshotIDs {
 			id, err := client_adapter.ParseID(strings.TrimSpace(raw))
 			if err != nil {
 				return nil, fmt.Errorf("invalid snapshot id %q: %w", raw, err)
 			}
-			if existing[id.String()] {
-				skipped = append(skipped, id.String())
-				continue
+			sn, err := client_adapter.LoadSnapshot(ctx, src, id)
+			if err != nil {
+				return nil, fmt.Errorf("load source snapshot %s: %w", id.Str(), err)
 			}
-			ids = append(ids, id)
+			_ = pick(sn)
 		}
 	} else {
-		if err := client_adapter.ForAllSnapshots(ctx, src, nil, func(id client_adapter.ID, sn *client_adapter.Snapshot, err error) error {
-			if err != nil || sn == nil {
+		response.UnreadableCount, err = forReadableSnapshots(ctx, src, func(sn *client_adapter.Snapshot) error {
+			if !req.wants(sn) {
 				return nil
 			}
-			if req.Host != "" && sn.Hostname != req.Host {
-				return nil
-			}
-			if req.Path != "" {
-				found := false
-				for _, p := range sn.Paths {
-					if p == req.Path || strings.HasPrefix(p, strings.TrimSuffix(req.Path, "/")+"/") {
-						found = true
-						break
-					}
-				}
-				if !found {
-					return nil
-				}
-			}
-			for _, wanted := range req.Tags {
-				has := false
-				for _, tag := range sn.Tags {
-					if tag == wanted {
-						has = true
-						break
-					}
-				}
-				if !has {
-					return nil
-				}
-			}
-			if existing[id.String()] {
-				skipped = append(skipped, id.String())
-				return nil
-			}
-			ids = append(ids, id)
-			return nil
-		}); err != nil {
+			return pick(sn)
+		})
+		if err != nil {
 			return nil, fmt.Errorf("list source snapshots: %w", err)
 		}
 	}
 
-	copied, stats, err := client_adapter.CopySnapshotsWithProgress(ctx, src, dst, ids, setCopyProgress)
-	if err != nil {
-		return nil, err
+	response.Copied, response.Stats, err = client_adapter.CopySnapshotsWithProgress(ctx, src, dst, ids, setCopyProgress)
+	return response, err
+}
+
+// forReadableSnapshots calls fn for every version and returns how many could
+// not be loaded because their own file is damaged. When the storage cannot be
+// read it fails: a shorter list would look as if versions were gone.
+func forReadableSnapshots(ctx context.Context, repo *client_adapter.Repository, fn func(*client_adapter.Snapshot) error) (unreadable int, err error) {
+	err = client_adapter.ForAllSnapshots(ctx, repo, nil, func(_ client_adapter.ID, sn *client_adapter.Snapshot, err error) error {
+		if client_adapter.IsInvalidData(err) {
+			unreadable++
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		return fn(sn)
+	})
+	return unreadable, err
+}
+
+// wants reports whether sn matches the host, path and tags of the request.
+func (req *resticCopyRequest) wants(sn *client_adapter.Snapshot) bool {
+	if req.Host != "" && sn.Hostname != req.Host {
+		return false
 	}
-	return &resticCopyResponse{Copied: copied, Skipped: skipped, Stats: stats}, nil
+	if req.Path != "" && !slices.ContainsFunc(sn.Paths, func(p string) bool {
+		return p == req.Path || strings.HasPrefix(p, strings.TrimSuffix(req.Path, "/")+"/")
+	}) {
+		return false
+	}
+	return sn.HasTags(req.Tags)
 }
 
 func ResticCopyCancel() string {
@@ -266,7 +253,12 @@ func ResticCopy(inputJSON string) (out string) {
 	defer func() { out = done(out) }()
 	response, err := runResticCopy(ctx, &req)
 	if err != nil {
-		return encodeResponse(false, nil, err.Error(), "COPY_FAILED")
+		var data interface{}
+		if response != nil {
+			data = response // the versions copied before it stopped
+		}
+		code, exitCode := resticErrorMetadata(err, resticops.Code(err, "COPY_FAILED"))
+		return encodeResponseWithExitCode(false, data, err.Error(), code, exitCode)
 	}
 	return encodeResponse(true, response, "", "")
 }
