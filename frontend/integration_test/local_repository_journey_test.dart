@@ -77,13 +77,14 @@ void main() {
     expect(find.text('Recovery key').hitTestable(), findsOneWidget);
 
     await _openTab(tester, 'Backup');
-    // The status card, the list row and the selected-backup pane all name the
-    // location; the tappable row announces itself as "Open verify-repo, …".
+    // On a phone the row names the device, elsewhere the backup. The tappable
+    // row announces itself as "Open <name>, This device".
     final repositoryRow = find.byWidgetPredicate(
       (widget) =>
           widget is Semantics &&
           widget.properties.button == true &&
-          (widget.properties.label ?? '').startsWith('Open verify-repo'),
+          RegExp(r'^Open .+, This device$')
+              .hasMatch(widget.properties.label ?? ''),
       description: 'verify-repo row',
     );
     await tester.scrollUntilVisible(
@@ -100,6 +101,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(repositoryRow);
     await _waitFor(tester, find.byTooltip('Backup settings'));
+    // The page grows out of the row; wait until the button stands still.
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Backup settings'));
     await tester.pumpAndSettle();
     expect(find.text('Rename'), findsOneWidget);
