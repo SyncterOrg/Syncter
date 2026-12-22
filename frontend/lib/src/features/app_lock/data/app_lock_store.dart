@@ -60,6 +60,8 @@ abstract class AppLockStore {
 class AppLockTries {
   const AppLockTries({this.failed = 0, this.waitUntil});
 
+  static const longestWait = Duration(minutes: 15);
+
   final int failed;
   final DateTime? waitUntil;
 
@@ -72,7 +74,7 @@ class AppLockTries {
       5 => const Duration(seconds: 30),
       6 => const Duration(minutes: 1),
       7 => const Duration(minutes: 5),
-      _ => const Duration(minutes: 15),
+      _ => longestWait,
     };
     return AppLockTries(
       failed: count,
@@ -81,14 +83,12 @@ class AppLockTries {
   }
 
   /// The rest of the wait at [now], or null when a try is allowed. Never
-  /// longer than the longest wait, so a clock that was set back does not lock
-  /// the person out.
+  /// longer than the longest wait, also when the clock was set back.
   Duration? waitAt(DateTime now) {
     final until = waitUntil;
     if (until == null || !until.isAfter(now)) return null;
     final left = until.difference(now);
-    const longest = Duration(minutes: 15);
-    return left > longest ? longest : left;
+    return left > longestWait ? longestWait : left;
   }
 }
 
@@ -165,20 +165,24 @@ class SecureAppLockStore implements AppLockStore {
   @override
   Future<AppLockTries> readTries() async {
     final parts = (await _storage.read(key: _triesKey) ?? '').split('|');
-    final until = parts.length < 2 ? null : int.tryParse(parts[1]);
+    final saved = parts.length < 2 ? null : int.tryParse(parts[1]);
+    var until = saved == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(saved);
+    // After the clock was set back, the wait runs from now. Otherwise it would
+    // last until the old time comes round again.
+    final latest = DateTime.now().add(AppLockTries.longestWait);
+    if (until != null && until.isAfter(latest)) until = latest;
     return AppLockTries(
       failed: int.tryParse(parts.first) ?? 0,
-      waitUntil: until == null
-          ? null
-          : DateTime.fromMillisecondsSinceEpoch(until),
+      waitUntil: until,
     );
   }
 
   @override
   Future<void> writeTries(AppLockTries tries) => _storage.write(
     key: _triesKey,
-    value:
-        '${tries.failed}|${tries.waitUntil?.millisecondsSinceEpoch ?? ''}',
+    value: '${tries.failed}|${tries.waitUntil?.millisecondsSinceEpoch ?? ''}',
   );
 
   @override

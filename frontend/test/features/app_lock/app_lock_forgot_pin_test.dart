@@ -673,10 +673,31 @@ void main() {
     await store.writeMode(AppLockMode.off);
     expect(await store.wasOn(), isFalse);
 
-    final until = DateTime.fromMillisecondsSinceEpoch(1790000000000);
+    final until = DateTime(2020);
     await store.writeTries(AppLockTries(failed: 6, waitUntil: until));
     final tries = await store.readTries();
     expect((tries.failed, tries.waitUntil), (6, until));
+  });
+
+  test('a clock that was set back does not keep the lock closed', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final store = SecureAppLockStore(storage: const FlutterSecureStorage());
+    final started = DateTime.now();
+    await store.writeTries(
+      AppLockTries(
+        failed: 9,
+        waitUntil: started.add(const Duration(days: 400)),
+      ),
+    );
+
+    final tries = await store.readTries();
+
+    expect(tries.waitAt(started), isNotNull);
+    expect(
+      tries.waitAt(started.add(const Duration(minutes: 16))),
+      isNull,
+      reason: 'the wait ends without the clock reaching the old time',
+    );
   });
 }
 
