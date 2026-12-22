@@ -636,23 +636,6 @@ func TestPairAddEditRemove(t *testing.T) {
 		t.Errorf("conditions after the edit: %+v", edited)
 	}
 
-	// Files stay encrypted until the person says yes to the opposite.
-	if _, err := runCLI(t, "pair", "edit", "nightly", "--encryption", "none"); err == nil || !strings.Contains(err.Error(), "--yes") {
-		t.Errorf("encryption off without --yes: %v", err)
-	}
-	if _, err := runCLI(t, "pair", "add", "plain", "--from", srcDir, "--to", "conn-1:plain", "--encryption", "none"); err == nil || !strings.Contains(err.Error(), "--yes") {
-		t.Errorf("a pair without encryption and without --yes: %v", err)
-	}
-	if got := openPair(t, "nightly").EncryptionMode; got != "required" {
-		t.Errorf("encryption = %q after a refused edit", got)
-	}
-	if out, err := runCLI(t, "pair", "edit", "nightly", "--encryption", "none", "--yes"); err != nil {
-		t.Fatalf("pair edit: %v (out %q)", err, out)
-	}
-	if got := openPair(t, "nightly").EncryptionMode; got != "none" {
-		t.Errorf("encryption = %q, want none", got)
-	}
-
 	// A sync into a backup's storage, or over it, can destroy the backup.
 	for _, args := range [][]string{
 		{"pair", "add", "bad", "--from", srcDir, "--to", "conn-1:srv/alpha/data"},

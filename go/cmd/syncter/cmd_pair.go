@@ -84,7 +84,6 @@ var pairShowCmd = &cobra.Command{
 			{"Mode", p.Mode},
 			{"Enabled", yesNo(p.Enabled)},
 			{"Schedule", pairSchedule(p)},
-			{"Encryption", p.EncryptionMode},
 			{"Network", p.NetworkConstraint},
 			{"Skip on low battery", yesNo(p.BatteryAware)},
 			{"Only when charging", yesNo(p.ChargingOnly)},
@@ -385,7 +384,6 @@ const (
 	defaultPairInterval  = 30
 	defaultPairDebounce  = 5
 	defaultPairMaxDelete = 100
-	defaultPairEncrypt   = "required"
 	defaultPairNetwork   = "any"
 )
 
@@ -395,8 +393,7 @@ var pairFlagNames = []string{
 	"name", "from", "to", "mode", "schedule", "interval", "debounce",
 	"filter", "no-source-folder", "max-delete", "no-trash",
 	"exclude-path", "exclude-pattern", "follow-gitignore", "follow-stignore",
-	"clear-excludes", "encryption", "network", "battery-aware",
-	"charging-only", "yes",
+	"clear-excludes", "network", "battery-aware", "charging-only",
 }
 
 var (
@@ -416,11 +413,9 @@ var (
 	pairFlagFollowGitignore string
 	pairFlagFollowStignore  string
 	pairFlagClearExcludes   bool
-	pairFlagEncryption      string
 	pairFlagNetwork         string
 	pairFlagBatteryAware    bool
 	pairFlagChargingOnly    bool
-	pairFlagYes             bool
 	pairRemoveYes           bool
 )
 
@@ -436,9 +431,8 @@ type pairFlags struct {
 	followGitignore                string
 	followStignore                 string
 	clearExcludes                  bool
-	encryption, network            string
+	network                        string
 	batteryAware, chargingOnly     bool
-	yes                            bool
 	given                          map[string]bool
 }
 
@@ -455,10 +449,8 @@ func takePairFlags(cmd *cobra.Command) pairFlags {
 		noSourceFolder: pairFlagNoSource, noTrash: pairFlagNoTrash,
 		excludePaths: pairFlagExcludePaths, excludePatterns: pairFlagExcludePatterns,
 		followGitignore: pairFlagFollowGitignore, followStignore: pairFlagFollowStignore,
-		clearExcludes: pairFlagClearExcludes,
-		encryption:    pairFlagEncryption, network: pairFlagNetwork,
+		clearExcludes: pairFlagClearExcludes, network: pairFlagNetwork,
 		batteryAware: pairFlagBatteryAware, chargingOnly: pairFlagChargingOnly,
-		yes:   pairFlagYes,
 		given: map[string]bool{},
 	}
 	for _, name := range pairFlagNames {
@@ -477,8 +469,8 @@ func takePairFlags(cmd *cobra.Command) pairFlags {
 	pairFlagExcludePatterns = nil
 	pairFlagFollowGitignore, pairFlagFollowStignore = "", ""
 	pairFlagClearExcludes = false
-	pairFlagEncryption, pairFlagNetwork = defaultPairEncrypt, defaultPairNetwork
-	pairFlagBatteryAware, pairFlagChargingOnly, pairFlagYes = true, false, false
+	pairFlagNetwork = defaultPairNetwork
+	pairFlagBatteryAware, pairFlagChargingOnly = true, false
 	return f
 }
 
@@ -589,11 +581,6 @@ func validatePairFlags(f pairFlags) error {
 	default:
 		return fmt.Errorf("--schedule must be manual, interval or onChange (got %q)", f.schedule)
 	}
-	switch f.encryption {
-	case "required", "none":
-	default:
-		return fmt.Errorf("--encryption must be required or none (got %q)", f.encryption)
-	}
 	switch f.network {
 	case "any", "wifiOnly", "unmeteredOnly":
 	default:
@@ -623,14 +610,6 @@ func validatePairFlags(f pairFlags) error {
 		return err
 	}
 	return nil
-}
-
-// confirmPlainPair asks before a pair leaves its files readable on the storage.
-func confirmPlainPair(f pairFlags, name string) error {
-	if f.encryption != "none" {
-		return nil
-	}
-	return confirmLoss(f.yes, name+" will copy files without encryption: whoever can open the storage can read them", "")
 }
 
 // checkPairSides refuses a pair that would write into a backup's storage or
@@ -744,7 +723,7 @@ func newSyncPair(id, repoID, name string, f pairFlags,
 		TrashEnabled:        !f.noTrash,
 		TrashPath:           "_syncter-trash",
 		TrashRetentionDays:  30,
-		EncryptionMode:      f.encryption,
+		EncryptionMode:      "required",
 		NetworkConstraint:   f.network,
 		BatteryAware:        f.batteryAware,
 		ChargingOnly:        f.chargingOnly,
@@ -798,9 +777,6 @@ var pairAddCmd = &cobra.Command{
 		p := newSyncPair(uuid.New().String(), repoID, name, f,
 			sources, destinations, now)
 		if err := checkPairSides(st, p); err != nil {
-			return err
-		}
-		if err := confirmPlainPair(f, p.Name); err != nil {
 			return err
 		}
 		if err := st.SaveSyncPair(p); err != nil {
@@ -921,12 +897,6 @@ var pairEditCmd = &cobra.Command{
 			if err := checkPairSides(st, p); err != nil {
 				return err
 			}
-		}
-		if f.given["encryption"] && f.encryption != p.EncryptionMode {
-			if err := confirmPlainPair(f, p.Name); err != nil {
-				return err
-			}
-			p.EncryptionMode = f.encryption
 		}
 		p.UpdatedAt = time.Now().UnixMilli()
 		if err := st.SaveSyncPair(p); err != nil {
@@ -1194,11 +1164,9 @@ func init() {
 		c.Flags().StringVar(&pairFlagFollowGitignore, "follow-gitignore", "", "follow .gitignore rules in the chosen folders: follow or skip (.syncterignore is always followed)")
 		c.Flags().StringVar(&pairFlagFollowStignore, "follow-stignore", "", "follow .stignore rules in the chosen folders: follow or skip (.syncterignore is always followed)")
 		c.Flags().BoolVar(&pairFlagClearExcludes, "clear-excludes", false, "clear Never sync entries and both follow answers before applying other flags")
-		c.Flags().StringVar(&pairFlagEncryption, "encryption", defaultPairEncrypt, "encrypt the files at the destination: required or none")
 		c.Flags().StringVar(&pairFlagNetwork, "network", defaultPairNetwork, "network constraint: any|wifiOnly|unmeteredOnly")
 		c.Flags().BoolVar(&pairFlagBatteryAware, "battery-aware", true, "skip runs on a low battery")
 		c.Flags().BoolVar(&pairFlagChargingOnly, "charging-only", false, "wait for a charger when the battery is low")
-		c.Flags().BoolVar(&pairFlagYes, "yes", false, "copy without encryption without asking")
 	}
 	pairEditCmd.Flags().StringVar(&pairFlagName, "name", "", "new name for the sync pair")
 	pairRemoveCmd.Flags().BoolVar(&pairRemoveYes, "yes", false, "confirm the removal")
