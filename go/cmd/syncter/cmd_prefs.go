@@ -1,10 +1,15 @@
 package main
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
 	"sort"
+	"strings"
 
 	"charm.land/lipgloss/v2"
+	"github.com/SyncterOrg/Syncter/go/internal/store"
 	"github.com/spf13/cobra"
 )
 
@@ -73,13 +78,18 @@ var prefsGetCmd = &cobra.Command{
 var prefsSetCmd = &cobra.Command{
 	Use:   "set <key> <value>",
 	Short: "Set a preference",
-	Args:  cobra.ExactArgs(2),
+	Long: "Set a preference to a value of the same kind: true or false stays true or false, a number stays a number, JSON stays JSON. " +
+		"A backup's schedule and keep counts are set with 'syncter policy set'.",
+	Args: cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		st, err := openStore()
 		if err != nil {
 			return err
 		}
 		defer st.Close()
+		if err := checkPreference(st, args[0], args[1]); err != nil {
+			return err
+		}
 		if err := st.SetPreference(args[0], args[1]); err != nil {
 			return err
 		}
@@ -89,6 +99,43 @@ var prefsSetCmd = &cobra.Command{
 		lipgloss.Println(okStyle.Render("set " + args[0]))
 		return nil
 	},
+}
+
+// checkPreference refuses a value the app and the scheduler could not read. They
+// skip such a value without a word, so a backup would stop running.
+func checkPreference(st *store.Store, key, value string) error {
+	if strings.HasPrefix(key, "sync_policy::") {
+		return errors.New("a backup's policy is changed with: syncter policy set")
+	}
+	old, err := st.Preference(key)
+	if errors.Is(err, store.ErrNotFound) {
+		fmt.Fprintf(os.Stderr, "note: no preference named %q was set before; check the name if you expected one\n", key)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	kind := preferenceKind(old)
+	if got := preferenceKind(value); kind != "text" && got != kind {
+		return fmt.Errorf("%s holds a %s, got %q; to change its kind, unset it first", key, kind, value)
+	}
+	return nil
+}
+
+func preferenceKind(value string) string {
+	var v any
+	if json.Unmarshal([]byte(value), &v) != nil {
+		return "text"
+	}
+	switch v.(type) {
+	case bool:
+		return "true or false value"
+	case float64:
+		return "number"
+	case map[string]any, []any:
+		return "JSON value"
+	}
+	return "text"
 }
 
 var prefsUnsetCmd = &cobra.Command{

@@ -188,10 +188,27 @@ func readNewSecret(title, envVar string) (string, error) {
 // the device key. A vault that still has a password converts once: the
 // password comes from SYNCTER_VAULT_PASSWORD, --vault-password-file or a prompt.
 func unlockVault() (*vault.Vault, error) {
+	v, recoveryKey, err := openVault()
+	if err != nil || recoveryKey == "" {
+		return v, err
+	}
+	const converted = "This vault now opens with this device's key. Its password is no longer used."
+	if stderrIsTTY() {
+		printNewRecoveryKey(recoveryKey, converted+" Save this recovery key now. It is shown once.")
+	} else {
+		// A service writes stderr to its log, where a key must not stand.
+		fmt.Fprintln(os.Stderr, converted+" Make a recovery key for it with: syncter vault recovery renew")
+	}
+	return v, nil
+}
+
+// openVault opens the vault. Opening a vault that still has a password takes the
+// password away and returns the vault's new recovery key.
+func openVault() (v *vault.Vault, recoveryKey string, err error) {
 	path := appdirs.VaultPath()
 	rec, err := vault.Load(path)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if rec.Passwordless {
 		if passwordSet() {
@@ -199,22 +216,18 @@ func unlockVault() (*vault.Vault, error) {
 		}
 		v, err := engine.OpenDeviceKeyVault(path)
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		_, _ = engine.FinishRecoveryKeyRemovals(v)
-		return v, nil
+		return v, "", nil
 	}
 	pw, err := vaultPassword(vaultPasswordFile, os.Getenv,
 		stdinIsTTY() && stderrIsTTY(), promptVaultPassword)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	recoveryKey, v, err := engine.ConvertPasswordVault(path, pw, nil)
-	if err != nil {
-		return nil, err
-	}
-	printNewRecoveryKey(recoveryKey, "This vault now opens with this device's key. Its password is no longer used.")
-	return v, nil
+	recoveryKey, v, err = engine.ConvertPasswordVault(path, pw, nil)
+	return v, recoveryKey, err
 }
 
 // passwordSet reports whether a vault password was given by environment or file.

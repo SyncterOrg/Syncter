@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -130,104 +131,62 @@ var vaultCheckCmd = &cobra.Command{
 	},
 }
 
-var vaultPasswdCmd = &cobra.Command{
-	Use:   "passwd",
-	Short: "Change the vault password",
-	Args:  cobra.NoArgs,
-	RunE: func(cmd *cobra.Command, args []string) error {
-		if err := refusePasswordless(); err != nil {
-			return err
-		}
-		v, err := unlockVault()
-		if err != nil {
-			return err
-		}
-		newPassword, err := readNewSecret("New vault password", "SYNCTER_NEW_VAULT_PASSWORD")
-		if err != nil {
-			return err
-		}
-		if err := v.ChangePassword(newPassword); err != nil {
-			return err
-		}
-		if jsonFlag {
-			return printJSON(map[string]any{"changed": true})
-		}
-		lipgloss.Println(okStyle.Render("vault password changed"))
-		return nil
-	},
-}
-
 var vaultRecoveryCmd = &cobra.Command{
 	Use:   "recovery",
-	Short: "Manage the recovery code of a vault that still has a password",
-}
-
-var vaultRecoveryEnableCmd = &cobra.Command{
-	Use:   "enable",
-	Short: "Create a recovery code for the vault",
+	Short: "Manage the recovery key of the vault",
 	Args:  cobra.NoArgs,
-	RunE: func(cmd *cobra.Command, args []string) error {
-		if err := refusePasswordless(); err != nil {
-			return err
-		}
-		v, err := unlockVault()
-		if err != nil {
-			return err
-		}
-		code, err := v.EnableRecovery()
-		if err != nil {
-			return err
-		}
-		if jsonFlag {
-			return printJSON(map[string]string{"recoveryCode": code})
-		}
-		lipgloss.Println(dimStyle.Render(
-			"Store this recovery code somewhere safe; it is shown once."))
-		fmt.Println(code)
-		return nil
-	},
-}
-
-var vaultRecoveryDisableCmd = &cobra.Command{
-	Use:   "disable",
-	Short: "Remove the recovery code",
-	Args:  cobra.NoArgs,
-	RunE: func(cmd *cobra.Command, args []string) error {
-		if err := refusePasswordless(); err != nil {
-			return err
-		}
-		if err := confirmFlag(vaultRecoveryYes,
-			"disable recovery removes the recovery code"); err != nil {
-			return err
-		}
-		v, err := unlockVault()
-		if err != nil {
-			return err
-		}
-		if err := v.DisableRecovery(); err != nil {
-			return err
-		}
-		if jsonFlag {
-			return printJSON(map[string]any{"recovery": false})
-		}
-		lipgloss.Println(okStyle.Render("recovery disabled"))
-		return nil
-	},
 }
 
 var vaultRecoveryYes bool
 
-// refusePasswordless stops the password commands on a password-free vault,
-// which has no password to change and always keeps its recovery key.
-func refusePasswordless() error {
-	rec, err := vault.Load(appdirs.VaultPath())
-	if err != nil {
-		return err
+var vaultRecoveryRenewCmd = &cobra.Command{
+	Use:   "renew",
+	Short: "Make a new recovery key and stop the old one",
+	Long: "Make a new recovery key for the vault and its backups. The old one stops working. " +
+		"The new key is printed once, on stderr. Signed in, the account's recovery key is the one that counts; renew it in the Syncter app.",
+	Args: cobra.NoArgs,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		if err := confirmLoss(vaultRecoveryYes, "the recovery key you saved before stops working", ""); err != nil {
+			return err
+		}
+		// A vault that still had a password gets its new key on opening.
+		_, key, err := openVault()
+		if err != nil {
+			return err
+		}
+		if key == "" {
+			data, err := parseEnvelope(engine.VaultRenewRecoveryKey("{}"))
+			if err != nil {
+				return err
+			}
+			var renewed struct {
+				RecoveryKey string `json:"recoveryKey"`
+			}
+			if err := json.Unmarshal(data, &renewed); err != nil {
+				return err
+			}
+			key = renewed.RecoveryKey
+		}
+		printNewRecoveryKey(key,
+			"Save this recovery key now. It is shown once and reopens this vault on another device.")
+		if jsonFlag {
+			return printJSON(map[string]any{"renewed": true})
+		}
+		return nil
+	},
+}
+
+// noVaultPassword answers the old password commands. Opening a vault that still
+// has a password takes the password away, so there is none left to manage.
+func noVaultPassword(use string) *cobra.Command {
+	return &cobra.Command{
+		Use:                use,
+		Hidden:             true,
+		DisableFlagParsing: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return errors.New("vaults have no password any more; a vault opens with this device's key. For a new recovery key use: syncter vault recovery renew")
+		},
 	}
-	if rec.Passwordless {
-		return errors.New("this vault has no password; it opens with this device's key")
-	}
-	return nil
 }
 
 // printNewRecoveryKey shows a new recovery key once. It goes to stderr so the
@@ -256,7 +215,7 @@ func readRecoveryKey() (string, error) {
 }
 
 func init() {
-	vaultCmd.AddCommand(vaultInitCmd, vaultRecoverCmd, vaultStatusCmd, vaultCheckCmd, vaultPasswdCmd, vaultRecoveryCmd)
-	vaultRecoveryCmd.AddCommand(vaultRecoveryEnableCmd, vaultRecoveryDisableCmd)
-	vaultRecoveryDisableCmd.Flags().BoolVar(&vaultRecoveryYes, "yes", false, "confirm removing the recovery code")
+	vaultCmd.AddCommand(vaultInitCmd, vaultRecoverCmd, vaultStatusCmd, vaultCheckCmd, vaultRecoveryCmd, noVaultPassword("passwd"))
+	vaultRecoveryCmd.AddCommand(vaultRecoveryRenewCmd, noVaultPassword("enable"), noVaultPassword("disable"))
+	vaultRecoveryRenewCmd.Flags().BoolVar(&vaultRecoveryYes, "yes", false, "renew without asking")
 }
