@@ -250,4 +250,4 @@ final class IndexSettingsRowsProvider
   }
 }
 
-String _$indexSettingsRowsHash() => r'ef172635c5f21f8a7b282b9e721887d23030d4e9';
+String _$indexSettingsRowsHash() => r'cdfb5924e70e6bc88ab2fa30952060b8d70f1bd5';

@@ -6,7 +6,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/widgets/tone/tone_button.dart';
 import '../../../core/widgets/tone/tone_checkbox.dart';
 import '../../../core/widgets/tone/tone_sheet.dart';
-import '../application/files_providers.dart';
 import '../application/transfer_queue.dart';
 import '../domain/file_actions.dart';
 import '../domain/transfer_job.dart';
@@ -17,7 +16,7 @@ const clashSheetKey = ValueKey<String>('files.clash-sheet');
 
 typedef _Choice = ({ClashAnswer action, bool applyToRest});
 
-/// Asks what to do with a file that already has the name in the
+/// Asks what to do with a file or folder that already has the name in the
 /// destination, then answers the job.
 Future<void> answerClashFlow(
   BuildContext context,
@@ -26,27 +25,17 @@ Future<void> answerClashFlow(
 ) async {
   final clash = job.clash;
   if (clash == null) return;
-  // An engine that does not say what Replace does: ask the place. With no
-  // capabilities known, Replace is labelled as unrecoverable.
-  final losesOld =
-      clash.replaceLosesOld ??
-      await ref
-          .read(locationsServiceProvider)
-          .resolve(job.dest)
-          .then((location) => replaceLosesOld(location.capabilities))
-          .catchError((Object _) => true);
-  if (!context.mounted) return;
   final places = ref.read(transferQueueProvider.notifier).placesOf(job.id);
   final subtitle = places == null
       ? '“${clash.name}” is already in this folder.'
       : '“${clash.name}” from ${places.from} is already in ${places.to}.';
   final choice = await showToneSheet<_Choice>(
     context,
-    title: 'File already exists',
+    title: 'Already exists',
     subtitle: subtitle,
     builder: (_) => _ClashBody(
       key: clashSheetKey,
-      replaceLabel: replaceLabel(losesOld: losesOld),
+      replaceLabel: replaceLabel(losesOld: clash.replaceLosesOld),
       more: clash.more,
     ),
   );

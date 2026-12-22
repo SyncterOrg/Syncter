@@ -109,19 +109,11 @@ Future<List<IndexRow>> indexSettingsRows(Ref ref) async {
       if (section.group == PlaceGroup.connections)
         for (final item in section.items)
           if (item.target case FolderTarget(:final path))
-            IndexRow(
-              title: item.title,
-              place: _connectionPlace(path.place.id),
-              backup: false,
-            ),
+            IndexRow(title: item.title, place: path.place.id, backup: false),
     for (final repository in repositories)
       if (await _backupRow(service, repository) case final row?) row,
   ];
 }
-
-/// A connection's place ID: the Location ID without the trailing slash.
-String _connectionPlace(String rootId) =>
-    rootId.endsWith('/') ? rootId.substring(0, rootId.length - 1) : rootId;
 
 Future<IndexRow?> _backupRow(
   BackupVersionsService service,

@@ -70,7 +70,7 @@ String placeTitleFor(WidgetRef ref, String place) {
   for (final section in sections) {
     for (final item in section.items) {
       final target = item.target;
-      if (target is FolderTarget && target.path.place.id == '$place/') {
+      if (target is FolderTarget && target.path.place.id == place) {
         return item.title;
       }
     }

@@ -23,18 +23,16 @@ String snapshotItemPath(String id) {
   return [for (final part in rest) '/${locationKey(part)}'].join();
 }
 
-/// The folder that holds the Location [id], such as `local:home/` for
+/// The folder that holds the Location [id], such as `local:home` for
 /// `local:home/a.txt`.
 String parentLocationId(String id) {
   final slash = id.lastIndexOf('/');
-  if (slash <= 0) return id;
-  final parent = id.substring(0, slash);
-  return parent.contains('/') ? parent : '$parent/';
+  return slash < 0 ? id : id.substring(0, slash);
 }
 
 /// The root of one snapshot of a backup.
 String snapshotRootId(String token, String snapshot) =>
-    '$snapshotPrefix$token/$snapshot/';
+    '$snapshotPrefix$token/$snapshot';
 
 /// [path] with every snapshot crumb moved to [snapshot], so the same folder
 /// opens at that version.
@@ -52,8 +50,8 @@ FolderPath pathAtSnapshot(FolderPath path, String snapshot) {
 }
 
 String _withSnapshot(String id, String token, String snapshot) {
-  final rest = id.substring(snapshotPrefix.length).split('/').skip(2).join('/');
-  return '$snapshotPrefix$token/$snapshot/$rest';
+  final rest = id.split('/').skip(2);
+  return [snapshotRootId(token, snapshot), ...rest].join('/');
 }
 
 /// Index of [snapshot] in [snapshots] (newest first), or -1. A short ID

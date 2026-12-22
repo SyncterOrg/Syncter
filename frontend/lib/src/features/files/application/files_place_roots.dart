@@ -9,7 +9,7 @@ import 'files_providers.dart';
 part 'files_place_roots.g.dart';
 
 /// Absolute folder of each local place on this device, as the engine reports
-/// it in `LocationsList` (so places added before the field existed work too).
+/// it in `LocationsList`.
 @riverpod
 Future<List<LocalPlaceRoot>> localPlaceRoots(Ref ref) async {
   final locations = await ref.watch(locationsServiceProvider).list();

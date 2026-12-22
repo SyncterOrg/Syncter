@@ -100,13 +100,8 @@ Map<String, dynamic> _invokeSync(String method, String payload) {
   }
 }
 
-/// Frees the C string the Go side allocated. A library built without
-/// `FreeCString` keeps the old (leaky) behaviour instead of failing.
+/// Frees the C string the Go side allocated.
 void _releaseString(DynamicLibrary lib, Pointer<Utf8> ptr) {
   if (ptr == nullptr) return;
-  try {
-    lib.lookupFunction<_FreeNative, _Free>('FreeCString')(ptr);
-  } on ArgumentError {
-    // Older library: nothing to release through.
-  }
+  lib.lookupFunction<_FreeNative, _Free>('FreeCString')(ptr);
 }

@@ -17,7 +17,7 @@ FolderPath searchHitPath(SearchHit hit, {required String placeTitle}) {
   ];
   final folderCount = hit.isFolder ? names.length : names.length - 1;
   return FolderPath([
-    FolderRef(id: '${ids.take(rootSegments).join('/')}/', title: placeTitle),
+    FolderRef(id: ids.take(rootSegments).join('/'), title: placeTitle),
     for (var depth = 1; depth <= folderCount; depth++)
       FolderRef(
         id: ids.take(rootSegments + depth).join('/'),

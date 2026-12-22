@@ -55,7 +55,7 @@ class NameIndexService {
       'indexRebuild',
       jsonEncode({'id': place, 'request_id': requestId}),
     );
-    return ((data['indexed'] ?? data['entries']) as num?)?.toInt() ?? 0;
+    return (data['indexed'] as num?)?.toInt() ?? 0;
   }
 
   /// Stops the read that was started with [requestId].

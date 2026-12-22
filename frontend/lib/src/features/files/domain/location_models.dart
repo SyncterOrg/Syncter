@@ -218,6 +218,10 @@ class BackupVersion {
   final DateTime? modified;
 }
 
+/// What a Find all versions scan found: the item's versions, and how many
+/// versions of the backup could not be read.
+typedef FoundVersions = ({List<BackupVersion> versions, int unreadable});
+
 /// Progress of the running Find all versions scan.
 class VersionsProgress {
   const VersionsProgress({
@@ -281,7 +285,7 @@ class KeptPin {
     location: json['location'] as String? ?? '',
     isFolder: json['kind'] == 'folder',
     state: json['state'] as String? ?? '',
-    bytes: ((json['bytes'] ?? json['est_bytes']) as num?)?.toInt() ?? 0,
+    bytes: (json['bytes'] as num?)?.toInt() ?? 0,
   );
 
   final String id;
@@ -363,7 +367,8 @@ class SearchHit {
   final String id;
   final String name;
 
-  /// The folders above the item, joined with `/`, without the item itself.
+  /// The item's path from the place's top folder, joined with `/`, with its
+  /// own name at the end.
   final String path;
   final bool isFolder;
 
@@ -375,10 +380,9 @@ class SearchHit {
 class IndexedPlace {
   const IndexedPlace({required this.place, required this.indexed});
 
-  // An engine that lists only the places that are on may leave `indexed` out.
   factory IndexedPlace.fromJson(Map<String, dynamic> json) => IndexedPlace(
     place: json['place'] as String? ?? '',
-    indexed: json['indexed'] != false,
+    indexed: json['indexed'] == true,
   );
 
   final String place;

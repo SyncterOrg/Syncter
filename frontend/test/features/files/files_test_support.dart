@@ -23,9 +23,9 @@ Map<String, dynamic> entryJson(
   bool folder = false,
   int size = 0,
   String? modified,
-  String parent = 'local:home/',
+  String parent = 'local:home',
 }) => {
-  'id': '$parent$name',
+  'id': '$parent/$name',
   'name': name,
   'path': name,
   'is_folder': folder,
@@ -131,7 +131,7 @@ Map<String, dynamic> jobJson(
   String kind = 'copy',
   String state = 'running',
   String source = 'local:home/brief.pdf',
-  String dest = 'conn:abc/',
+  String dest = 'conn:abc',
   int bytesDone = 0,
   int bytesTotal = 0,
   int itemsDone = 0,
@@ -165,4 +165,5 @@ Map<String, dynamic> clashJson({String name = 'brief.pdf', int more = 6}) => {
   'source_size': 2100000,
   'target_size': 2000000,
   'more': more,
+  'replace_loses_old': true,
 };

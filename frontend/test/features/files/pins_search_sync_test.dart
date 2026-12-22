@@ -63,7 +63,7 @@ const _repository = RepositoryConfig(
   path: '/backup/workfiles',
 );
 
-final _connection = FolderPath([FolderRef(id: 'conn:abc/', title: 'Work S3')]);
+final _connection = FolderPath([FolderRef(id: 'conn:abc', title: 'Work S3')]);
 
 final _pairRoot = FolderPath([FolderRef(id: 'pair:p1/a', title: 'Docs')]);
 
@@ -106,7 +106,7 @@ FakeEngine _engine({
 
 Map<String, dynamic> _listed(
   String name, {
-  String parent = 'conn:abc/',
+  String parent = 'conn:abc',
   bool folder = false,
   int size = 0,
   bool pinned = false,
@@ -127,7 +127,7 @@ Map<String, List<Map<String, dynamic>>> _refusedPair(List<String> errors) => {
     for (var i = 0; i < errors.length; i++)
       _listed(
         'file$i.bin',
-        parent: 'pair:p1/a/',
+        parent: 'pair:p1/a',
         size: 1000,
         status: 'error',
         error: errors[i],
@@ -138,7 +138,7 @@ Map<String, List<Map<String, dynamic>>> _refusedPair(List<String> errors) => {
 /// Connection root with a pinned folder, a pinned file that is still
 /// downloading, and a file that is online only.
 final _connectionItems = {
-  'conn:abc/': [
+  'conn:abc': [
     _listed('designs', folder: true, pinned: true, present: true),
     _listed('brief.pdf', size: 2100000, pinned: true),
     _listed('demo.mp4', size: 480000000),
@@ -147,15 +147,15 @@ final _connectionItems = {
 
 final _pairItems = {
   'pair:p1/a': [
-    _listed('plan.docx', parent: 'pair:p1/a/', size: 48000, status: 'synced'),
-    _listed('notes.md', parent: 'pair:p1/a/', size: 6000, status: 'syncing'),
+    _listed('plan.docx', parent: 'pair:p1/a', size: 48000, status: 'synced'),
+    _listed('notes.md', parent: 'pair:p1/a', size: 6000, status: 'syncing'),
     _listed(
       'budget.xlsx',
-      parent: 'pair:p1/a/',
+      parent: 'pair:p1/a',
       size: 84000,
       status: 'conflict',
     ),
-    _listed('big.mov', parent: 'pair:p1/a/', status: 'pending'),
+    _listed('big.mov', parent: 'pair:p1/a', status: 'pending'),
   ],
 };
 
@@ -238,7 +238,7 @@ void main() {
       });
       final path = searchHitPath(hit, placeTitle: 'Work S3');
       expect(path.crumbs.map((c) => c.id), [
-        'conn:abc/',
+        'conn:abc',
         'conn:abc/projects',
         'conn:abc/projects/2026',
       ]);
@@ -269,7 +269,7 @@ void main() {
       });
       final path = searchHitPath(hit, placeTitle: 'Work files');
       expect(path.crumbs.map((c) => c.id), [
-        'snap:tok/abcd/',
+        'snap:tok/abcd',
         'snap:tok/abcd/docs',
       ]);
     });
@@ -354,7 +354,7 @@ void main() {
 
     test('a connection file offers Keep on this device', () {
       const location = FileLocation(
-        id: 'conn:abc/',
+        id: 'conn:abc',
         kind: 'conn',
         backend: 's3',
         capabilities: LocationCapabilities(read: true, delete: true),
@@ -435,12 +435,12 @@ void main() {
       final engine = _engine(
         folders: {
           'pair:p1/a': [
-            _listed('plan.docx', parent: 'pair:p1/a/', status: 'synced'),
-            _listed('notes.md', parent: 'pair:p1/a/', status: 'syncing'),
-            _listed('budget.xlsx', parent: 'pair:p1/a/', status: 'conflict'),
+            _listed('plan.docx', parent: 'pair:p1/a', status: 'synced'),
+            _listed('notes.md', parent: 'pair:p1/a', status: 'syncing'),
+            _listed('budget.xlsx', parent: 'pair:p1/a', status: 'conflict'),
             _listed(
               'big.mov',
-              parent: 'pair:p1/a/',
+              parent: 'pair:p1/a',
               status: 'error',
               error: 'too_large',
             ),
@@ -1065,13 +1065,8 @@ void main() {
       var indexed = const ['conn:abc', 'conn:gone'];
       final engine = _engine(
         handlers: {
-          // The older answer names the places without `indexed`.
-          'indexPlaces': (_) => okEnvelope({
-            'places': [
-              for (final place in indexed) {'place': place, 'kind': 'x'},
-            ],
-          }),
-          'indexRebuild': (_) => okEnvelope({'id': 'conn:abc', 'entries': 5}),
+          'indexPlaces': (_) => okEnvelope({'places': on(indexed)}),
+          'indexRebuild': (_) => okEnvelope({'indexed': 5}),
           'indexOff': (_) {
             indexed = const ['conn:abc'];
             return okEnvelope();
@@ -1122,6 +1117,49 @@ void main() {
       await tester.enterText(find.byType(EditableText), '');
       await tester.pump();
       expect(find.text('Nothing matches “invo”'), findsNothing);
+    });
+
+    testWidgets('a late answer to an earlier search is not shown', (
+      tester,
+    ) async {
+      final first = Completer<Map<String, dynamic>>();
+      final engine = _engine(
+        handlers: {
+          'search': (payload) => jsonDecode(payload)['query'] == 'inv'
+              ? first.future
+              : okEnvelope({'results': const []}),
+        },
+      );
+      await _pump(
+        tester,
+        const NameSearchScreen(initialQuery: 'inv', onOpenFolder: _noOpen),
+        size: const Size(390, 844),
+        engine: engine,
+        overrides: [
+          placeSectionsProvider.overrideWith((ref) async => _places()),
+        ],
+      );
+      await tester.enterText(find.byType(EditableText), 'invoice');
+      await tester.pump(const Duration(milliseconds: 300));
+      await _settle(tester);
+      expect(find.text('Nothing matches “invoice”'), findsOneWidget);
+
+      first.complete(
+        okEnvelope({
+          'results': [
+            {
+              'id': 'conn:abc/inventory.txt',
+              'name': 'inventory.txt',
+              'path': 'inventory.txt',
+              'is_folder': false,
+              'place': 'conn:abc',
+            },
+          ],
+        }),
+      );
+      await _settle(tester);
+      expect(find.text('inventory.txt'), findsNothing);
+      expect(find.text('Nothing matches “invoice”'), findsOneWidget);
     });
   });
 
@@ -1242,12 +1280,13 @@ void main() {
             'limit_bytes': 0,
             'free_bytes': 90000000000,
           }),
-          // The engine's older answer: the keep itself, not under `pin`.
           'pin': (_) => okEnvelope({
-            'id': 'pin-1',
-            'location': 'conn:abc/My%20plan.pdf',
-            'kind': 'file',
-            'state': 'pending',
+            'pin': {
+              'id': 'pin-1',
+              'location': 'conn:abc/My%20plan.pdf',
+              'kind': 'file',
+              'state': 'pending',
+            },
           }),
         },
       );

@@ -124,7 +124,7 @@ void main() {
                 return okEnvelope({
                   'locations': [
                     {
-                      'id': 'local:home/',
+                      'id': 'local:home',
                       'kind': 'local',
                       'backend': 'local',
                       'capabilities': {'read': true},
@@ -154,7 +154,13 @@ void main() {
       expect(home.title, 'Home');
       expect(documents.title, 'Documents');
       expect((documents.target as ClosedTarget).root, '/Users/me/Documents');
-      expect(byGroup[PlaceGroup.connections]!.single.title, 'Work S3');
+      final storage = byGroup[PlaceGroup.connections]!.single;
+      expect(storage.title, 'Work S3');
+      // The engine's own form: a place's top folder has no `/` at the end.
+      expect(
+        (storage.target as FolderTarget).path.locationId,
+        'conn:0123456789abcdef',
+      );
       expect(byGroup[PlaceGroup.backups]!.single.title, 'Work backup');
       // A pair whose repository is gone is left out, not shown broken.
       expect(byGroup[PlaceGroup.syncPairs]!.map((i) => i.title), ['Docs']);
@@ -358,11 +364,8 @@ void main() {
 FilesPane _pane(ProviderContainer container) =>
     container.read(filesWorkspaceControllerProvider).activeTab.pane;
 
-RepositoryConfig _repository(String id, String name) => RepositoryConfig(
-  id: id,
-  name: name,
-  path: '/nonexistent/repo',
-);
+RepositoryConfig _repository(String id, String name) =>
+    RepositoryConfig(id: id, name: name, path: '/nonexistent/repo');
 
 Connection _connection(String id, String name) => Connection(
   id: id,

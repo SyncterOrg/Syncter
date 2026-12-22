@@ -18,7 +18,7 @@ import 'files_test_support.dart';
 /// Places the fake engine knows: a local folder, a plain S3 connection, a
 /// read-only storage and a Drive connection.
 Map<String, dynamic> _resolveAnswers() => {
-  'local:home/': locationJson('local:home/', capabilities: localCaps),
+  'local:home': locationJson('local:home', capabilities: localCaps),
   'local:home/a.txt': locationJson('local:home/a.txt', capabilities: localCaps),
   'other:ro/a.txt': locationJson(
     'other:ro/a.txt',
@@ -26,8 +26,8 @@ Map<String, dynamic> _resolveAnswers() => {
     backend: 'other',
     capabilities: readOnlyCaps,
   ),
-  'conn:s3/': locationJson(
-    'conn:s3/',
+  'conn:s3': locationJson(
+    'conn:s3',
     kind: 'conn',
     backend: 's3',
     capabilities: plainS3Caps,
@@ -44,8 +44,8 @@ Map<String, dynamic> _resolveAnswers() => {
     backend: 'other',
     capabilities: readOnlyCaps,
   ),
-  'conn:drive/': locationJson(
-    'conn:drive/',
+  'conn:drive': locationJson(
+    'conn:drive',
     kind: 'conn',
     backend: 'drive',
     capabilities: driveCaps,
@@ -139,7 +139,7 @@ void main() {
             .read(fileActionsControllerProvider.notifier);
 
         final folder = await controller.newFolder(
-          parentId: 'conn:s3/',
+          parentId: 'conn:s3',
           name: 'Trip',
         );
 
@@ -155,7 +155,7 @@ void main() {
 
       final renamed = await controller.rename(
         entry: _entry,
-        parentId: 'local:home/',
+        parentId: 'local:home',
         name: 'b.txt',
       );
 
@@ -212,7 +212,7 @@ void main() {
           .read(fileActionsControllerProvider.notifier)
           .transfer(
             entry: _entry,
-            destFolderId: 'conn:s3/',
+            destFolderId: 'conn:s3',
             move: false,
             places: _places,
           );
@@ -221,7 +221,7 @@ void main() {
       expect(jsonDecode(engine.callsTo('transfersAdd').single.payload), {
         'kind': 'copy',
         'source': 'local:home/a.txt',
-        'dest': 'conn:s3/',
+        'dest': 'conn:s3',
       });
       expect(
         container.read(transferQueueProvider.notifier).placesOf('job1'),
@@ -236,7 +236,7 @@ void main() {
 
       await controller.transfer(
         entry: _entry,
-        destFolderId: 'conn:drive/',
+        destFolderId: 'conn:drive',
         move: true,
         places: _places,
       );

@@ -13,7 +13,7 @@ FileLocation _place(String id, Map<String, bool> caps) =>
 void main() {
   group('actions follow the place capabilities', () {
     test('a local folder offers everything, with Move to Trash', () {
-      final local = _place('local:home/', localCaps);
+      final local = _place('local:home', localCaps);
 
       expect(entryActions(local, isFolder: false), [
         FileAction.copyTo,
@@ -40,7 +40,7 @@ void main() {
     });
 
     test('a storage without move does not offer Move to', () {
-      final noMove = _place('conn:abc/', {...plainS3Caps, 'move': false});
+      final noMove = _place('conn:abc', {...plainS3Caps, 'move': false});
 
       expect(
         entryActions(noMove, isFolder: false),
@@ -53,15 +53,15 @@ void main() {
     });
 
     test('New folder needs write on the folder itself', () {
-      final s3 = _place('conn:abc/', plainS3Caps);
+      final s3 = _place('conn:abc', plainS3Caps);
 
       expect(allows(s3, FileAction.newFolder, isFolder: true), isTrue);
     });
 
     test('a copy needs read at the source and write at the destination', () {
-      final local = _place('local:home/', localCaps);
+      final local = _place('local:home', localCaps);
       final readOnly = _place('other:x/', readOnlyCaps);
-      final s3 = _place('conn:abc/', plainS3Caps);
+      final s3 = _place('conn:abc', plainS3Caps);
 
       expect(canTransfer(move: false, source: local, dest: s3), isTrue);
       expect(canTransfer(move: false, source: readOnly, dest: local), isTrue);
@@ -69,7 +69,7 @@ void main() {
     });
 
     test('a move also needs move and delete at the source', () {
-      final local = _place('local:home/', localCaps);
+      final local = _place('local:home', localCaps);
       final readOnly = _place('other:x/', readOnlyCaps);
 
       expect(canTransfer(move: true, source: local, dest: local), isTrue);
@@ -86,48 +86,38 @@ void main() {
     });
 
     test('a storage with its own trash keeps the item there', () {
-      final drive = _place('conn:drive/', driveCaps);
+      final drive = _place('conn:drive', driveCaps);
 
       expect(deleteStyleFor(drive.capabilities), DeleteStyle.ownTrash);
     });
 
     test('a versioned storage keeps old versions', () {
-      final versioned = _place('conn:b2/', {
-        ...plainS3Caps,
-        'versioning': true,
-      });
+      final versioned = _place('conn:b2', {...plainS3Caps, 'versioning': true});
 
       expect(deleteStyleFor(versioned.capabilities), DeleteStyle.versioned);
     });
 
     test('a plain storage is delete forever', () {
-      final s3 = _place('conn:abc/', plainS3Caps);
+      final s3 = _place('conn:abc', plainS3Caps);
 
       expect(deleteStyleFor(s3.capabilities), DeleteStyle.forever);
     });
   });
 
-  group('Replace says when the old file is lost', () {
-    test('a storage with no trash and no versions', () {
-      final s3 = _place('conn:abc/', plainS3Caps);
-
-      expect(
-        replaceLabel(losesOld: replaceLosesOld(s3.capabilities)),
-        "Replace (the old file can't be recovered)",
-      );
+  test('Replace says when the old item is lost', () {
+    TransferClash clash(Map<String, dynamic> said) => TransferClash.fromJson({
+      ...clashJson()..remove('replace_loses_old'),
+      ...said,
     });
 
-    test('a local folder and a Drive keep the old file', () {
-      expect(
-        replaceLosesOld(const LocationCapabilities(systemTrash: true)),
-        isFalse,
-      );
-      expect(
-        replaceLosesOld(const LocationCapabilities(ownTrash: true)),
-        isFalse,
-      );
-      expect(replaceLabel(losesOld: false), 'Replace');
-    });
+    expect(clash({'replace_loses_old': false}).replaceLosesOld, isFalse);
+    expect(clash({'replace_loses_old': true}).replaceLosesOld, isTrue);
+    expect(clash({}).replaceLosesOld, isTrue, reason: 'the engine cannot tell');
+    expect(replaceLabel(losesOld: false), 'Replace');
+    expect(
+      replaceLabel(losesOld: true),
+      "Replace (the old one can't be recovered)",
+    );
   });
 
   group('transfer jobs', () {
@@ -217,6 +207,20 @@ void main() {
         ['4 items were skipped'],
       );
       expect(transferStatusLine(failed), "Stopped · Home NAS can't be reached");
+      expect(
+        transferStatusLine(
+          TransferJob.fromJson(
+            jobJson(
+              'r',
+              kind: 'restore',
+              state: 'failed',
+              errorCode: 'INCOMPLETE_RESTORE',
+              errorMessage: '2 files could not be restored; the rest is there',
+            ),
+          ),
+        ),
+        '2 files could not be restored; the rest is there',
+      );
       expect(
         transferStatusLine(running, pausing: true, to: 'Work S3'),
         'To Work S3 · Finishing this file, then pausing',

@@ -65,8 +65,7 @@ String fileExtensionOf(String name) {
   return name.substring(dot + 1).toLowerCase();
 }
 
-/// Whether [entry] belongs to [filter]. Folders match only "All files",
-/// as the backup browser did.
+/// Whether [entry] belongs to [filter]. Folders match only "All files".
 bool matchesTypeFilter(FileEntry entry, FilesTypeFilter filter) {
   if (filter == FilesTypeFilter.all) return true;
   if (entry.isFolder) return false;

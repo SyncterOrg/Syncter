@@ -33,8 +33,8 @@ class _EmptyStore implements FilesPreferencesStore {
   Future<void> write(String json) async {}
 }
 
-final _home = FolderPath([FolderRef(id: 'local:home/', title: 'Home')]);
-final _s3 = FolderPath([FolderRef(id: 'conn:s3/', title: 'Work S3')]);
+final _home = FolderPath([FolderRef(id: 'local:home', title: 'Home')]);
+final _s3 = FolderPath([FolderRef(id: 'conn:s3', title: 'Work S3')]);
 
 Map<String, dynamic> _copyOk(String path) =>
     okEnvelope({'path': path, 'size': 6000, 'cached': false});
@@ -153,10 +153,10 @@ void main() {
       final opener = _Opener()..install(tester);
       final engine = FakeEngine({
         'list': (_) => okEnvelope({
-          'locations': [locationJson('local:home/', capabilities: localCaps)],
+          'locations': [locationJson('local:home', capabilities: localCaps)],
         }),
         'resolve': (_) =>
-            okEnvelope(locationJson('local:home/', capabilities: localCaps)),
+            okEnvelope(locationJson('local:home', capabilities: localCaps)),
         'listStart': (_) => okEnvelope({
           'listing_id': 'l0123456789abcdef',
           'listed_at': '2026-12-20T00:00:00Z',
@@ -242,7 +242,7 @@ void main() {
           .read(transferQueueProvider.notifier)
           .addUploads(
             paths: const ['/Users/me/a.txt'],
-            dest: 'local:home/',
+            dest: 'local:home',
             places: (from: 'This device', to: 'Home'),
           );
     }
@@ -321,30 +321,30 @@ void main() {
     });
 
     test('a finished upload refreshes the open folder once', () async {
-      arrange(dest: 'local:home/', open: _home);
-      container.listen(folderEntriesProvider('local:home/'), (_, _) {});
+      arrange(dest: 'local:home', open: _home);
+      container.listen(folderEntriesProvider('local:home'), (_, _) {});
       await flush();
 
       await uploadOne();
       await flush();
-      await waitUntil(() => refreshesOf('local:home/').isNotEmpty);
+      await waitUntil(() => refreshesOf('local:home').isNotEmpty);
       // A later read of the same done job does not refresh again.
       await container.read(transferQueueProvider.notifier).refresh();
       await flush();
 
-      expect(refreshesOf('local:home/'), hasLength(1));
+      expect(refreshesOf('local:home'), hasLength(1));
     });
 
     test('a finished job into another folder refreshes nothing', () async {
-      arrange(dest: 'local:home/', open: _s3);
-      container.listen(folderEntriesProvider('conn:s3/'), (_, _) {});
+      arrange(dest: 'local:home', open: _s3);
+      container.listen(folderEntriesProvider('conn:s3'), (_, _) {});
       await flush();
 
       await uploadOne();
       await flush();
 
-      expect(refreshesOf('local:home/'), isEmpty);
-      expect(refreshesOf('conn:s3/'), isEmpty);
+      expect(refreshesOf('local:home'), isEmpty);
+      expect(refreshesOf('conn:s3'), isEmpty);
     });
   });
 
@@ -408,9 +408,9 @@ void main() {
         await refreshedAfter(
           jobJson('j1', kind: 'upload', dest: 'conn:s3'),
           jobJson('j1', kind: 'upload', state: 'done', dest: 'conn:s3'),
-          open: ['conn:s3/', 'conn:s3/docs'],
+          open: ['conn:s3', 'conn:s3/docs'],
         ),
-        ['conn:s3/'],
+        ['conn:s3'],
       );
     });
 
@@ -483,7 +483,7 @@ void main() {
           await refreshedAfter(
             {...pin, 'state': 'running'},
             pin,
-            open: ['conn:s3/docs', 'conn:s3/'],
+            open: ['conn:s3/docs', 'conn:s3'],
           ),
           ['conn:s3/docs'],
         );
@@ -498,7 +498,7 @@ void main() {
           await refreshedAfter(
             {...restore, 'state': 'running'},
             restore,
-            open: ['local:home/docs', 'local:home/'],
+            open: ['local:home/docs', 'local:home'],
           ),
           ['local:home/docs'],
         );
@@ -506,8 +506,8 @@ void main() {
     );
 
     test('a launch refreshes nothing for jobs of an earlier run', () async {
-      final done = jobJson('j1', state: 'done', dest: 'local:home/');
-      expect(await refreshedAfter(done, done, open: ['local:home/']), isEmpty);
+      final done = jobJson('j1', state: 'done', dest: 'local:home');
+      expect(await refreshedAfter(done, done, open: ['local:home']), isEmpty);
     });
 
     test('the queue goes on after it was rebuilt', () async {
@@ -526,7 +526,7 @@ void main() {
   });
 
   group('refresh after a finished job on a phone', () {
-    final docs = FolderPath([FolderRef(id: 'local:docs/', title: 'Docs')]);
+    final docs = FolderPath([FolderRef(id: 'local:docs', title: 'Docs')]);
     late FakeEngine engine;
     late ProviderContainer container;
 
@@ -543,13 +543,13 @@ void main() {
         'listNext': (_) => okEnvelope({'items': const [], 'done': true}),
         'transfersAddUpload': (_) => okEnvelope({
           'jobs': [
-            jobJson('j1', kind: 'upload', state: 'queued', dest: 'local:home/'),
+            jobJson('j1', kind: 'upload', state: 'queued', dest: 'local:home'),
           ],
         }),
         'transfersList': (_) => okEnvelope({
           'jobs': [
             if (engine.callsTo('transfersAddUpload').isNotEmpty)
-              jobJson('j1', kind: 'upload', state: 'done', dest: 'local:home/'),
+              jobJson('j1', kind: 'upload', state: 'done', dest: 'local:home'),
           ],
         }),
       });
@@ -580,7 +580,7 @@ void main() {
           .read(transferQueueProvider.notifier)
           .addUploads(
             paths: const ['/Users/me/a.txt'],
-            dest: 'local:home/',
+            dest: 'local:home',
             places: (from: 'This device', to: 'Home'),
           );
       await _settle(tester);
@@ -588,7 +588,7 @@ void main() {
 
     List<FakeCall> refreshesOfHome() => [
       for (final call in engine.callsTo('listStart'))
-        if (jsonDecode(call.payload)['id'] == 'local:home/' &&
+        if (jsonDecode(call.payload)['id'] == 'local:home' &&
             jsonDecode(call.payload)['refresh'] == true)
           call,
     ];
