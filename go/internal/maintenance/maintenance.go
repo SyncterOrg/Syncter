@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/session"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
 )
 
@@ -129,8 +130,26 @@ type Runner struct {
 type cleanupOutcome struct {
 	started bool  // forget ran (it may have failed)
 	skipped bool  // a SkipCleanup moved or stopped the step: its last-run time is not written here
+	locked  bool  // a restore, backup or other device holds the lock: the step runs again soon
 	removed int   // versions forget removed
 	err     error // forget or prune failure
+}
+
+// lockedRetry is how soon a step runs again when the backup was in use, for
+// example by a restore on this or another device. The step already waited for
+// the lock, and that is no failure to show.
+const lockedRetry = 15 * time.Minute
+
+// inUse reports whether a step failed because the backup is locked.
+func inUse(err error) bool {
+	var failed *session.EngineError
+	return errors.As(err, &failed) && (failed.Code == "REPO_LOCK_ERROR" || failed.Code == "REPOSITORY_LOCKED")
+}
+
+// retrySoon makes a step due again after lockedRetry.
+func (r *Runner) retrySoon(key string, ret Retention, now time.Time) error {
+	last := now.Add(lockedRetry - interval(ret))
+	return r.Store.SetPreference(key, strconv.FormatInt(last.UnixMilli(), 10))
 }
 
 // candidate is a repository whose due step may run now.
@@ -418,10 +437,6 @@ func (r *Runner) due(key string, ret Retention, now time.Time, enabled bool) (bo
 	if !enabled {
 		return false, nil
 	}
-	hours := ret.CheckIntervalHours
-	if hours < 1 {
-		hours = 1
-	}
 	raw, err := r.Store.Preference(key)
 	if errors.Is(err, store.ErrNotFound) {
 		return true, nil
@@ -433,7 +448,12 @@ func (r *Runner) due(key string, ret Retention, now time.Time, enabled bool) (bo
 	if err != nil {
 		return true, nil
 	}
-	return now.Sub(time.UnixMilli(last)) >= time.Duration(hours)*time.Hour, nil
+	return now.Sub(time.UnixMilli(last)) >= interval(ret), nil
+}
+
+// interval is the time between two runs of a step, one hour at least.
+func interval(ret Retention) time.Duration {
+	return time.Duration(max(ret.CheckIntervalHours, 1)) * time.Hour
 }
 
 // run performs one repository's due steps in order: Check when checkDue, then
@@ -462,6 +482,12 @@ func (r *Runner) run(ctx context.Context, repo store.Repository, ret Retention, 
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		if inUse(err) {
+			checkRan, stepErr = false, nil
+			if err := r.retrySoon(lastCheckKey(repo.ID), ret, now); err != nil {
+				return err
+			}
+		}
 	}
 	var cleanupStamp bool
 	if cleanupDue {
@@ -469,9 +495,14 @@ func (r *Runner) run(ctx context.Context, repo store.Repository, ret Retention, 
 		if err != nil {
 			return err
 		}
-		cleanupRan = out.started
+		cleanupRan = out.started && !out.locked
+		if out.locked {
+			if err := r.retrySoon(lastCleanupKey(repo.ID), ret, now); err != nil {
+				return err
+			}
+		}
 		// A skipped cleanup keeps the last-run time its SkipCleanup wrote.
-		cleanupStamp = out.started && !out.skipped
+		cleanupStamp = cleanupRan && !out.skipped
 		removed = out.removed
 		if out.err != nil && stepErr == nil {
 			stepErr = out.err
@@ -541,6 +572,9 @@ func (r *Runner) cleanupStep(ctx context.Context, repo store.Repository, ret Ret
 		return cleanupOutcome{skipped: true}, nil
 	}
 	out := cleanupOutcome{started: true, removed: removed, err: forgetErr}
+	if inUse(forgetErr) {
+		return cleanupOutcome{started: true, locked: true}, nil
+	}
 	if forgetErr != nil {
 		return out, nil
 	}
@@ -553,6 +587,10 @@ func (r *Runner) cleanupStep(ctx context.Context, repo store.Repository, ret Ret
 	}
 	if pruneErr != nil && stepCtx.Err() != nil {
 		out.skipped = true
+		return out, nil
+	}
+	if inUse(pruneErr) {
+		out.locked = true
 		return out, nil
 	}
 	out.err = pruneErr

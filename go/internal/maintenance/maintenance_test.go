@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/session"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
 )
 
@@ -384,5 +385,49 @@ func TestCancelledCleanupSkipLeavesHealthCheckDue(t *testing.T) {
 	}
 	if !slices.Equal(ops.calls, []string{"check", "forget", "prune"}) {
 		t.Errorf("calls = %v after one interval, want check, forget, prune", ops.calls)
+	}
+}
+
+// A backup that is being restored or used by another device is not a failed
+// clean-up: the step waits a little and tries again.
+func TestEvaluateTriesALockedBackupAgainSoon(t *testing.T) {
+	locked := &session.EngineError{Code: "REPO_LOCK_ERROR", Message: "repository is already locked"}
+	for name, ops := range map[string]*fakeOps{
+		"check":  {checkFn: func(context.Context, store.Repository) (bool, string, error) { return false, "", locked }},
+		"forget": {forgetFn: func(context.Context, store.Repository, Retention) (int, error) { return 0, locked }},
+		"prune":  {pruneFn: func(context.Context, store.Repository) error { return locked }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			st := newStore(t)
+			addRepository(t, st, "repo-1")
+			setPolicy(t, st, "repo-1", duePolicy)
+			now := time.Now()
+			runner := &Runner{Store: st, Ops: ops, Now: func() time.Time { return now }}
+			evaluate := func() []string {
+				t.Helper()
+				ops.calls = nil
+				if err := runner.Evaluate(context.Background()); err != nil {
+					t.Fatalf("Evaluate: %v", err)
+				}
+				return ops.calls
+			}
+			step := map[string]string{"check": "check", "forget": "forget", "prune": "forget"}[name]
+			if calls := evaluate(); !slices.Contains(calls, step) {
+				t.Fatalf("calls = %v", calls)
+			}
+			for _, entry := range ledgerEntries(t, st) {
+				if entry["status"] == "error" {
+					t.Errorf("ledger entry = %v, want no failure", entry)
+				}
+			}
+			now = now.Add(lockedRetry - time.Minute)
+			if calls := evaluate(); len(calls) != 0 {
+				t.Fatalf("calls before the retry = %v, want none", calls)
+			}
+			now = now.Add(2 * time.Minute)
+			if calls := evaluate(); !slices.Contains(calls, step) {
+				t.Fatalf("calls at the retry = %v, want %s", calls, step)
+			}
+		})
 	}
 }
