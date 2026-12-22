@@ -12,10 +12,8 @@ class SyncRun {
     required this.startedAt,
     this.finishedAt,
     this.heartbeatAt,
-    this.attempt = 1,
     this.statsJson = '{}',
     this.errorMessage,
-    this.logPath,
   });
 
   /// A running run writes a heartbeat with every poll. Without one for this
@@ -31,17 +29,16 @@ class SyncRun {
   final DateTime startedAt;
   final DateTime? finishedAt;
   final DateTime? heartbeatAt;
-  final int attempt;
   final String statsJson;
   final String? errorMessage;
-  final String? logPath;
 
-  /// True while some process really runs it.
+  /// True while some process really runs it. The distance counts in both
+  /// directions: a clock that was turned back must not keep a dead run alive
+  /// until it has caught up.
   bool get isLive =>
       status == SyncRunStatus.running &&
-      (heartbeatAt ?? startedAt).isAfter(
-        DateTime.now().subtract(heartbeatLimit),
-      );
+      DateTime.now().difference(heartbeatAt ?? startedAt).abs() <=
+          heartbeatLimit;
 
   SyncRun copyWith({
     String? id,
@@ -53,10 +50,8 @@ class SyncRun {
     DateTime? startedAt,
     DateTime? finishedAt,
     DateTime? heartbeatAt,
-    int? attempt,
     String? statsJson,
     String? errorMessage,
-    String? logPath,
   }) {
     return SyncRun(
       id: id ?? this.id,
@@ -68,10 +63,8 @@ class SyncRun {
       startedAt: startedAt ?? this.startedAt,
       finishedAt: finishedAt ?? this.finishedAt,
       heartbeatAt: heartbeatAt ?? this.heartbeatAt,
-      attempt: attempt ?? this.attempt,
       statsJson: statsJson ?? this.statsJson,
       errorMessage: errorMessage ?? this.errorMessage,
-      logPath: logPath ?? this.logPath,
     );
   }
 
@@ -85,10 +78,8 @@ class SyncRun {
     'startedAt': startedAt.toIso8601String(),
     'finishedAt': finishedAt?.toIso8601String(),
     'heartbeatAt': heartbeatAt?.toIso8601String(),
-    'attempt': attempt,
     'statsJson': statsJson,
     'errorMessage': errorMessage,
-    'logPath': logPath,
   };
 
   factory SyncRun.fromJson(Map<String, dynamic> json) {
@@ -104,10 +95,8 @@ class SyncRun {
           DateTime.fromMillisecondsSinceEpoch(0),
       finishedAt: _dateTime(json['finishedAt']),
       heartbeatAt: _dateTime(json['heartbeatAt']),
-      attempt: _int(json['attempt'], 1),
       statsJson: _string(json['statsJson'], '{}'),
       errorMessage: _nullableString(json['errorMessage']),
-      logPath: _nullableString(json['logPath']),
     );
   }
 
@@ -124,10 +113,8 @@ class SyncRun {
             other.startedAt == startedAt &&
             other.finishedAt == finishedAt &&
             other.heartbeatAt == heartbeatAt &&
-            other.attempt == attempt &&
             other.statsJson == statsJson &&
-            other.errorMessage == errorMessage &&
-            other.logPath == logPath;
+            other.errorMessage == errorMessage;
   }
 
   @override
@@ -141,10 +128,8 @@ class SyncRun {
     startedAt,
     finishedAt,
     heartbeatAt,
-    attempt,
     statsJson,
     errorMessage,
-    logPath,
   );
 
   @override
@@ -158,12 +143,6 @@ String _string(Object? value, [String fallback = '']) {
 }
 
 String? _nullableString(Object? value) => value?.toString();
-
-int _int(Object? value, int fallback) {
-  if (value is int) return value;
-  if (value is num) return value.toInt();
-  return int.tryParse(value?.toString() ?? '') ?? fallback;
-}
 
 bool _bool(Object? value, bool fallback) {
   if (value is bool) return value;

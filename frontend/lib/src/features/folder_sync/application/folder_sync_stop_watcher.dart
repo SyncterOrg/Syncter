@@ -132,6 +132,7 @@ Future<void> _notify({
     copy = syncEmptySideNotificationCopy(
       copy: !emptySide.deletes,
       folder: folder,
+      reason: emptySide.reason,
     );
   } else {
     final path = write

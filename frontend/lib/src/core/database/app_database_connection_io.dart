@@ -10,15 +10,6 @@ QueryExecutor openAppDatabaseConnection() {
     final directory = await getApplicationSupportDirectory();
     await directory.create(recursive: true);
     final file = File(p.join(directory.path, 'syncter.sqlite'));
-    final legacyFile = File(p.join(directory.path, 'restic_client.sqlite'));
-
-    if (!await file.exists() && await legacyFile.exists()) {
-      try {
-        await legacyFile.rename(file.path);
-      } on FileSystemException {
-        await legacyFile.copy(file.path);
-      }
-    }
 
     // The syncter CLI writes the same file; without a busy timeout a concurrent
     // write fails with SQLITE_BUSY instead of waiting.

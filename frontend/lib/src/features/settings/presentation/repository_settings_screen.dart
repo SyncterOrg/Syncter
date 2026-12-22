@@ -107,14 +107,6 @@ class _RepositorySettingsScreenState
 
   bool _isUnlocking = false;
 
-  bool _isUpgrading = false;
-  int _upgradeTotal = 0;
-  int _upgradeMoved = 0;
-  bool _upgradeCancelling = false;
-  Timer? _upgradePoll;
-  bool _upgradePolling = false;
-  Future<void> Function()? _upgradeCancel;
-
   bool _isCopying = false;
   bool _copyPreparing = false;
   Map<String, dynamic> _copyStats = const {};
@@ -158,7 +150,6 @@ class _RepositorySettingsScreenState
 
   @override
   void dispose() {
-    _upgradePoll?.cancel();
     _copyPoll?.cancel();
     super.dispose();
   }
@@ -180,7 +171,6 @@ class _RepositorySettingsScreenState
             (job.id.startsWith('cancellable-') &&
                 const {
                   'Repairing versions',
-                  'Upgrading backup format',
                   'Copying versions',
                 }.contains(job.title)))
           job.id,
@@ -658,37 +648,6 @@ class _RepositorySettingsScreenState
               'Remove leftover locks from interrupted runs, or forcefully '
               'remove all locks.',
           onTap: _unlockRepository,
-        ),
-      );
-    }
-
-    if (_isUpgrading) {
-      final double? fraction = _upgradeTotal > 0
-          ? (_upgradeMoved / _upgradeTotal).clamp(0.0, 1.0).toDouble()
-          : null;
-      rows.add(
-        _withProgressLabel(
-          'Backup format upgrade progress',
-          ToneListRow(
-            title: 'Upgrade backup format',
-            subtitle: _upgradeTotal > 0
-                ? '$_upgradeMoved of $_upgradeTotal files moved'
-                : 'Preparing…',
-            progress: fraction,
-            value: _upgradeCancelling ? 'Cancelling…' : 'Cancel',
-            valueSemanticsLabel: 'Cancel upgrade',
-            onValueTap: _upgradeCancelling ? null : _cancelUpgrade,
-          ),
-        ),
-      );
-    } else {
-      rows.add(
-        ToneListRow(
-          title: 'Upgrade backup format',
-          subtitle:
-              'Use the standard restic format so the restic command-line '
-              'tool can open this backup.',
-          onTap: _upgradeRepositoryLayout,
         ),
       );
     }
@@ -1218,106 +1177,6 @@ class _RepositorySettingsScreenState
     } finally {
       if (mounted) setState(() => _isUnlocking = false);
     }
-  }
-
-  Future<void> _upgradeRepositoryLayout() async {
-    if (_isUpgrading) return;
-    final results = ref.read(jobResultsProvider.notifier);
-    try {
-      final session = await ref
-          .read(selectedRepositorySessionFacadeProvider)
-          .connectRepository(_repository);
-      final status = await session.ffiRepository.repositoryLayout();
-      if (!mounted) return;
-      if (status['upgrade_available'] != true) {
-        showToneToast(
-          context,
-          message: 'This backup already uses the standard format.',
-          type: ToneToastType.info,
-        );
-        return;
-      }
-      final confirmed = await showToneSheet<bool>(
-        context,
-        title: 'Upgrade backup format?',
-        subtitle:
-            'Files are moved into the standard restic layout, so the restic '
-            'command-line tool can open this backup. Nothing is re-uploaded '
-            'where the storage provider supports moves.',
-        builder: (_) => const _UpgradeSheet(),
-      );
-      if (confirmed != true || !mounted) return;
-      final ffi = session.ffiRepository;
-      setState(() {
-        _isUpgrading = true;
-        _upgradeTotal = 0;
-        _upgradeMoved = 0;
-        _upgradeCancelling = false;
-      });
-      _upgradeCancel = () => ffi.cancelOperation(EngineOperation.layout);
-      _upgradePoll?.cancel();
-      _upgradePoll = Timer.periodic(
-        const Duration(milliseconds: 500),
-        (_) => _pollUpgradeProgress(ffi),
-      );
-      final result = await showCancellableProgress<Map<String, dynamic>>(
-        context,
-        title: 'Upgrading backup format',
-        task: ffi.upgradeRepositoryLayout(session.repository.id),
-        onCancel: () => ffi.cancelOperation(EngineOperation.layout),
-      );
-      final moved = (result['moved'] as num?)?.toInt() ?? 0;
-      unawaited(
-        results.report(
-          message:
-              'Backup upgraded to the standard format ($moved files moved).',
-          type: ToneToastType.success,
-        ),
-      );
-    } on Object catch (error) {
-      unawaited(
-        results.report(
-          message: uiErrorMessage(error, fallback: 'Upgrade failed.'),
-          sub: 'The backup stays readable. Run the upgrade again.',
-          type: ToneToastType.error,
-          icon: 'triangle-alert',
-        ),
-      );
-    } finally {
-      _upgradePoll?.cancel();
-      _upgradePoll = null;
-      _upgradeCancel = null;
-      if (mounted) {
-        setState(() {
-          _isUpgrading = false;
-          _upgradeCancelling = false;
-        });
-      }
-    }
-  }
-
-  Future<void> _pollUpgradeProgress(FFIRepository ffi) async {
-    if (_upgradePolling) return;
-    _upgradePolling = true;
-    try {
-      final progress = await ffi.upgradeRepositoryLayoutProgress();
-      if (!mounted) return;
-      setState(() {
-        _upgradeTotal = (progress['total'] as num?)?.toInt() ?? _upgradeTotal;
-        _upgradeMoved = (progress['moved'] as num?)?.toInt() ?? _upgradeMoved;
-      });
-    } on Object {
-      // Best effort; the upgrade future reports real errors.
-    } finally {
-      _upgradePolling = false;
-    }
-  }
-
-  void _cancelUpgrade() {
-    if (_upgradeCancelling) return;
-    setState(() => _upgradeCancelling = true);
-    final cancel = _upgradeCancel;
-    if (cancel != null) unawaited(cancel());
   }
 
   Future<void> _copySnapshots() async {
@@ -2386,38 +2245,6 @@ class _UnlockSheetState extends State<_UnlockSheet> {
           kind: ToneButtonKind.quiet,
           expand: true,
           onPressed: () => Navigator.of(context).pop(),
-        ),
-      ],
-    );
-  }
-}
-
-class _UpgradeSheet extends StatelessWidget {
-  const _UpgradeSheet();
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          'Update Syncter on every device that uses this backup first: older '
-          'versions cannot open it after the upgrade. If the upgrade is '
-          'interrupted, run it again.',
-          style: context.toneBody,
-        ),
-        const SizedBox(height: 20),
-        ToneButton(
-          label: 'Upgrade',
-          expand: true,
-          onPressed: () => Navigator.of(context).pop(true),
-        ),
-        const SizedBox(height: 8),
-        ToneButton(
-          label: 'Not now',
-          kind: ToneButtonKind.quiet,
-          expand: true,
-          onPressed: () => Navigator.of(context).pop(false),
         ),
       ],
     );

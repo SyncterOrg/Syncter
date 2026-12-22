@@ -46,8 +46,7 @@ class ProviderBrand extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Repository type 's3' uses the official Amazon S3 mark in the bundle;
-    // older sheets still pass the short key.
+    // The storage type 's3' uses the official Amazon S3 mark in the bundle.
     final asset = brand == 's3' ? 'amazon-s3' : brand;
     return SvgPicture.asset(
       'assets/icons/providers/$asset.svg',

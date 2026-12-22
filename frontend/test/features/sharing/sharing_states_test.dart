@@ -135,6 +135,7 @@ class _FakeFfi implements FFIRepository {
     String name,
     Map<String, dynamic> config, {
     String workspaceId = '',
+    bool reconnect = false,
   }) async => '{"loginToken":"test-token"}';
 
   @override

@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -11,7 +10,6 @@ import '../../../core/ffi/scheduler.dart';
 import '../../../core/ffi/scheduler_transport.dart';
 import '../../../core/utils/retry_write.dart';
 import '../../connections/data/connection_service.dart';
-import '../../dashboard/data/repository_config_service.dart';
 import '../data/sync_pair_service.dart';
 import '../domain/sync_conflict.dart';
 import '../domain/sync_empty_side.dart';
@@ -67,29 +65,22 @@ class FfiFolderSyncBackend implements FolderSyncBackend {
       FFIBridge.cancelFolderSync(runId);
 }
 
-/// Starts rclone Copy runs for [SyncPair]s and persists their lifecycle.
-///
-/// The Go engine currently implements Copy only. Mirror/Move/Two-way are
-/// rejected here until their safety features (trash, bisync state, conflicts)
-/// are wired, so the UI can never silently run a half-implemented mode.
+/// Starts runs of [SyncPair]s in the engine and persists their lifecycle.
 class FolderSyncRunner {
   FolderSyncRunner({
     required SyncPairService pairs,
     required ConnectionService connections,
-    required RepositoryConfigService repositories,
     FolderSyncBackend backend = const FfiFolderSyncBackend(),
     SchedulerTransport? scheduler,
     Duration pollInterval = const Duration(milliseconds: 500),
   }) : _pairs = pairs,
        _connections = connections,
-       _repositories = repositories,
        _backend = backend,
        _scheduler = scheduler,
        _pollInterval = pollInterval;
 
   final SyncPairService _pairs;
   final ConnectionService _connections;
-  final RepositoryConfigService _repositories;
   final FolderSyncBackend _backend;
   final SchedulerTransport? _scheduler;
   final Duration _pollInterval;
@@ -149,13 +140,13 @@ class FolderSyncRunner {
     required String resyncMode,
     required String? confirmReviewId,
   }) async {
-    // The syncter CLI or daemon may be running this pair.
-    if ((await _pairs.latestRun(pairId))?.isLive ?? false) {
-      throw const FolderSyncException(
-        'ALREADY_RUNNING',
-        'Another Syncter process is already syncing this pair.',
-      );
-    }
+    // The syncter CLI or daemon may be running this pair. Asked here as well as
+    // in startRun, so a refused start signs in to no storage.
+    const alreadyRunning = FolderSyncException(
+      'ALREADY_RUNNING',
+      'Another Syncter process is already syncing this pair.',
+    );
+    if ((await _pairs.latestRun(pairId))?.isLive ?? false) throw alreadyRunning;
 
     final pair = await _pairs.get(pairId);
     if (pair == null) {
@@ -205,24 +196,24 @@ class FolderSyncRunner {
       startedAt: DateTime.now(),
     );
 
+    if (!await _pairs.startRun(run)) throw alreadyRunning;
     _lastRuns[pairId] = run;
-    await _pairs.saveRun(run);
-    await _pairs.updateRunState(pairId, SyncPairStatus.syncing);
 
-    Map<String, dynamic> response;
+    FolderSyncException? failure;
     try {
-      response = _backend.start(request);
+      final response = _backend.start(request);
+      if (response['success'] != true) {
+        failure = FolderSyncException(
+          (response['code'] ?? 'SYNC_START_FAILED').toString(),
+          (response['error'] ?? 'Could not start sync').toString(),
+        );
+      }
     } on Object catch (error) {
-      await _saveFailure(run, error.toString());
-      throw FolderSyncException('SYNC_START_FAILED', error.toString());
+      failure = FolderSyncException('SYNC_START_FAILED', error.toString());
     }
-    if (response['success'] != true) {
-      final message = (response['error'] ?? 'Could not start sync').toString();
-      await _saveFailure(run, message);
-      throw FolderSyncException(
-        (response['code'] ?? 'SYNC_START_FAILED').toString(),
-        message,
-      );
+    if (failure != null) {
+      await _saveFailure(run, _folderSyncErrorMessage(failure));
+      throw failure;
     }
 
     _polls[pairId] = _poll(pair, run).whenComplete(() {
@@ -342,15 +333,9 @@ class FolderSyncRunner {
     return switch (policy.trim().toLowerCase()) {
       'newer' => 'newer',
       'source' => 'path1',
-      'destination' || 'dest' => 'path2',
+      'destination' => 'path2',
       _ => 'none',
     };
-  }
-
-  /// A fresh crypt password, passed once to the engine and never kept here.
-  static String _newCryptKey() {
-    final random = Random.secure();
-    return base64Url.encode(List<int>.generate(32, (_) => random.nextInt(256)));
   }
 
   Future<Map<String, dynamic>> _encodeDestination(
@@ -384,57 +369,15 @@ class FolderSyncRunner {
       'remote': baseRemote,
       'path': basePath,
     });
-    if (answer != null) {
-      final data = answer['data'];
-      final remote = data is Map ? data['remote'] : null;
-      if (answer['success'] == true && remote is String && remote.isNotEmpty) {
-        return {'remote': remote, 'path': ''};
-      }
-      throw FolderSyncException(
-        (answer['code'] ?? 'ENCRYPTION_SETUP_FAILED').toString(),
-        (answer['error'] ?? 'Could not set up encrypted destination')
-            .toString(),
-      );
+    final data = answer['data'];
+    final remote = data is Map ? data['remote'] : null;
+    if (answer['success'] == true && remote is String && remote.isNotEmpty) {
+      return {'remote': remote, 'path': ''};
     }
-
-    // shortcut: an engine without that call keeps the key made here, remove
-    // the rest of this method once every build ships with it.
-    final cryptRemote =
-        'syncter_${pair.id.replaceAll(RegExp('[^A-Za-z0-9_]'), '_')}_'
-        '${index}_crypt';
-    // The crypt key lives in the engine's key store as this remote's login.
-    // Reuse it when present; only a missing login makes a new key. Any other
-    // failure stops here, so an existing key is never replaced.
-    final existing = await FFIBridge.registerRemoteByLogin(cryptRemote);
-    if (existing['success'] == true) return {'remote': cryptRemote, 'path': ''};
-    if (existing['code'] != 'LOGIN_NOT_FOUND') {
-      throw FolderSyncException(
-        (existing['code'] ?? 'ENCRYPTION_SETUP_FAILED').toString(),
-        (existing['error'] ?? 'Could not set up encrypted destination')
-            .toString(),
-      );
-    }
-
-    final remoteSpec = basePath.isEmpty
-        ? '$baseRemote:'
-        : '$baseRemote:$basePath';
-    final result = await FFIBridge.registerRemote(cryptRemote, {
-      'type': 'crypt',
-      'remote': remoteSpec,
-      'password': _newCryptKey(),
-      'filename_encryption': 'standard',
-      'directory_name_encryption': 'true',
-      'filename_encoding': 'base64',
-      'suffix': 'none',
-    });
-    if (result['success'] != true) {
-      throw FolderSyncException(
-        (result['code'] ?? 'ENCRYPTION_SETUP_FAILED').toString(),
-        (result['error'] ?? 'Could not set up encrypted destination')
-            .toString(),
-      );
-    }
-    return {'remote': cryptRemote, 'path': ''};
+    throw FolderSyncException(
+      (answer['code'] ?? 'ENCRYPTION_SETUP_FAILED').toString(),
+      (answer['error'] ?? 'Could not set up encrypted destination').toString(),
+    );
   }
 
   Future<Map<String, dynamic>> _encodeEndpoint(
@@ -608,19 +551,13 @@ class FolderSyncRunner {
         (pair.mode != SyncMode.twoWay || run.status != SyncRunStatus.success)) {
       return;
     }
-    final marker = pair.conflictSuffix.trim().isEmpty
-        ? '.syncter-conflict'
-        : pair.conflictSuffix;
     final newest = <String, SyncConflict>{};
     for (final entry in raw is List ? raw : const <Object?>[]) {
       if (entry is! Map) continue;
       final path = (entry['path'] ?? '').toString();
       final side = (entry['side'] ?? '').toString().trim();
-      if (path.trim().isEmpty || side.isEmpty) continue;
-      final named = (entry['original'] ?? '').toString();
-      final original = named.isNotEmpty
-          ? named
-          : syncConflictOriginal(path, marker);
+      final original = (entry['original'] ?? '').toString();
+      if (path.isEmpty || side.isEmpty || original.isEmpty) continue;
       final known = newest[original];
       if (known != null && _copyNumber(known.path) >= _copyNumber(path)) {
         continue;
@@ -698,6 +635,7 @@ class FolderSyncRunner {
         'path': conflict.path,
         'choice': choice,
         'conflictSuffix': pair.conflictSuffix,
+        'trashPath': pair.trashPath,
       });
       if (response['success'] != true) {
         throw FolderSyncException(
@@ -711,7 +649,7 @@ class FolderSyncRunner {
     }
   }
 
-  /// The saved empty-side review of [pairId]'s state dir, read back through
+  /// The saved review of [pairId]'s state dir, read back through
   /// the engine's `SyncLoadReview`. The app polls its own runs and stores the
   /// review in `stats_json`; a stop the app did not run itself (daemon or
   /// scheduled run) is read from disk here (contract section 9). Null when
@@ -728,12 +666,6 @@ class FolderSyncRunner {
       debugPrint('[FolderSyncRunner] load review failed: $error');
       return null;
     }
-  }
-
-  /// Kept for future scheduling; currently only used to load the repository
-  /// so a pair cannot point at a deleted repository.
-  Future<bool> repositoryExists(String repositoryId) async {
-    return (await _repositories.getRepository(repositoryId)) != null;
   }
 }
 
@@ -771,7 +703,6 @@ FolderSyncRunner folderSyncRunner(Ref ref) {
   return FolderSyncRunner(
     pairs: ref.watch(syncPairServiceProvider),
     connections: ref.watch(connectionServiceProvider),
-    repositories: ref.watch(repositoryConfigServiceProvider),
     scheduler: kIsWeb ? null : ref.watch(schedulerTransportProvider),
   );
 }

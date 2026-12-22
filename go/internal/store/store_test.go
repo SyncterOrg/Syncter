@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -19,32 +20,8 @@ import (
 func newTestDB(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "syncter.sqlite")
-
-	db, err := sql.Open("sqlite3", path)
-	if err != nil {
-		t.Fatalf("open: %v", err)
-	}
-	schema, err := os.ReadFile(filepath.Join("testdata", "schema.sql"))
-	if err != nil {
-		db.Close()
-		t.Fatalf("read schema: %v", err)
-	}
-	for _, stmt := range strings.Split(string(schema), ";") {
-		stmt = strings.TrimSpace(stmt)
-		if stmt == "" {
-			continue
-		}
-		if _, err := db.Exec(stmt); err != nil {
-			db.Close()
-			t.Fatalf("exec schema statement %q: %v", stmt, err)
-		}
-	}
-	if _, err := db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, SupportedSchemaVersion)); err != nil {
-		db.Close()
-		t.Fatalf("set user_version: %v", err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatalf("close: %v", err)
+	if err := Create(path, ""); err != nil {
+		t.Fatalf("Create: %v", err)
 	}
 	return path
 }
@@ -379,13 +356,21 @@ func TestSchemaVersionOlder(t *testing.T) {
 		t.Fatalf("raw close: %v", err)
 	}
 
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	_, err = Open(path)
 	if err == nil {
-		t.Fatal("Open succeeded on schema 10, want error")
+		t.Fatal("Open succeeded on schema 11, want error")
 	}
-	want := fmt.Sprintf("Syncter database schema 11 is older than %d; open the Syncter app once to upgrade it", SupportedSchemaVersion)
+	want := fmt.Sprintf("Syncter database schema 11 is older than %d and cannot be opened; it was not changed", SupportedSchemaVersion)
 	if !strings.Contains(err.Error(), want) {
 		t.Errorf("err = %q, want it to contain %q", err, want)
+	}
+	if after, err := os.ReadFile(path); err != nil || !bytes.Equal(after, before) {
+		t.Errorf("the refused database changed (read err = %v)", err)
 	}
 }
 
@@ -398,9 +383,9 @@ func TestConnectionOmitsSecrets(t *testing.T) {
 	}
 	if _, err := raw.Exec(
 		`INSERT INTO connections
-			(id, provider, display_name, rclone_config, refresh_token, token_expires_at, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		"conn-1", "google", "Google", `{"token":"SECRET"}`, "SECRET",
+			(id, provider, display_name, rclone_config, token_expires_at, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		"conn-1", "google", "Google", `{"token":"SECRET"}`,
 		int64(123), int64(1), int64(2)); err != nil {
 		raw.Close()
 		t.Fatalf("raw insert: %v", err)
@@ -565,16 +550,6 @@ func TestSaveSyncRunRoundTrip(t *testing.T) {
 	}
 	if string(got.Stats) != "{}" {
 		t.Errorf("Stats = %s, want {}", got.Stats)
-	}
-
-	// attempt is not part of the update set.
-	var attempt int
-	if err := s.db.QueryRow(
-		`SELECT attempt FROM sync_runs WHERE id = 'run-1'`).Scan(&attempt); err != nil {
-		t.Fatalf("read attempt: %v", err)
-	}
-	if attempt != 1 {
-		t.Errorf("attempt = %d, want 1", attempt)
 	}
 
 	if _, ok, err := s.LatestSyncRun("no-such-pair"); err != nil || ok {
@@ -928,12 +903,12 @@ func TestSaveSyncPairRoundTrip(t *testing.T) {
 		Destinations: json.RawMessage(
 			`[{"kind":"remote","connectionId":"conn-1","remoteName":"conn-1","path":"b","localPath":null}]`),
 		LastRunID: "run-1", UpdatedAt: 1000,
-		IncludeSourceFolder: false, DestinationPrefix: "pfx",
+		IncludeSourceFolder: false,
 		Filters: json.RawMessage(`["*.tmp"]`), DebounceSeconds: 7,
 		ConflictPolicy: "keep", ConflictSuffix: ".x",
 		MaxDeleteCount: 5, MaxDeletePercent: 12.5,
 		TrashEnabled: false, TrashPath: "t", TrashRetentionDays: 3,
-		EncryptionMode: "none", CryptKeyID: "ck-1",
+		EncryptionMode: "none",
 		NetworkConstraint: "lan", BatteryAware: false, ChargingOnly: true,
 		NeedsResync: true, CreatedAt: 1000,
 		ExcludeJSON: json.RawMessage(`{"entries":[{"kind":"path","value":"/a/secret"}],"follow_gitignore":false,"follow_stignore":true}`),
@@ -954,7 +929,7 @@ func TestSaveSyncPairRoundTrip(t *testing.T) {
 	empty.ID = "pair-2"
 	empty.Sources, empty.Destinations, empty.Filters = nil, nil, nil
 	empty.ExcludeJSON = nil
-	empty.CryptKeyID, empty.LastRunID = "", ""
+	empty.LastRunID = ""
 	if err := s.SaveSyncPair(empty); err != nil {
 		t.Fatalf("SaveSyncPair (empty JSON): %v", err)
 	}
@@ -967,9 +942,8 @@ func TestSaveSyncPairRoundTrip(t *testing.T) {
 		t.Errorf("JSON columns = %s/%s/%s, want []/[]/[]",
 			got.Sources, got.Destinations, got.Filters)
 	}
-	if got.CryptKeyID != "" || got.LastRunID != "" {
-		t.Errorf("NULL columns = %q/%q, want empty strings",
-			got.CryptKeyID, got.LastRunID)
+	if got.LastRunID != "" {
+		t.Errorf("LastRunID = %q, want an empty string", got.LastRunID)
 	}
 	if string(got.ExcludeJSON) != "{}" {
 		t.Errorf("empty ExcludeJSON = %s, want {}", got.ExcludeJSON)

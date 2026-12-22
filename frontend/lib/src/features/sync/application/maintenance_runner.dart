@@ -245,7 +245,6 @@ class MaintenanceRunner {
       for (final entry in repos) {
         final repositoryId = entry.$1;
         final policy = entry.$2;
-        if (policy.mode != SyncMode.backup) continue;
         final retention = policy.retention;
         if (!retention.autoCheck && !retention.autoCleanup) continue;
         // Cheapest check first: this runs on every queue tick. Each step has

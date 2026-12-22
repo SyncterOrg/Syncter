@@ -4,31 +4,11 @@ String wasmAccountMethod(String export) {
   return '${export[0].toLowerCase()}${export.substring(1)}';
 }
 
-/// How long any other web call may run. Work that grows with the size of a
-/// backup has no limit (null): the engine goes on after one, so a backup that
-/// is still uploading would be reported as failed.
+/// How long any other web call may run. Only connecting has a limit: the rest
+/// has none (null), because the engine goes on after one, so work that is still
+/// running would be reported as failed.
 Duration? wasmCallTimeout(String method) =>
-    _unlimited.contains(method) ? null : const Duration(seconds: 45);
-
-const _unlimited = {
-  'backup',
-  'check',
-  'diffSnapshots',
-  'extractFile',
-  'extractFileWithProgress',
-  'extractSelection',
-  'extractSnapshotArchive',
-  'forgetByPolicy',
-  'forgetSnapshots',
-  'getRepoStats',
-  'locationsReadFile',
-  'prune',
-  'pruneAdvanced',
-  'restoreSnapshotToDirectory',
-  'rewriteSnapshot',
-  'stageBackupUploadSession',
-  'upgradeRepositoryLayout',
-};
+    method == 'connect' ? const Duration(seconds: 45) : null;
 
 /// How long a web account call may run. `AccountDelete` deletes backups at
 /// storage and can take longer than any limit, so it has none (null).

@@ -61,7 +61,6 @@ class _RecordingRunner extends FolderSyncRunner {
   _RecordingRunner({required super.pairs})
     : super(
         connections: _UnusedConnections(),
-        repositories: _UnusedRepositories(),
       );
 
   @override

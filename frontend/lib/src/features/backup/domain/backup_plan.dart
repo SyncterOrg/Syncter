@@ -36,8 +36,7 @@ enum BackupFrequency {
 }
 
 /// True once folders have been chosen for this location's backup.
-bool hasBackupPlan(SyncPolicy policy) =>
-    policy.mode == SyncMode.backup && policy.syncSources.isNotEmpty;
+bool hasBackupPlan(SyncPolicy policy) => policy.syncSources.isNotEmpty;
 
 /// "2 folders · Every day", or null when no plan is set.
 String? backupPlanSummary(SyncPolicy policy) {
@@ -54,8 +53,6 @@ SyncPolicy withBackupPlan(
   required BackupFrequency frequency,
 }) {
   return SyncPolicy(
-    mode: SyncMode.backup,
-    direction: policy.direction,
     trigger: switch (frequency) {
       BackupFrequency.manual => SyncTrigger.manual,
       BackupFrequency.onFileChange => SyncTrigger.onFileChange,
@@ -64,13 +61,11 @@ SyncPolicy withBackupPlan(
     },
     cronExpression: frequency.cron,
     debounceSeconds: policy.debounceSeconds,
-    conflictResolution: policy.conflictResolution,
     syncSources: List.unmodifiable(folders),
     retention: policy.retention,
     network: policy.network,
     batteryAware: policy.batteryAware,
     chargingOnly: policy.chargingOnly,
-    deleteAtDest: policy.deleteAtDest,
   );
 }
 

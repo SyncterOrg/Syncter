@@ -33,12 +33,6 @@ class _FixedRepositories implements RepositoryConfigService {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-class _UnusedRepositories implements RepositoryConfigService {
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
 class _NoopMetadata implements FolderSyncMetadataSyncService {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -69,7 +63,6 @@ class _RecordingRunner extends FolderSyncRunner {
   _RecordingRunner({required super.pairs})
     : super(
         connections: _UnusedConnections(),
-        repositories: _UnusedRepositories(),
       );
 
   @override

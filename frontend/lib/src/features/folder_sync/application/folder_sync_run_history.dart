@@ -90,8 +90,8 @@ SyncJob folderSyncRunJob({required SyncRun run, required SyncPairRecord pair}) {
     emptySideDetail: emptySide == null
         ? null
         : syncEmptySideStatusLine(
-            copy: !emptySide.deletes,
             folder: _emptySideFolder(pair, emptySide),
+            reason: emptySide.reason,
           ),
     waitingDetail: waiting?.statusLine,
   );

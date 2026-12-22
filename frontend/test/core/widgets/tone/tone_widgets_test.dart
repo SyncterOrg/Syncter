@@ -439,7 +439,6 @@ void main() {
         const painter = ToneProgressPainter(
           start: 0,
           end: 0.5,
-          colors: [Color(0xFFFF0000), Color(0xFF0000FF)],
           dotColor: Color(0xFF00FF00),
           trackColor: Color(0xFF202020),
           barHeight: 4,

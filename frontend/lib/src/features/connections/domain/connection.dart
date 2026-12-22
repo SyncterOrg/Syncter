@@ -10,7 +10,6 @@ abstract class Connection with _$Connection {
     required String provider,
     required String displayName,
     required String rcloneConfig,
-    String? refreshToken,
     DateTime? tokenExpiresAt,
     required DateTime createdAt,
     required DateTime updatedAt,

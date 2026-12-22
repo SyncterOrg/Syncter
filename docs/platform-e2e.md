@@ -81,12 +81,6 @@ The local repository journey opens `Set up your first backup.` → `Set up` →
 The Backup tab has no versions yet, so Files shows `No files yet` with
 `Go to Backup`.
 
-Verified in an earlier workspace run on emulator `spike_api34` (x86_64):
-vault creation, local backup location creation through the real Go restic
-FFI, backup detail, and the three tabs. `librestic_ffi.so` is present in the
-built APK. Re-check the APK sizes from the current build output; do not rely on
-numbers from older builds.
-
 ## iOS Simulator
 
 ```bash
@@ -113,13 +107,6 @@ after starting the sync server.
 iOS-only shim (returns false; iOS doesn't expose that macOS sysctl probe).
 `-lresolv` is linked in `FFI.xcconfig` for `res_9_*`.
 
-Verified in an earlier run: simulator vault creation, real local backup
-location creation, snapshot detail, and the three tabs.
-
-Passkeys on physical iOS devices additionally require a signed build, the
-Associated Domains entitlement (`webcredentials:<RP domain>`), and an AASA
-file. The simulator run above uses the password vault path.
-
 ## macOS desktop
 
 ```bash
@@ -134,9 +121,7 @@ flutter drive --driver=test_driver/integration_test.dart \
 smoke journey. `integration_test/macos_test.dart` is the sync-server journey
 entry point; run it through `tool/run_platform_integration.sh --platform macos`.
 
-Verified in an earlier run: fresh vault → local backup location → backup
-detail → **Files** / **Backup** / **Settings**. The embedded
-`librestic_ffi.dylib` is copied and signed by the **Embed FFI** Xcode phase
+The embedded `librestic_ffi.dylib` is copied and signed by the **Embed FFI** Xcode phase
 (`macos/copy_ffi.sh`) before app signing. Both debug and ad-hoc release builds
 pass `codesign --verify --deep --strict`; `flutter run -d macos` launches.
 Distribution signing needs an Apple certificate/team; see
@@ -157,14 +142,6 @@ python3 -m http.server 8093 --bind 127.0.0.1 --directory build/web
 Open `http://localhost:8093/` (not `127.0.0.1`, because WebAuthn RP IDs cannot be
 IP addresses).
 
-Verified in an earlier run with Chrome/Helium and a CDP virtual authenticator
-(`hasPrf: true`):
-
-1. `Create your Syncter password` → **Use a passkey instead**
-2. passkey registration and PRF assertion
-3. passkey-only vault created
-4. page reload → **Use passkey** → vault unlocked
-
 Web has no local filesystem backup location. The Welcome screen disables the
 device door with `Not available in the browser.` and offers the cloud door and
 `Connect an existing backup`. The sync-server web journey is
@@ -175,8 +152,6 @@ The web build keeps the Screen tone first-frame loader in
 first frame. `index.html` follows the system light/dark preference;
 `manifest.json` sets black background and theme colours.
 
-## Native passkey prerequisites
+## Passkeys
 
-See [Passkeys](passkeys/README.md). Web is verified end-to-end. Native passkeys
-need a signed release and hosted AASA/assetlinks for the RP domain; unsigned
-debug macOS builds cannot use the entitlement.
+Only web builds offer passkeys. See [Passkeys](passkeys/README.md).

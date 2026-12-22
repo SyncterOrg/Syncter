@@ -246,7 +246,7 @@ void main() {
   }) {
     return policies.savePolicy(
       'a',
-      SyncPolicy(mode: SyncMode.backup, trigger: trigger, retention: retention),
+      SyncPolicy(trigger: trigger, retention: retention),
     );
   }
 

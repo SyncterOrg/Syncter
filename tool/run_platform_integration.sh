@@ -46,9 +46,9 @@ Options:
   --skip-build                                      Reuse existing FFI/Wasm output.
   -h, --help                                        Show this help.
 
-The target-backed journey is intentionally S3/MinIO here. Patrol owns the
-provider-specific SFTP, SMB, WebDAV, and OAuth journeys; this runner verifies
-the same app-level flow on every Flutter platform.
+The target-backed journey uses S3/MinIO: this runner verifies the same
+app-level flow on every Flutter platform. The Go tests cover SFTP, SMB, WebDAV
+and OAuth.
 EOF
 }
 
@@ -136,7 +136,7 @@ else
 fi
 
 if [[ "$target_provider" != s3 ]]; then
-  die "The shared journey supports only --target-provider s3; use Patrol for other targets."
+  die "The shared journey supports only --target-provider s3."
 fi
 
 command -v flutter >/dev/null 2>&1 || die "Flutter is required."

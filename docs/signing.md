@@ -8,15 +8,13 @@ Apple-distribution or App Store signatures.
 
 ## macOS
 
-Fixed problem: Xcode signed the app before the Go FFI dylib was embedded, and
-the copied dylib was link-signed/unsigned, producing:
+The Go FFI dylib must be embedded and signed before Xcode signs the app.
+Otherwise the build says:
 
 ```
 Syncter.app: code object is not signed at all
 In subcomponent: .../librestic_ffi.dylib
 ```
-
-Fix:
 
 - `macos/copy_ffi.sh` copies `frontend/librestic_ffi.dylib` into the app bundle
   and signs it with Xcode's build identity (or `-` ad-hoc).

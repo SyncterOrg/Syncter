@@ -10,7 +10,6 @@ import 'package:syncter/src/core/widgets/tone/tone_button.dart';
 import 'package:syncter/src/core/widgets/tone/tone_card.dart';
 import 'package:syncter/src/core/widgets/tone/tone_sheet.dart';
 import 'package:syncter/src/features/connections/data/connection_service.dart';
-import 'package:syncter/src/features/dashboard/data/repository_config_service.dart';
 import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
 import 'package:syncter/src/features/folder_sync/application/folder_sync_runner.dart';
 import 'package:syncter/src/features/folder_sync/application/folder_sync_scheduler.dart';
@@ -32,12 +31,6 @@ class _UnusedConnections implements ConnectionService {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-class _UnusedRepositories implements RepositoryConfigService {
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
 class _NoopMetadata implements FolderSyncMetadataSyncService {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -51,7 +44,6 @@ class _RecordingRunner extends FolderSyncRunner {
   _RecordingRunner({required super.pairs})
     : super(
         connections: _UnusedConnections(),
-        repositories: _UnusedRepositories(),
       );
 
   final List<({String pairId, bool dryRun, bool resync, String resyncMode})>

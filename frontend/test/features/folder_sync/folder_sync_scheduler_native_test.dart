@@ -3,7 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/database/app_database.dart';
 import 'package:syncter/src/core/ffi/scheduler_transport.dart';
 import 'package:syncter/src/features/connections/data/connection_service.dart';
-import 'package:syncter/src/features/dashboard/data/repository_config_service.dart';
 import 'package:syncter/src/features/folder_sync/application/folder_sync_runner.dart';
 import 'package:syncter/src/features/folder_sync/application/folder_sync_scheduler.dart';
 import 'package:syncter/src/features/folder_sync/application/folder_sync_watcher.dart';
@@ -20,17 +19,10 @@ class _UnusedConnections implements ConnectionService {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-class _UnusedRepositories implements RepositoryConfigService {
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
 class _UnusedRunner extends FolderSyncRunner {
   _UnusedRunner({required super.pairs})
     : super(
         connections: _UnusedConnections(),
-        repositories: _UnusedRepositories(),
       );
 
   @override

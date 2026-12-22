@@ -275,7 +275,7 @@ void main() {
       tester,
       queue: pausedQueue,
       pausedReason: 'battery below 20%',
-      policy: const SyncPolicy(batteryAware: true, mode: SyncMode.backup),
+      policy: const SyncPolicy(batteryAware: true),
     );
     final pausedTitle = tester.renderObject<RenderParagraph>(
       find.text('Backups paused\non battery'),

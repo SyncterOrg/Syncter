@@ -127,8 +127,8 @@ class SyncPairService {
   /// Closes the runs of a pair that ended without a word: the app was killed
   /// or the device lost power. The pair can run again after it.
   Future<void> settleKilledRuns(String pairId) async {
-    final now = DateTime.now();
-    final cutoff = now.subtract(SyncRun.heartbeatLimit).millisecondsSinceEpoch;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final limit = SyncRun.heartbeatLimit.inMilliseconds;
     await _database.transaction(() async {
       await (_database.update(_database.syncRuns)..where(
             (table) =>
@@ -136,12 +136,13 @@ class SyncPairService {
                 table.status.equals(SyncRunStatus.running.wireValue) &
                 drift
                     .coalesce([table.heartbeatAt, table.startedAt])
-                    .isSmallerOrEqualValue(cutoff),
+                    .isBetweenValues(now - limit, now + limit)
+                    .not(),
           ))
           .write(
             SyncRunsCompanion(
               status: drift.Value(SyncRunStatus.interrupted.wireValue),
-              finishedAt: drift.Value(now.millisecondsSinceEpoch),
+              finishedAt: drift.Value(now),
             ),
           );
       if ((await runningRuns(pairId: pairId)).isNotEmpty) return;
@@ -286,6 +287,17 @@ class SyncPairService {
       )..where((table) => table.id.equals(pairId))).getSingleOrNull() !=
       null;
 
+  /// Records a new run and marks its pair as syncing, unless a run of the pair
+  /// is still live: then it changes nothing and answers false. The check and
+  /// the insert are one step, so of two processes only one starts the pair.
+  Future<bool> startRun(SyncRun run) => _database.writeTransaction(() async {
+    await settleKilledRuns(run.pairId);
+    if ((await runningRuns(pairId: run.pairId)).isNotEmpty) return false;
+    await saveRun(run);
+    await updateRunState(run.pairId, SyncPairStatus.syncing);
+    return true;
+  });
+
   /// Saves [run], unless its pair was deleted meanwhile.
   Future<void> saveRun(SyncRun run) async {
     if (await _isDeleted(run.pairId)) return;
@@ -402,7 +414,6 @@ class SyncPairService {
       mode: SyncMode.fromWire(row.mode),
       enabled: row.enabled,
       includeSourceFolder: row.includeSourceFolder,
-      destinationPrefix: row.destinationPrefix,
       filters: _decodeFilters(row.filtersJson),
       excludeRules: ExcludeRules.fromJsonString(row.excludeJson),
       scheduleType: row.scheduleType,
@@ -416,7 +427,6 @@ class SyncPairService {
       trashPath: row.trashPath,
       trashRetentionDays: row.trashRetentionDays,
       encryptionMode: row.encryptionMode,
-      cryptKeyId: row.cryptKeyId,
       networkConstraint: row.networkConstraint,
       batteryAware: row.batteryAware,
       chargingOnly: row.chargingOnly,
@@ -439,10 +449,8 @@ class SyncPairService {
       startedAt: _dateTimeFromMs(row.startedAt),
       finishedAt: _nullableDateTimeFromMs(row.finishedAt),
       heartbeatAt: _nullableDateTimeFromMs(row.heartbeatAt),
-      attempt: row.attempt,
       statsJson: _normalizedJsonObject(row.statsJson),
       errorMessage: row.errorMessage,
-      logPath: row.logPath,
     );
   }
 
@@ -453,7 +461,6 @@ class SyncPairService {
       runId: row.runId,
       path: row.path,
       localMetaJson: _normalizedJsonObject(row.localMetaJson),
-      remoteMetaJson: _normalizedJsonObject(row.remoteMetaJson),
       resolution: row.resolution,
       resolvedAt: _nullableDateTimeFromMs(row.resolvedAt),
     );
@@ -479,7 +486,6 @@ class SyncPairService {
       mode: drift.Value(pair.mode.wireValue),
       enabled: drift.Value(pair.enabled),
       includeSourceFolder: drift.Value(pair.includeSourceFolder),
-      destinationPrefix: drift.Value(pair.destinationPrefix),
       filtersJson: drift.Value(_encodeJson(pair.filters, '[]')),
       excludeJson: drift.Value(pair.excludeRules.toJsonString()),
       scheduleType: drift.Value(pair.scheduleType),
@@ -493,7 +499,6 @@ class SyncPairService {
       trashPath: drift.Value(pair.trashPath),
       trashRetentionDays: drift.Value(pair.trashRetentionDays),
       encryptionMode: drift.Value(pair.encryptionMode),
-      cryptKeyId: drift.Value(pair.cryptKeyId),
       networkConstraint: drift.Value(pair.networkConstraint),
       batteryAware: drift.Value(pair.batteryAware),
       chargingOnly: drift.Value(pair.chargingOnly),
@@ -516,10 +521,8 @@ class SyncPairService {
       startedAt: run.startedAt.millisecondsSinceEpoch,
       finishedAt: drift.Value(run.finishedAt?.millisecondsSinceEpoch),
       heartbeatAt: drift.Value(run.heartbeatAt?.millisecondsSinceEpoch),
-      attempt: drift.Value(run.attempt),
       statsJson: drift.Value(_normalizedJsonObject(run.statsJson)),
       errorMessage: drift.Value(run.errorMessage),
-      logPath: drift.Value(run.logPath),
     );
   }
 
@@ -530,9 +533,6 @@ class SyncPairService {
       runId: conflict.runId,
       path: conflict.path,
       localMetaJson: drift.Value(_normalizedJsonObject(conflict.localMetaJson)),
-      remoteMetaJson: drift.Value(
-        _normalizedJsonObject(conflict.remoteMetaJson),
-      ),
       resolution: drift.Value(conflict.resolution),
       resolvedAt: drift.Value(conflict.resolvedAt?.millisecondsSinceEpoch),
     );

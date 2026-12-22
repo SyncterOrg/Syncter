@@ -58,9 +58,18 @@ void main() {
       'token': _secret,
       'user': 'someone',
     });
+    expect(engine.calls.first.$2, isNot(contains('reconnect')));
     expect(storageLoginTokenOf(stored), _token);
     expect(stored, isNot(contains(_secret)));
     expect(storageLoginDisplayOf(stored), {'type': 'drive', 'user': 'someone'});
+  });
+
+  test('signing in again says that the login may be replaced', () async {
+    await repository.registerRemote('conn-1', {
+      'type': 'drive',
+    }, reconnect: true);
+
+    expect(engine.calls.first.$2['reconnect'], isTrue);
   });
 
   test(
@@ -87,25 +96,6 @@ void main() {
     expect(storageLoginTokenOf('{"type":"drive"}'), isNull);
     expect(storageLoginTokenOf(null), isNull);
     expect(storageLoginTokenOf('not json'), isNull);
-  });
-
-  test('purged rows keep the display fields and the token only', () {
-    final purged = purgedStoredLoginConfig(
-      jsonEncode({
-        'type': 'sftp',
-        'host': 'files.example.test',
-        'pass': _secret,
-        'key_pem': _secret,
-        'loginToken': _token,
-      }),
-    );
-
-    expect(purged, isNot(contains(_secret)));
-    expect(jsonDecode(purged), {
-      'type': 'sftp',
-      'host': 'files.example.test',
-      'loginToken': _token,
-    });
   });
 
   test('a backup delete without forgetKey keeps its access key', () async {

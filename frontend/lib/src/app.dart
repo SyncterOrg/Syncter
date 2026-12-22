@@ -7,7 +7,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:window_manager/window_manager.dart';
 
-import 'core/database/app_database.dart' show NewerDatabaseException;
+import 'core/database/app_database.dart'
+    show NewerDatabaseException, OlderDatabaseException;
 import 'core/database/external_change_monitor.dart';
 import 'core/desktop/desktop_shell_provider.dart';
 import 'core/ffi/scheduler_lifecycle.dart';
@@ -1457,6 +1458,9 @@ class StartupErrorViewState extends State<StartupErrorView> {
       body: NewerDatabaseException.isCauseOf(widget.error)
           ? 'A newer version of Syncter was used on this device. '
                 'Update Syncter to open it. Your data has not been changed.'
+          : OlderDatabaseException.isCauseOf(widget.error)
+          ? 'This version of Syncter cannot open the data on this device. '
+                'Your data has not been changed.'
           : 'Something went wrong while loading your backups. '
                 'Your data has not been changed.',
       content: (wide) {

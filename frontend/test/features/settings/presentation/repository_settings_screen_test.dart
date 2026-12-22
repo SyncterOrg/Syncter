@@ -77,14 +77,12 @@ class _FakeFfi implements FFIRepository {
   final repairIndexReadAll = <bool>[];
   final pruneCalls = <_PruneCall>[];
   final cancelled = <String>[];
-  bool layoutAvailable = true;
   Object? webDavError;
   Completer<int>? unlockCompleter;
   Object? unlockError;
   Completer<Map<String, dynamic>>? checkCompleter;
   Completer<Map<String, dynamic>>? repairCompleter;
   Completer<void>? pruneCompleter;
-  Completer<Map<String, dynamic>>? upgradeCompleter;
   Completer<Map<String, dynamic>>? copyCompleter;
   Object? pruneError;
   Future<void> Function()? onCancelOperation;
@@ -163,21 +161,6 @@ class _FakeFfi implements FFIRepository {
   }
 
   @override
-  Future<Map<String, dynamic>> repositoryLayout() async => {
-    'upgrade_available': layoutAvailable,
-  };
-
-  @override
-  Future<Map<String, dynamic>> upgradeRepositoryLayout(String password) async =>
-      upgradeCompleter?.future ?? {'moved': 5};
-
-  @override
-  Future<Map<String, dynamic>> upgradeRepositoryLayoutProgress() async => {
-    'total': 10,
-    'moved': 4,
-  };
-
-  @override
   Future<Map<String, dynamic>> startWebDav(String password) async {
     if (webDavError != null) throw webDavError!;
     return {'url': 'http://127.0.0.1:58942/vault', 'token': '7f3a9c'};
@@ -191,6 +174,7 @@ class _FakeFfi implements FFIRepository {
     String remoteName,
     Map<String, String> config, {
     String workspaceId = '',
+    bool reconnect = false,
   }) async => '{"loginToken":"test-token"}';
 
   @override
@@ -1005,20 +989,6 @@ void main() {
     expect(env.results.messages, ['Removed 3 locks.']);
   });
 
-  testWidgets('upgrade review sheet starts the format upgrade', (tester) async {
-    final env = _Env();
-    await _pump(tester, env);
-
-    await _openSheet(tester, 'Upgrade backup format');
-    expect(find.text('Upgrade backup format?'), findsOneWidget);
-
-    await _tapSheetButton(tester, 'Upgrade');
-
-    expect(env.results.messages, [
-      'Backup upgraded to the standard format (5 files moved).',
-    ]);
-  });
-
   testWidgets('copy review sheet validates, then copies', (tester) async {
     final env = _Env(connections: [_connection()]);
     await _pump(tester, env);
@@ -1785,7 +1755,6 @@ void main() {
       'Repair damaged versions',
       'Repair index',
       'Unlock backup',
-      'Upgrade backup format',
       'Health check',
       'Deep health check',
       'Clean up old versions',

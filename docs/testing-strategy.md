@@ -4,8 +4,8 @@
 **Decision:** the Appium Flutter **Integration** driver is the automation
 harness (used by `tool/automation`), with a local fork that fixes macOS. Native
 `integration_test` remains the fast Dart-level gate and the fallback for any
-surface Appium cannot reach. The legacy Appium Flutter driver is not
-recommended. Patrol was removed.
+surface Appium cannot reach. The Appium Flutter driver (Appium calls it
+"legacy") is not recommended.
 
 ---
 
@@ -16,7 +16,6 @@ recommended. Patrol was removed.
 | Flutter `integration_test` | SDK | Runs Dart test code inside the app; `flutter test` or `flutter drive` | Android, iOS, web (via chromedriver), macOS, Linux, Windows |
 | Appium Flutter **Integration** Driver | 2.0.3 | Starts an HTTP server inside the app (`appium_flutter_server`), proxies to UIAutomator2/XCUITest/Mac2 | Android, iOS, Mac |
 | Appium **Flutter** Driver (legacy) | 4.1.0 | Speaks the Dart VM Service `ext.flutter.driver` through `flutter_driver` | Android, iOS only |
-| Patrol | 4.10.0 *(removed)* | Native plugin + generated test bundles | Android, iOS |
 
 ---
 
@@ -27,11 +26,9 @@ recommended. Patrol was removed.
 | **Native `integration_test`** | ✅ `flutter test … -d emulator-5554` — boots the real app, reaches first run, opens local setup | ✅ iOS simulator, 2/2 passed | ✅ `flutter drive … -d macos` — 2/2 passed | ✅ `flutter drive … -d web-server` + chromedriver — passed |
 | **Appium Integration Driver** | ✅ session → tap local setup → verify sheet → screenshot | ✅ iOS simulator, headless → same journey, screenshot | ⚠️ WDA build fixed in the fork; session launch still blocked by macOS Automation Mode authentication | ✅ via Appium Chromium driver on Flutter’s semantics tree (`--platform web`) |
 | **Appium legacy driver** | ⚠️ session, `getText`, tap, `waitFor` all worked; `screenshot` command crashes against Flutter 3.47; first `get_text` can fail when a finder matches more than one widget (“Too many elements”) | ⛔ Not supported (README TODO) | ⛔ Not supported | ⛔ Not supported |
-| **Patrol** | removed | removed | removed | removed |
 
 Evidence: `artifacts/automation/android.png`, `ios.png`, `web.png` (unified
-runner), plus `artifacts/ui/appium-integration.png` and `appium-legacy.png` for
-the earlier legacy comparison.
+runner), plus `artifacts/ui/appium-integration.png` and `appium-legacy.png`.
 
 Key console results:
 
@@ -53,15 +50,6 @@ legacy journey completed; adb screenshot written
 00:02 +2: All tests passed!      # macOS
 All tests passed.                # web (flutter drive)
 ```
-
-Why Patrol went: it forced a native plugin into the app, produced
-`GeneratedPluginRegistrant`/release-build coupling (the release APK only built
-after deleting a stale registrant), emitted the “plugins apply KGP” warning, and
-its finders were less reliable than the native runner for this app. The trade-off
-is that Patrol-only journeys (`oauth_mock_test`, `oauth_real_test`,
-`storage_targets_test`) are gone; the target-backed S3 journey already exists in
-`integration_test/support/platform_journey.dart`, and the OAuth cases should be
-re-added there if they are still wanted.
 
 ---
 
@@ -146,13 +134,11 @@ WebDriver for Android, macOS, and web (Chromium lane). Verified results:
 It regenerates FFI/codegen, runs analyze, unit/widget tests, Go tests, the Linux
 desktop smoke journey, Android emulator journeys, and builds split release APKs
 on every push/PR. macOS, iOS, Windows, and web are **not** part of that workflow:
-they need their own self-hosted runners (or manual local runs). Cloud-hosted
-runners were removed on 2026-11-15. See
+they need their own self-hosted runners (or manual local runs). See
 [self-hosted-runner.md](./self-hosted-runner.md) for setup and operation.
 
-The iOS lane also caught a real bug: Darwin initialization was requesting
-notification permission at launch. `DarwinInitializationSettings` now disables
-all request flags at init and asks only when the first backup is queued.
+`DarwinInitializationSettings` turns off all notification permission requests at
+launch; the app asks when the first backup is queued.
 
 ```bash
 node tool/automation/run.mjs --platform android
@@ -182,7 +168,7 @@ flutter drive --driver=test_driver/integration_test.dart \
   --chrome-binary="$CHROME_BINARY"
 ```
 
-**Appium is now the primary UI automation layer for this project.** It also
+**Appium is the primary UI automation layer for this project.** It also
 covers the cases native tests cannot:
 cross-app flows (OTP from Messages, system settings), permission dialogs, hybrid
 WebView/native embedding, tests written outside Dart, multi-device runs, or a
@@ -193,9 +179,6 @@ device farm. It works on Android and web today; macOS works once Automation Mode
 mobile-only, depends on `flutter_driver` (whose long-term future is still being
 discussed), and its screenshot path is already broken on Flutter 3.47.7. Keep it
 only if an existing WebDriver suite depends on it.
-
-**Do not bring Patrol back.** The native runner plus the Integration driver cover
-its useful surface with less build coupling.
 
 ---
 

@@ -129,15 +129,6 @@ abstract class _RepositoryTransport {
     bool confirm = false,
   });
 
-  /// `{layout: standard|legacy, upgrade_available: bool}`.
-  Future<Map<String, dynamic>> repositoryLayout();
-
-  /// Moves a legacy Syncter repository to the standard restic layout.
-  Future<Map<String, dynamic>> upgradeRepositoryLayout(String backupId);
-
-  /// `{active, total, moved}` while [upgradeRepositoryLayout] runs.
-  Future<Map<String, dynamic>> upgradeRepositoryLayoutProgress();
-
   Future<int> unlockRepository(
     String backupId, {
     bool removeAll = false,
@@ -490,32 +481,6 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
       _require(result, 'check');
       return _resultDataMap(result);
     });
-  }
-
-  @override
-  Future<Map<String, dynamic>> repositoryLayout() async {
-    return _onRepository(() async {
-      final result = await FFIBridge.repositoryLayout();
-      _require(result, 'repositoryLayout');
-      return _resultDataMap(result);
-    });
-  }
-
-  @override
-  Future<Map<String, dynamic>> upgradeRepositoryLayout(String backupId) async {
-    return _onRepository(() async {
-      final result = await FFIBridge.upgradeRepositoryLayout(
-        backupId: backupId,
-      );
-      _require(result, 'upgradeRepositoryLayout');
-      return _resultDataMap(result);
-    });
-  }
-
-  @override
-  Future<Map<String, dynamic>> upgradeRepositoryLayoutProgress() async {
-    final result = await FFIBridge.upgradeRepositoryLayoutProgress();
-    return _resultDataMap(result);
   }
 
   @override

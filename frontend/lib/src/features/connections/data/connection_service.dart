@@ -54,19 +54,9 @@ class ConnectionService {
     return effective;
   }
 
-  Future<void> deleteConnection(String id) async {
-    await (_database.delete(
-      _database.connections,
-    )..where((t) => t.id.equals(id))).go();
-  }
-
   Future<bool> hasConnections() async {
     final count = await _database.connections.count().getSingle();
     return count > 0;
-  }
-
-  Future<void> deleteAllConnections() async {
-    await _database.delete(_database.connections).go();
   }
 
   Connection _mapConnectionRow(db.Connection row) {
@@ -75,7 +65,6 @@ class ConnectionService {
       provider: row.provider,
       displayName: row.displayName,
       rcloneConfig: row.rcloneConfig,
-      refreshToken: row.refreshToken,
       tokenExpiresAt: row.tokenExpiresAt != null
           ? DateTime.fromMillisecondsSinceEpoch(row.tokenExpiresAt!)
           : null,
@@ -90,7 +79,6 @@ class ConnectionService {
       provider: connection.provider,
       displayName: connection.displayName,
       rcloneConfig: connection.rcloneConfig,
-      refreshToken: drift.Value(connection.refreshToken),
       tokenExpiresAt: drift.Value(
         connection.tokenExpiresAt?.millisecondsSinceEpoch,
       ),

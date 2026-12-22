@@ -77,10 +77,7 @@ class BackupFileTrigger {
     }
     final desired = <(String, String), Duration>{};
     for (final (repositoryId, policy) in policies) {
-      if (policy.mode != SyncMode.backup ||
-          policy.trigger != SyncTrigger.onFileChange) {
-        continue;
-      }
+      if (policy.trigger != SyncTrigger.onFileChange) continue;
       final debounce = Duration(seconds: policy.debounceSeconds.clamp(2, 3600));
       for (final source in policy.syncSources) {
         final path = source.trim();

@@ -16,7 +16,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$Connection {
 
- String get id; String get provider; String get displayName; String get rcloneConfig; String? get refreshToken; DateTime? get tokenExpiresAt; DateTime get createdAt; DateTime get updatedAt;
+ String get id; String get provider; String get displayName; String get rcloneConfig; DateTime? get tokenExpiresAt; DateTime get createdAt; DateTime get updatedAt;
 /// Create a copy of Connection
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -30,20 +30,20 @@ $ConnectionCopyWith<Connection> get copyWith => _$ConnectionCopyWithImpl<Connect
 @override
 bool operator ==(Object other) {
   final _this = this as Connection;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is Connection&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.provider, _this.provider) || other.provider == _this.provider)&&(identical(other.displayName, _this.displayName) || other.displayName == _this.displayName)&&(identical(other.rcloneConfig, _this.rcloneConfig) || other.rcloneConfig == _this.rcloneConfig)&&(identical(other.refreshToken, _this.refreshToken) || other.refreshToken == _this.refreshToken)&&(identical(other.tokenExpiresAt, _this.tokenExpiresAt) || other.tokenExpiresAt == _this.tokenExpiresAt)&&(identical(other.createdAt, _this.createdAt) || other.createdAt == _this.createdAt)&&(identical(other.updatedAt, _this.updatedAt) || other.updatedAt == _this.updatedAt));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Connection&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.provider, _this.provider) || other.provider == _this.provider)&&(identical(other.displayName, _this.displayName) || other.displayName == _this.displayName)&&(identical(other.rcloneConfig, _this.rcloneConfig) || other.rcloneConfig == _this.rcloneConfig)&&(identical(other.tokenExpiresAt, _this.tokenExpiresAt) || other.tokenExpiresAt == _this.tokenExpiresAt)&&(identical(other.createdAt, _this.createdAt) || other.createdAt == _this.createdAt)&&(identical(other.updatedAt, _this.updatedAt) || other.updatedAt == _this.updatedAt));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
   final _this = this as Connection;
-  return Object.hash(runtimeType,_this.id,_this.provider,_this.displayName,_this.rcloneConfig,_this.refreshToken,_this.tokenExpiresAt,_this.createdAt,_this.updatedAt);
+  return Object.hash(runtimeType,_this.id,_this.provider,_this.displayName,_this.rcloneConfig,_this.tokenExpiresAt,_this.createdAt,_this.updatedAt);
 }
 
 @override
 String toString() {
   final _this = this as Connection;
-  return 'Connection(id: ${_this.id}, provider: ${_this.provider}, displayName: ${_this.displayName}, rcloneConfig: ${_this.rcloneConfig}, refreshToken: ${_this.refreshToken}, tokenExpiresAt: ${_this.tokenExpiresAt}, createdAt: ${_this.createdAt}, updatedAt: ${_this.updatedAt})';
+  return 'Connection(id: ${_this.id}, provider: ${_this.provider}, displayName: ${_this.displayName}, rcloneConfig: ${_this.rcloneConfig}, tokenExpiresAt: ${_this.tokenExpiresAt}, createdAt: ${_this.createdAt}, updatedAt: ${_this.updatedAt})';
 }
 
 
@@ -54,7 +54,7 @@ abstract mixin class $ConnectionCopyWith<$Res>  {
   factory $ConnectionCopyWith(Connection value, $Res Function(Connection) _then) = _$ConnectionCopyWithImpl;
 @useResult
 $Res call({
- String id, String provider, String displayName, String rcloneConfig, String? refreshToken, DateTime? tokenExpiresAt, DateTime createdAt, DateTime updatedAt
+ String id, String provider, String displayName, String rcloneConfig, DateTime? tokenExpiresAt, DateTime createdAt, DateTime updatedAt
 });
 
 
@@ -71,14 +71,13 @@ class _$ConnectionCopyWithImpl<$Res>
 
 /// Create a copy of Connection
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? provider = null,Object? displayName = null,Object? rcloneConfig = null,Object? refreshToken = freezed,Object? tokenExpiresAt = freezed,Object? createdAt = null,Object? updatedAt = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? provider = null,Object? displayName = null,Object? rcloneConfig = null,Object? tokenExpiresAt = freezed,Object? createdAt = null,Object? updatedAt = null,}) {
   return _then(Connection(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,provider: null == provider ? _self.provider : provider // ignore: cast_nullable_to_non_nullable
 as String,displayName: null == displayName ? _self.displayName : displayName // ignore: cast_nullable_to_non_nullable
 as String,rcloneConfig: null == rcloneConfig ? _self.rcloneConfig : rcloneConfig // ignore: cast_nullable_to_non_nullable
-as String,refreshToken: freezed == refreshToken ? _self.refreshToken : refreshToken // ignore: cast_nullable_to_non_nullable
-as String?,tokenExpiresAt: freezed == tokenExpiresAt ? _self.tokenExpiresAt : tokenExpiresAt // ignore: cast_nullable_to_non_nullable
+as String,tokenExpiresAt: freezed == tokenExpiresAt ? _self.tokenExpiresAt : tokenExpiresAt // ignore: cast_nullable_to_non_nullable
 as DateTime?,createdAt: null == createdAt ? _self.createdAt : createdAt // ignore: cast_nullable_to_non_nullable
 as DateTime,updatedAt: null == updatedAt ? _self.updatedAt : updatedAt // ignore: cast_nullable_to_non_nullable
 as DateTime,
@@ -166,10 +165,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String provider,  String displayName,  String rcloneConfig,  String? refreshToken,  DateTime? tokenExpiresAt,  DateTime createdAt,  DateTime updatedAt)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String provider,  String displayName,  String rcloneConfig,  DateTime? tokenExpiresAt,  DateTime createdAt,  DateTime updatedAt)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _Connection() when $default != null:
-return $default(_that.id,_that.provider,_that.displayName,_that.rcloneConfig,_that.refreshToken,_that.tokenExpiresAt,_that.createdAt,_that.updatedAt);case _:
+return $default(_that.id,_that.provider,_that.displayName,_that.rcloneConfig,_that.tokenExpiresAt,_that.createdAt,_that.updatedAt);case _:
   return orElse();
 
 }
@@ -187,10 +186,10 @@ return $default(_that.id,_that.provider,_that.displayName,_that.rcloneConfig,_th
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String provider,  String displayName,  String rcloneConfig,  String? refreshToken,  DateTime? tokenExpiresAt,  DateTime createdAt,  DateTime updatedAt)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String provider,  String displayName,  String rcloneConfig,  DateTime? tokenExpiresAt,  DateTime createdAt,  DateTime updatedAt)  $default,) {final _that = this;
 switch (_that) {
 case _Connection():
-return $default(_that.id,_that.provider,_that.displayName,_that.rcloneConfig,_that.refreshToken,_that.tokenExpiresAt,_that.createdAt,_that.updatedAt);case _:
+return $default(_that.id,_that.provider,_that.displayName,_that.rcloneConfig,_that.tokenExpiresAt,_that.createdAt,_that.updatedAt);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -207,10 +206,10 @@ return $default(_that.id,_that.provider,_that.displayName,_that.rcloneConfig,_th
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String provider,  String displayName,  String rcloneConfig,  String? refreshToken,  DateTime? tokenExpiresAt,  DateTime createdAt,  DateTime updatedAt)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String provider,  String displayName,  String rcloneConfig,  DateTime? tokenExpiresAt,  DateTime createdAt,  DateTime updatedAt)?  $default,) {final _that = this;
 switch (_that) {
 case _Connection() when $default != null:
-return $default(_that.id,_that.provider,_that.displayName,_that.rcloneConfig,_that.refreshToken,_that.tokenExpiresAt,_that.createdAt,_that.updatedAt);case _:
+return $default(_that.id,_that.provider,_that.displayName,_that.rcloneConfig,_that.tokenExpiresAt,_that.createdAt,_that.updatedAt);case _:
   return null;
 
 }
@@ -222,14 +221,13 @@ return $default(_that.id,_that.provider,_that.displayName,_that.rcloneConfig,_th
 @JsonSerializable()
 
 class _Connection implements Connection {
-  const _Connection({required this.id, required this.provider, required this.displayName, required this.rcloneConfig, this.refreshToken, this.tokenExpiresAt, required this.createdAt, required this.updatedAt});
+  const _Connection({required this.id, required this.provider, required this.displayName, required this.rcloneConfig, this.tokenExpiresAt, required this.createdAt, required this.updatedAt});
   factory _Connection.fromJson(Map<String, dynamic> json) => _$ConnectionFromJson(json);
 
 @override final  String id;
 @override final  String provider;
 @override final  String displayName;
 @override final  String rcloneConfig;
-@override final  String? refreshToken;
 @override final  DateTime? tokenExpiresAt;
 @override final  DateTime createdAt;
 @override final  DateTime updatedAt;
@@ -247,18 +245,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Connection&&(identical(other.id, id) || other.id == id)&&(identical(other.provider, provider) || other.provider == provider)&&(identical(other.displayName, displayName) || other.displayName == displayName)&&(identical(other.rcloneConfig, rcloneConfig) || other.rcloneConfig == rcloneConfig)&&(identical(other.refreshToken, refreshToken) || other.refreshToken == refreshToken)&&(identical(other.tokenExpiresAt, tokenExpiresAt) || other.tokenExpiresAt == tokenExpiresAt)&&(identical(other.createdAt, createdAt) || other.createdAt == createdAt)&&(identical(other.updatedAt, updatedAt) || other.updatedAt == updatedAt));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Connection&&(identical(other.id, id) || other.id == id)&&(identical(other.provider, provider) || other.provider == provider)&&(identical(other.displayName, displayName) || other.displayName == displayName)&&(identical(other.rcloneConfig, rcloneConfig) || other.rcloneConfig == rcloneConfig)&&(identical(other.tokenExpiresAt, tokenExpiresAt) || other.tokenExpiresAt == tokenExpiresAt)&&(identical(other.createdAt, createdAt) || other.createdAt == createdAt)&&(identical(other.updatedAt, updatedAt) || other.updatedAt == updatedAt));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
-    return Object.hash(runtimeType,id,provider,displayName,rcloneConfig,refreshToken,tokenExpiresAt,createdAt,updatedAt);
+    return Object.hash(runtimeType,id,provider,displayName,rcloneConfig,tokenExpiresAt,createdAt,updatedAt);
 }
 
 @override
 String toString() {
-    return 'Connection(id: $id, provider: $provider, displayName: $displayName, rcloneConfig: $rcloneConfig, refreshToken: $refreshToken, tokenExpiresAt: $tokenExpiresAt, createdAt: $createdAt, updatedAt: $updatedAt)';
+    return 'Connection(id: $id, provider: $provider, displayName: $displayName, rcloneConfig: $rcloneConfig, tokenExpiresAt: $tokenExpiresAt, createdAt: $createdAt, updatedAt: $updatedAt)';
 }
 
 
@@ -269,7 +267,7 @@ abstract mixin class _$ConnectionCopyWith<$Res> implements $ConnectionCopyWith<$
   factory _$ConnectionCopyWith(_Connection value, $Res Function(_Connection) _then) = __$ConnectionCopyWithImpl;
 @override @useResult
 $Res call({
- String id, String provider, String displayName, String rcloneConfig, String? refreshToken, DateTime? tokenExpiresAt, DateTime createdAt, DateTime updatedAt
+ String id, String provider, String displayName, String rcloneConfig, DateTime? tokenExpiresAt, DateTime createdAt, DateTime updatedAt
 });
 
 
@@ -286,14 +284,13 @@ class __$ConnectionCopyWithImpl<$Res>
 
 /// Create a copy of Connection
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? provider = null,Object? displayName = null,Object? rcloneConfig = null,Object? refreshToken = freezed,Object? tokenExpiresAt = freezed,Object? createdAt = null,Object? updatedAt = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? provider = null,Object? displayName = null,Object? rcloneConfig = null,Object? tokenExpiresAt = freezed,Object? createdAt = null,Object? updatedAt = null,}) {
   return _then(_Connection(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,provider: null == provider ? _self.provider : provider // ignore: cast_nullable_to_non_nullable
 as String,displayName: null == displayName ? _self.displayName : displayName // ignore: cast_nullable_to_non_nullable
 as String,rcloneConfig: null == rcloneConfig ? _self.rcloneConfig : rcloneConfig // ignore: cast_nullable_to_non_nullable
-as String,refreshToken: freezed == refreshToken ? _self.refreshToken : refreshToken // ignore: cast_nullable_to_non_nullable
-as String?,tokenExpiresAt: freezed == tokenExpiresAt ? _self.tokenExpiresAt : tokenExpiresAt // ignore: cast_nullable_to_non_nullable
+as String,tokenExpiresAt: freezed == tokenExpiresAt ? _self.tokenExpiresAt : tokenExpiresAt // ignore: cast_nullable_to_non_nullable
 as DateTime?,createdAt: null == createdAt ? _self.createdAt : createdAt // ignore: cast_nullable_to_non_nullable
 as DateTime,updatedAt: null == updatedAt ? _self.updatedAt : updatedAt // ignore: cast_nullable_to_non_nullable
 as DateTime,

@@ -134,32 +134,8 @@ func newSandboxDB(t *testing.T) (dir, path string) {
 	t.Setenv("SYNCTER_DATA_DIR", dir)
 	t.Cleanup(resetNewFlags)
 	path = filepath.Join(dir, "syncter.sqlite")
-
-	db, err := sql.Open("sqlite3", path)
-	if err != nil {
-		t.Fatalf("open: %v", err)
-	}
-	schema, err := os.ReadFile(filepath.Join("..", "..", "internal", "store", "testdata", "schema.sql"))
-	if err != nil {
-		db.Close()
-		t.Fatalf("read schema: %v", err)
-	}
-	for _, stmt := range strings.Split(string(schema), ";") {
-		stmt = strings.TrimSpace(stmt)
-		if stmt == "" {
-			continue
-		}
-		if _, err := db.Exec(stmt); err != nil {
-			db.Close()
-			t.Fatalf("exec schema statement %q: %v", stmt, err)
-		}
-	}
-	if _, err := db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, store.SupportedSchemaVersion)); err != nil {
-		db.Close()
-		t.Fatalf("set user_version: %v", err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatalf("close: %v", err)
+	if err := store.Create(path, ""); err != nil {
+		t.Fatalf("create: %v", err)
 	}
 	return dir, path
 }

@@ -48,8 +48,7 @@ class SchedulerLifecycle {
       final paths = await _resolvePaths();
       if (_isDesktop) {
         // The Go service opens the shared SQLite file and refuses to start
-        // before it exists at the current schema, so let the app create or
-        // migrate it first.
+        // before it exists, so let the app create it first.
         await _ensureReady?.call();
         final result = _transport.start(paths);
         debugPrint(
@@ -103,7 +102,7 @@ SchedulerLifecycle schedulerLifecycle(Ref ref) {
     isDesktop: isDesktop,
     ensureReady: isDesktop
         ? () async {
-            // Opens, creates or migrates the app database the Go service reads.
+            // Opens or creates the app database the Go service reads.
             await ref.read(appDatabaseProvider).customSelect('SELECT 1').get();
           }
         : null,

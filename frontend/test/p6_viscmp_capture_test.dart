@@ -33,7 +33,6 @@ import 'package:syncter/src/features/connections/data/connection_service.dart';
 import 'package:syncter/src/features/connections/domain/connection.dart';
 import 'package:syncter/src/features/dashboard/application/repository_browser_controller.dart';
 import 'package:syncter/src/features/dashboard/application/snapshot_version_controller.dart';
-import 'package:syncter/src/features/dashboard/data/repository_config_service.dart';
 import 'package:syncter/src/features/dashboard/domain/diff_result.dart';
 import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
 import 'package:syncter/src/features/dashboard/domain/snapshot_group.dart';
@@ -429,11 +428,6 @@ class _UnusedConnections implements ConnectionService {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-class _UnusedRepositories implements RepositoryConfigService {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
 class _NoopMetadata implements FolderSyncMetadataSyncService {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -445,10 +439,7 @@ class _NoopMetadata implements FolderSyncMetadataSyncService {
 
 class _RecordingRunner extends FolderSyncRunner {
   _RecordingRunner({required super.pairs})
-    : super(
-        connections: _UnusedConnections(),
-        repositories: _UnusedRepositories(),
-      );
+    : super(connections: _UnusedConnections());
 
   @override
   Future<SyncRun> start(
@@ -1118,7 +1109,7 @@ List<activity.ActivityFeedItem> _perm2ActivityItems() {
       pairName: 'Photo edits',
       sourceFolder: 'Edits',
       destinationFolder: 'photo-edits',
-      emptySideFolder: 'Edits',
+      stopReview: SyncEmptySideReview.tryParse(_emptySideReview()),
       stats: activity.folderRunStats(
         jsonEncode({'review': _emptySideReview()}),
       ),

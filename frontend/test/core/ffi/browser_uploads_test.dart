@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/ffi/browser_uploads.dart';
+import 'package:syncter/src/core/ffi/repository.dart';
 
 void main() {
   test('a retry hands the chosen files over again', () async {
@@ -53,5 +54,15 @@ void main() {
       }, (_) async => {'success': false, 'code': 'UPLOAD_SESSION_EXPIRED'});
       expect(result['code'], 'UPLOAD_SESSION_EXPIRED');
     }
+  });
+
+  test('a chosen file keeps the spaces of its name', () {
+    final file = BrowserUploadFile(
+      name: ' notes.txt ',
+      relativePath: 'Docs / notes.txt ',
+      browserFileToken: 'token-1',
+    );
+    expect(file.toMap()['name'], ' notes.txt ');
+    expect(file.toMap()['relativePath'], 'Docs / notes.txt ');
   });
 }

@@ -1,10 +1,3 @@
-/// The file a conflict copy belongs to: "a.txt" for
-/// "a.txt..syncter-conflict1". The engine joins the copy's name with a dot.
-String syncConflictOriginal(String path, String suffix) {
-  final index = path.lastIndexOf('.$suffix');
-  return index <= 0 ? path : path.substring(0, index);
-}
-
 /// A file conflict encountered during a working-folder sync run.
 class SyncConflict {
   const SyncConflict({
@@ -13,7 +6,6 @@ class SyncConflict {
     required this.runId,
     required this.path,
     this.localMetaJson = '{}',
-    this.remoteMetaJson = '{}',
     this.resolution = 'unresolved',
     this.resolvedAt,
   });
@@ -23,7 +15,6 @@ class SyncConflict {
   final String runId;
   final String path;
   final String localMetaJson;
-  final String remoteMetaJson;
   final String resolution;
   final DateTime? resolvedAt;
 
@@ -33,7 +24,6 @@ class SyncConflict {
     String? runId,
     String? path,
     String? localMetaJson,
-    String? remoteMetaJson,
     String? resolution,
     DateTime? resolvedAt,
   }) {
@@ -43,7 +33,6 @@ class SyncConflict {
       runId: runId ?? this.runId,
       path: path ?? this.path,
       localMetaJson: localMetaJson ?? this.localMetaJson,
-      remoteMetaJson: remoteMetaJson ?? this.remoteMetaJson,
       resolution: resolution ?? this.resolution,
       resolvedAt: resolvedAt ?? this.resolvedAt,
     );
@@ -55,7 +44,6 @@ class SyncConflict {
     'runId': runId,
     'path': path,
     'localMetaJson': localMetaJson,
-    'remoteMetaJson': remoteMetaJson,
     'resolution': resolution,
     'resolvedAt': resolvedAt?.toIso8601String(),
   };
@@ -67,7 +55,6 @@ class SyncConflict {
       runId: _string(json['runId']),
       path: _string(json['path']),
       localMetaJson: _string(json['localMetaJson'], '{}'),
-      remoteMetaJson: _string(json['remoteMetaJson'], '{}'),
       resolution: _string(json['resolution'], 'unresolved'),
       resolvedAt: _dateTime(json['resolvedAt']),
     );
@@ -82,7 +69,6 @@ class SyncConflict {
             other.runId == runId &&
             other.path == path &&
             other.localMetaJson == localMetaJson &&
-            other.remoteMetaJson == remoteMetaJson &&
             other.resolution == resolution &&
             other.resolvedAt == resolvedAt;
   }
@@ -94,7 +80,6 @@ class SyncConflict {
     runId,
     path,
     localMetaJson,
-    remoteMetaJson,
     resolution,
     resolvedAt,
   );

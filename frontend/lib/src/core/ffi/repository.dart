@@ -223,7 +223,7 @@ class BrowserUploadFile {
 
   Map<String, dynamic> toMap() => {
     'name': name,
-    'relativePath': relativePath.trim(),
+    'relativePath': relativePath,
     'size': size,
     if (bytes != null) 'bytesBase64': base64Encode(bytes!),
     if (modifiedAtMillis != null) 'modifiedAtMillis': modifiedAtMillis,
@@ -534,7 +534,6 @@ abstract final class EngineOperation {
   static const repair = 'repair';
   static const forget = 'forget';
   static const rewrite = 'rewrite';
-  static const layout = 'layout';
   static const copy = 'copy';
   static const diff = 'diff';
   static const stats = 'stats';
@@ -1019,23 +1018,6 @@ class FFIRepository {
         .repairIndex(backupId, readAllPacks: readAllPacks, confirm: confirm);
   }
 
-  /// `{layout: standard|legacy, upgrade_available: bool}`.
-  Future<Map<String, dynamic>> repositoryLayout() {
-    return _requireConnectedTransport('repositoryLayout').repositoryLayout();
-  }
-
-  /// Moves a legacy Syncter repository to the standard restic layout, so the
-  /// restic CLI can open it. Older Syncter versions cannot open it afterwards.
-  Future<Map<String, dynamic>> upgradeRepositoryLayout(String backupId) {
-    return _requireConnectedTransport('upgradeRepositoryLayout')
-        .upgradeRepositoryLayout(backupId);
-  }
-
-  Future<Map<String, dynamic>> upgradeRepositoryLayoutProgress() {
-    return _requireConnectedTransport('upgradeRepositoryLayoutProgress')
-        .upgradeRepositoryLayoutProgress();
-  }
-
   Future<int> unlockRepository(
     String backupId, {
     bool removeAll = false,
@@ -1224,16 +1206,19 @@ class FFIRepository {
 
   /// Stores [config] as the login of [remoteName] in the engine's key store and
   /// registers the remote. Returns the row JSON to keep for it: the login token
-  /// and the non-secret fields. The secrets stay in the engine.
+  /// and the non-secret fields. The secrets stay in the engine. [reconnect]
+  /// replaces the login a connection has; never set it for a new connection.
   Future<String> registerRemote(
     String remoteName,
     Map<String, String> config, {
     String workspaceId = '',
+    bool reconnect = false,
   }) async {
     final result = await FFIBridge.registerRemote(
       remoteName,
       config,
       workspaceId: workspaceId,
+      reconnect: reconnect,
     );
     _require(result, 'KeyStoreRegisterLogin');
     final token = _resultDataMap(result)['token']?.toString().trim() ?? '';

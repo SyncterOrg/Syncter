@@ -2,7 +2,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:drift/native.dart';
 import 'package:syncter/src/core/database/app_database.dart' hide SyncJob;
 import 'package:syncter/src/features/connections/data/connection_service.dart';
-import 'package:syncter/src/features/dashboard/data/repository_config_service.dart';
 import 'package:syncter/src/features/folder_sync/application/folder_sync_runner.dart';
 import 'package:syncter/src/features/folder_sync/data/sync_pair_service.dart';
 import 'package:syncter/src/features/folder_sync/domain/sync_endpoint.dart';
@@ -10,11 +9,6 @@ import 'package:syncter/src/features/folder_sync/domain/sync_enums.dart';
 import 'package:syncter/src/features/folder_sync/domain/sync_pair.dart';
 
 class _UnusedConnections implements ConnectionService {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-class _UnusedRepositories implements RepositoryConfigService {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -79,7 +73,6 @@ void main() {
     runner = FolderSyncRunner(
       pairs: pairs,
       connections: _UnusedConnections(),
-      repositories: _UnusedRepositories(),
       backend: backend,
     );
   });
@@ -119,7 +112,11 @@ void main() {
     backend.pollData = {
       'status': 'success',
       'conflicts': [
-        {'path': 'a.txt', 'side': 'local'},
+        {
+          'path': 'a.txt.syncter-conflict1',
+          'side': 'local',
+          'original': 'a.txt',
+        },
       ],
     };
     await pairs.save(_pair());

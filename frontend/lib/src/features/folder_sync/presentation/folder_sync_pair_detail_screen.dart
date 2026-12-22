@@ -626,6 +626,7 @@ class _FolderSyncPairDetailScreenState
         : syncEmptySideCardCopy(
             copy: !emptySide.review.deletes,
             folder: emptySide.folder,
+            reason: emptySide.review.reason,
           );
 
     return InlineJobRegistration(
@@ -1136,8 +1137,8 @@ class _RunSummary extends StatelessWidget {
     } catch (_) {
       // Keep the summary minimal when stats are malformed.
     }
-    final files = data['filesDone'] ?? data['filesTransferred'] ?? 0;
-    final bytes = data['bytesDone'] ?? data['bytesTransferred'] ?? 0;
+    final files = data['filesDone'] ?? 0;
+    final bytes = data['bytesDone'] ?? 0;
     final running = run.status == SyncRunStatus.running;
     final waitingLine = waiting != null;
     final radius = BorderRadius.circular(ToneRadius.card);

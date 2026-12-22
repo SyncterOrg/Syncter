@@ -19,6 +19,7 @@ class _FakeFfi implements FFIRepository {
     String name,
     Map<String, String> config, {
     String workspaceId = '',
+    bool reconnect = false,
   }) async {
     onRegisterRemote();
     throw StateError('stop after checking the job');

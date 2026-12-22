@@ -206,7 +206,7 @@ class _FolderSyncSectionState extends ConsumerState<FolderSyncSection> {
           );
     if (folder.isEmpty) return null;
     return (
-      text: syncEmptySideStatusLine(copy: !review.deletes, folder: folder),
+      text: syncEmptySideStatusLine(folder: folder, reason: review.reason),
       role: ToneRole.amber,
     );
   }

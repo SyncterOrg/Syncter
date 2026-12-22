@@ -765,42 +765,6 @@ void main() {
     },
   );
 
-  test('one-way sync schedules stay manual', () async {
-    await container
-        .read(syncPolicyServiceProvider)
-        .savePolicy(
-          'repo-1',
-          const SyncPolicy(
-            mode: SyncMode.oneWay,
-            trigger: SyncTrigger.scheduled,
-            syncSources: ['/a'],
-          ),
-        );
-    await container.read(syncJobQueueProvider).evaluateAllPolicies();
-    expect(await statuses(), isEmpty);
-    expect(backups.requests, isEmpty);
-  });
-
-  test('a leftover one-way job dies with a folder-sync hint', () async {
-    await database
-        .into(database.syncJobs)
-        .insert(
-          SyncJobsCompanion.insert(
-            id: 'legacy',
-            repositoryId: 'repo-1',
-            syncMode: const drift.Value('oneWay'),
-            status: const drift.Value('queued'),
-            createdAt: DateTime.now().millisecondsSinceEpoch,
-          ),
-        );
-
-    await container.read(syncJobQueueProvider).evaluateAllPolicies();
-    final row = (await database.select(database.syncJobs).get()).single;
-    expect(row.status, 'dead');
-    expect(row.errorMessage, contains('folder sync'));
-    expect(backups.requests, isEmpty, reason: 'nothing may sync a repository');
-  });
-
   group('scheduled backups', () {
     late _RecordingBackupQueue backups;
     late ProviderContainer scheduled;

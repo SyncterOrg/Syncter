@@ -86,7 +86,6 @@ void main() {
     expect(loaded.filters, ['*.tmp', 'node_modules/']);
     expect(loaded.mode, SyncMode.twoWay);
     expect(loaded.maxDeletePercent, 12.5);
-    expect(loaded.cryptKeyId, 'key-1');
   });
 
   test('save preserves the existing createdAt', () async {
@@ -226,7 +225,6 @@ void main() {
             runId: 'bad-run',
             path: 'file.txt',
             localMetaJson: const drift.Value('not-json'),
-            remoteMetaJson: const drift.Value('[]'),
           ),
         );
 
@@ -243,7 +241,6 @@ void main() {
 
     final conflict = (await service.conflicts('bad-pair')).single;
     expect(conflict.localMetaJson, '{}');
-    expect(conflict.remoteMetaJson, '{}');
   });
 
   test('delete records a tombstone and a newer save clears it', () async {
@@ -322,7 +319,6 @@ SyncPair _pair({
     mode: SyncMode.twoWay,
     enabled: false,
     includeSourceFolder: false,
-    destinationPrefix: 'prefixed/',
     filters: filters,
     scheduleType: 'interval',
     intervalMinutes: 45,
@@ -335,7 +331,6 @@ SyncPair _pair({
     trashPath: '.trash',
     trashRetentionDays: 7,
     encryptionMode: 'preferred',
-    cryptKeyId: 'key-1',
     networkConstraint: 'wifi',
     batteryAware: false,
     chargingOnly: true,
@@ -361,9 +356,7 @@ SyncRun _run({
     mode: mode,
     status: status,
     startedAt: startedAt ?? DateTime(2026, 1, 2, 3, 4, 5, 678),
-    attempt: 2,
     statsJson: '{"copied":3}',
-    logPath: '/tmp/run.log',
   );
 }
 
@@ -374,7 +367,6 @@ SyncConflict _conflict({String id = 'conflict-1', String pairId = 'pair-1'}) {
     runId: 'run-1',
     path: 'docs/report.pdf',
     localMetaJson: '{"size":1}',
-    remoteMetaJson: '{"size":2}',
   );
 }
 

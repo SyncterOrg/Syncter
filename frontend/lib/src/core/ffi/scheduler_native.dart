@@ -3,7 +3,7 @@ import 'dart:ffi';
 import 'dart:isolate';
 
 import 'package:ffi/ffi.dart';
-import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import 'bridge.dart' show loadLibrary;
 import 'scheduler_ffi.dart';
@@ -15,25 +15,16 @@ typedef _FreeCString = void Function(Pointer<Utf8>);
 
 DynamicLibrary? _cachedLibrary;
 final Map<String, _SchedulerCall> _functionCache = {};
-_FreeCString? _freeCString;
-bool _freeCStringResolved = false;
 
 DynamicLibrary _library() => _cachedLibrary ??= loadLibrary();
 
+final _freeCString = _library()
+    .lookup<NativeFunction<_FreeCStringNative>>('FreeCString')
+    .asFunction<_FreeCString>();
+
 void _releaseFfiString(Pointer<Utf8> ptr) {
   if (ptr == nullptr) return;
-  if (!_freeCStringResolved) {
-    _freeCStringResolved = true;
-    try {
-      _freeCString = _library()
-          .lookup<NativeFunction<_FreeCStringNative>>('FreeCString')
-          .asFunction<_FreeCString>();
-    } on ArgumentError {
-      _freeCString = null;
-      debugPrint('[SchedulerFFI] FreeCString export is missing');
-    }
-  }
-  _freeCString?.call(ptr);
+  _freeCString(ptr);
 }
 
 _SchedulerCall _lookupExport(String export) {

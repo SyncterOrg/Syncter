@@ -10,7 +10,6 @@ import 'package:syncter/src/core/database/app_database.dart' hide SyncJob;
 import 'package:syncter/src/core/theme/app_theme.dart';
 import 'package:syncter/src/core/widgets/tone/tone_sheet.dart';
 import 'package:syncter/src/features/connections/data/connection_service.dart';
-import 'package:syncter/src/features/dashboard/data/repository_config_service.dart';
 import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
 import 'package:syncter/src/features/folder_sync/application/folder_sync_runner.dart';
 import 'package:syncter/src/features/folder_sync/application/folder_sync_scheduler.dart';
@@ -24,11 +23,6 @@ import 'package:syncter/src/features/folder_sync/domain/sync_run.dart';
 import 'package:syncter/src/features/folder_sync/presentation/folder_sync_pair_detail_screen.dart';
 
 class _UnusedConnections implements ConnectionService {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-class _UnusedRepositories implements RepositoryConfigService {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -47,7 +41,6 @@ class _RecordingRunner extends FolderSyncRunner {
   _RecordingRunner({required super.pairs})
     : super(
         connections: _UnusedConnections(),
-        repositories: _UnusedRepositories(),
       );
 
   final List<({String pairId, bool dryRun, String? confirmReviewId})> starts =
@@ -123,6 +116,7 @@ Map<String, Object?> _review({
   String side = 'source',
   String name = 'Edits',
   int count = 312,
+  String? reason,
 }) => {
   'id': id,
   'kind': kind,
@@ -131,6 +125,7 @@ Map<String, Object?> _review({
       ? '/Users/me/Pictures/Edits'
       : 'workfiles/Backup',
   'name': name,
+  'reason': ?reason,
   'files': _reviewFiles,
   'count': count,
   'bytes': 4096000,
@@ -331,6 +326,52 @@ void main() {
     expect(tester.takeException(), isNull);
     await settle(tester);
   });
+
+  for (final (reason, kind, title, body, sheet, why, confirm) in [
+    (
+      'many_deleted',
+      'delete',
+      'Many files were deleted from “Edits”',
+      'Nothing was deleted.',
+      'Delete 312 files?',
+      'Many files were deleted from one side of Photo edits, so this sync '
+          'would delete 312 files from the other side. Confirming runs it '
+          'once; the protection stays on for later runs.',
+      'DELETE THESE FILES',
+    ),
+    (
+      'all_changed',
+      'copy',
+      'Every file in “Edits” was changed',
+      'Nothing was copied.',
+      'Copy 312 files?',
+      'Every file on one side of Photo edits was changed, so this sync would '
+          'copy 312 files to the other side. Confirming runs it once; the '
+          'protection stays on for later runs.',
+      'COPY THEM',
+    ),
+  ]) {
+    testWidgets('a stop for $reason says so on the card and the sheet', (
+      tester,
+    ) async {
+      final pair = _pair(status: SyncPairStatus.error);
+      await tester.runAsync(() async {
+        await seedStop(pair, review: _review(kind: kind, reason: reason));
+      });
+      await pumpDetail(tester, pair);
+      await _waitFor(tester, () => find.text(title).evaluate().isNotEmpty);
+      expect(find.text(body), findsOneWidget);
+      expect(find.textContaining('is empty'), findsNothing);
+
+      await tester.tap(find.text('REVIEW'));
+      await tester.pumpAndSettle();
+      expect(find.text(sheet), findsOneWidget);
+      expect(find.text(why), findsOneWidget);
+      expect(find.text(confirm), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await settle(tester);
+    });
+  }
 
   testWidgets('waiting reads the waiting line with the detail under it', (
     tester,

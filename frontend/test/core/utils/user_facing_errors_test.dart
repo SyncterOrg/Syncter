@@ -152,7 +152,7 @@ void main() {
       expect(copy.details, error.toString());
     });
 
-    test('existing legacy messages keep working', () {
+    test('a code or the words of an error choose the message', () {
       expect(
         uiErrorMessage(const FfiException('bad', code: 'WRONG_PASSWORD')),
         'That password is incorrect for this repository.',
@@ -224,10 +224,6 @@ void main() {
         'Allow Syncter in Windows Security under “Controlled folder access”, or choose another folder.',
       );
 
-      final longPath = pathTooLongCopy();
-      expect(longPath.title, 'This path is too long');
-      expect(longPath.message, 'Choose a folder with a shorter path.');
-
       final tray = noTrayCopy();
       expect(tray.title, 'This desktop has no tray');
       expect(
@@ -235,6 +231,32 @@ void main() {
         'Syncter keeps running when you close the window. Open it again from the app menu.',
       );
       expect(tray.actionLabel, isNull);
+    });
+
+    test('a sync stop notification names its reason', () {
+      expect(
+        syncEmptySideNotificationCopy(copy: false, folder: 'Edits').message,
+        '“Edits” is empty on this device. Check the folder, or review what a '
+        'sync would delete.',
+      );
+      expect(
+        syncEmptySideNotificationCopy(
+          copy: false,
+          folder: 'Edits',
+          reason: 'many_deleted',
+        ).message,
+        'Many files were deleted from “Edits”. Check the folder, or review '
+        'what a sync would delete.',
+      );
+      expect(
+        syncEmptySideNotificationCopy(
+          copy: true,
+          folder: 'Edits',
+          reason: 'all_changed',
+        ).message,
+        'Every file in “Edits” was changed. Check the folder, or review what '
+        'a sync would copy.',
+      );
     });
 
     test('sync and password messages use exact wording', () {
@@ -258,14 +280,6 @@ void main() {
     test('browser messages use exact wording', () {
       expect(popupBlockedCopy().title, 'The sign-in window was blocked');
       expect(popupBlockedCopy().actionLabel, 'Retry');
-      expect(downloadBlockedCopy().title, 'The download was blocked');
-      final storage = browserStorageBlockedCopy();
-      expect(storage.title, "Syncter can't save in this browser");
-      expect(
-        storage.message,
-        'The browser blocks storage or is full. Leave private mode or free some space.',
-      );
-      expect(storage.tone, UiErrorTone.error);
       final passkey = passkeysUnsupportedCopy();
       expect(passkey.title, "Passkeys don't work here");
       expect(
@@ -355,18 +369,6 @@ void main() {
     });
 
     test('audit 4.7 codes map by code and keep raw details', () {
-      const locked = FfiException('raw-locked', code: 'LOCKED_FILE');
-      final lockedCopy = uiErrorCopy(locked, subject: 'Outlook.pst');
-      expect(lockedCopy.code, 'LOCKED_FILE');
-      expect(lockedCopy.title, 'A file is open in another app');
-      expect(lockedCopy.message, 'Close Outlook.pst and try again.');
-      expect(lockedCopy.actionLabel, 'Try again');
-      expect(lockedCopy.details, locked.toString());
-
-      const long = FfiException('raw-long', code: 'PATH_TOO_LONG');
-      expect(uiErrorCopy(long).title, 'This path is too long');
-      expect(uiErrorCopy(long).details, contains('raw-long'));
-
       const local = FfiException('raw-net', code: 'LOCAL_NETWORK_DENIED');
       final localCopy = uiErrorCopy(local);
       expect(localCopy.title, 'Local network access is off');
@@ -376,20 +378,12 @@ void main() {
       );
       expect(localCopy.actionLabel, 'Settings');
 
-      const blocked = FfiException('raw-dl', code: 'DOWNLOAD_BLOCKED');
-      expect(uiErrorCopy(blocked).title, 'The download was blocked');
-
-      const storage = FfiException('raw-st', code: 'STORAGE_UNAVAILABLE');
-      expect(
-        uiErrorCopy(storage).title,
-        "Syncter can't save in this browser",
-      );
-
       const denied = FfiException('raw-pd', code: 'PERMISSION_DENIED');
       final deniedCopy = uiErrorCopy(denied, subject: 'Work');
       expect(deniedCopy.title, 'Backup stopped');
       expect(deniedCopy.message, 'Allow access to your files to back up Work.');
       expect(deniedCopy.actionLabel, 'Allow');
+      expect(deniedCopy.details, contains('raw-pd'));
     });
 
     test('permission card and notice text matches the design', () {

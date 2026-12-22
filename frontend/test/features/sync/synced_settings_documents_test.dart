@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:drift/native.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/database/app_database.dart';
 import 'package:syncter/src/core/theme/appearance_settings.dart';
@@ -46,16 +45,9 @@ class _FakeBundle {
   );
 }
 
-/// Backup defaults keep a copy in secure storage; these tests never read it.
-class _NoStorage implements FlutterSecureStorage {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => throw UnimplementedError();
-}
-
 /// Stores the global backup defaults in memory.
 class _MemoryDefaults extends BackupDefaultsService {
-  _MemoryDefaults(AppDatabase database)
-    : super(database, _NoStorage());
+  _MemoryDefaults(super.database);
 
   GlobalBackupDefaults? saved;
 

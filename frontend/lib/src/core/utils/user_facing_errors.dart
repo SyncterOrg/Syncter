@@ -32,10 +32,10 @@ class UiErrorCopy {
   /// Small status label above the title, such as "Backup stopped".
   final String? label;
 
-  /// Design headline, when the copy has one. Legacy fallback copy has none.
+  /// Design headline, when the copy has one. Fallback copy has none.
   final String? title;
 
-  /// Body line (or the single legacy sentence when [title] is null).
+  /// Body line (or the single sentence when [title] is null).
   final String message;
 
   final String? actionLabel;
@@ -110,7 +110,7 @@ UiErrorCopy uiErrorCopy(
   }
   return UiErrorCopy(
     code: code,
-    message: _legacyMessage(error, fallback),
+    message: _messageFromText(error, fallback),
     details: details,
   );
 }
@@ -203,16 +203,6 @@ UiErrorCopy localNetworkDeniedCopy() => const UiErrorCopy(
   tone: UiErrorTone.warning,
 );
 
-UiErrorCopy lockedFileCopy(String? name) => UiErrorCopy(
-  code: 'LOCKED_FILE',
-  title: 'A file is open in another app',
-  message:
-      'Close ${name == null || name.trim().isEmpty ? 'the file' : name} and '
-      'try again.',
-  actionLabel: 'Try again',
-  tone: UiErrorTone.warning,
-);
-
 UiErrorCopy backupStoppedFileAccessNotificationCopy() => const UiErrorCopy(
   label: 'Backup stopped',
   title: 'Backup stopped',
@@ -298,13 +288,6 @@ UiErrorCopy windowsProtectedFolderCopy() => const UiErrorCopy(
   tone: UiErrorTone.warning,
 );
 
-UiErrorCopy pathTooLongCopy() => const UiErrorCopy(
-  title: 'This path is too long',
-  message: 'Choose a folder with a shorter path.',
-  actionLabel: 'Choose',
-  tone: UiErrorTone.warning,
-);
-
 UiErrorCopy noTrayCopy() => const UiErrorCopy(
   title: 'This desktop has no tray',
   message:
@@ -352,16 +335,27 @@ String syncStoppedStatusLine({required bool write, required String folder}) =>
     ? "Sync stopped · Can't write $folder"
     : "Sync stopped · Can't read $folder";
 
+/// What stopped a sync before it changed anything. [reason] is the engine's
+/// `review.reason`: many files of [folder] deleted, every file of it changed,
+/// or, without a reason, the folder empty.
+String syncStopCause({required String reason, required String folder}) =>
+    switch (reason) {
+      'many_deleted' => 'Many files were deleted from “$folder”',
+      'all_changed' => 'Every file in “$folder” was changed',
+      _ => '“$folder” is empty',
+    };
+
 /// The amber card on a pair whose run stopped because
-/// one side became empty. [copy] is the copy case (an empty destination),
-/// [folder] the empty side's folder name.
+/// one side became empty or changed too much. [copy] is the copy case (an
+/// empty destination), [folder] that side's folder name.
 UiErrorCopy syncEmptySideCardCopy({
   required bool copy,
   required String folder,
+  String reason = '',
 }) => UiErrorCopy(
   code: 'SOURCE_EMPTY',
   label: 'Sync stopped',
-  title: '“$folder” is empty',
+  title: syncStopCause(reason: reason, folder: folder),
   message: copy ? 'Nothing was copied.' : 'Nothing was deleted.',
   actionLabel: 'Review',
   secondaryActionLabel: 'Try again',
@@ -370,29 +364,37 @@ UiErrorCopy syncEmptySideCardCopy({
 
 /// The pair row and run status line of an empty-side
 /// stop, and the waiting line of a run in its three tries.
-String syncEmptySideStatusLine({required bool copy, required String folder}) =>
-    'Sync stopped · “$folder” is empty';
+String syncEmptySideStatusLine({required String folder, String reason = ''}) =>
+    'Sync stopped · ${syncStopCause(reason: reason, folder: folder)}';
 
 /// The phone heads-up and desktop notification body of a
-/// background folder sync stopped because one side became empty.
+/// background folder sync stopped because one side became empty or changed too
+/// much.
 UiErrorCopy syncEmptySideNotificationCopy({
   required bool copy,
   required String folder,
+  String reason = '',
 }) => UiErrorCopy(
   code: 'SOURCE_EMPTY',
   title: copy
       ? 'Sync stopped, nothing was copied'
       : 'Sync stopped, nothing was deleted',
   message:
-      '“$folder” is empty on this device. Check the folder, or review what a '
-      'sync would ${copy ? 'copy' : 'delete'}.',
+      '${syncStopCause(reason: reason, folder: folder)}'
+      '${reason.isEmpty ? ' on this device' : ''}. Check the folder, or '
+      'review what a sync would ${copy ? 'copy' : 'delete'}.',
   actionLabel: 'Review',
   tone: UiErrorTone.warning,
 );
 
 /// The REVIEW sheet title, from the review's exact count.
-String syncReviewSheetTitle({required bool copy, required int count}) => copy
-    ? 'Copy $count ${count == 1 ? 'file' : 'files'} again?'
+String syncReviewSheetTitle({
+  required bool copy,
+  required int count,
+  String reason = '',
+}) => copy
+    ? 'Copy $count ${count == 1 ? 'file' : 'files'}'
+          '${reason.isEmpty ? ' again' : ''}?'
     : 'Delete $count ${count == 1 ? 'file' : 'files'}?';
 
 /// The REVIEW sheet subtitle: why the sync stopped and what confirming does.
@@ -400,13 +402,23 @@ String syncReviewSheetSubtitle({
   required bool copy,
   required String pairName,
   required int count,
-}) => copy
-    ? 'The destination of $pairName is empty, so this sync would copy $count '
-          'files again. Confirming runs it once; the protection stays on for '
-          'later runs.'
-    : 'One side of $pairName is empty, so this sync would delete $count files '
-          'from the other side. Confirming runs it once; the protection stays '
-          'on for later runs.';
+  String reason = '',
+}) {
+  final files = '$count ${count == 1 ? 'file' : 'files'}';
+  final why = switch (reason) {
+    'many_deleted' => 'Many files were deleted from one side of $pairName',
+    'all_changed' => 'Every file on one side of $pairName was changed',
+    _ when copy => 'The destination of $pairName is empty',
+    _ => 'One side of $pairName is empty',
+  };
+  final what = !copy
+      ? 'delete $files from the other side'
+      : reason.isEmpty
+      ? 'copy $files again'
+      : 'copy $files to the other side';
+  return '$why, so this sync would $what. Confirming runs it once; the '
+      'protection stays on for later runs.';
+}
 
 /// Folder-sync variant of [skippedFilesBody]; a sync state
 /// never says "backed up".
@@ -435,22 +447,6 @@ UiErrorCopy popupBlockedCopy() => const UiErrorCopy(
   message: 'Allow pop-ups for this site, then try again.',
   actionLabel: 'Retry',
   tone: UiErrorTone.warning,
-);
-
-UiErrorCopy downloadBlockedCopy() => const UiErrorCopy(
-  title: 'The download was blocked',
-  message: 'Allow downloads for this site, then try again.',
-  actionLabel: 'Retry',
-  tone: UiErrorTone.warning,
-);
-
-UiErrorCopy browserStorageBlockedCopy() => const UiErrorCopy(
-  title: "Syncter can't save in this browser",
-  message:
-      'The browser blocks storage or is full. Leave private mode or free some '
-      'space.',
-  actionLabel: 'Retry',
-  tone: UiErrorTone.error,
 );
 
 UiErrorCopy passkeysUnsupportedCopy() => const UiErrorCopy(
@@ -534,9 +530,6 @@ UiErrorCopy filtersExcludeAllCopy({String? subject}) => UiErrorCopy(
   actionLabel: 'Edit filters',
   tone: UiErrorTone.warning,
 );
-
-UiErrorCopy folderSyncSourceEmptyCopy(String? subject) =>
-    syncSourceEmptyCopy(subject);
 
 /// Unreadable files are skipped and listed; the rest of the backup is kept.
 String skippedFilesTitle(int count) =>
@@ -636,14 +629,6 @@ UiErrorCopy? _copyForCode(
       return _withDetails(folderUnwritableCopy(subject), code, details);
     case 'LOCAL_NETWORK_DENIED':
       return _withDetails(localNetworkDeniedCopy(), code, details);
-    case 'DOWNLOAD_BLOCKED':
-      return _withDetails(downloadBlockedCopy(), code, details);
-    case 'STORAGE_UNAVAILABLE':
-      return _withDetails(browserStorageBlockedCopy(), code, details);
-    case 'LOCKED_FILE':
-      return _withDetails(lockedFileCopy(subject), code, details);
-    case 'PATH_TOO_LONG':
-      return _withDetails(pathTooLongCopy(), code, details);
     case 'REPOSITORY_CHANGED':
       return UiErrorCopy(
         code: code,
@@ -714,6 +699,16 @@ UiErrorCopy? _copyForCode(
             'If you know why, choose Reconnect and sign in again.',
         actionLabel: 'Reconnect',
         tone: UiErrorTone.warning,
+        details: details,
+      );
+    case 'LOGIN_EXISTS':
+      return UiErrorCopy(
+        code: code,
+        title: 'This name is already in use',
+        message:
+            'Another connection with this name signs in somewhere else. '
+            'Use another name, or reconnect that connection.',
+        tone: UiErrorTone.error,
         details: details,
       );
     case 'LOGIN_OTHER_SPACE':
@@ -823,7 +818,7 @@ bool _storageRefusedSignIn(String lowerCaseText) =>
     lowerCaseText.contains('logon failure') ||
     lowerCaseText.contains('authentication failed');
 
-String _legacyMessage(Object error, String fallback) {
+String _messageFromText(Object error, String fallback) {
   final text = error.toString().toLowerCase();
   if (text.contains('timeout') || text.contains('timed out')) {
     return 'That took too long and timed out. Check your connection and try again.';
