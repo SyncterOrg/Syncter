@@ -154,7 +154,7 @@ func TestPolicySetKeepsUnknownKeys(t *testing.T) {
 	_, path := newSandboxDB(t)
 	createPolicyRepo(t, path, "repo-policy-2", "main")
 	setPolicyPref(t, path, "repo-policy-2",
-		`{"mode":"backup","direction":"localToRemote","retention":{"autoPrune":true,"hourly":3}}`)
+		`{"mode":"backup","direction":"localToRemote","retention":{"madeUp":true,"hourly":3}}`)
 
 	if out, err := runPolicyCLI(t, "policy", "set", "main", "--keep-daily", "9"); err != nil {
 		t.Fatalf("policy set: %v (out %q)", err, out)
@@ -171,8 +171,8 @@ func TestPolicySetKeepsUnknownKeys(t *testing.T) {
 	if !ok {
 		t.Fatalf("retention = %v, want an object", policy["retention"])
 	}
-	if ret["autoPrune"] != true {
-		t.Errorf("retention.autoPrune = %v, want it kept", ret["autoPrune"])
+	if ret["madeUp"] != true {
+		t.Errorf("retention.madeUp = %v, want it kept", ret["madeUp"])
 	}
 	if ret["hourly"] != float64(3) {
 		t.Errorf("retention.hourly = %v, want it kept", ret["hourly"])

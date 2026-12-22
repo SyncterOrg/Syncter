@@ -103,10 +103,10 @@ func TestParseRetention(t *testing.T) {
 	}
 
 	got := ParseRetention(json.RawMessage(
-		`{"hourly":3,"keepDaily":5,"autoPrune":true,"autoCheck":false,` +
+		`{"hourly":3,"daily":5,"autoCheck":false,` +
 			`"autoCleanup":true,"checkIntervalHours":24}`))
 	if got.Hourly != 3 || got.Daily != 5 || got.Yearly != 2 {
-		t.Errorf("keep counts = %+v, want hourly 3, legacy keepDaily 5, yearly default 2", got)
+		t.Errorf("keep counts = %+v, want hourly 3, daily 5, yearly default 2", got)
 	}
 	if got.AutoCheck || !got.AutoCleanup || got.CheckIntervalHours != 24 {
 		t.Errorf("switches = %+v, want autoCheck off, autoCleanup on, interval 24", got)
@@ -132,6 +132,27 @@ func TestEvaluateSkipsWhenNotDue(t *testing.T) {
 	}
 	if len(ops.calls) != 0 {
 		t.Errorf("calls = %v, want none", ops.calls)
+	}
+}
+
+// A last run far in the future was before the clock was turned back. Waiting for
+// the clock to catch up would stop every check and clean-up until then.
+func TestEvaluateRunsAfterTheClockWasTurnedBack(t *testing.T) {
+	st := newStore(t)
+	addRepository(t, st, "repo-1")
+	setPolicy(t, st, "repo-1", duePolicy)
+	future := strconv.FormatInt(time.Now().AddDate(1, 0, 0).UnixMilli(), 10)
+	for _, key := range []string{lastCheckKey("repo-1"), lastCleanupKey("repo-1")} {
+		if err := st.SetPreference(key, future); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ops := &fakeOps{}
+	if err := (&Runner{Store: st, Ops: ops}).Evaluate(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(ops.calls, []string{"check", "forget", "prune"}) {
+		t.Errorf("calls = %v, want [check forget prune]", ops.calls)
 	}
 }
 
@@ -168,22 +189,6 @@ func TestEvaluateRunsDueMaintenance(t *testing.T) {
 		e["kind"] != "maintenance" || e["repositoryId"] != "repo-1" ||
 		e["detail"] != "Health check passed. Removed 2 old versions." {
 		t.Errorf("activity = %v, want Maintenance completed success", e)
-	}
-}
-
-func TestEvaluateIgnoresLegacyAutoPrune(t *testing.T) {
-	st := newStore(t)
-	addRepository(t, st, "repo-1")
-	setPolicy(t, st, "repo-1",
-		`{"mode":"backup","trigger":"scheduled","retention":{"autoPrune":true,"autoCheck":false}}`)
-
-	ops := &fakeOps{}
-	runner := &Runner{Store: st, Ops: ops}
-	if err := runner.Evaluate(context.Background()); err != nil {
-		t.Fatalf("Evaluate: %v", err)
-	}
-	if len(ops.calls) != 0 {
-		t.Errorf("calls = %v, want none: autoPrune must not enable cleanup", ops.calls)
 	}
 }
 

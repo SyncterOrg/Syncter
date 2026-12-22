@@ -2,8 +2,7 @@
 // weekly" and "Clean up old versions" switches of the retention policy — for
 // the headless daemon. It mirrors frontend/lib/src/features/sync/application/
 // maintenance_runner.dart (evaluateMaintenance) over the shared SQLite
-// database, with retention.autoCleanup replacing the never-run
-// retention.autoPrune key.
+// database.
 package maintenance
 
 import (
@@ -39,9 +38,7 @@ type Retention struct {
 
 // ParseRetention decodes a retention object with the app's defaults
 // (sync_types.dart RetentionPolicy): hourly 24, daily 7, weekly 4, monthly 6,
-// yearly 2, autoCheck true, checkIntervalHours 168, autoCleanup false. The
-// legacy retention.autoPrune key is ignored: it never ran anything, so users
-// who flipped it must not suddenly lose versions.
+// yearly 2, autoCheck true, checkIntervalHours 168, autoCleanup false.
 func ParseRetention(policy json.RawMessage) Retention {
 	r := Retention{
 		Hourly:             24,
@@ -56,33 +53,21 @@ func ParseRetention(policy json.RawMessage) Retention {
 	if len(policy) == 0 || json.Unmarshal(policy, &m) != nil || m == nil {
 		return r
 	}
-	r.Hourly = readInt(m, "hourly", "keepHourly", 24)
-	r.Daily = readInt(m, "daily", "keepDaily", 7)
-	r.Weekly = readInt(m, "weekly", "keepWeekly", 4)
-	r.Monthly = readInt(m, "monthly", "keepMonthly", 6)
-	r.Yearly = readInt(m, "yearly", "keepYearly", 2)
+	for key, keep := range map[string]*int{
+		"hourly": &r.Hourly, "daily": &r.Daily, "weekly": &r.Weekly, "monthly": &r.Monthly,
+		"yearly": &r.Yearly, "checkIntervalHours": &r.CheckIntervalHours,
+	} {
+		if v, ok := m[key].(float64); ok {
+			*keep = int(v)
+		}
+	}
 	if v, ok := m["autoCheck"].(bool); ok {
 		r.AutoCheck = v
 	}
 	if v, ok := m["autoCleanup"].(bool); ok {
 		r.AutoCleanup = v
 	}
-	if v, ok := m["checkIntervalHours"].(float64); ok {
-		r.CheckIntervalHours = int(v)
-	}
 	return r
-}
-
-// readInt prefers the current lower-case key, falling back to the legacy
-// camelCase key of older builds, as the app does.
-func readInt(m map[string]any, key, legacyKey string, fallback int) int {
-	if v, ok := m[key].(float64); ok {
-		return int(v)
-	}
-	if v, ok := m[legacyKey].(float64); ok {
-		return int(v)
-	}
-	return fallback
 }
 
 // policy is the part of the app's SyncPolicy JSON the daemon needs.
@@ -431,8 +416,9 @@ func (r *Runner) cleanupDue(repositoryID string, ret Retention, now time.Time) (
 
 // due reports whether the step's interval has elapsed. A missing or
 // unparseable timestamp counts as due, so every repository gets its first
-// run. An interval below one hour is treated as one hour. A step the policy
-// does not enable is never due.
+// run. The distance counts in both directions: a last run far in the future was
+// before the clock was turned back. An interval below one hour is treated as
+// one hour. A step the policy does not enable is never due.
 func (r *Runner) due(key string, ret Retention, now time.Time, enabled bool) (bool, error) {
 	if !enabled {
 		return false, nil
@@ -448,7 +434,7 @@ func (r *Runner) due(key string, ret Retention, now time.Time, enabled bool) (bo
 	if err != nil {
 		return true, nil
 	}
-	return now.Sub(time.UnixMilli(last)) >= interval(ret), nil
+	return now.Sub(time.UnixMilli(last)).Abs() >= interval(ret), nil
 }
 
 // interval is the time between two runs of a step, one hour at least.
