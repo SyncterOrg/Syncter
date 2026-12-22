@@ -146,7 +146,10 @@ jobs:
         working-directory: frontend
         run: flutter build apk --release --split-per-abi
 
+      # The APKs are a download for testing; a full artifact quota must not hold
+      # back the deploy.
       - name: Upload APKs
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: syncter-apk-${{ github.sha }}
