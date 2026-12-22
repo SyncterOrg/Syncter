@@ -125,6 +125,10 @@ void main() {
             'ends, then try again.',
       ),
       (
+        'BACKUP_BUSY',
+        'Another backup is running. Wait until it ends, then try again.',
+      ),
+      (
         'INVALID_POLICY',
         'Check the keep counts. Each count must be 0 or more.',
       ),
@@ -132,6 +136,17 @@ void main() {
         'PRUNE_NO_VERSIONS',
         'No versions are left. The space is freed after the next backup.',
       ),
+      (
+        'KEY_NOT_FOUND',
+        'This backup has no key on this device. Sign in to your account, or '
+            'connect the backup again.',
+      ),
+      (
+        'KEYS_OFFLINE',
+        "Couldn't get the key of this backup. Check your connection and try "
+            'again.',
+      ),
+      ('VAULT_NOT_OPEN', 'Unlock Syncter, then try again.'),
     ]) {
       test('$code says what to do', () {
         expect(

@@ -174,6 +174,25 @@ void main() {
     expect(find.text('1 backup needs attention'), findsOneWidget);
   });
 
+  testWidgets(
+    'a backup without its key does not say that the storage is away',
+    (tester) async {
+      await pump(
+        tester,
+        storageError: const FfiException('x', code: 'KEY_NOT_FOUND'),
+      );
+
+      expect(find.text('NO KEY'), findsOneWidget);
+      expect(find.text('No key on\nthis device'), findsOneWidget);
+      expect(
+        find.text('Sign in, or connect\nthis backup again.'),
+        findsOneWidget,
+      );
+      expect(find.text('SFTP · No key on this device'), findsOneWidget);
+      expect(find.textContaining('be reached'), findsNothing);
+    },
+  );
+
   testWidgets('Retry and a network that comes back look at the storage again', (
     tester,
   ) async {
@@ -338,6 +357,14 @@ void main() {
         textScale: 1.3,
         versions: 0,
         storageError: const FfiException('x', code: 'REMOTE_AUTH_EXPIRED'),
+      );
+      expect(tester.takeException(), isNull);
+
+      await pump(
+        tester,
+        size: size,
+        textScale: 1.3,
+        storageError: const FfiException('x', code: 'KEY_NOT_FOUND'),
       );
       expect(tester.takeException(), isNull);
 
