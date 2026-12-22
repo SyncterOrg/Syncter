@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/devicekey"
 	"github.com/SyncterOrg/Syncter/go/internal/keystore"
@@ -209,6 +210,45 @@ func TestUnreachableBackupStaysPendingUntilALaterOpen(t *testing.T) {
 	}
 	if opens(e.repoB, oldRecoveryPassword(e)) {
 		t.Fatal("the old recovery key still opens backup B after finish")
+	}
+}
+
+// The vault opens at once also when an old recovery key waits on a storage that does not
+// answer. The removal goes on behind it.
+func TestVaultOpensWhileOldRecoveryKeysWait(t *testing.T) {
+	e := newRotationEnv(t)
+	restore := failRemoveFor(e.repoB)
+	mustEnvelope(t, VaultRenewRecoveryKey("{}"))
+	restore()
+	v := currentKeyVault()
+	if n := len(keyStore().PendingRemovals()); n != 1 {
+		t.Fatalf("setup: %d pending removals, want 1", n)
+	}
+
+	defer devicekey.Use(devicekey.NewMemoryCredentials(), false)()
+	key, err := deviceKey(keyTestKey())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := devicekey.Save(filepath.Dir(v.Path), key); err != nil {
+		t.Fatal(err)
+	}
+	setKeyVault(nil)
+
+	recoveryRemovalsMu.Lock() // the storage does not answer
+	opened := make(chan string, 1)
+	go func() { opened <- VaultOpenWithDeviceKey(jsonOf(map[string]any{"vaultPath": v.Path})) }()
+	select {
+	case out := <-opened:
+		recoveryRemovalsMu.Unlock()
+		mustEnvelope(t, out)
+	case <-time.After(20 * time.Second):
+		recoveryRemovalsMu.Unlock()
+		t.Fatal("the vault waits for the storage")
+	}
+	mustEnvelope(t, VaultFinishRecoveryKeyRemovals("{}"))
+	if n := len(keyStore().PendingRemovals()); n != 0 {
+		t.Fatalf("%d pending removals left, want 0", n)
 	}
 }
 

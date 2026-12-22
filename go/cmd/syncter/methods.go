@@ -149,6 +149,7 @@ var methods = map[string]method{
 	"VaultConfirmRecoveryKeySaved":            mJSON(engine.VaultConfirmRecoveryKeySaved),
 	"VaultReopenWithRecoveryKey":              mJSON(engine.VaultReopenWithRecoveryKey),
 	"VaultOpenWithDeviceKey":                  mJSON(engine.VaultOpenWithDeviceKey),
+	"VaultSetAside":                           mJSON(engine.VaultSetAside),
 	"VaultFinishRecoveryKeyRemovals":          mJSON(engine.VaultFinishRecoveryKeyRemovals),
 	"VaultStatus":                             mJSON(engine.VaultStatus),
 	"ResticAddKeyByBackup":                    mJSON(engine.ResticAddKeyByBackup),

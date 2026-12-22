@@ -714,6 +714,11 @@ func VaultStatus(inputJSON *C.char) *C.char {
 	return C.CString(engine.VaultStatus(C.GoString(inputJSON)))
 }
 
+//export VaultSetAside
+func VaultSetAside(in *C.char) (out *C.char) {
+	return C.CString(engine.VaultSetAside(C.GoString(in)))
+}
+
 //export VaultFinishRecoveryKeyRemovals
 func VaultFinishRecoveryKeyRemovals(inputJSON *C.char) *C.char {
 	return C.CString(engine.VaultFinishRecoveryKeyRemovals(C.GoString(inputJSON)))

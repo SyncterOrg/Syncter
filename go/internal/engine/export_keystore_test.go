@@ -261,9 +261,21 @@ func TestConnectBackupWithRecoveryKey(t *testing.T) {
 	if keyTestEnvelope(t, stale)["code"] != "recovery_key_wrong" {
 		t.Fatalf("stale recovery key accepted: %s", stale)
 	}
+	// A place without the backup says nothing about the key.
+	away := KeyStoreConnectWithRecoveryKey(`{"backupId":"backup-c","recoveryKey":"` + second + `","path":"` + filepath.Join(dir, "unplugged") + `"}`)
+	if env := keyTestEnvelope(t, away); env["success"] == true || env["code"] == "recovery_key_wrong" {
+		t.Fatalf("a backup that is not there = %s, want another code", away)
+	}
+	// Damaged data does not make the recovery key wrong: the backup still opens.
+	if err := os.WriteFile(filepath.Join(repoPath, "snapshots", strings.Repeat("a", 64)), []byte("damaged"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	ok := KeyStoreConnectWithRecoveryKey(`{"backupId":"backup-c","recoveryKey":"` + second + `","path":"` + repoPath + `"}`)
 	if keyTestEnvelope(t, ok)["success"] != true {
 		t.Fatalf("connect with recovery key: %s", ok)
+	}
+	if err := os.Remove(filepath.Join(repoPath, "snapshots", strings.Repeat("a", 64))); err != nil {
+		t.Fatal(err)
 	}
 	if out := ResticCheckByBackup("backup-c"); !envelopeOK(out) {
 		t.Fatalf("connected backup does not open: %s", out)

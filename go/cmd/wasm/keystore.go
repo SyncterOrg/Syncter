@@ -66,17 +66,19 @@ func browserCheckLoginRight(token string) error {
 	return browserAccount.CheckWorkspaceStorage(space)
 }
 
-// browserKeyConnect stores a backup's access key, typed once.
-// Input: {"backupId", "password"}. Output: {"stored": true}.
+// browserKeyConnect stores a backup's access key, typed once. With workspaceId the key
+// goes to that workspace; empty means Personal.
+// Input: {"backupId", "password", "workspaceId"?}. Output: {"stored": true}.
 func browserKeyConnect(payload string) string {
 	var in struct {
-		BackupID string `json:"backupId"`
-		Password string `json:"password"`
+		BackupID    string `json:"backupId"`
+		Password    string `json:"password"`
+		WorkspaceID string `json:"workspaceId"`
 	}
 	if err := json.Unmarshal([]byte(payload), &in); err != nil || in.BackupID == "" {
 		return encodeResponseJSON(false, nil, "backupId and password are required", "INVALID_INPUT")
 	}
-	if err := browserKeys.PutPassword(in.BackupID, in.Password); err != nil {
+	if err := browserKeys.PutPasswordIn(in.BackupID, in.Password, in.WorkspaceID); err != nil {
 		return browserKeyFail(err)
 	}
 	return encodeResponseJSON(true, map[string]bool{"stored": true}, "", "")

@@ -102,7 +102,7 @@ var vaultRecoverCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		_, _ = engine.FinishRecoveryKeyRemovals(v)
+		finishRecoveryKeyRemovals(v)
 		if jsonFlag {
 			return printJSON(map[string]any{"opened": true})
 		}
