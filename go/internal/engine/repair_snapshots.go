@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
+	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
@@ -41,18 +42,18 @@ func ResticRepairSnapshots(inputJSON string) (out string) {
 	}
 	beginResticOperation()
 	defer endResticOperation()
-	unlock, _, err := client_adapter.NewExclusiveLock(ctx, repo, client_adapter.RepositoryLockRetry, nil)
+	unlock, ctx, err := resticops.Lock(ctx, repo, true)
 	if err != nil {
-		return encodeResticError(err, fmt.Sprintf("Failed to lock repository: %v", err), "REPO_LOCK_ERROR")
+		return encodeResticError(err, err.Error(), resticops.Code(err, "REPO_LOCK_ERROR"))
 	}
 	defer unlock()
 
 	ids := make([]client_adapter.ID, 0, len(req.SnapshotIDs))
 	if len(req.SnapshotIDs) == 0 {
-		if err := client_adapter.ForAllSnapshots(ctx, repo, nil, func(id client_adapter.ID, _ *client_adapter.Snapshot, err error) error {
-			if err == nil {
-				ids = append(ids, id)
-			}
+		// Versions that did not load count too: the repair finds out whether
+		// their file is damaged or the storage could not be read.
+		if err := client_adapter.ForAllSnapshots(ctx, repo, nil, func(id client_adapter.ID, _ *client_adapter.Snapshot, _ error) error {
+			ids = append(ids, id)
 			return nil
 		}); err != nil {
 			return encodeResticError(err, fmt.Sprintf("Failed to list snapshots: %v", err), "SNAPSHOT_LIST_ERROR")
@@ -68,17 +69,34 @@ func ResticRepairSnapshots(inputJSON string) (out string) {
 	}
 
 	results, err := client_adapter.RepairSnapshots(ctx, repo, ids, req.DryRun, req.Forget)
+	data := repairSnapshotsData(results, req)
 	if err != nil {
-		return encodeResticError(err, fmt.Sprintf("Snapshot repair failed: %v", err), "REPAIR_ERROR")
+		code, exitCode := resticErrorMetadata(err, "REPAIR_ERROR")
+		return encodeResponseWithExitCode(false, data, fmt.Sprintf("Snapshot repair failed: %v", err), code, exitCode)
 	}
 	if !req.DryRun {
 		if err := repo.LoadIndex(ctx, nil); err != nil {
 			return encodeResticError(err, fmt.Sprintf("Repair completed but index reload failed: %v", err), "REPAIR_RELOAD_ERROR")
 		}
 	}
-	return encodeResponse(true, map[string]interface{}{
-		"results": results,
-		"dry_run": req.DryRun,
-		"forget":  req.Forget,
-	}, "", "")
+	return encodeResponse(true, data, "", "")
+}
+
+// repairSnapshotsData is what a repair did, or in a dry run would do.
+func repairSnapshotsData(results []client_adapter.RepairedSnapshot, req repairSnapshotsRequest) map[string]interface{} {
+	changed, unreadable := 0, 0
+	for _, result := range results {
+		if result.Unreadable {
+			unreadable++
+		} else if result.Changed {
+			changed++
+		}
+	}
+	return map[string]interface{}{
+		"results":          results,
+		"changed_count":    changed,
+		"unreadable_count": unreadable,
+		"dry_run":          req.DryRun,
+		"forget":           req.Forget,
+	}
 }

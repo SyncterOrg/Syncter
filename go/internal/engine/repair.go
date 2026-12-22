@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
+	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
@@ -32,24 +33,29 @@ func ResticRepairIndex(inputJSON string) (out string) {
 	ctx, done := operation(opcancel.Repair)
 	defer func() { out = done(out) }()
 	ctx = req.repoTarget.context(ctx)
-	repo, err := initRepo(ctx, req.Password)
+	// A connection of its own, without the index: opening the shared one reads
+	// it, and a damaged index is what this repairs.
+	repo, err := initDetachedRepoWithoutIndex(ctx, req.Password)
 	if err != nil {
 		return encodeResticError(err, fmt.Sprintf("Failed to open repository: %v", err), "REPO_OPEN_ERROR")
 	}
 	beginResticOperation()
 	defer endResticOperation()
-	unlock, _, err := client_adapter.NewExclusiveLock(ctx, repo, client_adapter.RepositoryLockRetry, nil)
+	unlock, lockedCtx, err := resticops.Lock(ctx, repo, true)
 	if err != nil {
-		return encodeResticError(err, fmt.Sprintf("Failed to lock repository: %v", err), "REPO_LOCK_ERROR")
+		return encodeResticError(err, err.Error(), resticops.Code(err, "REPO_LOCK_ERROR"))
 	}
-	defer unlock()
-
-	if err := client_adapter.RepairRepositoryIndex(ctx, repo, req.ReadAllPacks); err != nil {
+	err = client_adapter.RepairRepositoryIndex(lockedCtx, repo, req.ReadAllPacks)
+	unlock()
+	if err != nil {
 		return encodeResticError(err, fmt.Sprintf("Index repair failed: %v", err), "REPAIR_ERROR")
 	}
-	// RepairIndex clears the in-memory index. Reload it before returning so the
-	// cached repository remains usable by later FFI calls.
-	if err := repo.LoadIndex(ctx, nil); err != nil {
+	// The connection that stays open still has the old index.
+	shared, err := initRepo(ctx, req.Password)
+	if err == nil {
+		err = shared.LoadIndex(ctx, nil)
+	}
+	if err != nil {
 		return encodeResticError(err, fmt.Sprintf("Index repaired but reload failed: %v", err), "REPAIR_RELOAD_ERROR")
 	}
 	return encodeResponse(true, map[string]interface{}{

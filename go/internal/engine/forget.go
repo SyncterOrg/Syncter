@@ -49,7 +49,9 @@ func RcloneForgetSnapshots(inputJSON string) (out string) {
 	forgotten, err := resticops.ForgetSnapshots(ctx, repo, req.SnapshotIDs)
 	forgetSnapshotCacheEntries(forgotten)
 	if err != nil {
-		return encodeResticError(err, err.Error(), resticops.Code(err, "FORGET_ERROR"))
+		// With what was removed before it stopped.
+		code, exitCode := resticErrorMetadata(err, resticops.Code(err, "FORGET_ERROR"))
+		return encodeResponseWithExitCode(false, map[string]interface{}{"forgotten": forgotten}, err.Error(), code, exitCode)
 	}
 	debugElapsed(startedAt, "RcloneForgetSnapshots", "forgotten=%d", len(forgotten))
 	return encodeResponse(true, map[string]interface{}{"forgotten": forgotten}, "", "")
@@ -75,6 +77,8 @@ func RcloneForgetByPolicy(inputJSON string) (out string) {
 			Path bool `json:"path"`
 			Tag  bool `json:"tag"`
 		} `json:"group_by"`
+		// Filter limits the rule to versions of one host with these paths.
+		Filter *resticops.ForgetFilter `json:"filter"`
 	}
 	if err := json.Unmarshal([]byte(inputJSON), &req); err != nil {
 		return encodeResponse(false, nil, fmt.Sprintf("invalid input: %v", err), "INVALID_INPUT")
@@ -102,16 +106,18 @@ func RcloneForgetByPolicy(inputJSON string) (out string) {
 	beginResticOperation()
 	defer endResticOperation()
 
-	result, err := resticops.ForgetByPolicy(ctx, repo, policy, client_adapter.SnapshotGroupByOptions{
+	result, err := resticops.ForgetByPolicyFor(ctx, repo, policy, client_adapter.SnapshotGroupByOptions{
 		Host: req.GroupBy.Host,
 		Path: req.GroupBy.Path,
 		Tag:  req.GroupBy.Tag,
-	}, req.DryRun)
+	}, req.Filter, req.DryRun)
 	if !req.DryRun {
 		forgetSnapshotCacheEntries(result.Removed)
 	}
 	if err != nil {
-		return encodeResticError(err, err.Error(), resticops.Code(err, "FORGET_ERROR"))
+		// With what was removed before it stopped.
+		code, exitCode := resticErrorMetadata(err, resticops.Code(err, "FORGET_ERROR"))
+		return encodeResponseWithExitCode(false, result, err.Error(), code, exitCode)
 	}
 	debugElapsed(startedAt, "RcloneForgetByPolicy", "groups=%d removed=%d dry_run=%v", len(result.Groups), len(result.Removed), req.DryRun)
 	return encodeResponse(true, result, "", "")
