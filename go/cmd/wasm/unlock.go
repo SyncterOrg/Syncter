@@ -26,6 +26,9 @@ func unlockFromJSON(payload string) (out string) {
 	if req.RemoveAll && !req.Confirm {
 		return encodeResponseJSON(false, nil, "remove_all requires confirm", "CONFIRM_REQUIRED")
 	}
+	if req.RemoveAll && opcancel.Running() {
+		return encodeResponseJSON(false, nil, "refusing to remove all locks while a backup, restore or check is running on this device", "BUSY")
+	}
 	// No time limit: removing many locks one by one from a slow remote can take
 	// minutes. The context stays open until cancelled through opcancel.
 	ctx := context.Background()
