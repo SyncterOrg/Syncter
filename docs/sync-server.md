@@ -657,9 +657,10 @@ This allows the browser client to operate against machine-local repositories on 
 The first-run, sign-in and sign-up pages have "Use your own server". The address
 applies to the next sign-in or sign-up; an empty one means the server the app was
 built for (`SYNC_SERVER_URL`). A signed-in device stays on its server, and
-Settings shows the address: sign out to change it. An `http://` address is
-accepted with a warning. The app sends its account token only to the server of
-the account. The web app that a server delivers itself has no such choice.
+Settings shows the address: sign out to change it. An `http://` address shows a
+warning and works only for this device or a private network. The app sends its
+account token only to the server of the account. The web app that a server
+delivers itself has no such choice.
 
 ## Production deployment (api.syncter.com)
 
