@@ -16,6 +16,7 @@ import (
 
 	"github.com/SyncterOrg/Syncter/go/internal/appdirs"
 	"github.com/SyncterOrg/Syncter/go/internal/constraints"
+	"github.com/SyncterOrg/Syncter/go/internal/engine"
 	"github.com/SyncterOrg/Syncter/go/internal/foldersync"
 	"github.com/SyncterOrg/Syncter/go/internal/ignore"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
@@ -743,7 +744,7 @@ func watcherIgnoreRoots(dataDir, cacheDir, tempDir string) []string {
 		strings.TrimSpace(dataDir),
 		strings.TrimSpace(cacheDir),
 		strings.TrimSpace(tempDir),
-		filepath.Join(os.TempDir(), "syncter-restic"),
+		engine.TempDir(),
 	}
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
 		// The macOS app's container holds its own caches.

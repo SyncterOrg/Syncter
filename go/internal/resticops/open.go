@@ -21,7 +21,8 @@ func SetCacheDir(dir string) {
 	cacheDir.Store(&dir)
 }
 
-func currentCacheDir() string {
+// CacheDir returns the folder of restic's local cache, or empty without one.
+func CacheDir() string {
 	if dir := cacheDir.Load(); dir != nil {
 		return *dir
 	}
@@ -103,7 +104,7 @@ func OpenRepository(ctx context.Context, be *backend.RcloneBackend, password str
 // repository whose index is not loaded yet. Local repositories skip it: they
 // are as fast as the cache itself.
 func UseCache(repo *client_adapter.Repository, be *backend.RcloneBackend, logf func(format string, args ...any)) {
-	dir := currentCacheDir()
+	dir := CacheDir()
 	if dir == "" || be.IsLocal() {
 		return
 	}

@@ -169,7 +169,7 @@ prompt, and is ignored after that.`,
 				w.Ignore(
 					appdirs.DataDir(),
 					appdirs.CacheDir(),
-					filepath.Join(os.TempDir(), "syncter-restic"),
+					engine.TempDir(),
 					// The macOS app's container holds its own caches.
 					filepath.Join(home, "Library/Containers", appdirs.AppID),
 				)

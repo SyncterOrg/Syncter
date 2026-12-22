@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
 	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 )
@@ -20,9 +21,11 @@ import (
 //
 // cache_dir enables restic's local cache for remote repositories (index,
 // snapshots and tree packs are then not downloaded on every open); an empty
-// string disables it. device_name is what a phone calls itself; it goes into
-// the host name of its versions (see deviceHostname). Omitted fields are left
-// unchanged. It also removes files opened from backups more than a day ago.
+// string disables it. Temporary files go into a folder of our own below
+// temp_dir. device_name is what a phone calls itself; it goes into the host
+// name of its versions (see deviceHostname). Omitted fields are left unchanged.
+// It also removes files opened from backups more than a day ago, and temporary
+// files that a crash left.
 func SyncterConfigure(inputJSON string) string {
 	var req struct {
 		CacheDir     *string `json:"cache_dir"`
@@ -49,14 +52,10 @@ func SyncterConfigure(inputJSON string) string {
 		resticops.SetCacheDir(dir)
 	}
 	if req.TempDir != nil {
-		// restic writes pack files here before uploading them. The inherited
-		// TMPDIR may be outside the app sandbox (macOS apps started from a
-		// shell) or unset (Android, where Go falls back to /data/local/tmp).
 		if dir := strings.TrimSpace(*req.TempDir); dir != "" {
-			if err := os.MkdirAll(dir, 0o700); err != nil {
+			if err := useTempDir(dir); err != nil {
 				return encodeResponse(false, nil, fmt.Sprintf("create temp directory: %v", err), "INVALID_INPUT")
 			}
-			_ = os.Setenv("TMPDIR", dir)
 		}
 	}
 	if req.DeviceName != nil {
@@ -64,6 +63,10 @@ func SyncterConfigure(inputJSON string) string {
 		configuredLabel = strings.TrimSpace(*req.DeviceName)
 		configuredLabelMu.Unlock()
 	}
-	go removeOldDecrypted(time.Now())
+	go func() {
+		defer crash.Guard("old files")
+		removeOldDecrypted(time.Now())
+		removeLeftovers(TempDir(), resticops.CacheDir(), time.Now())
+	}()
 	return encodeResponse(true, map[string]interface{}{"debug_logging": debuglog.Enabled()}, "", "")
 }

@@ -91,7 +91,7 @@ func applyConfigure(cacheDir, tempDir string) error {
 		cacheDir = filepath.Join(appdirs.CacheDir(), "restic")
 	}
 	if tempDir == "" {
-		tempDir = filepath.Join(os.TempDir(), "syncter-restic")
+		tempDir = os.TempDir()
 	}
 	_, err := ParseEnvelope(engine.SyncterConfigure(MustJSON(map[string]any{
 		"cache_dir":     cacheDir,
