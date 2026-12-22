@@ -137,6 +137,19 @@ void main() {
         'No versions are left. The space is freed after the next backup.',
       ),
       (
+        'KEY_ERROR',
+        "Couldn't use the key of this backup. Restart Syncter and try again.",
+      ),
+      (
+        'DEVICE_KEY_UNAVAILABLE',
+        "Couldn't read this device's key. Unlock your device, then try again.",
+      ),
+      (
+        'VSS_ERROR',
+        "Windows couldn't make a snapshot of your files. Run Syncter as "
+            'administrator, or turn off Windows VSS backup.',
+      ),
+      (
         'KEY_NOT_FOUND',
         'This backup has no key on this device. Sign in to your account, or '
             'connect the backup again.',

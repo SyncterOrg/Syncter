@@ -640,6 +640,31 @@ UiErrorCopy? _copyForCode(
         tone: UiErrorTone.error,
         details: details,
       );
+    case 'KEY_ERROR':
+      return UiErrorCopy(
+        code: code,
+        title: "Couldn't use the key of this backup",
+        message: 'Restart Syncter and try again.',
+        tone: UiErrorTone.error,
+        details: details,
+      );
+    case 'DEVICE_KEY_UNAVAILABLE':
+      return UiErrorCopy(
+        code: code,
+        title: "Couldn't read this device's key",
+        message: 'Unlock your device, then try again.',
+        tone: UiErrorTone.error,
+        details: details,
+      );
+    case 'VSS_ERROR':
+      return UiErrorCopy(
+        code: code,
+        title: "Windows couldn't make a snapshot of your files",
+        message:
+            'Run Syncter as administrator, or turn off Windows VSS backup.',
+        tone: UiErrorTone.error,
+        details: details,
+      );
     case 'VAULT_NOT_OPEN':
       return UiErrorCopy(
         code: code,
