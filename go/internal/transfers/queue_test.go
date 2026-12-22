@@ -342,6 +342,72 @@ func TestCancelStopsJob(t *testing.T) {
 	f.waitState(id, StateDone)
 }
 
+// TestLookFollowsAnotherProcess changes the list as the command line does while
+// the app runs it: from a second queue on the same database that is not started.
+func TestLookFollowsAnotherProcess(t *testing.T) {
+	f := newFixture(t)
+	other := New(func() (*store.Store, error) { return store.Open(f.dbPath) }, f.src)
+	t.Cleanup(other.Stop)
+	for _, name := range []string{"one", "two", "three"} {
+		writeFile(t, filepath.Join(f.a, "c", name), name)
+	}
+	act := func(change func(string) error) func(string) {
+		return func(id string) {
+			if err := change(id); err != nil {
+				t.Error(err)
+			}
+			f.m.Look()
+		}
+	}
+
+	restore := holdAt(t, func(n int) bool { return n == 2 }, act(other.Pause))
+	defer func() { restore() }()
+	j, err := other.Add(context.Background(), "copy", "local:a/c", "local:b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := f.job(j.ID).State; got != StateQueued {
+		t.Fatalf("a job of another process is %s before the queue looks", got)
+	}
+	f.m.Look()
+	f.waitState(j.ID, StatePaused)
+
+	restore()
+	restore = holdAt(t, func(n int) bool { return n == 1 }, act(other.Cancel))
+	if err := other.Resume(j.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.m.Look()
+	f.waitState(j.ID, StateCancelled)
+
+	restore()
+	if err := other.Retry(j.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.m.Look()
+	f.waitState(j.ID, StateDone)
+}
+
+func TestStartOnlyRunsTheNamedJobs(t *testing.T) {
+	f := newFixture(t)
+	f.m.Stop()
+	writeFile(t, filepath.Join(f.a, "x"), "x")
+	writeFile(t, filepath.Join(f.a, "y"), "y")
+	x, y := f.add("copy", "local:a/x", "local:b"), f.add("copy", "local:a/y", "local:b")
+	if err := f.m.StartOnly([]string{y}); err != nil {
+		t.Fatal(err)
+	}
+	f.waitState(y, StateDone)
+	if got := f.job(x).State; got != StateQueued {
+		t.Fatalf("the other job is %s, want it queued", got)
+	}
+	f.m.Stop()
+	if err := f.m.Start(); err != nil {
+		t.Fatal(err)
+	}
+	f.waitState(x, StateDone)
+}
+
 func TestRetryAfterFailureCopiesFileAgain(t *testing.T) {
 	f := newFixture(t)
 	writeFile(t, filepath.Join(f.a, "r", "a"), "a")

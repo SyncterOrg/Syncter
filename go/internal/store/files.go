@@ -144,6 +144,33 @@ func (s *Store) TransferJobByID(id string) (TransferJob, error) {
 	return j, err
 }
 
+// UpdateTransferJob changes the stored job with fn. Nothing else, in this
+// process or another, writes the list between the read and the write.
+func (s *Store) UpdateTransferJob(id string, fn func(*TransferJob) error) error {
+	if err := s.checkWritable(); err != nil {
+		return err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	j, err := scanTransferJob(tx.QueryRow(`SELECT `+transferColumns+` FROM files_transfer_jobs WHERE id = ?`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if err := fn(&j); err != nil {
+		return err
+	}
+	if err := saveTransferJob(tx, j); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // SaveTransferJob inserts a job or replaces the stored row of the same ID.
 func (s *Store) SaveTransferJob(j TransferJob) error {
 	return s.SaveTransferJobs([]TransferJob{j})
