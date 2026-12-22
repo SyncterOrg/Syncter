@@ -49,6 +49,10 @@ func (s *accountTestServer) registerPasskeyForTest(t *testing.T, token, kind, na
 		body["prfSalt"] = prfSalt
 	}
 	begin := accountTestDo(t, s.mux, http.MethodPost, "/api/v1/accounts/passkeys/register/begin", body, token)
+	if begin.Code == http.StatusForbidden { // another second step is on
+		body["code"] = s.secondStepCodeForTest(t, token)
+		begin = accountTestDo(t, s.mux, http.MethodPost, "/api/v1/accounts/passkeys/register/begin", body, token)
+	}
 	accountTestExpectStatus(t, begin, http.StatusOK)
 	began := accountTestMap(t, begin)
 	options, err := json.Marshal(began["options"])
@@ -179,6 +183,36 @@ func TestPasskeyRegisterRefusesDuplicatesAndBadKinds(t *testing.T) {
 	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPost, "/api/v1/accounts/passkeys/register/finish", finishBody, token), http.StatusCreated)
 	// The same ceremony cannot be used twice.
 	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPost, "/api/v1/accounts/passkeys/register/finish", finishBody, token), http.StatusBadRequest)
+}
+
+// A passkey request from before two-step was on was given without a code, so it cannot
+// add a passkey afterwards.
+func TestPasskeyRequestFromBeforeTheFirstStepIsRefused(t *testing.T) {
+	s := newPasskeyTestServer(t)
+	_, _, session := s.keysTestAccount(t, "passkeys-early@example.com")
+	token := sessionString(t, session, "accessToken")
+	key := newPasskeyTestKey()
+	begin := accountTestMap(t, accountTestDo(t, s.mux, http.MethodPost, "/api/v1/accounts/passkeys/register/begin",
+		map[string]any{"kind": "passkey", "name": "Phone"}, token))
+	options, _ := json.Marshal(begin["options"])
+	parsed, err := virtualwebauthn.ParseAttestationOptions(string(options))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	enableTestTOTP(t, s, token)
+
+	refused := accountTestDo(t, s.mux, http.MethodPost, "/api/v1/accounts/passkeys/register/finish", map[string]any{
+		"ceremonyId": begin["ceremonyId"],
+		"credential": json.RawMessage(virtualwebauthn.CreateAttestationResponse(passkeyTestRP(), key.auth, key.cred, *parsed)),
+	}, token)
+	accountTestExpectStatus(t, refused, http.StatusBadRequest)
+	if code := accountTestMap(t, refused)["code"]; code != "passkey_ceremony_invalid" {
+		t.Fatalf("code = %v, want passkey_ceremony_invalid", code)
+	}
+	list := accountTestMap(t, accountTestDo(t, s.mux, http.MethodGet, "/api/v1/accounts/passkeys", nil, token))
+	if got := len(list["passkeys"].([]any)); got != 0 {
+		t.Fatalf("passkeys listed = %d, want 0", got)
+	}
 }
 
 func TestPasskeyUnavailableWithoutPublicAddress(t *testing.T) {

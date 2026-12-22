@@ -44,6 +44,16 @@ class PasskeyEngine {
     if (failure != null) {
       return {'success': false, 'code': failure, 'error': 'engine refused'};
     }
+    // As the server does: another key needs a code from a second step.
+    if (export == 'AccountPasskeyRegisterBegin' &&
+        passkeys.isNotEmpty &&
+        input['code'] == null) {
+      return {
+        'success': false,
+        'code': 'second_step_required',
+        'error': 'engine refused',
+      };
+    }
     final data = switch (export) {
       'AccountStatus' => {
         'vaultOpen': true,

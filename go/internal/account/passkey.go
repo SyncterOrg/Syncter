@@ -90,8 +90,9 @@ func passkeyKindOK(kind string) bool {
 }
 
 // PasskeyRegisterBegin starts adding a passkey or security key. The engine makes
-// the PRF salt and keeps it until the passkey is finished.
-func (s *Service) PasskeyRegisterBegin(kind, name string) (PasskeyOptions, error) {
+// the PRF salt and keeps it until the passkey is finished. code is as in
+// TwoStepAppSetup: a passkey is a second step too.
+func (s *Service) PasskeyRegisterBegin(kind, name, code string) (PasskeyOptions, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st, err := s.requireSession()
@@ -118,6 +119,7 @@ func (s *Service) PasskeyRegisterBegin(kind, name string) (PasskeyOptions, error
 		"kind":    kind,
 		"name":    name,
 		"prfSalt": b64(salt),
+		"code":    strings.TrimSpace(code),
 	}, &resp)
 	if err != nil {
 		zero(salt)
@@ -256,8 +258,8 @@ func (s *Service) PasskeyRename(id, name string) (PasskeyView, error) {
 	return resp.Passkey, nil
 }
 
-// PasskeyRemove removes a passkey and its key copy. code is from a second step; a
-// server that asks for one answers second_step_required without it.
+// PasskeyRemove removes a passkey and its key copy. code is from a second step; the
+// server answers second_step_required without it.
 func (s *Service) PasskeyRemove(id, code string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

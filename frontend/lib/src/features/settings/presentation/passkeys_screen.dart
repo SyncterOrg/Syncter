@@ -267,16 +267,38 @@ class _PasskeysScreenState extends ConsumerState<PasskeysScreen> {
     );
   }
 
+  /// Starts a key with the engine. A key is a second step, so the server may ask
+  /// for a code first. Null when the person closed that question.
+  Future<Map<String, dynamic>?> _begin({
+    required String kind,
+    required String name,
+    required String title,
+  }) {
+    final engine = ref.read(engineAccountProvider);
+    return addWithSecondStepCode(
+      context,
+      title: title,
+      sendCode: engine.twoStepEmailSend,
+      add: (code) =>
+          engine.passkeyRegisterBegin(kind: kind, name: name, code: code),
+    );
+  }
+
   Future<void> _addPasskey() async {
     if (_busy) return;
     _setBusy(true);
     try {
+      final options = await _begin(
+        kind: 'passkey',
+        name: 'Passkey',
+        title: 'Add a passkey',
+      );
+      if (options == null || !mounted) return;
       final added = await addPasskeyFlow(
         engine: ref.read(engineAccountProvider),
         platform: ref.read(passkeyPlatformProvider),
         abort: PasskeyAbort(),
-        kind: 'passkey',
-        defaultName: 'Passkey',
+        options: options,
       );
       if (added == null) return;
       await _finishAdd(added, securityKey: false);
@@ -292,10 +314,16 @@ class _PasskeysScreenState extends ConsumerState<PasskeysScreen> {
     if (_busy) return;
     _setBusy(true);
     try {
+      final options = await _begin(
+        kind: 'security_key',
+        name: 'Security key',
+        title: 'Add a security key',
+      );
+      if (options == null || !mounted) return;
       final result = await showToneSheet<_PromptResult>(
         context,
         barrierDismissible: false,
-        builder: (_) => const _SecurityKeyPrompt(),
+        builder: (_) => _SecurityKeyPrompt(options),
       );
       if (result == null) return;
       if (result.error != null) {
@@ -308,6 +336,9 @@ class _PasskeysScreenState extends ConsumerState<PasskeysScreen> {
       final added = result.added;
       if (added == null) return;
       await _finishAdd(added, securityKey: true);
+    } on Object catch (error) {
+      debugPrint('[PasskeysScreen] add security key failed: $error');
+      _fail(error, fallback: "Couldn't add the security key. Try again.");
     } finally {
       _setBusy(false);
     }
@@ -429,7 +460,10 @@ class _PasskeysScreenState extends ConsumerState<PasskeysScreen> {
 /// The security key sheet. It runs the registration while open: step 1 asks
 /// for the key, step 2 asks for a touch. Cancel aborts the prompt.
 class _SecurityKeyPrompt extends ConsumerStatefulWidget {
-  const _SecurityKeyPrompt();
+  const _SecurityKeyPrompt(this.options);
+
+  /// What the engine started the key with.
+  final Map<String, dynamic> options;
 
   @override
   ConsumerState<_SecurityKeyPrompt> createState() => _SecurityKeyPromptState();
@@ -463,8 +497,7 @@ class _SecurityKeyPromptState extends ConsumerState<_SecurityKeyPrompt> {
         engine: ref.read(engineAccountProvider),
         platform: ref.read(passkeyPlatformProvider),
         abort: _abort,
-        kind: 'security_key',
-        defaultName: 'Security key',
+        options: widget.options,
       );
       // A cancel already closed the sheet; a late answer must not close again.
       if (!mounted || _abort.aborted) return;

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -51,8 +50,8 @@ func runPasskeysRename(c passkeysClient, id, name string, out io.Writer) error {
 	})
 }
 
-// runPasskeysRemove deletes a passkey from the account. A server that wants a code
-// from a second step for this gets one from code.
+// runPasskeysRemove deletes a passkey from the account. The server asks for a code from
+// a second step, which code supplies.
 func runPasskeysRemove(c passkeysClient, id string, yes bool, code func() (string, error), out io.Writer) error {
 	if !yes {
 		list, err := c.PasskeyList()
@@ -69,15 +68,9 @@ func runPasskeysRemove(c passkeysClient, id string, yes bool, code func() (strin
 			return err
 		}
 	}
-	err := c.PasskeyRemove(id, "")
-	var ae *account.Error
-	if errors.As(err, &ae) && ae.Code == "second_step_required" {
-		typed, cerr := twoStepPrompts{code: code}.needCode()
-		if cerr != nil {
-			return cerr
-		}
-		err = c.PasskeyRemove(id, typed)
-	}
+	_, err := withSecondStep(twoStepPrompts{code: code}, func(typed string) (struct{}, error) {
+		return struct{}{}, c.PasskeyRemove(id, typed)
+	})
 	if err != nil {
 		return err
 	}

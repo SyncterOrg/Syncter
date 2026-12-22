@@ -66,7 +66,7 @@ func randomPasskeyBytes(t *testing.T, n int) []byte {
 // registerPasskeyOn runs the registration ceremony through the engine.
 func registerPasskeyOn(t *testing.T, d device, kind, name string, key *passkeyKey) account.PasskeyRegisterResult {
 	t.Helper()
-	opts, err := d.svc.PasskeyRegisterBegin(kind, name)
+	opts, err := d.svc.PasskeyRegisterBegin(kind, name, "")
 	must(t, err)
 	parsed, err := virtualwebauthn.ParseAttestationOptions(string(opts.Options))
 	must(t, err)

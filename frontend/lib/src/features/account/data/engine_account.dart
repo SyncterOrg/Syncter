@@ -177,9 +177,10 @@ class EngineAccount {
   }
 
   /// A new authenticator key. The key is shown once on the screen that asked
-  /// for it; nothing keeps it.
-  Future<TwoStepAppSetup> twoStepAppSetup() async {
-    final data = await _run('AccountTwoStepAppSetup', const {});
+  /// for it; nothing keeps it. [code] is from a second step that is on: the
+  /// server answers `second_step_required` when one is and [code] is missing.
+  Future<TwoStepAppSetup> twoStepAppSetup({String? code}) async {
+    final data = await _run('AccountTwoStepAppSetup', {'code': ?code});
     return TwoStepAppSetup(
       secret: data['secret'] as String? ?? '',
       otpauthUrl: data['otpauthUrl'] as String? ?? '',
@@ -209,9 +210,9 @@ class EngineAccount {
   }
 
   /// Turns on "Tap on another device". Fails with `second_device_required`
-  /// when no other device is signed in.
-  Future<void> twoStepDeviceEnable() async {
-    await _run('AccountTwoStepDeviceEnable', const {});
+  /// when no other device is signed in. [code] is as in [twoStepAppSetup].
+  Future<void> twoStepDeviceEnable({String? code}) async {
+    await _run('AccountTwoStepDeviceEnable', {'code': ?code});
   }
 
   Future<void> twoStepDeviceDisable(String code) async {
@@ -237,14 +238,17 @@ class EngineAccount {
   }
 
   /// Starts a passkey or security key (`passkey` or `security_key`). Returns
-  /// the WebAuthn options the platform prompt takes.
+  /// the WebAuthn options the platform prompt takes. [code] is as in
+  /// [twoStepAppSetup].
   Future<Map<String, dynamic>> passkeyRegisterBegin({
     required String kind,
     required String name,
+    String? code,
   }) async {
     final data = await _run('AccountPasskeyRegisterBegin', {
       'kind': kind,
       'name': name,
+      'code': ?code,
     });
     return _options(data);
   }
@@ -281,10 +285,9 @@ class EngineAccount {
     );
   }
 
-  /// Removes a passkey. The server may ask for a second step first
-  /// (`mfa_required`); [code] is then any two-step code of the account.
-  Future<void> passkeyRemove(String id, {String? code}) async {
-    await _run('AccountPasskeyRemove', {'id': id, 'code': ?code});
+  /// Removes a passkey. [code] is any two-step code of the account.
+  Future<void> passkeyRemove(String id, {required String code}) async {
+    await _run('AccountPasskeyRemove', {'id': id, 'code': code});
   }
 
   /// Starts opening the account keys with a passkey that has a key copy.

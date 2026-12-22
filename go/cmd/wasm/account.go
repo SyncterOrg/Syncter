@@ -158,8 +158,7 @@ func accountMethod(method, payload string) (out string, ok bool) {
 		res, err := svc.TwoStepStatus()
 		return accountOKJSON(res, err), true
 	case "accountTwoStepAppSetup":
-		res, err := svc.TwoStepAppSetup()
-		return accountOKJSON(res, err), true
+		return accountTwoStepCodeJSON(payload, svc.TwoStepAppSetup), true
 	case "accountTwoStepAppEnable":
 		return accountTwoStepCodeJSON(payload, svc.TwoStepAppEnable), true
 	case "accountTwoStepAppDisable":
@@ -172,8 +171,7 @@ func accountMethod(method, payload string) (out string, ok bool) {
 	case "accountTwoStepEmailDisable":
 		return accountTwoStepCodeJSON(payload, svc.TwoStepEmailDisable), true
 	case "accountTwoStepDeviceEnable":
-		res, err := svc.TwoStepDeviceEnable()
-		return accountOKJSON(res, err), true
+		return accountTwoStepCodeJSON(payload, svc.TwoStepDeviceEnable), true
 	case "accountTwoStepDeviceDisable":
 		return accountTwoStepCodeJSON(payload, svc.TwoStepDeviceDisable), true
 	case "accountTwoStepBackupCodes":
@@ -283,11 +281,12 @@ func accountMethod(method, payload string) (out string, ok bool) {
 		var in struct {
 			Kind string `json:"kind"`
 			Name string `json:"name"`
+			Code string `json:"code"`
 		}
 		if err := accountInputJSON(payload, &in); err != nil {
 			return accountBadJSON(err), true
 		}
-		res, err := svc.PasskeyRegisterBegin(in.Kind, in.Name)
+		res, err := svc.PasskeyRegisterBegin(in.Kind, in.Name, in.Code)
 		return accountOKJSON(res, err), true
 	case "accountPasskeyRegisterFinish":
 		return accountPasskeyFinishJSON(payload, svc.PasskeyCancelled, func(credential json.RawMessage) (any, error) {

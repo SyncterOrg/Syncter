@@ -266,6 +266,7 @@ type passkeyRegisterBeginRequest struct {
 	Kind    string `json:"kind"`
 	Name    string `json:"name"`
 	PRFSalt string `json:"prfSalt"`
+	Code    string `json:"code"`
 }
 
 type passkeyRegisterFinishRequest struct {
@@ -340,6 +341,15 @@ func (s *SyncServer) handlePasskeyRegisterBegin(w http.ResponseWriter, r *http.R
 		accountWriteError(w, http.StatusInternalServerError, "passkey_failed", "Failed to start the passkey")
 		return
 	}
+	factor, err := s.accountLoadMFAFactor(userID)
+	if err != nil {
+		accountWriteError(w, http.StatusInternalServerError, "mfa_read_failed", "Failed to read MFA status")
+		return
+	}
+	on, ok := s.accountCheckAnotherStep(w, userID, factor, req.Code)
+	if !ok {
+		return
+	}
 
 	selection := protocol.AuthenticatorSelection{UserVerification: protocol.VerificationPreferred}
 	if kind == keyCopyPasskey {
@@ -373,6 +383,7 @@ func (s *SyncServer) handlePasskeyRegisterBegin(w http.ResponseWriter, r *http.R
 		Purpose:     passkeyPurposeRegister,
 		Kind:        kind,
 		Name:        name,
+		Proven:      on,
 		SessionData: string(raw),
 		ExpiresAt:   now.Add(passkeyCeremonyTTL),
 		CreatedAt:   now,
@@ -449,6 +460,11 @@ func (s *SyncServer) handlePasskeyRegisterFinish(w http.ResponseWriter, r *http.
 	wasOn, err := s.accountTwoStepOn(userID, factor)
 	if err != nil {
 		accountWriteError(w, http.StatusInternalServerError, "mfa_read_failed", "Failed to read MFA status")
+		return
+	}
+	// The ceremony may be from before the first second step was turned on.
+	if wasOn && !ceremony.Proven {
+		accountWriteError(w, http.StatusBadRequest, "passkey_ceremony_invalid", "Two-step sign-in was turned on since this passkey request. Start again.")
 		return
 	}
 	now := time.Now()

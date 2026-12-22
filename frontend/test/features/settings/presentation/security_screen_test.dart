@@ -13,10 +13,14 @@ const _sizes = [Size(320, 640), Size(360, 800), Size(1280, 800)];
 /// A fake engine: answers the account exports the two-step screens use. Each
 /// export named in [failures] answers with that error code instead.
 class _TwoStepEngine {
-  _TwoStepEngine({this.totp = false, this.failures = const {}});
+  _TwoStepEngine({
+    this.totp = false,
+    this.email = false,
+    this.failures = const {},
+  });
 
   bool totp;
-  bool email = false;
+  bool email;
   bool device = false;
   final Map<String, String> failures;
   final List<(String, Map<String, dynamic>)> calls = [];
@@ -39,6 +43,17 @@ class _TwoStepEngine {
     final failure = failures[export];
     if (failure != null) {
       return {'success': false, 'code': failure, 'error': 'engine refused'};
+    }
+    // As the server does: another second step needs a code from one that is on.
+    if ((totp || email || device) &&
+        input['code'] == null &&
+        (export == 'AccountTwoStepAppSetup' ||
+            export == 'AccountTwoStepDeviceEnable')) {
+      return {
+        'success': false,
+        'code': 'second_step_required',
+        'error': 'engine refused',
+      };
     }
     final data = switch (export) {
       'AccountStatus' => {
@@ -141,6 +156,13 @@ Future<void> _until(WidgetTester tester, Finder finder) async {
 Future<void> _settle(WidgetTester tester) async {
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 100));
+}
+
+/// Lets a sheet finish sliding in or out.
+Future<void> _sheet(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 600));
+  await tester.pump();
 }
 
 Future<void> _tapKey(WidgetTester tester, Key key) async {
@@ -268,6 +290,63 @@ void main() {
         await _until(tester, find.text('Tap on another device is on.'));
         expect(engine.device, isTrue);
         expect(engine.input('AccountTwoStepDeviceEnable'), isEmpty);
+      });
+
+      testWidgets('a second app asks for a code from a step that is on', (
+        tester,
+      ) async {
+        final engine = _TwoStepEngine(email: true);
+        await _pump(tester, engine, const TwoStepScreen(), size: size);
+        await _until(tester, find.byKey(TwoStepKeys.authenticatorToggle));
+        await _tapKey(tester, TwoStepKeys.authenticatorToggle);
+        await _until(tester, find.byKey(TwoStepKeys.sendCode));
+        expect(
+          find.text(
+            'Enter a code from your authenticator app, your email or a backup '
+            'code to add it.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.byKey(TwoStepKeys.setupKey), findsNothing);
+
+        await _enterCode(tester, '87654321');
+        await _tapKey(tester, TwoStepKeys.submit);
+        await _until(tester, find.byKey(TwoStepKeys.setupKey));
+        await _sheet(tester);
+        expect(engine.input('AccountTwoStepAppSetup'), {'code': '87654321'});
+
+        await _enterCode(tester, '123456');
+        await _tapKey(tester, TwoStepKeys.submit);
+        await _until(tester, find.text('Authenticator app is on.'));
+        expect(engine.input('AccountTwoStepAppEnable'), {'code': '123456'});
+        expect(engine.totp, isTrue);
+      });
+
+      testWidgets('tap on another device asks for a code after another step', (
+        tester,
+      ) async {
+        final engine = _TwoStepEngine(totp: true);
+        await _pump(tester, engine, const TwoStepScreen(), size: size);
+        await _until(tester, find.byKey(TwoStepKeys.deviceToggle));
+
+        // Closing the question adds nothing.
+        await _tapKey(tester, TwoStepKeys.deviceToggle);
+        await _until(tester, find.byKey(TwoStepKeys.code));
+        await _sheet(tester);
+        await tester.ensureVisible(find.text('CANCEL'));
+        await tester.tap(find.text('CANCEL'));
+        await _sheet(tester);
+        expect(find.byKey(TwoStepKeys.code), findsNothing);
+        expect(engine.device, isFalse);
+
+        await _tapKey(tester, TwoStepKeys.deviceToggle);
+        await _until(tester, find.byKey(TwoStepKeys.code));
+        await _sheet(tester);
+        await _enterCode(tester, '654321');
+        await _tapKey(tester, TwoStepKeys.submit);
+        await _until(tester, find.text('Tap on another device is on.'));
+        expect(engine.input('AccountTwoStepDeviceEnable'), {'code': '654321'});
+        expect(engine.device, isTrue);
       });
 
       testWidgets('turning off the authenticator app sends its code', (

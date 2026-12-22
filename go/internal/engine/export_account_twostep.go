@@ -45,15 +45,12 @@ func AccountTwoStepStatus(inputJSON string) string {
 }
 
 // AccountTwoStepAppSetup starts the authenticator app. Its secret is shown once.
+// Input: {code}, from a second step. It may be missing while none is on; else the
+// server answers second_step_required.
 func AccountTwoStepAppSetup(inputJSON string) string {
-	if err := accountInput(inputJSON, &struct{}{}); err != nil {
-		return accountFail(err)
-	}
-	res, err := accountService().TwoStepAppSetup()
-	if err != nil {
-		return accountFail(err)
-	}
-	return accountOK(res)
+	return twoStepCode(inputJSON, func(code string) (any, error) {
+		return accountService().TwoStepAppSetup(code)
+	})
 }
 
 // AccountTwoStepAppEnable turns the authenticator app on with a code from it.
@@ -70,7 +67,7 @@ func AccountTwoStepAppDisable(inputJSON string) string {
 	})
 }
 
-// AccountTwoStepEmailSend emails the code for turning the email step on or off.
+// AccountTwoStepEmailSend emails a code for a change to the second steps.
 func AccountTwoStepEmailSend(inputJSON string) string {
 	if err := accountInput(inputJSON, &struct{}{}); err != nil {
 		return accountFail(err)
@@ -96,16 +93,12 @@ func AccountTwoStepEmailDisable(inputJSON string) string {
 	})
 }
 
-// AccountTwoStepDeviceEnable turns on "Tap on another device".
+// AccountTwoStepDeviceEnable turns on "Tap on another device". Input: {code}, as in
+// AccountTwoStepAppSetup.
 func AccountTwoStepDeviceEnable(inputJSON string) string {
-	if err := accountInput(inputJSON, &struct{}{}); err != nil {
-		return accountFail(err)
-	}
-	res, err := accountService().TwoStepDeviceEnable()
-	if err != nil {
-		return accountFail(err)
-	}
-	return accountOK(res)
+	return twoStepCode(inputJSON, func(code string) (any, error) {
+		return accountService().TwoStepDeviceEnable(code)
+	})
 }
 
 // AccountTwoStepDeviceDisable turns "Tap on another device" off.

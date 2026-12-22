@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -536,6 +537,111 @@ func TestAnySecondStepTurnsAnotherOff(t *testing.T) {
 	accountTestExpectStatus(t, made, http.StatusOK)
 	recovery := accountTestMap(t, made)["recoveryCodes"].([]any)[0]
 	accountTestExpectStatus(t, accountTestDo(t, a.s.mux, http.MethodPost, disable, map[string]any{"code": recovery}, a.phoneToken), http.StatusOK)
+}
+
+// The first second step turns on with the session alone. Another one needs a code from
+// a step that is on, so a person at an open device cannot add a step of their own.
+func TestAnotherSecondStepNeedsACode(t *testing.T) {
+	const base = "/api/v1/auth/mfa"
+	passkey := map[string]any{"kind": "passkey", "name": "Phone"}
+	for _, c := range []struct {
+		name, path string
+		body       map[string]any
+		first      func(t *testing.T, s *accountTestServer, token string)
+		methods    string
+	}{
+		{"authenticator", base + "/totp/setup", nil, func(t *testing.T, s *accountTestServer, token string) {
+			accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPost, base+"/email/enable",
+				map[string]any{"code": s.secondStepCodeForTest(t, token)}, token), http.StatusOK)
+		}, "email"},
+		{"device", base + "/device/enable", nil, func(t *testing.T, s *accountTestServer, token string) {
+			enableTestTOTP(t, s, token)
+		}, "totp,email"},
+		{"passkey", "/api/v1/accounts/passkeys/register/begin", passkey, func(t *testing.T, s *accountTestServer, token string) {
+			enableTestTOTP(t, s, token)
+		}, "totp,email"},
+		{"second passkey", "/api/v1/accounts/passkeys/register/begin", passkey, func(t *testing.T, s *accountTestServer, token string) {
+			s.registerPasskeyForTest(t, token, "passkey", "First", "", newPasskeyTestKey())
+		}, "email"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := newPasskeyTestServer(t)
+			key, _, phone := s.keysTestAccount(t, "another-step@example.com")
+			token := sessionString(t, phone, "accessToken")
+			s.loginForTest(t, "another-step@example.com", newSessionTestDevice(t, "Laptop"), key)
+			c.first(t, s, token)
+			ask := func(code string) *httptest.ResponseRecorder {
+				body := map[string]any{"code": code}
+				for name, value := range c.body {
+					body[name] = value
+				}
+				return accountTestDo(t, s.mux, http.MethodPost, c.path, body, token)
+			}
+			before := accountTestDo(t, s.mux, http.MethodGet, base, nil, token).Body.String()
+
+			refused := ask("")
+			accountTestExpectStatus(t, refused, http.StatusForbidden)
+			if body := accountTestMap(t, refused); body["code"] != "second_step_required" || stringsJoinAny(body["methods"]) != c.methods {
+				t.Fatalf("without a code = %v, want second_step_required with %s", body, c.methods)
+			}
+			accountTestExpectStatus(t, ask("000000"), http.StatusUnauthorized)
+			if after := accountTestDo(t, s.mux, http.MethodGet, base, nil, token).Body.String(); after != before {
+				t.Fatalf("a refused step changed the account: %s, was %s", after, before)
+			}
+
+			code := s.secondStepCodeForTest(t, token)
+			accountTestExpectStatus(t, ask(code), http.StatusOK)
+			accountTestExpectStatus(t, ask(code), http.StatusUnauthorized) // used up
+		})
+	}
+}
+
+// The authenticator's setup is the change that needs the code. The new authenticator's
+// own first code then turns it on.
+func TestAuthenticatorAfterTheEmailStep(t *testing.T) {
+	a := newPasswordTestAccount(t, "app-second@example.com")
+	const base = "/api/v1/auth/mfa"
+	enable := func(secret string) *httptest.ResponseRecorder {
+		code, err := totp.GenerateCode(secret, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return accountTestDo(t, a.s.mux, http.MethodPost, base+"/totp/enable", map[string]any{"code": code}, a.phoneToken)
+	}
+	setup := func(body map[string]any) string {
+		answer := accountTestDo(t, a.s.mux, http.MethodPost, base+"/totp/setup", body, a.phoneToken)
+		accountTestExpectStatus(t, answer, http.StatusOK)
+		return accountTestMap(t, answer)["secret"].(string)
+	}
+	// A secret from before the email step was on was handed out without a code.
+	early := setup(nil)
+	accountTestExpectStatus(t, accountTestDo(t, a.s.mux, http.MethodPost, base+"/email/enable",
+		map[string]any{"code": a.s.secondStepCodeForTest(t, a.phoneToken)}, a.phoneToken), http.StatusOK)
+	refused := enable(early)
+	accountTestExpectStatus(t, refused, http.StatusBadRequest)
+	if code := accountTestMap(t, refused)["code"]; code != "totp_setup_required" {
+		t.Fatalf("turning on an early secret = %v, want totp_setup_required", code)
+	}
+
+	accountTestExpectStatus(t, enable(setup(map[string]any{"code": a.s.secondStepCodeForTest(t, a.phoneToken)})), http.StatusOK)
+}
+
+// The emailed code that turns the email step on counts against the same limit as every
+// other code once two-step is on.
+func TestEmailStepAfterAnotherIsLimited(t *testing.T) {
+	a := newPasswordTestAccount(t, "email-second@example.com")
+	a.enableTOTP(t)
+	enable := func(code string) int {
+		return accountTestDo(t, a.s.mux, http.MethodPost, "/api/v1/auth/mfa/email/enable", map[string]any{"code": code}, a.phoneToken).Code
+	}
+	for range mfaSettingsCodeLimit {
+		if got := enable("000000"); got != http.StatusBadRequest {
+			t.Fatalf("a wrong code = %d, want 400", got)
+		}
+	}
+	if got := enable(a.s.secondStepCodeForTest(t, a.phoneToken)); got != http.StatusTooManyRequests {
+		t.Fatalf("answer after %d wrong codes = %d, want 429", mfaSettingsCodeLimit, got)
+	}
 }
 
 func TestSecondStepCodesAreLimited(t *testing.T) {

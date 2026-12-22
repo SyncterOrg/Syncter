@@ -286,15 +286,23 @@ step is on).
   sign-in always end with `email`, also when the email step is not turned on. A
   person who lost the authenticator, the passkey or the other device gets in with a
   code from the mailbox.
-- **Changing the steps.** Turning a step off (`POST
-  /api/v1/auth/mfa/{totp,email,device}/disable`), making new backup codes (`POST
+- **Changing the steps.** The first step turns on with the session alone. While any
+  step is on, starting an authenticator app (`POST /api/v1/auth/mfa/totp/setup`),
+  turning on the tap (`POST /api/v1/auth/mfa/device/enable`), adding a passkey or
+  security key (`POST /api/v1/accounts/passkeys/register/begin`), turning a step off
+  (`POST /api/v1/auth/mfa/{totp,email,device}/disable`), making new backup codes (`POST
   /api/v1/auth/mfa/recovery-codes/regenerate`) and removing a passkey (`DELETE
   /api/v1/accounts/passkeys/{id}`) need `{"code"}` in the body: an authenticator
   code, a backup code or an emailed code, whichever step is being changed. For an
   emailed code call `POST /api/v1/auth/mfa/email/send` first. Without a code the
   answer is 403 `second_step_required` with the `methods` that work for this
   account; a wrong code is 401 `invalid_code`; more than 10 tries in 15 minutes
-  answer 429 `too_many_attempts`.
+  answer 429 `too_many_attempts`. The email step (`POST
+  /api/v1/auth/mfa/email/enable`) always takes the emailed code, which is one of the
+  codes above, so it needs no second one; its tries count too while a step is on.
+- **Started before the first step.** An authenticator setup or a passkey request that
+  was started while no step was on cannot be finished once one is: 400
+  `totp_setup_required` and 400 `passkey_ceremony_invalid`. Start it again with a code.
 - **One use.** An authenticator code works once. A reset and a start over do not use
   it up, because they also spend an emailed code.
 - **Tap on another device (`device`).** Turned on at `POST
@@ -337,8 +345,8 @@ open the locked key bundle, when the device registers a PRF secret for it.
   replaces the host. Allowed origins are the public address plus each entry of the
   comma list `WEBAUTHN_ORIGINS` (for the apps). Without a public address the routes
   answer 503 `passkeys_unavailable`.
-- **Routes.** `POST /api/v1/accounts/passkeys/register/begin` (`{"kind", "name", "prfSalt"?}`,
-  kind `passkey` or `security_key`) then `.../register/finish` (`{"ceremonyId", "credential"}`,
+- **Routes.** `POST /api/v1/accounts/passkeys/register/begin` (`{"kind", "name", "prfSalt"?, "code"?}`,
+  kind `passkey` or `security_key`; `code` as in "Changing the steps" above) then `.../register/finish` (`{"ceremonyId", "credential"}`,
   201 `{"passkey"}`). `GET /api/v1/accounts/passkeys` lists them. `PATCH
   /api/v1/accounts/passkeys/{id}` renames (`{"name"}`). `DELETE
   /api/v1/accounts/passkeys/{id}` removes it and its key copy; it needs a code (see
