@@ -177,6 +177,10 @@ func TestNextQueuedSyncJobBackoff(t *testing.T) {
 	if _, ok, err := s.NextQueuedSyncJob(time.Now()); err != nil || ok {
 		t.Errorf("NextQueuedSyncJob(now) = ok %v, err %v, want false", ok, err)
 	}
+	// The clock was turned back a year since the failure.
+	if _, ok, err := s.NextQueuedSyncJob(time.Now().AddDate(-1, 0, 0)); err != nil || !ok {
+		t.Errorf("NextQueuedSyncJob(a year earlier) = ok %v, err %v, want true", ok, err)
+	}
 }
 
 func TestRecoverOrphanedSyncJobs(t *testing.T) {

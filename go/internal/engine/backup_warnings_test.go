@@ -113,7 +113,7 @@ func TestSameLoginWithAPassword(t *testing.T) {
 	}
 	same := func() bool {
 		t.Helper()
-		config, err := normalizeConfig(login)
+		config, err := hidePasswords(login, false)
 		if err != nil {
 			t.Fatal(err)
 		}

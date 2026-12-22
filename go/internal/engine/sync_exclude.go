@@ -9,8 +9,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
-	"sort"
 	"strings"
 	stdmutex "sync"
 
@@ -28,6 +26,10 @@ type syncExclusion struct {
 // side's rules exclude it (symmetric hiding for mirror/move/two-way).
 type syncMatchers struct {
 	list []*ignore.Matcher
+	// trash is the root-relative trash folder. An encrypted destination keeps
+	// its trash inside its own root; those files belong to no side, so a walk
+	// neither lists them nor takes them as a sign that the side has files.
+	trash string
 }
 
 func (m *syncMatchers) Excluded(rel string, isDir bool) bool {
@@ -40,6 +42,10 @@ func (m *syncMatchers) Excluded(rel string, isDir bool) bool {
 		}
 	}
 	return false
+}
+
+func (m *syncMatchers) isTrash(rel string) bool {
+	return m != nil && m.trash != "" && rel == m.trash
 }
 
 // excludedSet is the union of relative paths hidden by rules on either side.
@@ -82,8 +88,8 @@ func (e *excludedSet) matches(rel string) bool {
 }
 
 // addFile hides one file for this plan. Skipped source files are added here
-// so the rclone filter of the run hides them on both sides: they are never
-// copied, moved or deleted while they cannot be read.
+// so the run hides them on both sides: they are never copied, moved or deleted
+// while they cannot be read.
 func (e *excludedSet) addFile(rel string) {
 	if e == nil || rel == "" {
 		return
@@ -105,58 +111,63 @@ func (e *excludedSet) filterFiles(files map[string]int64) map[string]int64 {
 	return files
 }
 
-// rcloneRules returns the minimal rclone filter rules hiding every excluded
-// path. Exact regexps (via rclone's {{regexp}} glob escape) keep bracket and
-// star characters in file names literal.
-func (e *excludedSet) rcloneRules() []string {
-	paths := make([]string, 0, len(e.files)+len(e.dirs))
-	for rel := range e.files {
-		paths = append(paths, rel)
-	}
-	for rel := range e.dirs {
-		paths = append(paths, rel)
-	}
-	sort.Strings(paths)
-	var rules []string
-	covered := map[string]bool{}
-	for _, rel := range paths {
-		if covered[rel] {
-			continue
-		}
-		// Skip a path already hidden by an excluded ancestor directory.
-		hidden := false
-		for dir := rel; ; {
-			index := strings.LastIndexByte(dir, '/')
-			if index < 0 {
-				break
-			}
-			dir = dir[:index]
-			if e.dirs[dir] {
-				hidden = true
-				break
-			}
-		}
-		if hidden {
-			continue
-		}
-		quoted := regexp.QuoteMeta(rel)
-		if e.dirs[rel] {
-			// A trailing slash makes rclone install this as a directory rule
-			// too, so the directory is pruned instead of walked and created
-			// or removed as an empty folder.
-			rules = append(rules, "- /{{"+quoted+"}}/")
-			covered[rel] = true
-			// Any later path under this directory is covered by this rule.
-			for _, other := range paths {
-				if strings.HasPrefix(other, rel+"/") {
-					covered[other] = true
-				}
-			}
-		} else {
-			rules = append(rules, "- /{{"+quoted+"}}")
+// syncPlanFs is one side of a plan as rclone sees it: the excluded paths are
+// left out of every listing. One rclone filter rule per path would do the same,
+// but each listed file runs through every rule, which takes minutes in a big
+// folder.
+type syncPlanFs struct {
+	fs.Fs
+	hidden   *excludedSet
+	root     string // stands in for a root too long for bisync's file names; "" keeps the real one
+	features fs.Features
+}
+
+func newSyncPlanFs(f fs.Fs, hidden *excludedSet) *syncPlanFs {
+	p := &syncPlanFs{Fs: f, hidden: hidden, features: *f.Features()}
+	if list := p.features.ListR; list != nil {
+		p.features.ListR = func(ctx context.Context, dir string, callback fs.ListRCallback) error {
+			return list(ctx, dir, p.visibleOnly(callback))
 		}
 	}
-	return rules
+	if list := p.features.ListP; list != nil {
+		p.features.ListP = func(ctx context.Context, dir string, callback fs.ListRCallback) error {
+			return list(ctx, dir, p.visibleOnly(callback))
+		}
+	}
+	// Moving a whole folder at once would take the hidden files along.
+	p.features.DirMove = nil
+	return p
+}
+
+func (p *syncPlanFs) Features() *fs.Features { return &p.features }
+
+func (p *syncPlanFs) Root() string {
+	if p.root != "" {
+		return p.root
+	}
+	return p.Fs.Root()
+}
+
+func (p *syncPlanFs) List(ctx context.Context, dir string) (fs.DirEntries, error) {
+	entries, err := p.Fs.List(ctx, dir)
+	return p.visible(entries), err
+}
+
+func (p *syncPlanFs) visibleOnly(callback fs.ListRCallback) fs.ListRCallback {
+	return func(entries fs.DirEntries) error { return callback(p.visible(entries)) }
+}
+
+func (p *syncPlanFs) visible(entries fs.DirEntries) fs.DirEntries {
+	if len(p.hidden.files) == 0 && len(p.hidden.dirs) == 0 {
+		return entries
+	}
+	kept := make(fs.DirEntries, 0, len(entries))
+	for _, entry := range entries {
+		if !p.hidden.matches(entry.Remote()) {
+			kept = append(kept, entry)
+		}
+	}
+	return kept
 }
 
 // syncIgnoreProblemsCap matches the backup cap (resticops maxProblems): the
@@ -345,6 +356,10 @@ func prewalkLocalSyncTree(
 		}
 		dir, err := os.Open(abs)
 		if err != nil {
+			// A folder that went away during the walk is gone, not unreadable.
+			if rel != "" && os.IsNotExist(err) {
+				return nil
+			}
 			return err
 		}
 		defer dir.Close()
@@ -361,12 +376,18 @@ func prewalkLocalSyncTree(
 				}
 				info, statErr := os.Lstat(childAbs)
 				if statErr != nil {
+					if os.IsNotExist(statErr) {
+						continue
+					}
 					return statErr
 				}
 				if info.Mode()&os.ModeSymlink != 0 {
 					continue
 				}
 				if info.IsDir() {
+					if matcher.isTrash(childRel) {
+						continue
+					}
 					if matcher.Excluded(childRel, true) {
 						result.exclusions = append(result.exclusions, syncExclusion{rel: childRel, isDir: true})
 						// Assume an excluded folder contains raw files so an
@@ -445,7 +466,8 @@ func prewalkRemoteSyncTree(
 		}
 		entries, err := f.List(ctx, dir)
 		if err != nil {
-			if allowMissing && dir == "" && (errors.Is(err, fs.ErrorDirNotFound) || errors.Is(err, fs.ErrorObjectNotFound)) {
+			// Below the root, a folder that is not there went away during the walk.
+			if (allowMissing || dir != "") && (errors.Is(err, fs.ErrorDirNotFound) || errors.Is(err, fs.ErrorObjectNotFound)) {
 				return nil
 			}
 			return err
@@ -459,6 +481,9 @@ func prewalkRemoteSyncTree(
 				continue
 			}
 			if _, isDir := entry.(fs.Directory); isDir {
+				if matcher.isTrash(rel) {
+					continue
+				}
 				if matcher.Excluded(rel, true) {
 					result.exclusions = append(result.exclusions, syncExclusion{rel: rel, isDir: true})
 					result.rawHasFiles = true
@@ -502,16 +527,20 @@ func prewalkRemoteSyncTree(
 	return result, nil
 }
 
-// buildSyncFilter parses generated ignore rules first (so they win over
-// legacy rclone filters), then legacy filter rules, then the trash exclusion.
-func buildSyncFilter(req *syncStartRequest, generated []string) (*filter.Filter, error) {
+// unfinishedItems names the hidden files and folders in which a restore or a
+// copy that is still running builds its result.
+const unfinishedItems = ".syncter-*.partial"
+
+// buildSyncFilter leaves out unfinished items, then what the legacy rclone
+// filter rules name, then the trash.
+func buildSyncFilter(req *syncStartRequest) (*filter.Filter, error) {
 	parsedFilter, err := filter.NewFilter(nil)
 	if err != nil {
 		return nil, newSyncError(syncCodeInvalidFilter, "invalid filter configuration: %v", err)
 	}
-	for i, rule := range generated {
+	for _, rule := range []string{"- " + unfinishedItems, "- " + unfinishedItems + "/**"} {
 		if err := parsedFilter.AddRule(rule); err != nil {
-			return nil, newSyncError(syncCodeInvalidFilter, "generated filter[%d] %q is invalid: %v", i, rule, err)
+			return nil, err
 		}
 	}
 	for i, rule := range req.Filters {

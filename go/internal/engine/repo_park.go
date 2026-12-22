@@ -127,17 +127,6 @@ func sameRemoteConfig(remote string, config map[string]string) bool {
 	return true
 }
 
-// dropOldLogin deletes settings of an earlier login that config does not
-// have, for example a password after a change to a key file.
-func dropOldLogin(remote string, config map[string]string) {
-	data := fsconfig.LoadedData()
-	for _, key := range data.GetKeyList(remote) {
-		if _, ok := config[key]; !ok {
-			data.DeleteKey(remote, key)
-		}
-	}
-}
-
 // renewRemoteConnections replaces the connections made with the old settings
 // of a remote. The current one is connected again, so that the app stays
 // connected; its repository opens again with the next request.

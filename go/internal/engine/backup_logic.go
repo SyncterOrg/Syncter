@@ -148,6 +148,7 @@ func runBackup(parent context.Context, req backupRequest) string {
 	ctx, release := opcancel.StartOwned(parent, opcancel.Backup, req.JobID)
 	defer release()
 	defer persistLoginTokens()
+	defer keepLoginsFresh()()
 	return runBackupWith(ctx, req)
 }
 

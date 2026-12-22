@@ -161,17 +161,13 @@ func (c *storeCatalog) Snapshots(ctx context.Context, key string) ([]Snapshot, e
 	return c.d.opts.List(ctx, repo, password)
 }
 
-// password returns the repository password from the vault. An absent or
-// locked vault gives none, and the backup then lists as empty.
+// password returns the repository password. Without one the backup lists as
+// empty.
 func (c *storeCatalog) password(repo store.Repository) (string, bool) {
-	if c.d.opts.Vault == nil {
+	if c.d.opts.Key == nil {
 		return "", false
 	}
-	v := c.d.opts.Vault()
-	if v == nil {
-		return "", false
-	}
-	return v.BackupKey(repo.ID)
+	return c.d.opts.Key(repo.ID)
 }
 
 // findRepository returns the repository with a key, when it exists.

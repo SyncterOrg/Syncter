@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/store"
-	"github.com/SyncterOrg/Syncter/go/internal/vault"
 )
 
 // Preference keys in app_preferences.
@@ -34,8 +33,8 @@ type Options struct {
 	// Open returns a writable handle on the app database. The drive closes it
 	// after each use.
 	Open func() (*store.Store, error)
-	// Vault returns the open vault, or nil. Repository passwords come from it.
-	Vault func() *vault.Vault
+	// Key returns the password of a repository by its ID, when it is known.
+	Key   func(repoID string) (string, bool)
 	Files Files
 	// Catalog overrides the database catalog; tests use it. Nil reads the app
 	// database and the vault.

@@ -144,7 +144,7 @@ var repoAddCmd = &cobra.Command{
 				return err
 			}
 			if _, err := parseEnvelope(engine.RclonePrepareRepositoryByBackup(id)); err != nil {
-				_ = v.RemoveBackupKey(id)
+				_ = engine.ForgetBackupKey(v, id)
 				return err
 			}
 		}
@@ -156,7 +156,7 @@ var repoAddCmd = &cobra.Command{
 			RemoteName:   remote,
 			RcloneConfig: configJSON,
 		}); err != nil {
-			_ = v.RemoveBackupKey(id)
+			_ = engine.ForgetBackupKey(v, id)
 			return err
 		}
 		if err := st.SetPreference("selected_repository_id", id); err != nil {
@@ -213,10 +213,8 @@ var repoRemoveCmd = &cobra.Command{
 			if err != nil {
 				return err
 			}
-			if _, ok := v.BackupKey(repo.ID); ok {
-				if err := v.RemoveBackupKey(repo.ID); err != nil {
-					return err
-				}
+			if err := engine.ForgetBackupKey(v, repo.ID); err != nil {
+				return fmt.Errorf("removed %s, but its key was kept: %w", repo.Name, err)
 			}
 			keyNote = ""
 		}

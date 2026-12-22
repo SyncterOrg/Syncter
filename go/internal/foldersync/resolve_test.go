@@ -2,8 +2,11 @@ package foldersync
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"maps"
 	"testing"
+	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/session"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
@@ -105,8 +108,11 @@ func TestResolveConflictKeep(t *testing.T) {
 		t.Errorf("source = %#v", req["source"])
 	}
 	destination, ok := req["destination"].(map[string]any)
-	if !ok || destination["remote"] != "" || destination["path"] != "/data/dst/src" {
-		t.Errorf("destination = %#v, want path /data/dst/src", req["destination"])
+	if !ok || destination["remote"] != "" || destination["path"] != "/data/dst" {
+		t.Errorf("destination = %#v, want path /data/dst", req["destination"])
+	}
+	if req["trashPath"] != "_syncter-trash" {
+		t.Errorf("trashPath = %v, want the pair's", req["trashPath"])
 	}
 	if req["path"] != "docs/a.txt" || req["choice"] != "remote" {
 		t.Errorf("path = %v choice = %v, want docs/a.txt/remote", req["path"], req["choice"])
@@ -159,26 +165,81 @@ func TestResolveConflictEngineFailure(t *testing.T) {
 	}
 }
 
-// TestCombineDestinationPath covers the _combineDestinationPath port.
-func TestCombineDestinationPath(t *testing.T) {
-	for _, test := range []struct {
-		dest, source string
-		include      bool
-		want         string
-	}{
-		{"/data/dst", "/data/src", false, "/data/dst"},
-		{"/data/dst", "/data/src", true, "/data/dst/src"},
-		{"", "/data/src", true, "src"},
-		{"", "/data/src", false, ""},
-		{`a\b`, "/x/y", false, "a/b"},
-		{"data/", "/x/y/", true, "data/y"},
-		{".", "/x/y", false, ""},
-		{"/data/dst", "/", true, "/data/dst"},
-	} {
-		got := combineDestinationPath(test.dest, test.source, test.include)
-		if got != test.want {
-			t.Errorf("combineDestinationPath(%q, %q, %v) = %q, want %q",
-				test.dest, test.source, test.include, got, test.want)
-		}
+// conflictStates runs a two-way pair that reports copies, and returns the path
+// and resolution of every conflict row by id.
+func conflictStates(t *testing.T, st *store.Store, status string, copies ...string) map[string]string {
+	t.Helper()
+	list := make([]any, len(copies))
+	for i, path := range copies {
+		list[i] = map[string]any{"path": path, "side": "path1"}
+	}
+	eng := &fakeEngine{pollFn: func(string) (map[string]any, error) {
+		return map[string]any{"status": status, "conflicts": list}, nil
+	}}
+	if _, err := newRunner(t, st, eng, &remoteRecorder{}).Run(context.Background(), "pair", Options{}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := st.SyncConflicts("pair")
+	if err != nil {
+		t.Fatal(err)
+	}
+	states := map[string]string{}
+	for _, row := range rows {
+		states[row.ID] = row.Path + " " + row.Resolution
+	}
+	return states
+}
+
+func wantStates(t *testing.T, what string, got, want map[string]string) {
+	t.Helper()
+	if !maps.Equal(got, want) {
+		t.Fatalf("%s: %v, want %v", what, got, want)
+	}
+}
+
+func insertTwoWayPair(t *testing.T, raw *sql.DB) {
+	t.Helper()
+	insertPair(t, raw, "pair", map[string]any{
+		"mode":              "twoWay",
+		"sources_json":      `[{"kind":"local","path":"/data/src"}]`,
+		"destinations_json": `[{"kind":"local","path":"/data/dst"}]`,
+	})
+}
+
+// One conflict is one row, however many copies and runs there are.
+func TestConflictRowsFollowTheFile(t *testing.T) {
+	st, raw := newTestStore(t)
+	insertTwoWayPair(t, raw)
+	const id = "pair:a.txt"
+	wantStates(t, "first conflict", conflictStates(t, st, "success", "a.txt..syncter-conflict2"),
+		map[string]string{id: "a.txt..syncter-conflict2 unresolved"})
+	if err := st.ResolveSyncConflict(id, "dismissed"); err != nil {
+		t.Fatal(err)
+	}
+	wantStates(t, "same copies after a dismissal", conflictStates(t, st, "success", "a.txt..syncter-conflict2"),
+		map[string]string{id: "a.txt..syncter-conflict2 dismissed"})
+	wantStates(t, "a new conflict of the file", conflictStates(t, st, "success", "a.txt..syncter-conflict4"),
+		map[string]string{id: "a.txt..syncter-conflict4 unresolved"})
+	wantStates(t, "a failed run", conflictStates(t, st, "failed"),
+		map[string]string{id: "a.txt..syncter-conflict4 unresolved"})
+	if err := st.ResolveSyncConflict(id, "dismissed"); err != nil {
+		t.Fatal(err)
+	}
+	wantStates(t, "the copies are gone", conflictStates(t, st, "success"),
+		map[string]string{id: "a.txt..syncter-conflict4 resolved"})
+	wantStates(t, "the same names again", conflictStates(t, st, "success", "a.txt..syncter-conflict4"),
+		map[string]string{id: "a.txt..syncter-conflict4 unresolved"})
+}
+
+func TestResolveConflictWaitsForARun(t *testing.T) {
+	st, raw := newTestStore(t)
+	insertTwoWayPair(t, raw)
+	conflictStates(t, st, "success", "a.txt..syncter-conflict2")
+	insertRun(t, raw, "run-now", "pair", "running", time.Now().Add(time.Second).UnixMilli())
+	eng := &resolveFakeEngine{}
+	err := newResolveRunner(t, st, eng).ResolveConflict(context.Background(), "pair", "pair:a.txt", "local")
+	wantCode(t, err, "ALREADY_RUNNING")
+	if len(eng.requests) != 0 {
+		t.Error("the conflict was resolved in the middle of a run")
 	}
 }

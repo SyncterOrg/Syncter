@@ -89,11 +89,13 @@ func refreshWebLogin(token string, cfg map[string]string) map[string]string {
 	if !oauthrefresh.NeedsRefresh(cfg, time.Now()) {
 		return cfg
 	}
-	server := accountServerURL("")
-	if st, err := browserAccount.Status(); err == nil && st.ServerURL != "" {
+	server, accountToken := accountServerURL(""), ""
+	if tok, err := browserAccount.AccessToken(); err == nil && tok.ServerURL != "" {
+		server, accountToken = tok.ServerURL, tok.AccessToken
+	} else if st, err := browserAccount.Status(); err == nil && st.ServerURL != "" {
 		server = st.ServerURL
 	}
-	fresh, err := oauthrefresh.Refresh(context.Background(), nil, server, cfg)
+	fresh, err := oauthrefresh.Refresh(context.Background(), nil, server, accountToken, cfg)
 	if err != nil {
 		return cfg
 	}

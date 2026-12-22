@@ -112,7 +112,9 @@ func inAny(roots []string, path string) bool {
 }
 
 // Set starts watching root (recursively) under key, replacing any earlier
-// root or debounce for that key. root must be an existing directory.
+// root or debounce for that key. root must be an existing directory. A folder
+// below it that may not be read is left out: changes in it go unnoticed, but
+// the rest of the tree is watched.
 func (w *Watcher) Set(key, root string, debounce time.Duration) error {
 	root = filepath.Clean(root)
 	fi, err := os.Stat(root)
@@ -130,7 +132,10 @@ func (w *Watcher) Set(key, root string, debounce time.Duration) error {
 	var dirs []string
 	if err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
-			return err
+			if path == root {
+				return err
+			}
+			return nil // reported when its watch is added below
 		}
 		if d.IsDir() {
 			if inAny(ignored, path) {
@@ -161,7 +166,14 @@ func (w *Watcher) Set(key, root string, debounce time.Duration) error {
 		st.dirs[d] = struct{}{}
 	}
 	for _, d := range added {
-		if err := w.fsys.Add(d); err != nil {
+		err := w.fsys.Add(d)
+		if err != nil && d != root && (errors.Is(err, fs.ErrPermission) || errors.Is(err, fs.ErrNotExist)) {
+			w.logf("watch: leave out %s: %v", d, err)
+			delete(st.dirs, d)
+			delete(w.refs, d)
+			continue
+		}
+		if err != nil {
 			// Roll back so the key ends up not watched.
 			for _, dd := range dirs {
 				w.refs[dd]--

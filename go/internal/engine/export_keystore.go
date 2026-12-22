@@ -535,11 +535,17 @@ func checkLoginRight(token string) error {
 // remote is registered and its config kept in the key store under the
 // connection token. A workspaceId keeps the login in that workspace's bundle,
 // for every member's device; the role must allow managing the storage.
-// Input: {"remoteName", "config", "workspaceId"?}. Output: {"token"}.
+// secretsHidden says that the passwords are in rclone's hidden form, as in an
+// rclone config. A login for another server or person under the same name gives
+// LOGIN_EXISTS unless reconnect is set.
+// Input: {"remoteName", "config", "workspaceId"?, "secretsHidden"?, "reconnect"?}.
+// Output: {"token"}.
 func KeyStoreRegisterLogin(inputJSON string) string {
 	var in struct {
 		registerRemoteInput
-		WorkspaceID string `json:"workspaceId"`
+		WorkspaceID   string `json:"workspaceId"`
+		SecretsHidden bool   `json:"secretsHidden"`
+		Reconnect     bool   `json:"reconnect"`
 	}
 	if err := keyInput(inputJSON, &in); err != nil || in.RemoteName == "" {
 		return encodeResponse(false, nil, "remoteName is required", "INVALID_INPUT")
@@ -549,21 +555,10 @@ func KeyStoreRegisterLogin(inputJSON string) string {
 			return keyFail(err)
 		}
 	}
-	if resp := RcloneRegisterRemote(inputJSON); !envelopeOK(resp) {
-		return resp
+	token, err := StoreLogin(nil, in.RemoteName, in.Config, in.WorkspaceID, in.SecretsHidden, in.Reconnect)
+	if err != nil {
+		return accessFail(err)
 	}
-	token := locations.ConnectionToken(in.RemoteName)
-	// The remote name is kept with the login, so another device can register
-	// the remote from the token alone.
-	stored := make(map[string]string, len(in.Config)+1)
-	for k, v := range in.Config {
-		stored[k] = v
-	}
-	stored[keystore.LoginRemoteName] = in.RemoteName
-	if err := keyStore().PutLoginIn(token, stored, in.WorkspaceID); err != nil {
-		return keyFail(err)
-	}
-	rememberLoginRemote(in.RemoteName, token, in.Config)
 	return encodeResponse(true, map[string]any{"token": token}, "", "")
 }
 
@@ -588,11 +583,12 @@ func RcloneRegisterRemoteByLogin(inputJSON string) string {
 			return keyFail(keystore.ErrLoginOtherSpace)
 		}
 	}
-	resp, err := registerLoginRemote(in.RemoteName)
-	if err != nil {
-		return keyFail(err)
+	// The app calls this with the name it uses for the connection, which can
+	// differ from the name saved with the login.
+	if _, err := StoredLoginRemote(nil, in.RemoteName, locations.ConnectionToken(in.RemoteName), false); err != nil {
+		return accessFail(err)
 	}
-	return resp
+	return encodeResponse(true, map[string]string{"remote": in.RemoteName}, "", "")
 }
 
 // envelopeOK reports whether an engine envelope says success.

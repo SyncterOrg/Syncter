@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"sync"
@@ -250,13 +251,13 @@ func TestDrainRunsPair(t *testing.T) {
 	}
 
 	trig.OnChange("pair:pair-1", []watch.Change{{Path: "/src/x"}})
-	trig.Drain(context.Background())
+	drainAll(trig)
 	if len(ran) != 1 || ran[0] != "pair-1" {
 		t.Errorf("ran = %v, want [pair-1]", ran)
 	}
 
 	// Nothing pending: a second drain runs nothing.
-	trig.Drain(context.Background())
+	drainAll(trig)
 	if len(ran) != 1 {
 		t.Errorf("ran = %v, want still one run", ran)
 	}
@@ -286,7 +287,7 @@ func TestDrainQueuesOneBackupWhileJobQueued(t *testing.T) {
 	// Two sources of one repository change; one drain collapses them.
 	trig.OnChange("backup:repo-1:0", []watch.Change{{Path: "/data/a/x"}})
 	trig.OnChange("backup:repo-1:1", []watch.Change{{Path: "/data/b/y"}})
-	trig.Drain(context.Background())
+	drainAll(trig)
 
 	jobs, err := st.SyncJobs(10)
 	if err != nil {
@@ -306,7 +307,7 @@ func TestDrainQueuesOneBackupWhileJobQueued(t *testing.T) {
 	// The same change fires again while the job is queued: no second job.
 	trig.OnChange("backup:repo-1:0", []watch.Change{{Path: "/data/a/x"}})
 	trig.OnChange("backup:repo-1:1", []watch.Change{{Path: "/data/b/y"}})
-	trig.Drain(context.Background())
+	drainAll(trig)
 
 	jobs, err = st.SyncJobs(10)
 	if err != nil {
@@ -329,7 +330,7 @@ func TestDrainSkipsBackupWhenBlocked(t *testing.T) {
 	trig, _, logs := newTestTriggers(t, st, queue)
 
 	trig.OnChange("backup:repo-1:0", []watch.Change{{Path: "/data/a/x"}})
-	trig.Drain(context.Background())
+	drainAll(trig)
 
 	jobs, err := st.SyncJobs(10)
 	if err != nil {
@@ -345,7 +346,7 @@ func TestDrainSkipsBackupWhenBlocked(t *testing.T) {
 
 	// Still blocked: the reason must not be logged again.
 	trig.OnChange("backup:repo-1:0", []watch.Change{{Path: "/data/a/x"}})
-	trig.Drain(context.Background())
+	drainAll(trig)
 	blocked = countBlocked(*logs)
 	if blocked != 1 {
 		t.Errorf("blocked log lines = %d, want 1 (log only on change): %v", blocked, *logs)
@@ -353,7 +354,7 @@ func TestDrainSkipsBackupWhenBlocked(t *testing.T) {
 	// The change is kept: once on a charger, the next round backs up
 	// without another file change.
 	stubPower(t, constraints.Power{HasBattery: true, OnAC: true, Percent: 10})
-	trig.Drain(context.Background())
+	drainAll(trig)
 	jobs, err = st.SyncJobs(10)
 	if err != nil {
 		t.Fatalf("SyncJobs: %v", err)
@@ -463,7 +464,7 @@ func TestDrainRetriesAfterActiveRunEnds(t *testing.T) {
 	}
 
 	trig.OnChange("backup:repo-1:0", []watch.Change{{Path: "/data/a/x"}})
-	trig.Drain(context.Background())
+	drainAll(trig)
 	if jobs, _ := st.SyncJobs(10); len(jobs) != 1 || runs != 0 {
 		t.Fatalf("while active: jobs=%d runs=%d, want 1/0", len(jobs), runs)
 	}
@@ -471,7 +472,7 @@ func TestDrainRetriesAfterActiveRunEnds(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The retried change runs without another file event.
-	trig.Drain(context.Background())
+	drainAll(trig)
 	jobs, err := st.SyncJobs(10)
 	if err != nil {
 		t.Fatal(err)
@@ -508,7 +509,7 @@ func TestDrainSkipsBackupWhilePaused(t *testing.T) {
 		t.Fatalf("PauseSyncJob = %v, %v", ok, err)
 	}
 	trig.OnChange("backup:repo-1:0", []watch.Change{{Path: "/data/a/x"}})
-	trig.Drain(context.Background())
+	drainAll(trig)
 	if jobs, _ := st.SyncJobs(10); len(jobs) != 1 || runs != 0 {
 		t.Fatalf("while paused: jobs=%d runs=%d, want 1/0", len(jobs), runs)
 	}
@@ -531,7 +532,7 @@ func TestDrainIgnoresPolicyNoLongerOnFileChange(t *testing.T) {
 	}
 	trig, _, _ := newTestTriggers(t, st, queue)
 	trig.OnChange("backup:repo-1:0", []watch.Change{{Path: "/data/a/x"}})
-	trig.Drain(context.Background())
+	drainAll(trig)
 	if jobs, _ := st.SyncJobs(10); len(jobs) != 0 || runs != 0 {
 		t.Fatalf("stale policy change queued %d jobs, ran %d, want 0/0", len(jobs), runs)
 	}
@@ -553,7 +554,7 @@ func TestDrainIgnoresPairNoLongerOnChange(t *testing.T) {
 		return nil
 	}
 	trig.OnChange("pair:pair-1", []watch.Change{{Path: "/src/x"}})
-	trig.Drain(context.Background())
+	drainAll(trig)
 	if ran != 0 {
 		t.Fatalf("stale interval pair ran %d times, want 0", ran)
 	}
@@ -575,7 +576,7 @@ func TestDrainNeverAutoResyncsTwoWayPair(t *testing.T) {
 		return nil
 	}
 	trig.OnChange("pair:pair-1", []watch.Change{{Path: "/src/x"}})
-	trig.Drain(context.Background())
+	drainAll(trig)
 	if ran != 0 {
 		t.Fatalf("two-way pair without a first run resynced %d times, want 0", ran)
 	}
@@ -586,7 +587,7 @@ func TestDrainNeverAutoResyncsTwoWayPair(t *testing.T) {
 	p.LastRunID = "run-1"
 	saveTriggerPair(t, st, p)
 	trig.OnChange("pair:pair-1", []watch.Change{{Path: "/src/x"}})
-	trig.Drain(context.Background())
+	drainAll(trig)
 	if ran != 1 {
 		t.Fatalf("two-way pair after first run ran %d times, want 1", ran)
 	}
@@ -610,12 +611,12 @@ func TestDrainWaitsForBackupSlotBeforePairRun(t *testing.T) {
 		return nil
 	}
 	trig.OnChange("pair:pair-1", []watch.Change{{Path: "/src/x"}})
-	trig.Drain(context.Background())
+	drainAll(trig)
 	if ran != 0 {
 		t.Fatalf("pair ran while backup slot busy: %d", ran)
 	}
 	busy = false
-	trig.Drain(context.Background())
+	drainAll(trig)
 	if ran != 1 {
 		t.Fatalf("pair runs after slot free = %d, want 1", ran)
 	}
@@ -684,8 +685,43 @@ func TestReconcileRenamedFolderDropsAndRewatchRunsOnce(t *testing.T) {
 	if keys := w.Keys(); len(keys) != 1 {
 		t.Fatalf("keys after folder returns = %v, want 1", keys)
 	}
-	trig.Drain(context.Background())
+	drainAll(trig)
 	if ran != 1 {
 		t.Fatalf("runs after folder returns = %d, want 1 (files written while missing)", ran)
 	}
+}
+
+// Files that changed while Syncter was closed are backed up at the start: one
+// backup per location, however many folders it has, and only the first time.
+func TestFirstWatchOfABackupRunsItOnce(t *testing.T) {
+	st := newTriggerStore(t)
+	addTriggerRepo(t, st, "repo-1")
+	setTriggerPolicy(t, st, "repo-1",
+		`{"mode":"backup","trigger":"onFileChange","syncSources":["/data/a","/data/b "]}`)
+	var backups [][]string
+	trig, fake, _ := newTestTriggers(t, st, &Queue{
+		Store: st,
+		Backup: func(_ context.Context, _ store.Repository, sources []string) (BackupResult, error) {
+			backups = append(backups, sources)
+			return BackupResult{SnapshotID: "snap"}, nil
+		},
+	})
+	for range 2 {
+		if err := trig.Reconcile(); err != nil {
+			t.Fatal(err)
+		}
+		drainAll(trig)
+	}
+	if want := [][]string{{"/data/a", "/data/b "}}; !reflect.DeepEqual(backups, want) {
+		t.Errorf("backups = %q, want %q", backups, want)
+	}
+	if specs := fake.resetsFor("backup:repo-1:1"); len(specs) != 1 || specs[0].root != "/data/b " {
+		t.Errorf("second folder watched as %+v, want its own name", specs)
+	}
+}
+
+// drainAll handles every pending change, as one round does.
+func drainAll(trig *Triggers) {
+	trig.Drain(context.Background())
+	trig.DrainPairs(context.Background())
 }

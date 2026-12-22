@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path"
-	"strings"
 
 	"github.com/SyncterOrg/Syncter/go/internal/engine"
 	"github.com/SyncterOrg/Syncter/go/internal/session"
@@ -37,9 +35,9 @@ func (realConflictResolver) ResolveConflict(request map[string]any) (map[string]
 	return data, nil
 }
 
-// ResolveConflict promotes the chosen conflict copy to the original path on
-// both endpoints and removes the sibling conflict files, then records the
-// resolution. It is the port of FolderSyncRunner.resolveConflict.
+// ResolveConflict gives the chosen version of a file its own name back on both
+// sides, moves the other versions to the pair's trash and records the choice.
+// It is the port of FolderSyncRunner.resolveConflict.
 func (r *Runner) ResolveConflict(ctx context.Context, pairID, conflictID, choice string) error {
 	switch choice {
 	case "local", "remote", "both":
@@ -85,26 +83,34 @@ func (r *Runner) ResolveConflict(ctx context.Context, pairID, conflictID, choice
 		return fmt.Errorf("sync conflict %q: %w", conflictID, store.ErrNotFound)
 	}
 
+	if _, active, err := r.Store.ActiveSyncRun(pair.ID, staleAfter); err != nil {
+		return err
+	} else if active {
+		return &Error{
+			Code:    "ALREADY_RUNNING",
+			Message: "This pair is syncing. Choose again when it is done.",
+		}
+	}
+
+	// The same two folders a two-way run uses: the source folder's name is
+	// never added to the destination.
 	registered := map[string]struct{}{}
 	source, err := r.encodeEndpoint(ctx, sources[0], registered)
 	if err != nil {
 		return err
 	}
-	sourcePath := strings.TrimSpace(stringField(source, "path"))
-	destination := destinations[0]
-	destination.Path = combineDestinationPath(
-		destination.Path, sourcePath, pair.IncludeSourceFolder)
-	mappedDestination, err := r.encodeDestination(ctx, pair, destination, 0, registered)
+	destination, err := r.encodeDestination(ctx, pair, destinations[0], 0, registered)
 	if err != nil {
 		return err
 	}
 
 	request := map[string]any{
 		"source":         source,
-		"destination":    mappedDestination,
+		"destination":    destination,
 		"path":           conflict.Path,
 		"choice":         choice,
 		"conflictSuffix": pair.ConflictSuffix,
+		"trashPath":      pair.TrashPath,
 	}
 	resolver, ok := r.engine().(conflictResolver)
 	if !ok {
@@ -115,24 +121,4 @@ func (r *Runner) ResolveConflict(ctx context.Context, pairID, conflictID, choice
 	}
 	// The app stores the choice as the resolution after a successful keep.
 	return r.Store.ResolveSyncConflict(conflict.ID, choice)
-}
-
-// combineDestinationPath ports FolderSyncRunner._combineDestinationPath:
-// rclone paths are posix even on Windows clients.
-func combineDestinationPath(destinationPath, sourcePath string, includeSourceFolder bool) string {
-	dest := path.Clean(strings.ReplaceAll(strings.TrimSpace(destinationPath), `\`, "/"))
-	if dest == "." {
-		dest = ""
-	}
-	if !includeSourceFolder {
-		return dest
-	}
-	base := path.Base(strings.ReplaceAll(sourcePath, `\`, "/"))
-	if base == "." || base == "/" {
-		return dest
-	}
-	if dest == "" {
-		return base
-	}
-	return path.Join(dest, base)
 }

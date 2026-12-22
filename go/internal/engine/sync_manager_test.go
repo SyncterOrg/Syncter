@@ -364,24 +364,15 @@ func TestSyncManagerFailureAndCancellation(t *testing.T) {
 		if ctx.Err() != context.Canceled {
 			t.Fatalf("run context error = %v, want context.Canceled", ctx.Err())
 		}
-		snapshot := run.snapshot()
-		if snapshot.Status != syncStatusCancelled || snapshot.Phase != "cancelled" {
-			t.Fatalf("cancel snapshot = %#v", snapshot)
-		}
-		finishedAt := snapshot.FinishedAt
-
 		run.cancelRun()
-		if snapshot = run.snapshot(); snapshot.Status != syncStatusCancelled {
-			t.Fatalf("double cancel changed state = %#v", snapshot)
+		run.reportPhase("copying")
+		snapshot := run.snapshot()
+		if snapshot.Status != syncStatusRunning || snapshot.Phase != "cancelling" {
+			t.Fatalf("cancel snapshot = %#v, want a run that is stopping", snapshot)
 		}
-		if snapshot.FinishedAt != finishedAt {
-			t.Fatalf("double cancel changed finishedAt: %q -> %q", finishedAt, snapshot.FinishedAt)
-		}
-
-		// A runner returning after cancellation must not overwrite cancelled.
-		run.finish(nil, true)
-		if snapshot = run.snapshot(); snapshot.Status != syncStatusCancelled {
-			t.Fatalf("finish after cancel changed state = %#v", snapshot)
+		run.finish(nil, false)
+		if snapshot = run.snapshot(); snapshot.Status != syncStatusCancelled || snapshot.Phase != "cancelled" {
+			t.Fatalf("finish after cancel = %#v", snapshot)
 		}
 	})
 
@@ -429,19 +420,25 @@ func waitForSyncStatus(t *testing.T, manager *syncRunManager, runID, status stri
 
 func TestSyncManagerStartPollCancel(t *testing.T) {
 	started := make(chan struct{})
-	returned := make(chan struct{})
+	release := make(chan struct{})
+	stateDir := t.TempDir()
 	manager := newSyncRunManager(&fakeSyncRunner{run: func(ctx context.Context, req *syncStartRequest, reporter syncReporter) error {
+		if req.RunID == "again" {
+			return nil
+		}
 		close(started)
 		reporter.reportPhase("copying")
 		reporter.reportTotals(2, 100)
 		reporter.reportProgress(1, 50)
 		reporter.reportCurrentPath("file-one.txt")
 		<-ctx.Done()
-		close(returned)
+		<-release
 		return ctx.Err()
 	}})
 
-	runID, err := manager.Start(validSyncRequestJSON(t, nil))
+	runID, err := manager.Start(validSyncRequestJSON(t, func(request map[string]interface{}) {
+		request["stateDir"] = stateDir
+	}))
 	if err != nil {
 		t.Fatalf("Start() error = %v", err)
 	}
@@ -462,33 +459,28 @@ func TestSyncManagerStartPollCancel(t *testing.T) {
 		t.Fatalf("poll snapshot = %#v", snapshot)
 	}
 
+	// Until its runner has returned the run still counts as running, and the
+	// pair cannot start again beside it.
 	cancelled, err := manager.Cancel(runID)
 	if err != nil {
 		t.Fatalf("Cancel() error = %v", err)
 	}
-	if cancelled.Status != syncStatusCancelled {
-		t.Fatalf("cancel status = %q", cancelled.Status)
+	if cancelled.Status != syncStatusRunning || cancelled.Phase != "cancelling" {
+		t.Fatalf("cancel status = %q phase %q", cancelled.Status, cancelled.Phase)
 	}
-	select {
-	case <-returned:
-	case <-time.After(2 * time.Second):
-		t.Fatal("runner did not observe cancellation")
+	again := validSyncRequestJSON(t, func(request map[string]interface{}) {
+		request["runId"], request["stateDir"] = "again", stateDir
+	})
+	if _, err := manager.Start(again); syncErrorCode(err) != syncCodeRunExists {
+		t.Fatalf("second start beside a stopping run = %v, want RUN_EXISTS", err)
 	}
-
-	snapshot, err = manager.Poll(runID)
-	if err != nil {
-		t.Fatalf("Poll() after cancel error = %v", err)
+	close(release)
+	waitForSyncStatus(t, manager, runID, syncStatusCancelled)
+	if again, err := manager.Cancel(runID); err != nil || again.Status != syncStatusCancelled {
+		t.Fatalf("second Cancel() = %#v, %v", again, err)
 	}
-	if snapshot.Status != syncStatusCancelled {
-		t.Fatalf("status after cancel = %q, want cancelled", snapshot.Status)
-	}
-
-	again, err := manager.Cancel(runID)
-	if err != nil {
-		t.Fatalf("second Cancel() error = %v", err)
-	}
-	if again.Status != syncStatusCancelled {
-		t.Fatalf("second cancel status = %q", again.Status)
+	if _, err := manager.Start(again); err != nil {
+		t.Fatalf("start after the run ended: %v", err)
 	}
 }
 
@@ -997,8 +989,8 @@ func TestRcloneSyncRunnerTwoWayReportsConflicts(t *testing.T) {
 	if err := (&rcloneSyncRunner{}).Run(context.Background(), req, reporter); err != nil {
 		t.Fatalf("conflict run: %v", err)
 	}
-	if len(reporter.conflicts) < 2 {
-		t.Fatalf("conflicts = %v; want at least one per side", reporter.conflicts)
+	if len(reporter.conflicts) != 1 {
+		t.Fatalf("conflicts = %v; want one for the file", reporter.conflicts)
 	}
 
 	resolveReq := &syncConflictResolveRequest{
@@ -1017,8 +1009,8 @@ func TestRcloneSyncRunnerTwoWayReportsConflicts(t *testing.T) {
 			t.Fatalf("%s = %q, %v; want left edit", file, got, err)
 		}
 	}
-	matches, _ := filepath.Glob(filepath.Join(left, "file.txt.syncter-conflict*"))
-	rightMatches, _ := filepath.Glob(filepath.Join(right, "file.txt.syncter-conflict*"))
+	matches, _ := filepath.Glob(filepath.Join(left, "file.txt..syncter-conflict*"))
+	rightMatches, _ := filepath.Glob(filepath.Join(right, "file.txt..syncter-conflict*"))
 	if len(matches) != 0 || len(rightMatches) != 0 {
 		t.Fatalf("conflict files remain: %v %v", matches, rightMatches)
 	}

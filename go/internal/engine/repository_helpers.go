@@ -645,6 +645,9 @@ func encodeResponse(success bool, data interface{}, errMsg, code string) string 
 }
 
 func encodeResponseWithExitCode(success bool, data interface{}, errMsg, code string, exitCode int) string {
+	if !success && hostKeyChanged(errMsg) {
+		errMsg, code = hostKeyChangedMessage, "HOST_KEY_CHANGED"
+	}
 	resp := map[string]interface{}{
 		"success":   success,
 		"exit_code": exitCode,

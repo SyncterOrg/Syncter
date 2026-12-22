@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	stdsync "sync"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"github.com/SyncterOrg/Syncter/go/internal/engine"
 	"github.com/SyncterOrg/Syncter/go/internal/session"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
+	"github.com/SyncterOrg/Syncter/go/internal/vault"
 	"github.com/google/uuid"
 )
 
@@ -33,13 +35,6 @@ type Engine interface {
 	Start(request map[string]any) error
 	Poll(runID string) (map[string]any, error)
 	Cancel(runID string) error
-}
-
-// Secrets is the part of the vault the runner needs; *vault.Vault satisfies it.
-type Secrets interface {
-	Setting(key string) (any, bool)
-	SetSetting(key string, value any) error
-	Unlocked() bool
 }
 
 // Error is a pair that cannot run. Code is stable for UI mapping and uses
@@ -63,9 +58,9 @@ type Options struct {
 // app's FolderSyncRunner does.
 type Runner struct {
 	Store          *store.Store
-	Vault          Secrets                                        // nil: no vault; encrypted pairs fail with VAULT_LOCKED
+	Vault          *vault.Vault                                   // nil: the vault the process opened for the key store
 	Engine         Engine                                         // nil: the real engine
-	RegisterRemote func(name string, cfg map[string]string) error // nil: session.RegisterRemote
+	RegisterRemote func(name string, cfg map[string]string) error // nil: session.RegisterRow
 	WorkDir        string                                         // "": filepath.Join(appdirs.DataDir(), "folder_sync", "bisync")
 	PollInterval   time.Duration                                  // max poll delay; 0: 500ms
 	OnProgress     func(run store.SyncRun, data map[string]any)   // optional, after each poll
@@ -80,7 +75,24 @@ type Runner struct {
 	// bg counts the runs that stepped aside into the empty-side wait and
 	// keep polling in the background.
 	bg stdsync.WaitGroup
+
+	// notStarted holds when a due pair last failed before its run was stored.
+	// Nothing in the database says so, and rounds come every minute.
+	notStarted map[string]time.Time
 }
+
+const (
+	// staleAfter is how old the last heartbeat of a live run can be. A run
+	// writes one with every poll, at least twice a second.
+	staleAfter = 30 * time.Second
+	// startRetry is the longest wait before a pair that could not start is
+	// tried again.
+	startRetry = 15 * time.Minute
+)
+
+// stopWait is how long the engine may take to end a cancelled run. Tests
+// shorten it.
+var stopWait = 10 * time.Second
 
 // engine returns the configured Engine, or the real engine.
 func (r *Runner) engine() Engine {
@@ -90,12 +102,16 @@ func (r *Runner) engine() Engine {
 	return realEngine{}
 }
 
-// registerRemote hands an rclone config to the engine under name.
-func (r *Runner) registerRemote(name string, cfg map[string]string) error {
+// registerRow registers a connection row's storage, with its cloud sign-in
+// renewed when it is about to expire.
+func (r *Runner) registerRow(ctx context.Context, name string, cfg map[string]string) error {
 	if r.RegisterRemote != nil {
 		return r.RegisterRemote(name, cfg)
 	}
-	return session.RegisterRemote(name, cfg)
+	_, err := session.RegisterRow(ctx, r.Store, r.Vault, name, cfg, false, func(raw string) error {
+		return r.Store.UpdateConnectionRcloneConfig(name, raw)
+	})
+	return err
 }
 
 // workDir is the bisync working directory root.
@@ -197,15 +213,16 @@ func (r *Runner) run(ctx context.Context, pairID string, opts Options, stepAside
 			Message: "The pair needs at least one source and one destination.",
 		}
 	}
-	// The CLI or daemon may be running this pair; its runs write a heartbeat
-	// every poll. A stale 'running' row is a crashed run.
-	if _, active, err := r.Store.ActiveSyncRun(pair.ID, 30*time.Second); err != nil {
+	// The CLI or daemon may be running this pair. Asked here as well as in
+	// StartSyncRun, so a refused start signs in to no storage.
+	alreadyRunning := &Error{
+		Code:    "ALREADY_RUNNING",
+		Message: "A sync run is already active for this pair.",
+	}
+	if _, active, err := r.Store.ActiveSyncRun(pair.ID, staleAfter); err != nil {
 		return store.SyncRun{}, false, err
 	} else if active {
-		return store.SyncRun{}, false, &Error{
-			Code:    "ALREADY_RUNNING",
-			Message: "A sync run is already active for this pair.",
-		}
+		return store.SyncRun{}, false, alreadyRunning
 	}
 
 	runID := uuid.NewString()
@@ -228,42 +245,23 @@ func (r *Runner) run(ctx context.Context, pairID string, opts Options, stepAside
 		Status:      "running",
 		StartedAt:   time.Now().UnixMilli(),
 	}
-	if err := r.Store.SaveSyncRun(run); err != nil {
+	if started, err := r.Store.StartSyncRun(run, staleAfter); err != nil {
 		return store.SyncRun{}, false, err
-	}
-	if err := r.Store.UpdateSyncPairRunState(pair.ID, "syncing", "", nil); err != nil {
-		return store.SyncRun{}, false, err
+	} else if !started {
+		return store.SyncRun{}, false, alreadyRunning
 	}
 	if r.OnRunStart != nil {
 		r.OnRunStart(pair, run)
 	}
 
 	if err := r.engine().Start(request); err != nil {
-		message := err.Error()
-		code := "SYNC_START_FAILED"
-		var engineErr *session.EngineError
-		if errors.As(err, &engineErr) {
-			message = engineErr.Message
-			if engineErr.Code != "" {
-				code = engineErr.Code
-			}
-		}
-		run, err := r.failStart(pair, run, message, code)
-		return run, false, err
+		failure := engineError("SYNC_START_FAILED", err)
+		run.Status = "failed"
+		run.ErrorMessage = failure.Code + ": " + failure.Message
+		run, _ = r.finish(pair, run, nil)
+		return run, false, failure
 	}
 	return r.poll(ctx, pair, run, stepAside)
-}
-
-// failStart records a run that could not start: the run row fails and the
-// pair moves to error with the run id.
-func (r *Runner) failStart(pair store.SyncPair, run store.SyncRun, message, code string) (store.SyncRun, error) {
-	run.Status = "failed"
-	run.FinishedAt = time.Now().UnixMilli()
-	run.ErrorMessage = message
-	// Best effort, as in the app: the pair still records the failure.
-	_ = r.Store.SaveSyncRun(run)
-	_ = r.Store.UpdateSyncPairRunState(pair.ID, "error", run.ID, nil)
-	return run, &Error{Code: code, Message: message}
 }
 
 // poll waits for the run to reach a terminal status, persisting every poll.
@@ -271,6 +269,9 @@ func (r *Runner) failStart(pair store.SyncPair, run store.SyncRun, message, code
 // run as soon as the run reaches the empty-side wait, and
 // poll returns with steppedAside true instead of waiting inline; the caller
 // then owns the run (startBackground finishes it).
+//
+// A cancelled run is followed until the engine has stopped, at most stopWait:
+// until then its pair stays taken, so that no new run overlaps the old one.
 func (r *Runner) poll(ctx context.Context, pair store.SyncPair, run store.SyncRun, stepAside func(store.SyncPair, store.SyncRun)) (store.SyncRun, bool, error) {
 	pollInterval := r.PollInterval
 	if pollInterval <= 0 {
@@ -281,55 +282,63 @@ func (r *Runner) poll(ctx context.Context, pair store.SyncPair, run store.SyncRu
 	// such run look half a second slow.
 	delay := 50 * time.Millisecond
 	eng := r.engine()
+	cancelled := ctx.Done()
+	var stopLimit <-chan time.Time
+	// end records a run that stopped because ctx ended. A worker deadline is
+	// an interruption like a shutdown, not a cancel by the person.
+	end := func(data map[string]any) (store.SyncRun, bool, error) {
+		run.Status = "cancelled"
+		cause := context.Cause(ctx)
+		if errors.Is(cause, ErrShutdown) || errors.Is(cause, context.DeadlineExceeded) {
+			run.Status = "interrupted"
+		}
+		run, err := r.finish(pair, run, data)
+		return run, false, err
+	}
 	for {
 		select {
-		case <-ctx.Done():
-			cancelErr := eng.Cancel(run.ID)
-			pairStatus := "paused"
-			run.Status = "cancelled"
-			cause := context.Cause(ctx)
-			// A worker deadline is an interruption too, not a user cancel.
-			if errors.Is(cause, ErrShutdown) || errors.Is(cause, context.DeadlineExceeded) {
-				run.Status, pairStatus = "interrupted", "idle"
+		case <-cancelled:
+			cancelled = nil
+			if err := eng.Cancel(run.ID); err != nil {
+				session.Warnf("cancel sync run %s: %v", run.ID, err)
 			}
-			run.FinishedAt = time.Now().UnixMilli()
-			// These writes must still happen after the cancel, so they are
-			// best effort and never skipped.
-			_ = r.Store.SaveSyncRun(run)
-			_ = r.Store.UpdateSyncPairRunState(pair.ID, pairStatus, run.ID, nil)
-			return run, false, cancelErr
+			stopLimit = time.After(stopWait)
+			delay = 50 * time.Millisecond
+			continue
+		case <-stopLimit:
+			return end(nil)
 		case <-time.After(delay):
 		}
 		delay = nextPollDelay(delay, pollInterval)
 
 		data, err := eng.Poll(run.ID)
 		if err != nil {
+			if stopLimit != nil {
+				return end(nil) // the engine no longer knows the run: it is over
+			}
+			failure := engineError("SYNC_POLL_FAILED", err)
 			run.Status = "failed"
-			run.FinishedAt = time.Now().UnixMilli()
-			run.ErrorMessage = err.Error()
-			_ = r.Store.SaveSyncRun(run)
-			_ = r.Store.UpdateSyncPairRunState(pair.ID, "error", run.ID, nil)
+			run.ErrorMessage = failure.Code + ": " + failure.Message
+			run, _ = r.finish(pair, run, nil)
 			return run, false, err
 		}
 		keepRefusedFiles(data)
-		status := parseRunStatus(data["status"])
-		run.Status = status
+		run.Status = parseRunStatus(data["status"])
 		run.HeartbeatAt = time.Now().UnixMilli()
 		stats, _ := json.Marshal(data)
 		run.Stats = json.RawMessage(stats)
 		run.ErrorMessage = strings.TrimSpace(toString(data["error"]))
-		if isTerminalStatus(status) {
-			run.FinishedAt = time.Now().UnixMilli()
-		}
-		// A missed heartbeat is harmless; giving up here would leave the
-		// engine run going with nobody polling it.
-		if err := r.Store.SaveSyncRun(run); err != nil {
-			session.Warnf("save sync run %s: %v", run.ID, err)
+		if !isTerminalStatus(run.Status) {
+			// A missed heartbeat is harmless; giving up here would leave the
+			// engine run going with nobody polling it.
+			if err := r.Store.SaveSyncRun(run); err != nil {
+				session.Warnf("save sync run %s: %v", run.ID, err)
+			}
 		}
 		if r.OnProgress != nil {
 			r.OnProgress(run, data)
 		}
-		if !isTerminalStatus(status) {
+		if !isTerminalStatus(run.Status) {
 			// A pair in its empty-side tries steps aside for the background
 			// path: the run keeps waiting on its own
 			// goroutine, its row keeps its heartbeat, and this caller goes
@@ -341,31 +350,59 @@ func (r *Runner) poll(ctx context.Context, pair store.SyncPair, run store.SyncRu
 			}
 			continue
 		}
-
-		if err := r.recordConflicts(pair, run.ID, data); err != nil {
-			return run, false, err
+		if run.Status == "cancelled" && stopLimit != nil {
+			return end(data)
 		}
-		needsResync := strings.Contains(strings.ToUpper(run.ErrorMessage), "NEEDS_RESYNC")
-		pairStatus := "error"
-		switch status {
-		case "success":
-			pairStatus = "idle"
-		case "cancelled":
-			pairStatus = "paused"
-		default:
-			if needsResync {
-				pairStatus = "needsResync"
+		run, err := r.finish(pair, run, data)
+		return run, false, err
+	}
+}
+
+// finish records the end of a run: its conflicts, then the pair, then the run.
+// The run comes last, because its pair can be started again as soon as the row
+// is no longer running. data is the engine's last answer, or nil.
+func (r *Runner) finish(pair store.SyncPair, run store.SyncRun, data map[string]any) (store.SyncRun, error) {
+	run.FinishedAt = time.Now().UnixMilli()
+	// The pair must not stay on "syncing" because a conflict was not saved.
+	if err := r.recordConflicts(pair, run, data); err != nil {
+		session.Warnf("save the conflicts of %s: %v", pair.Name, err)
+	}
+	needsResync := strings.Contains(strings.ToUpper(run.ErrorMessage), "NEEDS_RESYNC")
+	success := run.Status == "success"
+	pairStatus := "error"
+	switch {
+	case success, run.Status == "interrupted":
+		pairStatus = "idle"
+	case run.Status == "cancelled":
+		pairStatus = "paused"
+	case needsResync:
+		pairStatus = "needsResync"
+	}
+	lastRunID := run.ID
+	if run.DryRun {
+		// It copied nothing: it is not the pair's first run, and it says
+		// nothing about the state of the files.
+		lastRunID = ""
+		if run.Status != "failed" {
+			pairStatus = pair.Status
+			if pairStatus == "syncing" || pairStatus == "scanning" {
+				pairStatus = "idle"
 			}
 		}
-		needsResyncFlag := needsResync || pair.NeedsResync
-		if status == "success" {
-			needsResyncFlag = false
-		}
-		if err := r.Store.UpdateSyncPairRunState(pair.ID, pairStatus, run.ID, &needsResyncFlag); err != nil {
-			return run, false, err
-		}
-		return run, false, nil
 	}
+	var needsResyncFlag *bool
+	if needsResync || (success && !run.DryRun) {
+		needsResyncFlag = &needsResync
+	}
+	pairErr := r.Store.UpdateSyncPairRunState(pair.ID, pairStatus, lastRunID, needsResyncFlag)
+	if errors.Is(pairErr, store.ErrNotFound) {
+		// Deleted while it ran: the heartbeats must not leave a run behind.
+		return run, r.Store.DeleteSyncPair(pair.ID, time.Now())
+	}
+	if err := r.Store.SaveSyncRun(run); err != nil {
+		session.Warnf("save sync run %s: %v", run.ID, err)
+	}
+	return run, pairErr
 }
 
 // waitingEmptySide reports whether a poll is an empty-side re-check wait: phase waiting_empty_side with its waiting block.
@@ -378,24 +415,22 @@ func waitingEmptySide(data map[string]any) bool {
 	return ok
 }
 
-// recordConflicts saves every conflict the run reported, like the app's
-// _recordConflicts.
-func (r *Runner) recordConflicts(pair store.SyncPair, runID string, data map[string]any) error {
-	raw, ok := data["conflicts"]
-	if !ok {
+// recordConflicts keeps one row per file that changed on both sides, like the
+// app's _recordConflicts. A finished run that found fewer files than before
+// closes the rows of the others.
+func (r *Runner) recordConflicts(pair store.SyncPair, run store.SyncRun, data map[string]any) error {
+	list, _ := data["conflicts"].([]any)
+	complete := run.Status == "success"
+	if run.DryRun || run.Mode != "twoWay" || (len(list) == 0 && !complete) {
 		return nil
 	}
-	list, ok := raw.([]any)
-	if !ok {
-		return nil
-	}
+	var found []store.SyncConflict
 	for _, entry := range list {
 		obj, ok := entry.(map[string]any)
 		if !ok {
 			continue
 		}
-		path := strings.TrimSpace(toString(obj["path"]))
-		side := strings.TrimSpace(toString(obj["side"]))
+		path, side := toString(obj["path"]), toString(obj["side"])
 		if path == "" || side == "" {
 			continue
 		}
@@ -403,18 +438,16 @@ func (r *Runner) recordConflicts(pair store.SyncPair, runID string, data map[str
 		if err != nil {
 			return err
 		}
-		if err := r.Store.SaveSyncConflict(store.SyncConflict{
-			ID:             pair.ID + ":" + side + ":" + path,
-			PairID:         pair.ID,
-			RunID:          runID,
-			Path:           path,
-			LocalMetaJSON:  string(meta),
-			RemoteMetaJSON: "{}",
-		}); err != nil {
-			return err
-		}
+		original, _ := engine.SplitConflictCopy(path, pair.ConflictSuffix)
+		found = append(found, store.SyncConflict{
+			ID:            pair.ID + ":" + original,
+			PairID:        pair.ID,
+			RunID:         run.ID,
+			Path:          path,
+			LocalMetaJSON: string(meta),
+		})
 	}
-	return nil
+	return r.Store.ReplaceSyncConflicts(pair.ID, found, complete)
 }
 
 // maxRefusedReported bounds the refused list one run stores; refused_count stays exact.
@@ -483,39 +516,37 @@ func errorClass(raw string) string {
 // reaches its empty-side tries steps aside: its run goes on
 // waiting in the background and RunDue goes on with the other due pairs.
 func (r *Runner) RunDue(ctx context.Context, now time.Time) (ran int, errs []error) {
+	return r.runDue(ctx, now, true)
+}
+
+// RunDueIntervals is RunDue without the "onChange" pairs, which have no time of
+// their own. A caller may call it as often as it likes: a pair with an interval
+// of a few minutes must not wait for the next full round.
+func (r *Runner) RunDueIntervals(ctx context.Context, now time.Time) (ran int, errs []error) {
+	return r.runDue(ctx, now, false)
+}
+
+func (r *Runner) runDue(ctx context.Context, now time.Time, onChange bool) (ran int, errs []error) {
 	pairs, err := r.Store.SyncPairs()
 	if err != nil {
 		return 0, []error{err}
 	}
-	for _, pair := range pairs {
+	kept, err := r.keptPairs()
+	if err != nil {
+		errs = append(errs, err)
+	}
+	for _, pair := range append(pairs, kept...) {
 		if ctx.Err() != nil {
 			break
 		}
-		if !pair.Enabled {
-			continue
-		}
-		if _, active, err := r.Store.ActiveSyncRun(pair.ID, 30*time.Second); err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", pair.Name, err))
-			continue
-		} else if active {
-			continue
-		}
-		latest, ok, err := r.Store.LatestSyncRun(pair.ID)
-		if err != nil {
+		// Before the checks below: a pair that was switched off after a crash
+		// must not stay "syncing" either.
+		if err := r.Store.SettleSyncRuns(pair.ID, staleAfter); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", pair.Name, err))
 			continue
 		}
-		if ok && latest.Status == "running" {
-			// No fresh heartbeat (checked above): the process running it
-			// crashed or was killed.
-			latest.Status = "interrupted"
-			latest.FinishedAt = now.UnixMilli()
-			if err := r.Store.SaveSyncRun(latest); err != nil {
-				errs = append(errs, fmt.Errorf("%s: %w", pair.Name, err))
-				continue
-			}
-		}
-		if pair.ScheduleType == "manual" {
+		if !pair.Enabled || pair.ScheduleType == "manual" ||
+			(pair.ScheduleType != "interval" && !onChange) {
 			continue
 		}
 		// Two-way needs an explicit first-run/resync trust choice; never
@@ -523,20 +554,25 @@ func (r *Runner) RunDue(ctx context.Context, now time.Time) (ran int, errs []err
 		if normalizeMode(pair.Mode) == "twoWay" && (pair.LastRunID == "" || pair.NeedsResync) {
 			continue
 		}
-		// An interrupted run resumes now; rclone skips what it already copied.
-		if pair.ScheduleType == "interval" && latest.Status != "interrupted" {
-			if ok {
-				minutes := pair.IntervalMinutes
-				if minutes < 1 {
-					minutes = 1
-				}
-				if minutes > 10080 {
-					minutes = 10080
-				}
-				dueAt := time.UnixMilli(latest.StartedAt).Add(time.Duration(minutes) * time.Minute)
-				if now.Before(dueAt) {
-					continue
-				}
+		if _, active, err := r.Store.ActiveSyncRun(pair.ID, staleAfter); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", pair.Name, err))
+			continue
+		} else if active {
+			continue
+		}
+		if pair.ScheduleType == "interval" {
+			latest, ok, err := r.Store.LatestSyncRun(pair.ID)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", pair.Name, err))
+				continue
+			}
+			interval := time.Duration(min(max(pair.IntervalMinutes, 1), 10080)) * time.Minute
+			// An interrupted run resumes now; rclone skips what it already copied.
+			if ok && latest.Status != "interrupted" && !passed(time.UnixMilli(latest.StartedAt), now, interval) {
+				continue
+			}
+			if tried, ok := r.notStarted[pair.ID]; ok && !passed(tried, now, min(interval, startRetry)) {
+				continue
 			}
 		}
 		// Only automatic runs are gated: the manual path (Run) is not.
@@ -575,12 +611,44 @@ func (r *Runner) RunDue(ctx context.Context, now time.Time) (ran int, errs []err
 		}
 		if run.ID != "" {
 			ran++
+			delete(r.notStarted, pair.ID)
+		} else if err != nil {
+			if r.notStarted == nil {
+				r.notStarted = map[string]time.Time{}
+			}
+			r.notStarted[pair.ID] = now
 		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", pair.Name, err))
 		}
 	}
 	return ran, errs
+}
+
+// passed reports whether wait has passed since start. The distance counts in
+// both directions: a start far in the future was before the clock was turned
+// back, and a pair must not wait until the clock has caught up.
+func passed(start, now time.Time, wait time.Duration) bool {
+	return now.Sub(start).Abs() >= wait
+}
+
+// keptPairs lists the hidden pairs that keep a folder on this device up to
+// date. The first copy belongs to the job that made the pair, so a pair is due
+// only after it.
+func (r *Runner) keptPairs() ([]store.SyncPair, error) {
+	pairs, err := r.Store.HiddenSyncPairs()
+	if err != nil || len(pairs) == 0 {
+		return nil, err
+	}
+	pins, err := r.Store.Pins()
+	if err != nil {
+		return nil, err
+	}
+	filled := map[string]bool{}
+	for _, pin := range pins {
+		filled[pin.PairID] = pin.PinnedAt != ""
+	}
+	return slices.DeleteFunc(pairs, func(pair store.SyncPair) bool { return !filled[pair.ID] }), nil
 }
 
 // realEngine is the production Engine: the shared engine's entry points,

@@ -128,13 +128,11 @@ func driveRepository(key string) (store.Repository, bool, error) {
 	return store.Repository{}, false, nil
 }
 
-// driveVaultPassword returns a backup's password from the open vault.
+// driveVaultPassword returns a backup's password from the account's keys or the
+// open vault.
 func driveVaultPassword(repoID string) (string, bool) {
-	v := currentDriveVault()
-	if v == nil {
-		return "", false
-	}
-	return v.BackupKey(repoID)
+	key, err := BackupKey(currentDriveVault(), repoID)
+	return key, err == nil
 }
 
 // driveRepoContext runs a snapshot call against the repository it names,
@@ -152,6 +150,9 @@ func driveSnapshot(ctx context.Context, r locations.Resolved) (*client_adapter.R
 	pwd, ok := driveVaultPassword(row.ID)
 	if !ok {
 		return nil, nil, &drive.Error{Code: "REPOSITORY_NOT_CONNECTED", Message: "the backup password is not known"}
+	}
+	if err := registerRowLogin(currentDriveVault(), row); err != nil {
+		return nil, nil, &drive.Error{Code: "REPO_ERROR", Message: err.Error()}
 	}
 	ctx = driveRepoContext(ctx, r)
 	repo, err := initRepo(ctx, pwd)
@@ -453,6 +454,9 @@ func driveRcloneError(err error) error {
 // driveSnapshotList lists one repository's snapshots, oldest first, with the
 // repository password from the vault. The caller passes the stored row.
 func driveSnapshotList(ctx context.Context, repo store.Repository, password string) ([]drive.Snapshot, error) {
+	if err := registerRowLogin(currentDriveVault(), repo); err != nil {
+		return nil, err
+	}
 	ctx = repoTarget{Remote: repo.RemoteName, Path: repo.Path}.context(ctx)
 	r, err := initRepo(ctx, password)
 	if err != nil {

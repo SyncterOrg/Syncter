@@ -7,16 +7,13 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 
+	"github.com/SyncterOrg/Syncter/go/internal/engine"
+	"github.com/SyncterOrg/Syncter/go/internal/locations"
 	"github.com/SyncterOrg/Syncter/go/internal/session"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
-	"github.com/SyncterOrg/Syncter/go/internal/vault"
 )
-
-// vaultLockedMessage is the app's VAULT_LOCKED text.
-const vaultLockedMessage = "Unlock the vault to create the folder-sync encryption key."
 
 // endpoint is one side of a pair, decoded like SyncEndpoint.fromJson: kind
 // is "remote" only when the JSON says so, anything else is "local", and
@@ -150,11 +147,12 @@ func (r *Runner) encodeEndpoint(
 	registered map[string]struct{},
 ) (map[string]any, error) {
 	if ep.Kind == "local" {
-		path := strings.TrimSpace(ep.LocalPath)
-		if path == "" {
-			path = strings.TrimSpace(ep.Path)
+		// Not trimmed: a folder name may start or end with a space.
+		path := ep.LocalPath
+		if strings.TrimSpace(path) == "" {
+			path = ep.Path
 		}
-		if path == "" {
+		if strings.TrimSpace(path) == "" {
 			return nil, &Error{
 				Code:    "EMPTY_SOURCE_PATH",
 				Message: "A local sync folder is missing.",
@@ -163,47 +161,73 @@ func (r *Runner) encodeEndpoint(
 		return map[string]any{"remote": "", "path": path}, nil
 	}
 
-	remote := strings.TrimSpace(ep.RemoteName)
-	connectionID := strings.TrimSpace(ep.ConnectionID)
-	if connectionID != "" {
-		connection, err := r.Store.Connection(connectionID)
-		if err != nil {
-			if errors.Is(err, store.ErrNotFound) {
-				return nil, &Error{
-					Code:    "CONNECTION_NOT_FOUND",
-					Message: "Backend connection " + connectionID + " was not found.",
-				}
-			}
-			return nil, err
-		}
-		remote = connection.ID
-		if _, ok := registered[remote]; !ok {
-			registered[remote] = struct{}{}
-			config, err := session.ConfigMap(connection.RcloneConfig)
-			if err != nil {
-				return nil, &Error{
-					Code:    "INVALID_CONNECTION",
-					Message: "The backend connection has invalid rclone config.",
-				}
-			}
-			config, err = session.FreshConfig(ctx, r.Store, config, false, func(raw string) error {
-				return r.Store.UpdateConnectionRcloneConfig(connection.ID, raw)
-			})
-			if err != nil {
-				return nil, err
-			}
-			if err := r.registerRemote(remote, config); err != nil {
-				return nil, engineError("CONNECTION_REGISTER_FAILED", err)
-			}
-		}
+	remote, err := r.connectionRemote(ctx, ep, registered)
+	if err != nil {
+		return nil, err
 	}
-	if remote == "" {
-		return nil, &Error{
+	return map[string]any{"remote": remote, "path": ep.Path}, nil
+}
+
+// connectionRemote registers the storage of a remote endpoint and returns its
+// rclone remote. The app names a connection by its row; a kept folder, made in
+// Files, names it by the token of its login.
+func (r *Runner) connectionRemote(ctx context.Context, ep endpoint, registered map[string]struct{}) (string, error) {
+	remote := strings.TrimSpace(ep.RemoteName)
+	id := strings.TrimSpace(ep.ConnectionID)
+	if id == "" {
+		id = remote
+	}
+	if id == "" {
+		return "", &Error{
 			Code:    "REMOTE_NOT_CONFIGURED",
 			Message: "A remote sync endpoint is missing its connection.",
 		}
 	}
-	return map[string]any{"remote": remote, "path": strings.TrimSpace(ep.Path)}, nil
+	connection, err := r.Store.Connection(id)
+	if errors.Is(err, store.ErrNotFound) {
+		return r.loginRemote(id, remote)
+	}
+	if err != nil {
+		return "", err
+	}
+	if _, ok := registered[connection.ID]; ok {
+		return connection.ID, nil
+	}
+	registered[connection.ID] = struct{}{}
+	config, err := session.ConfigMap(connection.RcloneConfig)
+	if err != nil {
+		return "", &Error{
+			Code:    "INVALID_CONNECTION",
+			Message: "The backend connection has invalid rclone config.",
+		}
+	}
+	if err := r.registerRow(ctx, connection.ID, config); err != nil {
+		return "", engineError("CONNECTION_REGISTER_FAILED", err)
+	}
+	return connection.ID, nil
+}
+
+// loginRemote registers the login that an endpoint without a connection row
+// names: by its token, or by the name of its remote.
+func (r *Runner) loginRemote(id, remote string) (string, error) {
+	tokens := []string{id}
+	if remote != "" {
+		tokens = append(tokens, locations.ConnectionToken(remote))
+	}
+	for _, token := range tokens {
+		name, err := engine.StoredLoginRemote(r.Vault, remote, token, false)
+		if err == nil {
+			return name, nil
+		}
+		var ae *engine.AccessError
+		if !errors.As(err, &ae) || ae.Code != "LOGIN_NOT_FOUND" {
+			return "", engineError("CONNECTION_REGISTER_FAILED", err)
+		}
+	}
+	return "", &Error{
+		Code:    "CONNECTION_NOT_FOUND",
+		Message: "Backend connection " + id + " was not found.",
+	}
 }
 
 // encodeDestination ports FolderSyncRunner._encodeDestination: the base
@@ -231,45 +255,15 @@ func (r *Runner) encodeDestination(
 	}
 
 	baseRemote := strings.TrimSpace(stringField(base, "remote"))
-	basePath := strings.TrimSpace(stringField(base, "path"))
+	basePath := stringField(base, "path")
 	if baseRemote == "" {
 		return nil, &Error{
 			Code:    "ENCRYPTION_REQUIRES_REMOTE",
 			Message: "Encrypted sync requires a remote backend connection.",
 		}
 	}
-	if r.Vault == nil {
-		return nil, &Error{Code: "VAULT_LOCKED", Message: vaultLockedMessage}
-	}
-	keyName := "folder_sync_crypt_key::" + pair.ID
-	key := ""
-	if value, ok := r.Vault.Setting(keyName); ok {
-		key = strings.TrimSpace(toString(value))
-	}
-	if key == "" {
-		if !r.Vault.Unlocked() {
-			return nil, &Error{Code: "VAULT_LOCKED", Message: vaultLockedMessage}
-		}
-		key = vault.GenerateBackupKey()
-		if err := r.Vault.SetSetting(keyName, key); err != nil {
-			return nil, err
-		}
-	}
-
-	cryptRemote := "syncter_" + sanitizeID(pair.ID) + "_" + strconv.Itoa(index) + "_crypt"
-	remoteSpec := baseRemote + ":"
-	if basePath != "" {
-		remoteSpec += basePath
-	}
-	if err := r.registerRemote(cryptRemote, map[string]string{
-		"type":                      "crypt",
-		"remote":                    remoteSpec,
-		"password":                  key,
-		"filename_encryption":       "standard",
-		"directory_name_encryption": "true",
-		"filename_encoding":         "base64",
-		"suffix":                    "none",
-	}); err != nil {
+	cryptRemote, err := engine.PairCryptRemote(r.Vault, pair.ID, index, baseRemote, basePath)
+	if err != nil {
 		return nil, engineError("ENCRYPTION_SETUP_FAILED", err)
 	}
 	return map[string]any{"remote": cryptRemote, "path": ""}, nil
@@ -315,6 +309,10 @@ func engineError(fallback string, err error) *Error {
 	var engineErr *session.EngineError
 	if errors.As(err, &engineErr) && engineErr.Code != "" {
 		return &Error{Code: engineErr.Code, Message: engineErr.Message}
+	}
+	var accessErr *engine.AccessError
+	if errors.As(err, &accessErr) {
+		return &Error{Code: accessErr.Code, Message: accessErr.Message}
 	}
 	return &Error{Code: fallback, Message: err.Error()}
 }

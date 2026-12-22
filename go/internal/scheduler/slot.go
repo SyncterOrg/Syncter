@@ -78,16 +78,16 @@ func (sl *Slot) SetLockDir(dir string) {
 	sl.mu.Unlock()
 }
 
-// acquireExternal takes <LockDir>/backup.lock when LockDir is set.
-func (sl *Slot) acquireExternal() (func(), error) {
+// acquireExternal takes <LockDir>/backup.lock when LockDir is set. A caller that
+// asks again anyway does not wait here for the lock.
+func (sl *Slot) acquireExternal(asksAgain bool) (func(), error) {
 	if sl.LockDir == "" {
 		return func() {}, nil
 	}
-	release, err := instance.AcquireFile(sl.LockDir, instance.BackupLockFile)
-	if err != nil {
-		return nil, err
+	if asksAgain {
+		return instance.TryAcquireFile(sl.LockDir, instance.BackupLockFile)
 	}
-	return release, nil
+	return instance.AcquireFile(sl.LockDir, instance.BackupLockFile)
 }
 
 func copyOwner(o *SlotOwner) *SlotOwner {
@@ -121,7 +121,7 @@ func (sl *Slot) Acquire(ctx context.Context, kind, owner string, timeout time.Du
 		return got, func() {}, nil
 	}
 	if sl.owner == nil && len(sl.waiters) == 0 {
-		ext, err := sl.acquireExternal()
+		ext, err := sl.acquireExternal(wait)
 		if err == nil {
 			sl.extRelease = ext
 			sl.owner = &SlotOwner{Kind: kind, JobID: owner, AcquiredAt: time.Now().UnixMilli()}
@@ -225,7 +225,7 @@ func (sl *Slot) tryPromoteHead(w *slotWaiter) (*SlotOwner, error, bool) {
 		sl.mu.Unlock()
 		return nil, nil, false
 	}
-	ext, err := sl.acquireExternal()
+	ext, err := sl.acquireExternal(true)
 	if err != nil {
 		if errors.Is(err, instance.ErrHeld) {
 			sl.mu.Unlock()

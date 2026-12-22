@@ -2,10 +2,10 @@
 
 package engine
 
-// Resolve a two-way sync conflict by promoting one side's conflict copy back to
-// the original path on both endpoints, then deleting the sibling conflict
-// files. This is intentionally a small, explicit file operation: it never
-// touches the restic repository and never uses the Syncter cloud.
+// Resolve a two-way sync conflict: the chosen copy takes the file's own name on
+// both sides, and everything it replaces goes to the pair's trash. This is
+// intentionally a small, explicit file operation: it never touches the restic
+// repository and never uses the Syncter cloud.
 
 import (
 	"context"
@@ -13,6 +13,8 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,31 +23,83 @@ import (
 	"github.com/rclone/rclone/fs/operations"
 )
 
+const (
+	defaultConflictSuffix = ".syncter-conflict"
+	defaultSyncTrashPath  = "_syncter-trash"
+)
+
 type syncConflictResolveRequest struct {
 	Source         syncEndpoint `json:"source"`
 	Destination    syncEndpoint `json:"destination"`
 	Path           string       `json:"path"`
-	Choice         string       `json:"choice"` // local | remote
+	Choice         string       `json:"choice"` // local | remote | both
 	ConflictSuffix string       `json:"conflictSuffix"`
+	TrashPath      string       `json:"trashPath"` // "": the usual trash folder
 }
 
 type syncConflictResolveResponse struct {
 	Original string   `json:"original"`
 	Kept     string   `json:"kept"`
-	Deleted  []string `json:"deleted"`
+	Deleted  []string `json:"deleted"` // moved to the trash
 	Renamed  []string `json:"renamed"`
 }
 
-func resolveConflictEndpoints(req *syncConflictResolveRequest) error {
-	if strings.TrimSpace(req.Path) == "" {
+// SplitConflictCopy takes the name of a conflict copy apart: the file it
+// belongs to and its number. A name that is not a conflict copy is its own
+// file, with number 0.
+func SplitConflictCopy(name, suffix string) (original string, number int) {
+	if strings.TrimSpace(suffix) == "" {
+		suffix = defaultConflictSuffix
+	}
+	marker := "." + suffix
+	index := strings.LastIndex(name, marker)
+	if index <= 0 || strings.HasSuffix(name[:index], "/") {
+		return name, 0
+	}
+	number, err := strconv.Atoi(name[index+len(marker):])
+	if err != nil || number < 1 {
+		return name, 0
+	}
+	return name[:index], number
+}
+
+// readSyncConflicts names the files that have conflict copies after a run, each
+// once with its newest copy. The listings the run left hold every file of both
+// sides, so nothing is listed again.
+func readSyncConflicts(base, suffix string) ([]syncConflictInfo, error) {
+	newest := map[string]syncConflictInfo{}
+	for i, side := range []string{"path1", "path2"} {
+		files, err := readBisyncListing(base + bisyncListingSuffixes[i])
+		if err != nil {
+			return nil, err
+		}
+		for name := range files {
+			original, number := SplitConflictCopy(name, suffix)
+			if number == 0 {
+				continue
+			}
+			if _, known := SplitConflictCopy(newest[original].Path, suffix); number > known {
+				newest[original] = syncConflictInfo{Path: name, Side: side, Original: original}
+			}
+		}
+	}
+	conflicts := make([]syncConflictInfo, 0, len(newest))
+	for _, conflict := range newest {
+		conflicts = append(conflicts, conflict)
+	}
+	slices.SortFunc(conflicts, func(a, b syncConflictInfo) int { return strings.Compare(a.Original, b.Original) })
+	return conflicts, nil
+}
+
+func validateConflictRequest(req *syncConflictResolveRequest) error {
+	rawPath := req.Path
+	if strings.TrimSpace(rawPath) == "" {
 		return fmt.Errorf("conflict path is required")
 	}
-	rawPath := strings.TrimSpace(req.Path)
 	if strings.HasPrefix(rawPath, "/") || strings.Contains(rawPath, "\\") {
 		return fmt.Errorf("conflict path must be relative and use forward slashes")
 	}
-	cleaned := path.Clean(rawPath)
-	if cleaned != rawPath {
+	if path.Clean(rawPath) != rawPath {
 		return fmt.Errorf("conflict path must be clean")
 	}
 	for _, segment := range strings.Split(rawPath, "/") {
@@ -53,172 +107,159 @@ func resolveConflictEndpoints(req *syncConflictResolveRequest) error {
 			return fmt.Errorf("conflict path must not contain empty, '.' or '..' segments")
 		}
 	}
-	if strings.TrimSpace(req.Source.Path) == "" || strings.TrimSpace(req.Destination.Path) == "" {
-		return fmt.Errorf("source and destination paths are required")
+	for _, side := range []syncEndpoint{req.Source, req.Destination} {
+		// An encrypted folder is a remote of its own, with nothing after it.
+		if strings.TrimSpace(side.Path) == "" && strings.TrimSpace(side.Remote) == "" {
+			return fmt.Errorf("source and destination are required")
+		}
 	}
-	switch strings.ToLower(strings.TrimSpace(req.Choice)) {
+	switch req.Choice = strings.ToLower(strings.TrimSpace(req.Choice)); req.Choice {
 	case "local", "remote", "both":
 	default:
 		return fmt.Errorf("choice must be local, remote or both")
 	}
 	if strings.TrimSpace(req.ConflictSuffix) == "" {
-		req.ConflictSuffix = ".syncter-conflict"
+		req.ConflictSuffix = defaultConflictSuffix
 	}
-	if !strings.Contains(req.Path, req.ConflictSuffix) {
-		return fmt.Errorf("conflict path does not contain %q", req.ConflictSuffix)
+	if strings.TrimSpace(req.TrashPath) == "" {
+		req.TrashPath = defaultSyncTrashPath
 	}
 	return nil
+}
+
+// conflictSide is one side of a pair whose conflict is being resolved. Whatever
+// ctx overwrites on it goes to its trash.
+type conflictSide struct {
+	ctx    context.Context
+	f      fs.Fs
+	trash  fs.Fs
+	copies map[int]fs.Object
+}
+
+func openConflictSide(ctx context.Context, endpoint syncEndpoint, trashPath, original, suffix string) (*conflictSide, error) {
+	f, err := syncterrclone.NewRcloneFS(ctx, endpoint.Remote, endpoint.Path)
+	if err != nil {
+		return nil, err
+	}
+	trashDir, err := syncTrashDir(endpoint.Path, trashPath, endpoint.Remote)
+	if err != nil {
+		return nil, err
+	}
+	trashRemote, trashFolder := splitRemotePath(trashDir)
+	trash, err := syncterrclone.NewRcloneFS(ctx, trashRemote, trashFolder)
+	if err != nil {
+		return nil, fmt.Errorf("the trash folder: %w", err)
+	}
+	ctx, ci := fs.AddConfig(withTrashSuffix(ctx))
+	ci.BackupDir = trashDir
+	side := &conflictSide{ctx: ctx, f: f, trash: trash, copies: map[int]fs.Object{}}
+
+	dir := path.Dir(original)
+	if dir == "." {
+		dir = ""
+	}
+	entries, err := f.List(ctx, dir)
+	if err != nil && !errors.Is(err, fs.ErrorDirNotFound) {
+		return nil, err
+	}
+	for _, entry := range entries {
+		object, isFile := entry.(fs.Object)
+		if !isFile {
+			continue
+		}
+		if name, number := SplitConflictCopy(object.Remote(), suffix); number > 0 && name == original {
+			side.copies[number] = object
+		}
+	}
+	return side, nil
 }
 
 func resolveConflict(ctx context.Context, req *syncConflictResolveRequest) (*syncConflictResolveResponse, error) {
-	if err := resolveConflictEndpoints(req); err != nil {
+	if err := validateConflictRequest(req); err != nil {
 		return nil, err
 	}
-
-	conflictPath := strings.TrimSpace(req.Path)
-	marker := "." + req.ConflictSuffix
-	index := strings.LastIndex(conflictPath, marker)
-	if index <= 0 {
-		return nil, fmt.Errorf("could not derive original path from %q", conflictPath)
+	original, number := SplitConflictCopy(req.Path, req.ConflictSuffix)
+	if number == 0 {
+		return nil, fmt.Errorf("%q is not a conflict copy", req.Path)
 	}
-	original := conflictPath[:index]
-	localConflict := original + marker + "1"
-	remoteConflict := original + marker + "2"
 
-	srcFs, err := syncterrclone.NewRcloneFS(ctx, req.Source.Remote, req.Source.Path)
+	// Both sides and both trash folders open before anything changes.
+	local, err := openConflictSide(ctx, req.Source, req.TrashPath, original, req.ConflictSuffix)
 	if err != nil {
 		return nil, fmt.Errorf("open source: %w", err)
 	}
-	dstFs, err := syncterrclone.NewRcloneFS(ctx, req.Destination.Remote, req.Destination.Path)
+	remote, err := openConflictSide(ctx, req.Destination, req.TrashPath, original, req.ConflictSuffix)
 	if err != nil {
 		return nil, fmt.Errorf("open destination: %w", err)
 	}
+	sides := []*conflictSide{local, remote}
 
-	choice := strings.ToLower(strings.TrimSpace(req.Choice))
-	if choice == "local" {
-		if err := requireConflictCopy(ctx, srcFs, localConflict); err != nil {
-			return nil, err
-		}
-		if err := requireConflictCopy(ctx, dstFs, localConflict); err != nil {
-			return nil, err
-		}
-	} else if choice == "remote" {
-		if err := requireConflictCopy(ctx, srcFs, remoteConflict); err != nil {
-			return nil, err
-		}
-		if err := requireConflictCopy(ctx, dstFs, remoteConflict); err != nil {
-			return nil, err
-		}
-	}
-	if choice == "both" {
-		stamp := time.Now().Format("20060102-150405")
-		renamed := make([]string, 0, 4)
-		for _, endpoint := range []struct {
-			f    fs.Fs
-			side string
-		}{
-			{srcFs, "local"},
-			{dstFs, "remote"},
-		} {
-			for _, candidate := range []struct {
-				name string
-				kind string
-			}{
-				{localConflict, "local"},
-				{remoteConflict, "remote"},
-			} {
-				target := original + ".syncter-kept-" + candidate.kind + "-" + stamp
-				moved, err := renameConflictIfPresent(ctx, endpoint.f, candidate.name, target)
-				if err != nil {
-					return nil, fmt.Errorf("keep %s conflict on %s: %w", candidate.kind, endpoint.side, err)
-				}
-				if moved {
-					renamed = append(renamed, target)
-				}
+	var numbers []int
+	for _, side := range sides {
+		for number := range side.copies {
+			if !slices.Contains(numbers, number) {
+				numbers = append(numbers, number)
 			}
 		}
-		return &syncConflictResolveResponse{
-			Original: original,
-			Kept:     "both",
-			Renamed:  renamed,
-		}, nil
 	}
+	slices.Sort(numbers)
+	count := len(numbers)
+	if count == 0 {
+		return nil, fmt.Errorf("the conflict copies of %q are gone", original)
+	}
+	// Each conflict adds two copies, the local one first, and takes the lowest
+	// free numbers. A copy that somebody removed breaks this order.
+	paired := count%2 == 0 && numbers[count-1] == count
 
-	var kept string
-	if choice == "local" {
-		kept = localConflict
-		if err := operations.CopyFile(ctx, srcFs, srcFs, original, localConflict); err != nil {
-			return nil, fmt.Errorf("promote local conflict: %w", err)
-		}
-		if err := operations.CopyFile(ctx, dstFs, srcFs, original, localConflict); err != nil {
-			return nil, fmt.Errorf("copy local conflict to destination: %w", err)
+	response := &syncConflictResolveResponse{Original: original, Kept: "both"}
+	kept := map[int]string{}
+	if req.Choice == "both" {
+		stamp := time.Now().Format("20060102-150405")
+		name := func(kind string) string { return original + ".syncter-kept-" + kind + "-" + stamp }
+		if paired {
+			kept[count-1], kept[count] = name("local"), name("remote")
+		} else {
+			for _, number := range numbers {
+				kept[number] = name(strconv.Itoa(number))
+			}
 		}
 	} else {
-		kept = remoteConflict
-		if err := operations.CopyFile(ctx, dstFs, dstFs, original, remoteConflict); err != nil {
-			return nil, fmt.Errorf("promote remote conflict: %w", err)
+		if !paired {
+			return nil, fmt.Errorf(
+				"some conflict copies of %q were removed, so it is not known which side the others came from; keep both instead", original)
 		}
-		if err := operations.CopyFile(ctx, srcFs, dstFs, original, remoteConflict); err != nil {
-			return nil, fmt.Errorf("copy remote conflict to source: %w", err)
+		chosen, from, other := count-1, local, remote
+		if req.Choice == "remote" {
+			chosen, from, other = count, remote, local
 		}
-	}
-
-	deleted := make([]string, 0, 4)
-	for _, endpoint := range []struct {
-		f    fs.Fs
-		side string
-	}{
-		{srcFs, "source"},
-		{dstFs, "destination"},
-	} {
-		names, err := deleteMatchingConflicts(ctx, endpoint.f, original, marker)
-		if err != nil {
-			return nil, fmt.Errorf("clean %s conflict files: %w", endpoint.side, err)
+		if from.copies[chosen] == nil {
+			from = other
 		}
-		deleted = append(deleted, names...)
-	}
-
-	return &syncConflictResolveResponse{
-		Original: original,
-		Kept:     kept,
-		Deleted:  deleted,
-	}, nil
-}
-
-func requireConflictCopy(ctx context.Context, f fs.Fs, name string) error {
-	if _, err := f.NewObject(ctx, name); err != nil {
-		return fmt.Errorf("conflict copy %q is missing; refusing to guess which side won", name)
-	}
-	return nil
-}
-
-func renameConflictIfPresent(ctx context.Context, f fs.Fs, source, target string) (bool, error) {
-	if _, err := f.NewObject(ctx, source); err != nil {
-		if errors.Is(err, fs.ErrorObjectNotFound) {
-			return false, nil
-		}
-		return false, err
-	}
-	if err := operations.MoveFile(ctx, f, f, target, source); err != nil {
-		return false, err
-	}
-	return true, nil
-}
-
-func deleteMatchingConflicts(ctx context.Context, f fs.Fs, original, marker string) ([]string, error) {
-	var deleted []string
-	var deleteErr error
-	_ = operations.ListFn(ctx, f, func(object fs.Object) {
-		name := object.Remote()
-		if name != original && strings.HasPrefix(name, original+marker) {
-			if err := object.Remove(ctx); err != nil {
-				deleteErr = err
-				return
+		response.Kept = from.copies[chosen].Remote()
+		for _, side := range sides {
+			if err := operations.CopyFile(side.ctx, side.f, from.f, original, response.Kept); err != nil {
+				return nil, fmt.Errorf("keep the %s version: %w", req.Choice, err)
 			}
-			deleted = append(deleted, name)
 		}
-	})
-	return deleted, deleteErr
+	}
+
+	for _, side := range sides {
+		for number, object := range side.copies {
+			name := object.Remote()
+			if target := kept[number]; target != "" {
+				if err := operations.MoveFile(side.ctx, side.f, side.f, target, name); err != nil {
+					return nil, fmt.Errorf("keep %q: %w", name, err)
+				}
+				response.Renamed = append(response.Renamed, target)
+				continue
+			}
+			if err := operations.DeleteFileWithBackupDir(side.ctx, object, side.trash); err != nil {
+				return nil, fmt.Errorf("move %q to the trash: %w", name, err)
+			}
+			response.Deleted = append(response.Deleted, name)
+		}
+	}
+	return response, nil
 }
 
 func SyncResolveConflict(inputJSON string) string {

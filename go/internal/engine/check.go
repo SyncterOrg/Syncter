@@ -22,7 +22,9 @@ func operationOwned(kind, owner string) (context.Context, func(response string) 
 	if testOperationStarted != nil {
 		testOperationStarted(kind, owner)
 	}
+	stop := keepLoginsFresh()
 	return ctx, func(response string) string {
+		stop()
 		persistLoginTokens()
 		return done(response)
 	}

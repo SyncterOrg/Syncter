@@ -73,7 +73,7 @@ func TestRunStoresEmptySideReview(t *testing.T) {
 		}, nil
 	}}
 	r := newRunner(t, st, eng, &remoteRecorder{})
-	run, err := r.Run(context.Background(), "pair-review", Options{DryRun: true})
+	run, err := r.Run(context.Background(), "pair-review", Options{})
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -155,6 +155,16 @@ func TestRunDueCancelDuringEmptySideWait(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("scheduled run never reached the empty-side wait")
 	}
+	// The waiting poll is persisted: the row keeps its heartbeat while the
+	// run waits, so other pairs never see it as a crashed run.
+	waitFor(t, 5*time.Second, "the wait to be stored", func() bool {
+		latest, ok, err := st.LatestSyncRun("w-due")
+		if err != nil || !ok || latest.HeartbeatAt == 0 {
+			return false
+		}
+		stats := waitingStats(t, latest)
+		return stats.Phase == "waiting_empty_side" && stats.Waiting != nil && stats.Waiting.Try == 2
+	})
 	cancel()
 	select {
 	case <-done:
@@ -179,24 +189,5 @@ func TestRunDueCancelDuringEmptySideWait(t *testing.T) {
 	}
 	if latest.Status != "cancelled" {
 		t.Fatalf("run status = %q, want cancelled", latest.Status)
-	}
-	// The waiting poll was persisted: the row kept its heartbeat while the
-	// run waited, so other pairs never see it as a crashed run.
-	var stats struct {
-		Phase   string `json:"phase"`
-		Waiting *struct {
-			Side string `json:"side"`
-			Try  int    `json:"try"`
-		} `json:"waiting"`
-	}
-	if err := json.Unmarshal(latest.Stats, &stats); err != nil {
-		t.Fatalf("stats %s: %v", latest.Stats, err)
-	}
-	if stats.Phase != "waiting_empty_side" || stats.Waiting == nil ||
-		stats.Waiting.Side != "source" || stats.Waiting.Try != 2 {
-		t.Fatalf("stored waiting = phase %q waiting %+v", stats.Phase, stats.Waiting)
-	}
-	if latest.HeartbeatAt == 0 {
-		t.Fatal("waiting run stored no heartbeat")
 	}
 }

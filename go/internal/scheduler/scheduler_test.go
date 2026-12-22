@@ -167,6 +167,7 @@ func TestEvaluateRespectsScheduleInterval(t *testing.T) {
 	}{
 		{"job 10 minutes old under @hourly", 10 * time.Minute, 0, 1},
 		{"job 2 hours old under @hourly", 2 * time.Hour, 1, 2},
+		{"job in the future after the clock was turned back", -48 * time.Hour, 1, 2},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -209,7 +210,7 @@ func TestEvaluateRespectsScheduleInterval(t *testing.T) {
 			if len(jobs) != c.wantJobs {
 				t.Errorf("jobs = %d, want %d", len(jobs), c.wantJobs)
 			}
-			if c.wantRuns == 1 && jobs[0].ID == lastID {
+			if last, _, _ := st.LastSyncJob("repo-1"); c.wantRuns == 1 && last.ID == lastID {
 				t.Error("due policy did not enqueue a fresh job")
 			}
 		})
@@ -441,9 +442,9 @@ func TestScheduleInterval(t *testing.T) {
 		{" @hourly ", time.Hour},
 		{"@daily", 24 * time.Hour},
 		{"@weekly", 7 * 24 * time.Hour},
-		{"*/5 * * * *", 15 * time.Minute},
-		{"", 15 * time.Minute},
-		{"@hourlyly", 15 * time.Minute},
+		{"*/5 * * * *", 24 * time.Hour},
+		{"", 24 * time.Hour},
+		{"@hourlyly", 24 * time.Hour},
 	}
 	for _, c := range cases {
 		if got := ScheduleInterval(c.cron); got != c.want {

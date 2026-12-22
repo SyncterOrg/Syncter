@@ -60,7 +60,7 @@ var callCmd = &cobra.Command{
 			return err
 		}
 		printEnvelope(raw)
-		// RcloneGetSyncProgress returns a bare object: only an explicit failure is an error.
+		// Some methods return a bare object: only an explicit failure is an error.
 		var status struct {
 			Success *bool `json:"success"`
 		}

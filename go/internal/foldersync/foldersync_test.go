@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -17,6 +18,7 @@ import (
 	"github.com/SyncterOrg/Syncter/go/internal/session"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
 	_ "github.com/mattn/go-sqlite3"
+	fsconfig "github.com/rclone/rclone/fs/config"
 )
 
 // newTestStore builds a fresh current-schema database in a temp dir and returns
@@ -112,12 +114,12 @@ func insertRun(t *testing.T, raw *sql.DB, id, pairID, status string, startedAt i
 
 // fakeEngine records requests and plays scripted polls.
 type fakeEngine struct {
-	mu        sync.Mutex
-	requests  []map[string]any
-	startErr  error
-	pollFn    func(runID string) (map[string]any, error)
-	cancelErr error
-	cancelled []string
+	mu            sync.Mutex
+	requests      []map[string]any
+	startErr      error
+	pollFn        func(runID string) (map[string]any, error)
+	cancelled     []string
+	ignoresCancel bool // a run whose last copy does not end
 }
 
 func (f *fakeEngine) Start(request map[string]any) error {
@@ -130,7 +132,11 @@ func (f *fakeEngine) Start(request map[string]any) error {
 func (f *fakeEngine) Poll(runID string) (map[string]any, error) {
 	f.mu.Lock()
 	fn := f.pollFn
+	stopped := !f.ignoresCancel && slices.Contains(f.cancelled, runID)
 	f.mu.Unlock()
+	if stopped {
+		return map[string]any{"status": "cancelled", "phase": "cancelled"}, nil
+	}
 	if fn == nil {
 		return map[string]any{"status": "success"}, nil
 	}
@@ -141,39 +147,7 @@ func (f *fakeEngine) Cancel(runID string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.cancelled = append(f.cancelled, runID)
-	return f.cancelErr
-}
-
-// fakeSecrets is an in-memory Secrets.
-type fakeSecrets struct {
-	mu       sync.Mutex
-	unlocked bool
-	settings map[string]any
-	setCalls int
-}
-
-func (f *fakeSecrets) Setting(key string) (any, bool) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	value, ok := f.settings[key]
-	return value, ok
-}
-
-func (f *fakeSecrets) SetSetting(key string, value any) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.settings == nil {
-		f.settings = map[string]any{}
-	}
-	f.settings[key] = value
-	f.setCalls++
 	return nil
-}
-
-func (f *fakeSecrets) Unlocked() bool {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.unlocked
 }
 
 // remoteRecorder records RegisterRemote calls.
@@ -268,8 +242,8 @@ func localEndpoints() (sources, destinations string) {
 }
 
 // TestRunCopyPair covers a copy pair from a local source to a remote
-// destination with encryption off: exact request, one registration, the run
-// and pair rows, and a recorded conflict.
+// destination with encryption off: exact request, one registration, and the run
+// and pair rows.
 func TestRunCopyPair(t *testing.T) {
 	st, raw := newTestStore(t)
 	insertConnection(t, raw, "conn-1", `{"type":"s3","provider":"AWS"}`)
@@ -282,18 +256,12 @@ func TestRunCopyPair(t *testing.T) {
 	})
 
 	eng := &fakeEngine{pollFn: func(string) (map[string]any, error) {
-		return map[string]any{
-			"status": "success",
-			"conflicts": []any{
-				map[string]any{"path": "a.txt", "side": "path1"},
-				map[string]any{"path": "", "side": "path2"}, // skipped
-			},
-		}, nil
+		return map[string]any{"status": "success"}, nil
 	}}
 	remotes := &remoteRecorder{}
 	r := newRunner(t, st, eng, remotes)
 
-	run, err := r.Run(context.Background(), "pair-1", Options{DryRun: true})
+	run, err := r.Run(context.Background(), "pair-1", Options{})
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -328,8 +296,8 @@ func TestRunCopyPair(t *testing.T) {
 	if destinations[0]["remote"] != "conn-1" || destinations[0]["path"] != "backups" {
 		t.Errorf("destination = %#v", destinations[0])
 	}
-	if req["dryRun"] != true {
-		t.Errorf("dryRun = %v, want true", req["dryRun"])
+	if req["dryRun"] != false {
+		t.Errorf("dryRun = %v, want false", req["dryRun"])
 	}
 	filters, ok := req["filters"].(json.RawMessage)
 	if !ok || string(filters) != `["*.tmp","*.log"]` {
@@ -372,78 +340,56 @@ func TestRunCopyPair(t *testing.T) {
 		t.Errorf("pair = status %q lastRun %q needsResync %d, want idle/%s/0",
 			pairStatus, lastRunID, needsResync, run.ID)
 	}
-
-	var conflictRunID, localMeta, remoteMeta string
-	err = raw.QueryRow(
-		`SELECT run_id, local_meta_json, remote_meta_json
-		 FROM sync_conflicts WHERE id = ?`, "pair-1:path1:a.txt").
-		Scan(&conflictRunID, &localMeta, &remoteMeta)
-	if err != nil {
-		t.Fatalf("conflict row: %v", err)
-	}
-	if conflictRunID != run.ID || localMeta != `{"side":"path1"}` || remoteMeta != "{}" {
-		t.Errorf("conflict = run %q local %q remote %q", conflictRunID, localMeta, remoteMeta)
-	}
-	var skipped int
-	if err := raw.QueryRow(
-		`SELECT COUNT(*) FROM sync_conflicts WHERE pair_id = ?`, "pair-1").Scan(&skipped); err != nil {
-		t.Fatalf("count conflicts: %v", err)
-	}
-	if skipped != 1 {
-		t.Errorf("conflict rows = %d, want 1 (empty path skipped)", skipped)
-	}
 }
 
-// TestRunEncryption covers the crypt destination: the key is generated once
-// and reused, the crypt remote wraps the base remote, and a runner without a
-// vault fails before writing any run.
+// TestRunEncryption covers the crypt destination: the key is generated once,
+// kept in the key store and reused, the crypt remote wraps the base remote, and
+// a runner without an open vault fails before writing any run.
 func TestRunEncryption(t *testing.T) {
 	st, raw := newTestStore(t)
 	insertConnection(t, raw, "conn-1", `{"type":"s3"}`)
-	endpoints := map[string]any{
-		"sources_json":      `[{"kind":"local","path":"/data/src"}]`,
-		"destinations_json": `[{"kind":"remote","connectionId":"conn-1","path":"backups"}]`,
+	for _, id := range []string{"pair-enc", "pair-novault"} {
+		insertPair(t, raw, id, map[string]any{
+			"encryption_mode":   "required",
+			"sources_json":      `[{"kind":"local","path":"/data/src"}]`,
+			"destinations_json": `[{"kind":"remote","connectionId":"conn-1","path":"backups"}]`,
+		})
 	}
-	insertPair(t, raw, "pair-enc", map[string]any{
-		"encryption_mode":   "required",
-		"sources_json":      endpoints["sources_json"],
-		"destinations_json": endpoints["destinations_json"],
-	})
-	insertPair(t, raw, "pair-novault", map[string]any{
-		"encryption_mode":   "required",
-		"sources_json":      endpoints["sources_json"],
-		"destinations_json": endpoints["destinations_json"],
-	})
 
-	secrets := &fakeSecrets{unlocked: true, settings: map[string]any{}}
+	// No vault at all: VAULT_LOCKED and no run row.
 	eng := &fakeEngine{}
 	remotes := &remoteRecorder{}
 	r := newRunner(t, st, eng, remotes)
-	r.Vault = secrets
+	sandboxDirs(t)
+	_, err := r.Run(context.Background(), "pair-novault", Options{})
+	wantCode(t, err, "VAULT_LOCKED")
+	if n := countRuns(t, raw, "pair-novault"); n != 0 {
+		t.Errorf("sync_runs rows for pair-novault = %d, want 0", n)
+	}
+	if status, _, _ := pairState(t, raw, "pair-novault"); status != "idle" {
+		t.Errorf("pair status = %q, want idle", status)
+	}
 
+	r.Vault = openTestVault(t)
 	run1, err := r.Run(context.Background(), "pair-enc", Options{})
 	if err != nil {
 		t.Fatalf("first Run: %v", err)
 	}
-	keyName := "folder_sync_crypt_key::pair-enc"
-	value, ok := secrets.Setting(keyName)
-	if !ok {
-		t.Fatalf("settings = %v, want %s", secrets.settings, keyName)
-	}
-	key, ok := value.(string)
-	if !ok || key == "" {
-		t.Fatalf("key = %#v, want non-empty string", value)
+	if run1.Status != "success" {
+		t.Errorf("first run status = %q, want success", run1.Status)
 	}
 	cryptRemote := "syncter_pair_enc_0_crypt"
-	cfg, ok := remotes.configs[cryptRemote]
-	if !ok {
-		t.Fatalf("registered remotes = %v, want %s", remotes.names, cryptRemote)
+	for key, want := range map[string]string{
+		"type": "crypt", "remote": "conn-1:backups", "filename_encryption": "standard",
+		"directory_name_encryption": "true", "filename_encoding": "base64", "suffix": "none",
+	} {
+		if got := fsconfig.GetValue(cryptRemote, key); got != want {
+			t.Errorf("crypt config %s = %q, want %q", key, got, want)
+		}
 	}
-	if cfg["type"] != "crypt" || cfg["remote"] != "conn-1:backups" ||
-		cfg["password"] != key || cfg["filename_encryption"] != "standard" ||
-		cfg["directory_name_encryption"] != "true" ||
-		cfg["filename_encoding"] != "base64" || cfg["suffix"] != "none" {
-		t.Errorf("crypt config = %#v", cfg)
+	key := cryptPassword(t, cryptRemote)
+	if len(key) < 40 {
+		t.Fatalf("crypt key has %d characters", len(key))
 	}
 	destinations, ok := eng.requests[0]["destinations"].([]map[string]any)
 	if !ok || len(destinations) != 1 {
@@ -454,39 +400,13 @@ func TestRunEncryption(t *testing.T) {
 			destinations[0], cryptRemote)
 	}
 
-	// A second run reuses the stored key instead of generating a new one.
+	// After a restart the second run takes the stored key, not a new one.
+	forgetRemote(cryptRemote)
 	if _, err := r.Run(context.Background(), "pair-enc", Options{}); err != nil {
 		t.Fatalf("second Run: %v", err)
 	}
-	again, ok := secrets.Setting(keyName)
-	if !ok || again != key {
-		t.Errorf("key after second run = %#v, want the original", again)
-	}
-	if secrets.setCalls != 1 {
-		t.Errorf("SetSetting called %d times, want 1", secrets.setCalls)
-	}
-	if n := remotes.count(cryptRemote); n != 2 {
-		t.Errorf("crypt remote registered %d times, want 2", n)
-	}
-	if run1.Status != "success" {
-		t.Errorf("first run status = %q, want success", run1.Status)
-	}
-
-	// No vault at all: VAULT_LOCKED and no run row.
-	noVault := &Runner{
-		Store:          st,
-		Engine:         eng,
-		RegisterRemote: remotes.add,
-		PollInterval:   time.Millisecond,
-		WorkDir:        t.TempDir(),
-	}
-	_, err = noVault.Run(context.Background(), "pair-novault", Options{})
-	wantCode(t, err, "VAULT_LOCKED")
-	if n := countRuns(t, raw, "pair-novault"); n != 0 {
-		t.Errorf("sync_runs rows for pair-novault = %d, want 0", n)
-	}
-	if status, _, _ := pairState(t, raw, "pair-novault"); status != "idle" {
-		t.Errorf("pair status = %q, want idle", status)
+	if again := cryptPassword(t, cryptRemote); again != key {
+		t.Error("the second run used another key")
 	}
 }
 
@@ -627,8 +547,9 @@ func TestRunStartFailure(t *testing.T) {
 		t.Errorf("run status = %q, want failed", run.Status)
 	}
 	status, finishedAt, _, errorMessage := runState(t, raw, run.ID)
-	if status != "failed" || finishedAt == 0 || errorMessage != "boom" {
-		t.Errorf("run row = %q/%d/%q, want failed/nonzero/boom",
+	// The app reads the code from the stored text.
+	if status != "failed" || finishedAt == 0 || errorMessage != "X: boom" {
+		t.Errorf("run row = %q/%d/%q, want failed/nonzero/X: boom",
 			status, finishedAt, errorMessage)
 	}
 	pairStatus, lastRunID, _ := pairState(t, raw, "pair-start")
@@ -644,8 +565,8 @@ func TestRunStartFailure(t *testing.T) {
 		t.Errorf("run status = %q, want failed", run.Status)
 	}
 	_, _, _, errorMessage = runState(t, raw, run.ID)
-	if errorMessage != "network down" {
-		t.Errorf("error message = %q, want network down", errorMessage)
+	if errorMessage != "SYNC_START_FAILED: network down" {
+		t.Errorf("error message = %q, want SYNC_START_FAILED: network down", errorMessage)
 	}
 }
 

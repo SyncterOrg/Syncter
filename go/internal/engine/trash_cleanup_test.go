@@ -18,6 +18,7 @@ func TestCleanTrashOlderThan(t *testing.T) {
 	if err := os.MkdirAll(trash, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// Without a date nobody knows when these were trashed: they stay.
 	oldPath := filepath.Join(trash, "old.txt")
 	newPath := filepath.Join(trash, "new.txt")
 	if err := os.WriteFile(oldPath, []byte("old"), 0o644); err != nil {
@@ -32,8 +33,8 @@ func TestCleanTrashOlderThan(t *testing.T) {
 	}
 
 	cleanTrashOlderThan(context.Background(), ":local:"+trash, 1)
-	if _, err := os.Stat(oldPath); !os.IsNotExist(err) {
-		t.Fatalf("old trash file still exists: %v", err)
+	if _, err := os.Stat(oldPath); err != nil {
+		t.Fatalf("undated trash file removed: %v", err)
 	}
 	if _, err := os.Stat(newPath); err != nil {
 		t.Fatalf("new trash file removed: %v", err)
