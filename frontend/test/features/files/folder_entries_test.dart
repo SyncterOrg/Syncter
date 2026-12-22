@@ -130,7 +130,8 @@ void main() {
       });
       final sub = container.listen(folderEntriesProvider(_folder), (_, _) {});
       addTearDown(sub.close);
-      await Future<void>.delayed(const Duration(milliseconds: 30));
+      // Turns of the event loop, not a time: a busy computer needs longer.
+      await pumpEventQueue();
       final entries = container.read(folderEntriesProvider(_folder));
       return (
         [for (final item in entries.requireValue.items) item.name],
