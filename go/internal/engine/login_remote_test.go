@@ -406,12 +406,13 @@ func TestServerKeyIsReadThroughAProxy(t *testing.T) {
 		}
 		defer up.Close()
 		w.WriteHeader(http.StatusOK)
-		down, _, err := w.(http.Hijacker).Hijack()
+		// The server may already hold the client's first bytes.
+		down, early, err := w.(http.Hijacker).Hijack()
 		if err != nil {
 			return
 		}
 		defer down.Close()
-		go io.Copy(up, down)
+		go io.Copy(up, early)
 		io.Copy(down, up)
 	}))
 	defer proxy.Close()
