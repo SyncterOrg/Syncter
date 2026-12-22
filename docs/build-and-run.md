@@ -4,7 +4,7 @@
 
 | Component | Version |
 |---|---|
-| Flutter | 3.47.7 stable (Dart 3.13.5) |
+| Flutter | 3.50.1 stable (Dart 3.14.0) |
 | Android Gradle Plugin | 9.1.1 |
 | Gradle wrapper | 9.3.1 |
 | Kotlin | 2.4.0 (AGP built-in Kotlin; no standalone `kotlin-android` plugin) |
@@ -18,7 +18,7 @@ with `yes | flutter doctor --android-licenses`.
 
 ## Requirements
 
-- Flutter SDK **3.47+** (Dart **3.13+**); enforced by `frontend/pubspec.yaml`
+- Flutter SDK **3.50+** (Dart **3.14+**); enforced by `frontend/pubspec.yaml`
 - Go **1.26+** (the `go` module now requires 1.26; 1.27 recommended)
 - platform toolchains for the targets you want to build
 - Android NDK **and** the FFI artifacts for Android FFI builds
