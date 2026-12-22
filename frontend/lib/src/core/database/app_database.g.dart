@@ -7727,10 +7727,9 @@ class SyncConflictsCompanion extends UpdateCompanion<SyncConflictRecord> {
   }
 }
 
-abstract class _$NewerDatabaseException extends GeneratedDatabase {
-  _$NewerDatabaseException(QueryExecutor e) : super(e);
-  $NewerDatabaseExceptionManager get managers =>
-      $NewerDatabaseExceptionManager(this);
+abstract class _$AppDatabase extends GeneratedDatabase {
+  _$AppDatabase(QueryExecutor e) : super(e);
+  $AppDatabaseManager get managers => $AppDatabaseManager(this);
   late final $RepositoriesTable repositories = $RepositoriesTable(this);
   late final $AppPreferencesTable appPreferences = $AppPreferencesTable(this);
   late final $SyncSessionsTable syncSessions = $SyncSessionsTable(this);
@@ -7815,7 +7814,7 @@ typedef $$RepositoriesTableUpdateCompanionBuilder =
     });
 
 class $$RepositoriesTableFilterComposer
-    extends Composer<_$NewerDatabaseException, $RepositoriesTable> {
+    extends Composer<_$AppDatabase, $RepositoriesTable> {
   $$RepositoriesTableFilterComposer({
     required super.$db,
     required super.$table,
@@ -7875,7 +7874,7 @@ class $$RepositoriesTableFilterComposer
 }
 
 class $$RepositoriesTableOrderingComposer
-    extends Composer<_$NewerDatabaseException, $RepositoriesTable> {
+    extends Composer<_$AppDatabase, $RepositoriesTable> {
   $$RepositoriesTableOrderingComposer({
     required super.$db,
     required super.$table,
@@ -7935,7 +7934,7 @@ class $$RepositoriesTableOrderingComposer
 }
 
 class $$RepositoriesTableAnnotationComposer
-    extends Composer<_$NewerDatabaseException, $RepositoriesTable> {
+    extends Composer<_$AppDatabase, $RepositoriesTable> {
   $$RepositoriesTableAnnotationComposer({
     required super.$db,
     required super.$table,
@@ -7987,7 +7986,7 @@ class $$RepositoriesTableAnnotationComposer
 class $$RepositoriesTableTableManager
     extends
         RootTableManager<
-          _$NewerDatabaseException,
+          _$AppDatabase,
           $RepositoriesTable,
           Repository,
           $$RepositoriesTableFilterComposer,
@@ -7997,19 +7996,13 @@ class $$RepositoriesTableTableManager
           $$RepositoriesTableUpdateCompanionBuilder,
           (
             Repository,
-            BaseReferences<
-              _$NewerDatabaseException,
-              $RepositoriesTable,
-              Repository
-            >,
+            BaseReferences<_$AppDatabase, $RepositoriesTable, Repository>,
           ),
           Repository,
           PrefetchHooks Function()
         > {
-  $$RepositoriesTableTableManager(
-    _$NewerDatabaseException db,
-    $RepositoriesTable table,
-  ) : super(
+  $$RepositoriesTableTableManager(_$AppDatabase db, $RepositoriesTable table)
+    : super(
         TableManagerState(
           db: db,
           table: table,
@@ -8075,11 +8068,11 @@ class $$RepositoriesTableTableManager
               .map(
                 (e) => (
                   e.readTable<$RepositoriesTable, Repository>(table),
-                  BaseReferences<
-                    _$NewerDatabaseException,
-                    $RepositoriesTable,
-                    Repository
-                  >(db, table, e),
+                  BaseReferences<_$AppDatabase, $RepositoriesTable, Repository>(
+                    db,
+                    table,
+                    e,
+                  ),
                 ),
               )
               .toList(),
@@ -8090,7 +8083,7 @@ class $$RepositoriesTableTableManager
 
 typedef $$RepositoriesTableProcessedTableManager =
     ProcessedTableManager<
-      _$NewerDatabaseException,
+      _$AppDatabase,
       $RepositoriesTable,
       Repository,
       $$RepositoriesTableFilterComposer,
@@ -8100,11 +8093,7 @@ typedef $$RepositoriesTableProcessedTableManager =
       $$RepositoriesTableUpdateCompanionBuilder,
       (
         Repository,
-        BaseReferences<
-          _$NewerDatabaseException,
-          $RepositoriesTable,
-          Repository
-        >,
+        BaseReferences<_$AppDatabase, $RepositoriesTable, Repository>,
       ),
       Repository,
       PrefetchHooks Function()
@@ -8123,7 +8112,7 @@ typedef $$AppPreferencesTableUpdateCompanionBuilder =
     });
 
 class $$AppPreferencesTableFilterComposer
-    extends Composer<_$NewerDatabaseException, $AppPreferencesTable> {
+    extends Composer<_$AppDatabase, $AppPreferencesTable> {
   $$AppPreferencesTableFilterComposer({
     required super.$db,
     required super.$table,
@@ -8143,7 +8132,7 @@ class $$AppPreferencesTableFilterComposer
 }
 
 class $$AppPreferencesTableOrderingComposer
-    extends Composer<_$NewerDatabaseException, $AppPreferencesTable> {
+    extends Composer<_$AppDatabase, $AppPreferencesTable> {
   $$AppPreferencesTableOrderingComposer({
     required super.$db,
     required super.$table,
@@ -8163,7 +8152,7 @@ class $$AppPreferencesTableOrderingComposer
 }
 
 class $$AppPreferencesTableAnnotationComposer
-    extends Composer<_$NewerDatabaseException, $AppPreferencesTable> {
+    extends Composer<_$AppDatabase, $AppPreferencesTable> {
   $$AppPreferencesTableAnnotationComposer({
     required super.$db,
     required super.$table,
@@ -8181,7 +8170,7 @@ class $$AppPreferencesTableAnnotationComposer
 class $$AppPreferencesTableTableManager
     extends
         RootTableManager<
-          _$NewerDatabaseException,
+          _$AppDatabase,
           $AppPreferencesTable,
           AppPreference,
           $$AppPreferencesTableFilterComposer,
@@ -8191,17 +8180,13 @@ class $$AppPreferencesTableTableManager
           $$AppPreferencesTableUpdateCompanionBuilder,
           (
             AppPreference,
-            BaseReferences<
-              _$NewerDatabaseException,
-              $AppPreferencesTable,
-              AppPreference
-            >,
+            BaseReferences<_$AppDatabase, $AppPreferencesTable, AppPreference>,
           ),
           AppPreference,
           PrefetchHooks Function()
         > {
   $$AppPreferencesTableTableManager(
-    _$NewerDatabaseException db,
+    _$AppDatabase db,
     $AppPreferencesTable table,
   ) : super(
         TableManagerState(
@@ -8233,7 +8218,7 @@ class $$AppPreferencesTableTableManager
                 (e) => (
                   e.readTable<$AppPreferencesTable, AppPreference>(table),
                   BaseReferences<
-                    _$NewerDatabaseException,
+                    _$AppDatabase,
                     $AppPreferencesTable,
                     AppPreference
                   >(db, table, e),
@@ -8247,7 +8232,7 @@ class $$AppPreferencesTableTableManager
 
 typedef $$AppPreferencesTableProcessedTableManager =
     ProcessedTableManager<
-      _$NewerDatabaseException,
+      _$AppDatabase,
       $AppPreferencesTable,
       AppPreference,
       $$AppPreferencesTableFilterComposer,
@@ -8257,11 +8242,7 @@ typedef $$AppPreferencesTableProcessedTableManager =
       $$AppPreferencesTableUpdateCompanionBuilder,
       (
         AppPreference,
-        BaseReferences<
-          _$NewerDatabaseException,
-          $AppPreferencesTable,
-          AppPreference
-        >,
+        BaseReferences<_$AppDatabase, $AppPreferencesTable, AppPreference>,
       ),
       AppPreference,
       PrefetchHooks Function()
@@ -8286,7 +8267,7 @@ typedef $$SyncSessionsTableUpdateCompanionBuilder =
     });
 
 class $$SyncSessionsTableFilterComposer
-    extends Composer<_$NewerDatabaseException, $SyncSessionsTable> {
+    extends Composer<_$AppDatabase, $SyncSessionsTable> {
   $$SyncSessionsTableFilterComposer({
     required super.$db,
     required super.$table,
@@ -8326,7 +8307,7 @@ class $$SyncSessionsTableFilterComposer
 }
 
 class $$SyncSessionsTableOrderingComposer
-    extends Composer<_$NewerDatabaseException, $SyncSessionsTable> {
+    extends Composer<_$AppDatabase, $SyncSessionsTable> {
   $$SyncSessionsTableOrderingComposer({
     required super.$db,
     required super.$table,
@@ -8366,7 +8347,7 @@ class $$SyncSessionsTableOrderingComposer
 }
 
 class $$SyncSessionsTableAnnotationComposer
-    extends Composer<_$NewerDatabaseException, $SyncSessionsTable> {
+    extends Composer<_$AppDatabase, $SyncSessionsTable> {
   $$SyncSessionsTableAnnotationComposer({
     required super.$db,
     required super.$table,
@@ -8396,7 +8377,7 @@ class $$SyncSessionsTableAnnotationComposer
 class $$SyncSessionsTableTableManager
     extends
         RootTableManager<
-          _$NewerDatabaseException,
+          _$AppDatabase,
           $SyncSessionsTable,
           SyncSession,
           $$SyncSessionsTableFilterComposer,
@@ -8406,19 +8387,13 @@ class $$SyncSessionsTableTableManager
           $$SyncSessionsTableUpdateCompanionBuilder,
           (
             SyncSession,
-            BaseReferences<
-              _$NewerDatabaseException,
-              $SyncSessionsTable,
-              SyncSession
-            >,
+            BaseReferences<_$AppDatabase, $SyncSessionsTable, SyncSession>,
           ),
           SyncSession,
           PrefetchHooks Function()
         > {
-  $$SyncSessionsTableTableManager(
-    _$NewerDatabaseException db,
-    $SyncSessionsTable table,
-  ) : super(
+  $$SyncSessionsTableTableManager(_$AppDatabase db, $SyncSessionsTable table)
+    : super(
         TableManagerState(
           db: db,
           table: table,
@@ -8465,7 +8440,7 @@ class $$SyncSessionsTableTableManager
                 (e) => (
                   e.readTable<$SyncSessionsTable, SyncSession>(table),
                   BaseReferences<
-                    _$NewerDatabaseException,
+                    _$AppDatabase,
                     $SyncSessionsTable,
                     SyncSession
                   >(db, table, e),
@@ -8479,7 +8454,7 @@ class $$SyncSessionsTableTableManager
 
 typedef $$SyncSessionsTableProcessedTableManager =
     ProcessedTableManager<
-      _$NewerDatabaseException,
+      _$AppDatabase,
       $SyncSessionsTable,
       SyncSession,
       $$SyncSessionsTableFilterComposer,
@@ -8489,11 +8464,7 @@ typedef $$SyncSessionsTableProcessedTableManager =
       $$SyncSessionsTableUpdateCompanionBuilder,
       (
         SyncSession,
-        BaseReferences<
-          _$NewerDatabaseException,
-          $SyncSessionsTable,
-          SyncSession
-        >,
+        BaseReferences<_$AppDatabase, $SyncSessionsTable, SyncSession>,
       ),
       SyncSession,
       PrefetchHooks Function()
@@ -8520,8 +8491,7 @@ typedef $$RepositorySnapshotRecordsTableUpdateCompanionBuilder =
     });
 
 class $$RepositorySnapshotRecordsTableFilterComposer
-    extends
-        Composer<_$NewerDatabaseException, $RepositorySnapshotRecordsTable> {
+    extends Composer<_$AppDatabase, $RepositorySnapshotRecordsTable> {
   $$RepositorySnapshotRecordsTableFilterComposer({
     required super.$db,
     required super.$table,
@@ -8561,8 +8531,7 @@ class $$RepositorySnapshotRecordsTableFilterComposer
 }
 
 class $$RepositorySnapshotRecordsTableOrderingComposer
-    extends
-        Composer<_$NewerDatabaseException, $RepositorySnapshotRecordsTable> {
+    extends Composer<_$AppDatabase, $RepositorySnapshotRecordsTable> {
   $$RepositorySnapshotRecordsTableOrderingComposer({
     required super.$db,
     required super.$table,
@@ -8602,8 +8571,7 @@ class $$RepositorySnapshotRecordsTableOrderingComposer
 }
 
 class $$RepositorySnapshotRecordsTableAnnotationComposer
-    extends
-        Composer<_$NewerDatabaseException, $RepositorySnapshotRecordsTable> {
+    extends Composer<_$AppDatabase, $RepositorySnapshotRecordsTable> {
   $$RepositorySnapshotRecordsTableAnnotationComposer({
     required super.$db,
     required super.$table,
@@ -8643,7 +8611,7 @@ class $$RepositorySnapshotRecordsTableAnnotationComposer
 class $$RepositorySnapshotRecordsTableTableManager
     extends
         RootTableManager<
-          _$NewerDatabaseException,
+          _$AppDatabase,
           $RepositorySnapshotRecordsTable,
           RepositorySnapshotRecord,
           $$RepositorySnapshotRecordsTableFilterComposer,
@@ -8654,7 +8622,7 @@ class $$RepositorySnapshotRecordsTableTableManager
           (
             RepositorySnapshotRecord,
             BaseReferences<
-              _$NewerDatabaseException,
+              _$AppDatabase,
               $RepositorySnapshotRecordsTable,
               RepositorySnapshotRecord
             >,
@@ -8663,7 +8631,7 @@ class $$RepositorySnapshotRecordsTableTableManager
           PrefetchHooks Function()
         > {
   $$RepositorySnapshotRecordsTableTableManager(
-    _$NewerDatabaseException db,
+    _$AppDatabase db,
     $RepositorySnapshotRecordsTable table,
   ) : super(
         TableManagerState(
@@ -8728,7 +8696,7 @@ class $$RepositorySnapshotRecordsTableTableManager
                     RepositorySnapshotRecord
                   >(table),
                   BaseReferences<
-                    _$NewerDatabaseException,
+                    _$AppDatabase,
                     $RepositorySnapshotRecordsTable,
                     RepositorySnapshotRecord
                   >(db, table, e),
@@ -8742,7 +8710,7 @@ class $$RepositorySnapshotRecordsTableTableManager
 
 typedef $$RepositorySnapshotRecordsTableProcessedTableManager =
     ProcessedTableManager<
-      _$NewerDatabaseException,
+      _$AppDatabase,
       $RepositorySnapshotRecordsTable,
       RepositorySnapshotRecord,
       $$RepositorySnapshotRecordsTableFilterComposer,
@@ -8753,7 +8721,7 @@ typedef $$RepositorySnapshotRecordsTableProcessedTableManager =
       (
         RepositorySnapshotRecord,
         BaseReferences<
-          _$NewerDatabaseException,
+          _$AppDatabase,
           $RepositorySnapshotRecordsTable,
           RepositorySnapshotRecord
         >,
@@ -8783,7 +8751,7 @@ typedef $$SnapshotDirectoryRecordsTableUpdateCompanionBuilder =
     });
 
 class $$SnapshotDirectoryRecordsTableFilterComposer
-    extends Composer<_$NewerDatabaseException, $SnapshotDirectoryRecordsTable> {
+    extends Composer<_$AppDatabase, $SnapshotDirectoryRecordsTable> {
   $$SnapshotDirectoryRecordsTableFilterComposer({
     required super.$db,
     required super.$table,
@@ -8823,7 +8791,7 @@ class $$SnapshotDirectoryRecordsTableFilterComposer
 }
 
 class $$SnapshotDirectoryRecordsTableOrderingComposer
-    extends Composer<_$NewerDatabaseException, $SnapshotDirectoryRecordsTable> {
+    extends Composer<_$AppDatabase, $SnapshotDirectoryRecordsTable> {
   $$SnapshotDirectoryRecordsTableOrderingComposer({
     required super.$db,
     required super.$table,
@@ -8863,7 +8831,7 @@ class $$SnapshotDirectoryRecordsTableOrderingComposer
 }
 
 class $$SnapshotDirectoryRecordsTableAnnotationComposer
-    extends Composer<_$NewerDatabaseException, $SnapshotDirectoryRecordsTable> {
+    extends Composer<_$AppDatabase, $SnapshotDirectoryRecordsTable> {
   $$SnapshotDirectoryRecordsTableAnnotationComposer({
     required super.$db,
     required super.$table,
@@ -8901,7 +8869,7 @@ class $$SnapshotDirectoryRecordsTableAnnotationComposer
 class $$SnapshotDirectoryRecordsTableTableManager
     extends
         RootTableManager<
-          _$NewerDatabaseException,
+          _$AppDatabase,
           $SnapshotDirectoryRecordsTable,
           SnapshotDirectoryRecord,
           $$SnapshotDirectoryRecordsTableFilterComposer,
@@ -8912,7 +8880,7 @@ class $$SnapshotDirectoryRecordsTableTableManager
           (
             SnapshotDirectoryRecord,
             BaseReferences<
-              _$NewerDatabaseException,
+              _$AppDatabase,
               $SnapshotDirectoryRecordsTable,
               SnapshotDirectoryRecord
             >,
@@ -8921,7 +8889,7 @@ class $$SnapshotDirectoryRecordsTableTableManager
           PrefetchHooks Function()
         > {
   $$SnapshotDirectoryRecordsTableTableManager(
-    _$NewerDatabaseException db,
+    _$AppDatabase db,
     $SnapshotDirectoryRecordsTable table,
   ) : super(
         TableManagerState(
@@ -8986,7 +8954,7 @@ class $$SnapshotDirectoryRecordsTableTableManager
                     SnapshotDirectoryRecord
                   >(table),
                   BaseReferences<
-                    _$NewerDatabaseException,
+                    _$AppDatabase,
                     $SnapshotDirectoryRecordsTable,
                     SnapshotDirectoryRecord
                   >(db, table, e),
@@ -9000,7 +8968,7 @@ class $$SnapshotDirectoryRecordsTableTableManager
 
 typedef $$SnapshotDirectoryRecordsTableProcessedTableManager =
     ProcessedTableManager<
-      _$NewerDatabaseException,
+      _$AppDatabase,
       $SnapshotDirectoryRecordsTable,
       SnapshotDirectoryRecord,
       $$SnapshotDirectoryRecordsTableFilterComposer,
@@ -9011,7 +8979,7 @@ typedef $$SnapshotDirectoryRecordsTableProcessedTableManager =
       (
         SnapshotDirectoryRecord,
         BaseReferences<
-          _$NewerDatabaseException,
+          _$AppDatabase,
           $SnapshotDirectoryRecordsTable,
           SnapshotDirectoryRecord
         >,
@@ -9037,7 +9005,7 @@ typedef $$SnapshotDirectoryTreesTableUpdateCompanionBuilder =
     });
 
 class $$SnapshotDirectoryTreesTableFilterComposer
-    extends Composer<_$NewerDatabaseException, $SnapshotDirectoryTreesTable> {
+    extends Composer<_$AppDatabase, $SnapshotDirectoryTreesTable> {
   $$SnapshotDirectoryTreesTableFilterComposer({
     required super.$db,
     required super.$table,
@@ -9067,7 +9035,7 @@ class $$SnapshotDirectoryTreesTableFilterComposer
 }
 
 class $$SnapshotDirectoryTreesTableOrderingComposer
-    extends Composer<_$NewerDatabaseException, $SnapshotDirectoryTreesTable> {
+    extends Composer<_$AppDatabase, $SnapshotDirectoryTreesTable> {
   $$SnapshotDirectoryTreesTableOrderingComposer({
     required super.$db,
     required super.$table,
@@ -9097,7 +9065,7 @@ class $$SnapshotDirectoryTreesTableOrderingComposer
 }
 
 class $$SnapshotDirectoryTreesTableAnnotationComposer
-    extends Composer<_$NewerDatabaseException, $SnapshotDirectoryTreesTable> {
+    extends Composer<_$AppDatabase, $SnapshotDirectoryTreesTable> {
   $$SnapshotDirectoryTreesTableAnnotationComposer({
     required super.$db,
     required super.$table,
@@ -9127,7 +9095,7 @@ class $$SnapshotDirectoryTreesTableAnnotationComposer
 class $$SnapshotDirectoryTreesTableTableManager
     extends
         RootTableManager<
-          _$NewerDatabaseException,
+          _$AppDatabase,
           $SnapshotDirectoryTreesTable,
           SnapshotDirectoryTree,
           $$SnapshotDirectoryTreesTableFilterComposer,
@@ -9138,7 +9106,7 @@ class $$SnapshotDirectoryTreesTableTableManager
           (
             SnapshotDirectoryTree,
             BaseReferences<
-              _$NewerDatabaseException,
+              _$AppDatabase,
               $SnapshotDirectoryTreesTable,
               SnapshotDirectoryTree
             >,
@@ -9147,7 +9115,7 @@ class $$SnapshotDirectoryTreesTableTableManager
           PrefetchHooks Function()
         > {
   $$SnapshotDirectoryTreesTableTableManager(
-    _$NewerDatabaseException db,
+    _$AppDatabase db,
     $SnapshotDirectoryTreesTable table,
   ) : super(
         TableManagerState(
@@ -9204,7 +9172,7 @@ class $$SnapshotDirectoryTreesTableTableManager
                     SnapshotDirectoryTree
                   >(table),
                   BaseReferences<
-                    _$NewerDatabaseException,
+                    _$AppDatabase,
                     $SnapshotDirectoryTreesTable,
                     SnapshotDirectoryTree
                   >(db, table, e),
@@ -9218,7 +9186,7 @@ class $$SnapshotDirectoryTreesTableTableManager
 
 typedef $$SnapshotDirectoryTreesTableProcessedTableManager =
     ProcessedTableManager<
-      _$NewerDatabaseException,
+      _$AppDatabase,
       $SnapshotDirectoryTreesTable,
       SnapshotDirectoryTree,
       $$SnapshotDirectoryTreesTableFilterComposer,
@@ -9229,7 +9197,7 @@ typedef $$SnapshotDirectoryTreesTableProcessedTableManager =
       (
         SnapshotDirectoryTree,
         BaseReferences<
-          _$NewerDatabaseException,
+          _$AppDatabase,
           $SnapshotDirectoryTreesTable,
           SnapshotDirectoryTree
         >,
@@ -9265,7 +9233,7 @@ typedef $$RepositoryStatsRecordsTableUpdateCompanionBuilder =
     });
 
 class $$RepositoryStatsRecordsTableFilterComposer
-    extends Composer<_$NewerDatabaseException, $RepositoryStatsRecordsTable> {
+    extends Composer<_$AppDatabase, $RepositoryStatsRecordsTable> {
   $$RepositoryStatsRecordsTableFilterComposer({
     required super.$db,
     required super.$table,
@@ -9320,7 +9288,7 @@ class $$RepositoryStatsRecordsTableFilterComposer
 }
 
 class $$RepositoryStatsRecordsTableOrderingComposer
-    extends Composer<_$NewerDatabaseException, $RepositoryStatsRecordsTable> {
+    extends Composer<_$AppDatabase, $RepositoryStatsRecordsTable> {
   $$RepositoryStatsRecordsTableOrderingComposer({
     required super.$db,
     required super.$table,
@@ -9375,7 +9343,7 @@ class $$RepositoryStatsRecordsTableOrderingComposer
 }
 
 class $$RepositoryStatsRecordsTableAnnotationComposer
-    extends Composer<_$NewerDatabaseException, $RepositoryStatsRecordsTable> {
+    extends Composer<_$AppDatabase, $RepositoryStatsRecordsTable> {
   $$RepositoryStatsRecordsTableAnnotationComposer({
     required super.$db,
     required super.$table,
@@ -9430,7 +9398,7 @@ class $$RepositoryStatsRecordsTableAnnotationComposer
 class $$RepositoryStatsRecordsTableTableManager
     extends
         RootTableManager<
-          _$NewerDatabaseException,
+          _$AppDatabase,
           $RepositoryStatsRecordsTable,
           RepositoryStatsRecord,
           $$RepositoryStatsRecordsTableFilterComposer,
@@ -9441,7 +9409,7 @@ class $$RepositoryStatsRecordsTableTableManager
           (
             RepositoryStatsRecord,
             BaseReferences<
-              _$NewerDatabaseException,
+              _$AppDatabase,
               $RepositoryStatsRecordsTable,
               RepositoryStatsRecord
             >,
@@ -9450,7 +9418,7 @@ class $$RepositoryStatsRecordsTableTableManager
           PrefetchHooks Function()
         > {
   $$RepositoryStatsRecordsTableTableManager(
-    _$NewerDatabaseException db,
+    _$AppDatabase db,
     $RepositoryStatsRecordsTable table,
   ) : super(
         TableManagerState(
@@ -9527,7 +9495,7 @@ class $$RepositoryStatsRecordsTableTableManager
                     RepositoryStatsRecord
                   >(table),
                   BaseReferences<
-                    _$NewerDatabaseException,
+                    _$AppDatabase,
                     $RepositoryStatsRecordsTable,
                     RepositoryStatsRecord
                   >(db, table, e),
@@ -9541,7 +9509,7 @@ class $$RepositoryStatsRecordsTableTableManager
 
 typedef $$RepositoryStatsRecordsTableProcessedTableManager =
     ProcessedTableManager<
-      _$NewerDatabaseException,
+      _$AppDatabase,
       $RepositoryStatsRecordsTable,
       RepositoryStatsRecord,
       $$RepositoryStatsRecordsTableFilterComposer,
@@ -9552,7 +9520,7 @@ typedef $$RepositoryStatsRecordsTableProcessedTableManager =
       (
         RepositoryStatsRecord,
         BaseReferences<
-          _$NewerDatabaseException,
+          _$AppDatabase,
           $RepositoryStatsRecordsTable,
           RepositoryStatsRecord
         >,
@@ -9600,7 +9568,7 @@ typedef $$SyncJobsTableUpdateCompanionBuilder = SyncJobsCompanion Function({
 });
 
 class $$SyncJobsTableFilterComposer
-    extends Composer<_$NewerDatabaseException, $SyncJobsTable> {
+    extends Composer<_$AppDatabase, $SyncJobsTable> {
   $$SyncJobsTableFilterComposer({
     required super.$db,
     required super.$table,
@@ -9690,7 +9658,7 @@ class $$SyncJobsTableFilterComposer
 }
 
 class $$SyncJobsTableOrderingComposer
-    extends Composer<_$NewerDatabaseException, $SyncJobsTable> {
+    extends Composer<_$AppDatabase, $SyncJobsTable> {
   $$SyncJobsTableOrderingComposer({
     required super.$db,
     required super.$table,
@@ -9780,7 +9748,7 @@ class $$SyncJobsTableOrderingComposer
 }
 
 class $$SyncJobsTableAnnotationComposer
-    extends Composer<_$NewerDatabaseException, $SyncJobsTable> {
+    extends Composer<_$AppDatabase, $SyncJobsTable> {
   $$SyncJobsTableAnnotationComposer({
     required super.$db,
     required super.$table,
@@ -9860,7 +9828,7 @@ class $$SyncJobsTableAnnotationComposer
 class $$SyncJobsTableTableManager
     extends
         RootTableManager<
-          _$NewerDatabaseException,
+          _$AppDatabase,
           $SyncJobsTable,
           SyncJob,
           $$SyncJobsTableFilterComposer,
@@ -9868,14 +9836,11 @@ class $$SyncJobsTableTableManager
           $$SyncJobsTableAnnotationComposer,
           $$SyncJobsTableCreateCompanionBuilder,
           $$SyncJobsTableUpdateCompanionBuilder,
-          (
-            SyncJob,
-            BaseReferences<_$NewerDatabaseException, $SyncJobsTable, SyncJob>,
-          ),
+          (SyncJob, BaseReferences<_$AppDatabase, $SyncJobsTable, SyncJob>),
           SyncJob,
           PrefetchHooks Function()
         > {
-  $$SyncJobsTableTableManager(_$NewerDatabaseException db, $SyncJobsTable table)
+  $$SyncJobsTableTableManager(_$AppDatabase db, $SyncJobsTable table)
     : super(
         TableManagerState(
           db: db,
@@ -9966,11 +9931,11 @@ class $$SyncJobsTableTableManager
               .map(
                 (e) => (
                   e.readTable<$SyncJobsTable, SyncJob>(table),
-                  BaseReferences<
-                    _$NewerDatabaseException,
-                    $SyncJobsTable,
-                    SyncJob
-                  >(db, table, e),
+                  BaseReferences<_$AppDatabase, $SyncJobsTable, SyncJob>(
+                    db,
+                    table,
+                    e,
+                  ),
                 ),
               )
               .toList(),
@@ -9981,7 +9946,7 @@ class $$SyncJobsTableTableManager
 
 typedef $$SyncJobsTableProcessedTableManager =
     ProcessedTableManager<
-      _$NewerDatabaseException,
+      _$AppDatabase,
       $SyncJobsTable,
       SyncJob,
       $$SyncJobsTableFilterComposer,
@@ -9989,10 +9954,7 @@ typedef $$SyncJobsTableProcessedTableManager =
       $$SyncJobsTableAnnotationComposer,
       $$SyncJobsTableCreateCompanionBuilder,
       $$SyncJobsTableUpdateCompanionBuilder,
-      (
-        SyncJob,
-        BaseReferences<_$NewerDatabaseException, $SyncJobsTable, SyncJob>,
-      ),
+      (SyncJob, BaseReferences<_$AppDatabase, $SyncJobsTable, SyncJob>),
       SyncJob,
       PrefetchHooks Function()
     >;
@@ -10022,7 +9984,7 @@ typedef $$ConnectionsTableUpdateCompanionBuilder =
     });
 
 class $$ConnectionsTableFilterComposer
-    extends Composer<_$NewerDatabaseException, $ConnectionsTable> {
+    extends Composer<_$AppDatabase, $ConnectionsTable> {
   $$ConnectionsTableFilterComposer({
     required super.$db,
     required super.$table,
@@ -10072,7 +10034,7 @@ class $$ConnectionsTableFilterComposer
 }
 
 class $$ConnectionsTableOrderingComposer
-    extends Composer<_$NewerDatabaseException, $ConnectionsTable> {
+    extends Composer<_$AppDatabase, $ConnectionsTable> {
   $$ConnectionsTableOrderingComposer({
     required super.$db,
     required super.$table,
@@ -10122,7 +10084,7 @@ class $$ConnectionsTableOrderingComposer
 }
 
 class $$ConnectionsTableAnnotationComposer
-    extends Composer<_$NewerDatabaseException, $ConnectionsTable> {
+    extends Composer<_$AppDatabase, $ConnectionsTable> {
   $$ConnectionsTableAnnotationComposer({
     required super.$db,
     required super.$table,
@@ -10166,7 +10128,7 @@ class $$ConnectionsTableAnnotationComposer
 class $$ConnectionsTableTableManager
     extends
         RootTableManager<
-          _$NewerDatabaseException,
+          _$AppDatabase,
           $ConnectionsTable,
           Connection,
           $$ConnectionsTableFilterComposer,
@@ -10176,19 +10138,13 @@ class $$ConnectionsTableTableManager
           $$ConnectionsTableUpdateCompanionBuilder,
           (
             Connection,
-            BaseReferences<
-              _$NewerDatabaseException,
-              $ConnectionsTable,
-              Connection
-            >,
+            BaseReferences<_$AppDatabase, $ConnectionsTable, Connection>,
           ),
           Connection,
           PrefetchHooks Function()
         > {
-  $$ConnectionsTableTableManager(
-    _$NewerDatabaseException db,
-    $ConnectionsTable table,
-  ) : super(
+  $$ConnectionsTableTableManager(_$AppDatabase db, $ConnectionsTable table)
+    : super(
         TableManagerState(
           db: db,
           table: table,
@@ -10246,11 +10202,11 @@ class $$ConnectionsTableTableManager
               .map(
                 (e) => (
                   e.readTable<$ConnectionsTable, Connection>(table),
-                  BaseReferences<
-                    _$NewerDatabaseException,
-                    $ConnectionsTable,
-                    Connection
-                  >(db, table, e),
+                  BaseReferences<_$AppDatabase, $ConnectionsTable, Connection>(
+                    db,
+                    table,
+                    e,
+                  ),
                 ),
               )
               .toList(),
@@ -10261,7 +10217,7 @@ class $$ConnectionsTableTableManager
 
 typedef $$ConnectionsTableProcessedTableManager =
     ProcessedTableManager<
-      _$NewerDatabaseException,
+      _$AppDatabase,
       $ConnectionsTable,
       Connection,
       $$ConnectionsTableFilterComposer,
@@ -10271,7 +10227,7 @@ typedef $$ConnectionsTableProcessedTableManager =
       $$ConnectionsTableUpdateCompanionBuilder,
       (
         Connection,
-        BaseReferences<_$NewerDatabaseException, $ConnectionsTable, Connection>,
+        BaseReferences<_$AppDatabase, $ConnectionsTable, Connection>,
       ),
       Connection,
       PrefetchHooks Function()
@@ -10346,7 +10302,7 @@ typedef $$SyncPairsTableUpdateCompanionBuilder = SyncPairsCompanion Function({
 });
 
 class $$SyncPairsTableFilterComposer
-    extends Composer<_$NewerDatabaseException, $SyncPairsTable> {
+    extends Composer<_$AppDatabase, $SyncPairsTable> {
   $$SyncPairsTableFilterComposer({
     required super.$db,
     required super.$table,
@@ -10511,7 +10467,7 @@ class $$SyncPairsTableFilterComposer
 }
 
 class $$SyncPairsTableOrderingComposer
-    extends Composer<_$NewerDatabaseException, $SyncPairsTable> {
+    extends Composer<_$AppDatabase, $SyncPairsTable> {
   $$SyncPairsTableOrderingComposer({
     required super.$db,
     required super.$table,
@@ -10676,7 +10632,7 @@ class $$SyncPairsTableOrderingComposer
 }
 
 class $$SyncPairsTableAnnotationComposer
-    extends Composer<_$NewerDatabaseException, $SyncPairsTable> {
+    extends Composer<_$AppDatabase, $SyncPairsTable> {
   $$SyncPairsTableAnnotationComposer({
     required super.$db,
     required super.$table,
@@ -10825,7 +10781,7 @@ class $$SyncPairsTableAnnotationComposer
 class $$SyncPairsTableTableManager
     extends
         RootTableManager<
-          _$NewerDatabaseException,
+          _$AppDatabase,
           $SyncPairsTable,
           SyncPairRecord,
           $$SyncPairsTableFilterComposer,
@@ -10835,19 +10791,13 @@ class $$SyncPairsTableTableManager
           $$SyncPairsTableUpdateCompanionBuilder,
           (
             SyncPairRecord,
-            BaseReferences<
-              _$NewerDatabaseException,
-              $SyncPairsTable,
-              SyncPairRecord
-            >,
+            BaseReferences<_$AppDatabase, $SyncPairsTable, SyncPairRecord>,
           ),
           SyncPairRecord,
           PrefetchHooks Function()
         > {
-  $$SyncPairsTableTableManager(
-    _$NewerDatabaseException db,
-    $SyncPairsTable table,
-  ) : super(
+  $$SyncPairsTableTableManager(_$AppDatabase db, $SyncPairsTable table)
+    : super(
         TableManagerState(
           db: db,
           table: table,
@@ -10998,7 +10948,7 @@ class $$SyncPairsTableTableManager
                 (e) => (
                   e.readTable<$SyncPairsTable, SyncPairRecord>(table),
                   BaseReferences<
-                    _$NewerDatabaseException,
+                    _$AppDatabase,
                     $SyncPairsTable,
                     SyncPairRecord
                   >(db, table, e),
@@ -11012,7 +10962,7 @@ class $$SyncPairsTableTableManager
 
 typedef $$SyncPairsTableProcessedTableManager =
     ProcessedTableManager<
-      _$NewerDatabaseException,
+      _$AppDatabase,
       $SyncPairsTable,
       SyncPairRecord,
       $$SyncPairsTableFilterComposer,
@@ -11022,11 +10972,7 @@ typedef $$SyncPairsTableProcessedTableManager =
       $$SyncPairsTableUpdateCompanionBuilder,
       (
         SyncPairRecord,
-        BaseReferences<
-          _$NewerDatabaseException,
-          $SyncPairsTable,
-          SyncPairRecord
-        >,
+        BaseReferences<_$AppDatabase, $SyncPairsTable, SyncPairRecord>,
       ),
       SyncPairRecord,
       PrefetchHooks Function()
@@ -11045,7 +10991,7 @@ typedef $$SyncPairTombstonesTableUpdateCompanionBuilder =
     });
 
 class $$SyncPairTombstonesTableFilterComposer
-    extends Composer<_$NewerDatabaseException, $SyncPairTombstonesTable> {
+    extends Composer<_$AppDatabase, $SyncPairTombstonesTable> {
   $$SyncPairTombstonesTableFilterComposer({
     required super.$db,
     required super.$table,
@@ -11065,7 +11011,7 @@ class $$SyncPairTombstonesTableFilterComposer
 }
 
 class $$SyncPairTombstonesTableOrderingComposer
-    extends Composer<_$NewerDatabaseException, $SyncPairTombstonesTable> {
+    extends Composer<_$AppDatabase, $SyncPairTombstonesTable> {
   $$SyncPairTombstonesTableOrderingComposer({
     required super.$db,
     required super.$table,
@@ -11085,7 +11031,7 @@ class $$SyncPairTombstonesTableOrderingComposer
 }
 
 class $$SyncPairTombstonesTableAnnotationComposer
-    extends Composer<_$NewerDatabaseException, $SyncPairTombstonesTable> {
+    extends Composer<_$AppDatabase, $SyncPairTombstonesTable> {
   $$SyncPairTombstonesTableAnnotationComposer({
     required super.$db,
     required super.$table,
@@ -11103,7 +11049,7 @@ class $$SyncPairTombstonesTableAnnotationComposer
 class $$SyncPairTombstonesTableTableManager
     extends
         RootTableManager<
-          _$NewerDatabaseException,
+          _$AppDatabase,
           $SyncPairTombstonesTable,
           SyncPairTombstoneRecord,
           $$SyncPairTombstonesTableFilterComposer,
@@ -11114,7 +11060,7 @@ class $$SyncPairTombstonesTableTableManager
           (
             SyncPairTombstoneRecord,
             BaseReferences<
-              _$NewerDatabaseException,
+              _$AppDatabase,
               $SyncPairTombstonesTable,
               SyncPairTombstoneRecord
             >,
@@ -11123,7 +11069,7 @@ class $$SyncPairTombstonesTableTableManager
           PrefetchHooks Function()
         > {
   $$SyncPairTombstonesTableTableManager(
-    _$NewerDatabaseException db,
+    _$AppDatabase db,
     $SyncPairTombstonesTable table,
   ) : super(
         TableManagerState(
@@ -11166,7 +11112,7 @@ class $$SyncPairTombstonesTableTableManager
                     SyncPairTombstoneRecord
                   >(table),
                   BaseReferences<
-                    _$NewerDatabaseException,
+                    _$AppDatabase,
                     $SyncPairTombstonesTable,
                     SyncPairTombstoneRecord
                   >(db, table, e),
@@ -11180,7 +11126,7 @@ class $$SyncPairTombstonesTableTableManager
 
 typedef $$SyncPairTombstonesTableProcessedTableManager =
     ProcessedTableManager<
-      _$NewerDatabaseException,
+      _$AppDatabase,
       $SyncPairTombstonesTable,
       SyncPairTombstoneRecord,
       $$SyncPairTombstonesTableFilterComposer,
@@ -11191,7 +11137,7 @@ typedef $$SyncPairTombstonesTableProcessedTableManager =
       (
         SyncPairTombstoneRecord,
         BaseReferences<
-          _$NewerDatabaseException,
+          _$AppDatabase,
           $SyncPairTombstonesTable,
           SyncPairTombstoneRecord
         >,
@@ -11233,7 +11179,7 @@ typedef $$SyncRunsTableUpdateCompanionBuilder = SyncRunsCompanion Function({
 });
 
 class $$SyncRunsTableFilterComposer
-    extends Composer<_$NewerDatabaseException, $SyncRunsTable> {
+    extends Composer<_$AppDatabase, $SyncRunsTable> {
   $$SyncRunsTableFilterComposer({
     required super.$db,
     required super.$table,
@@ -11308,7 +11254,7 @@ class $$SyncRunsTableFilterComposer
 }
 
 class $$SyncRunsTableOrderingComposer
-    extends Composer<_$NewerDatabaseException, $SyncRunsTable> {
+    extends Composer<_$AppDatabase, $SyncRunsTable> {
   $$SyncRunsTableOrderingComposer({
     required super.$db,
     required super.$table,
@@ -11383,7 +11329,7 @@ class $$SyncRunsTableOrderingComposer
 }
 
 class $$SyncRunsTableAnnotationComposer
-    extends Composer<_$NewerDatabaseException, $SyncRunsTable> {
+    extends Composer<_$AppDatabase, $SyncRunsTable> {
   $$SyncRunsTableAnnotationComposer({
     required super.$db,
     required super.$table,
@@ -11442,7 +11388,7 @@ class $$SyncRunsTableAnnotationComposer
 class $$SyncRunsTableTableManager
     extends
         RootTableManager<
-          _$NewerDatabaseException,
+          _$AppDatabase,
           $SyncRunsTable,
           SyncRunRecord,
           $$SyncRunsTableFilterComposer,
@@ -11452,16 +11398,12 @@ class $$SyncRunsTableTableManager
           $$SyncRunsTableUpdateCompanionBuilder,
           (
             SyncRunRecord,
-            BaseReferences<
-              _$NewerDatabaseException,
-              $SyncRunsTable,
-              SyncRunRecord
-            >,
+            BaseReferences<_$AppDatabase, $SyncRunsTable, SyncRunRecord>,
           ),
           SyncRunRecord,
           PrefetchHooks Function()
         > {
-  $$SyncRunsTableTableManager(_$NewerDatabaseException db, $SyncRunsTable table)
+  $$SyncRunsTableTableManager(_$AppDatabase db, $SyncRunsTable table)
     : super(
         TableManagerState(
           db: db,
@@ -11540,11 +11482,11 @@ class $$SyncRunsTableTableManager
               .map(
                 (e) => (
                   e.readTable<$SyncRunsTable, SyncRunRecord>(table),
-                  BaseReferences<
-                    _$NewerDatabaseException,
-                    $SyncRunsTable,
-                    SyncRunRecord
-                  >(db, table, e),
+                  BaseReferences<_$AppDatabase, $SyncRunsTable, SyncRunRecord>(
+                    db,
+                    table,
+                    e,
+                  ),
                 ),
               )
               .toList(),
@@ -11555,7 +11497,7 @@ class $$SyncRunsTableTableManager
 
 typedef $$SyncRunsTableProcessedTableManager =
     ProcessedTableManager<
-      _$NewerDatabaseException,
+      _$AppDatabase,
       $SyncRunsTable,
       SyncRunRecord,
       $$SyncRunsTableFilterComposer,
@@ -11565,7 +11507,7 @@ typedef $$SyncRunsTableProcessedTableManager =
       $$SyncRunsTableUpdateCompanionBuilder,
       (
         SyncRunRecord,
-        BaseReferences<_$NewerDatabaseException, $SyncRunsTable, SyncRunRecord>,
+        BaseReferences<_$AppDatabase, $SyncRunsTable, SyncRunRecord>,
       ),
       SyncRunRecord,
       PrefetchHooks Function()
@@ -11596,7 +11538,7 @@ typedef $$SyncConflictsTableUpdateCompanionBuilder =
     });
 
 class $$SyncConflictsTableFilterComposer
-    extends Composer<_$NewerDatabaseException, $SyncConflictsTable> {
+    extends Composer<_$AppDatabase, $SyncConflictsTable> {
   $$SyncConflictsTableFilterComposer({
     required super.$db,
     required super.$table,
@@ -11646,7 +11588,7 @@ class $$SyncConflictsTableFilterComposer
 }
 
 class $$SyncConflictsTableOrderingComposer
-    extends Composer<_$NewerDatabaseException, $SyncConflictsTable> {
+    extends Composer<_$AppDatabase, $SyncConflictsTable> {
   $$SyncConflictsTableOrderingComposer({
     required super.$db,
     required super.$table,
@@ -11696,7 +11638,7 @@ class $$SyncConflictsTableOrderingComposer
 }
 
 class $$SyncConflictsTableAnnotationComposer
-    extends Composer<_$NewerDatabaseException, $SyncConflictsTable> {
+    extends Composer<_$AppDatabase, $SyncConflictsTable> {
   $$SyncConflictsTableAnnotationComposer({
     required super.$db,
     required super.$table,
@@ -11740,7 +11682,7 @@ class $$SyncConflictsTableAnnotationComposer
 class $$SyncConflictsTableTableManager
     extends
         RootTableManager<
-          _$NewerDatabaseException,
+          _$AppDatabase,
           $SyncConflictsTable,
           SyncConflictRecord,
           $$SyncConflictsTableFilterComposer,
@@ -11751,7 +11693,7 @@ class $$SyncConflictsTableTableManager
           (
             SyncConflictRecord,
             BaseReferences<
-              _$NewerDatabaseException,
+              _$AppDatabase,
               $SyncConflictsTable,
               SyncConflictRecord
             >,
@@ -11759,10 +11701,8 @@ class $$SyncConflictsTableTableManager
           SyncConflictRecord,
           PrefetchHooks Function()
         > {
-  $$SyncConflictsTableTableManager(
-    _$NewerDatabaseException db,
-    $SyncConflictsTable table,
-  ) : super(
+  $$SyncConflictsTableTableManager(_$AppDatabase db, $SyncConflictsTable table)
+    : super(
         TableManagerState(
           db: db,
           table: table,
@@ -11821,7 +11761,7 @@ class $$SyncConflictsTableTableManager
                 (e) => (
                   e.readTable<$SyncConflictsTable, SyncConflictRecord>(table),
                   BaseReferences<
-                    _$NewerDatabaseException,
+                    _$AppDatabase,
                     $SyncConflictsTable,
                     SyncConflictRecord
                   >(db, table, e),
@@ -11835,7 +11775,7 @@ class $$SyncConflictsTableTableManager
 
 typedef $$SyncConflictsTableProcessedTableManager =
     ProcessedTableManager<
-      _$NewerDatabaseException,
+      _$AppDatabase,
       $SyncConflictsTable,
       SyncConflictRecord,
       $$SyncConflictsTableFilterComposer,
@@ -11845,19 +11785,15 @@ typedef $$SyncConflictsTableProcessedTableManager =
       $$SyncConflictsTableUpdateCompanionBuilder,
       (
         SyncConflictRecord,
-        BaseReferences<
-          _$NewerDatabaseException,
-          $SyncConflictsTable,
-          SyncConflictRecord
-        >,
+        BaseReferences<_$AppDatabase, $SyncConflictsTable, SyncConflictRecord>,
       ),
       SyncConflictRecord,
       PrefetchHooks Function()
     >;
 
-class $NewerDatabaseExceptionManager {
-  final _$NewerDatabaseException _db;
-  $NewerDatabaseExceptionManager(this._db);
+class $AppDatabaseManager {
+  final _$AppDatabase _db;
+  $AppDatabaseManager(this._db);
   $$RepositoriesTableTableManager get repositories =>
       $$RepositoriesTableTableManager(_db, _db.repositories);
   $$AppPreferencesTableTableManager get appPreferences =>
