@@ -182,7 +182,7 @@ func invoke(method, payload string) (result string) {
 	switch method {
 	case "connect":
 		return connectFromJSON(payload)
-	case "prune", "pruneAdvanced":
+	case "pruneAdvanced":
 		return pruneFromJSON(payload)
 	case "listSnapshots":
 		return listSnapshotsJSON()

@@ -205,8 +205,6 @@ func rewriteSnapshotFromJSON(payload string) (out string) {
 
 func pruneFromJSON(payload string) (out string) {
 	startedAt := time.Now()
-	// Serves both "prune" and "pruneAdvanced"; the advanced fields are
-	// optional.
 	var req struct {
 		Password            string `json:"password"`
 		UnusedPercent       string `json:"unusedPercent"`
