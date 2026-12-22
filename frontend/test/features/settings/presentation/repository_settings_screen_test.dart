@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 // ignore: depend_on_referenced_packages
 import 'package:riverpod/misc.dart' show Override;
 import 'package:syncter/src/core/database/app_database.dart' show AppDatabase;
+import 'package:syncter/src/core/ffi/bridge.dart';
 import 'package:syncter/src/core/ffi/repository.dart';
 import 'package:syncter/src/core/ignore/exclude_rules.dart';
 import 'package:syncter/src/core/ignore/ignore_detection_service.dart';
@@ -614,6 +615,11 @@ void main() {
   setUpAll(() async {
     await loadToneTestFonts();
   });
+
+  // The key store call runs in the background; its answer must not depend on
+  // an engine library being there.
+  setUp(() => FFIBridge.debugSyncCallOverride = (_, _) => {'success': true});
+  tearDown(() => FFIBridge.debugSyncCallOverride = null);
 
   // Design "Never back up": without --dart-define this writes nothing and
   // only proves the screen pumps, like test/p6_viscmp_capture_test.dart.

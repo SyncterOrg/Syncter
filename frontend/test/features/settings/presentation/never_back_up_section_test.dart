@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/database/app_database.dart';
+import 'package:syncter/src/core/ffi/bridge.dart';
 import 'package:syncter/src/core/ignore/exclude_rules.dart';
 import 'package:syncter/src/core/ignore/ignore_detection_service.dart';
 import 'package:syncter/src/core/theme/app_theme.dart';
@@ -79,6 +80,13 @@ ThemeData _theme() => AppThemeBuilder.build(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(loadToneTestFonts);
+
+  // The key store call runs in the background; its answer must not depend on
+  // an engine library being there.
+  setUp(
+    () => FFIBridge.debugSyncCallOverride = (_, _) => {'success': true},
+  );
+  tearDown(() => FFIBridge.debugSyncCallOverride = null);
 
   late AppDatabase database;
   late _FakeRepositories repositories;
