@@ -135,5 +135,8 @@ func RcloneGetSnapshotSummariesBatch(inputJSON string) string {
 		unreadable,
 	)
 	// The data is a list, so the number of missing versions goes beside it.
-	return encodeEnvelope(true, summaries, "", "", client_adapter.ResticExitSuccess, map[string]interface{}{"unreadable_count": unreadable})
+	raw, _ := json.Marshal(map[string]interface{}{
+		"success": true, "exit_code": client_adapter.ResticExitSuccess, "data": summaries, "unreadable_count": unreadable,
+	})
+	return string(raw)
 }

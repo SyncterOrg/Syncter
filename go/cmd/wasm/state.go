@@ -5,7 +5,6 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"maps"
 	"strings"
 	"sync"
 	"syscall/js"
@@ -255,17 +254,10 @@ func encodeResponseJSON(success bool, data interface{}, errMsg, code string) str
 }
 
 func encodeResponseWithExitCodeJSON(success bool, data interface{}, errMsg, code string, exitCode int) string {
-	return encodeEnvelopeJSON(success, data, errMsg, code, exitCode, nil)
-}
-
-// encodeEnvelopeJSON is encodeResponseWithExitCodeJSON with further fields
-// beside the data.
-func encodeEnvelopeJSON(success bool, data interface{}, errMsg, code string, exitCode int, beside map[string]interface{}) string {
 	resp := map[string]interface{}{
 		"success":   success,
 		"exit_code": exitCode,
 	}
-	maps.Copy(resp, beside)
 
 	if data != nil {
 		resp["data"] = data

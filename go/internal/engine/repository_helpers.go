@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -646,17 +645,10 @@ func encodeResponse(success bool, data interface{}, errMsg, code string) string 
 }
 
 func encodeResponseWithExitCode(success bool, data interface{}, errMsg, code string, exitCode int) string {
-	return encodeEnvelope(success, data, errMsg, code, exitCode, nil)
-}
-
-// encodeEnvelope is encodeResponseWithExitCode with further fields beside the
-// data.
-func encodeEnvelope(success bool, data interface{}, errMsg, code string, exitCode int, beside map[string]interface{}) string {
 	resp := map[string]interface{}{
 		"success":   success,
 		"exit_code": exitCode,
 	}
-	maps.Copy(resp, beside)
 
 	if data != nil {
 		resp["data"] = data

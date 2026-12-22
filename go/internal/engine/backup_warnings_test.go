@@ -101,3 +101,33 @@ func TestNewLoginRenewsTheOpenConnection(t *testing.T) {
 		t.Fatal("a setting of the old login is still there")
 	}
 }
+
+// A password is hidden differently each time, so the same login does not look
+// the same.
+func TestSameLoginWithAPassword(t *testing.T) {
+	const remote = "same-login"
+	t.Cleanup(func() { fsconfig.LoadedData().DeleteSection(remote) })
+	login := map[string]string{"type": "sftp", "host": "nas.example.invalid", "pass": "a password"}
+	if raw := RcloneRegisterRemote(mustJSON(map[string]any{"remoteName": remote, "config": login})); !envOK(raw) {
+		t.Fatal(raw)
+	}
+	same := func() bool {
+		t.Helper()
+		config, err := normalizeConfig(login)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sameRemoteConfig(remote, config)
+	}
+	if !same() {
+		t.Fatal("the same login counts as another one")
+	}
+	login["pass"] = "a new password"
+	if same() {
+		t.Fatal("a new password counts as the same login")
+	}
+	delete(login, "pass")
+	if same() {
+		t.Fatal("a login without the password counts as the same")
+	}
+}

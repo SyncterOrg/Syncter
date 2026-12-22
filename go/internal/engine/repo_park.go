@@ -3,9 +3,14 @@
 package engine
 
 import (
+	"context"
 	"strings"
 
 	"github.com/SyncterOrg/Syncter/go/internal/backend"
+	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
+	"github.com/rclone/rclone/fs"
+	fsconfig "github.com/rclone/rclone/fs/config"
+	"github.com/rclone/rclone/fs/config/obscure"
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
@@ -88,6 +93,73 @@ func dropParkedRemoteLocked(remote string) {
 			removeParkedLocked(key)
 		}
 	}
+}
+
+// sameRemoteConfig reports whether the rclone section of a remote already
+// holds config, whose passwords are hidden. The connections made with it can
+// then stay.
+func sameRemoteConfig(remote string, config map[string]string) bool {
+	info, err := fs.Find(config["type"])
+	if err != nil {
+		return false
+	}
+	password := map[string]bool{}
+	for _, option := range info.Options {
+		password[option.Name] = option.IsPassword
+	}
+	data := fsconfig.LoadedData()
+	if len(data.GetKeyList(remote)) != len(config) {
+		return false
+	}
+	for key, value := range config {
+		old, ok := data.GetValue(remote, key)
+		if !ok {
+			return false
+		}
+		if password[key] { // hidden differently each time
+			old, _ = obscure.Reveal(old)
+			value, _ = obscure.Reveal(value)
+		}
+		if old != value {
+			return false
+		}
+	}
+	return true
+}
+
+// dropOldLogin deletes settings of an earlier login that config does not
+// have, for example a password after a change to a key file.
+func dropOldLogin(remote string, config map[string]string) {
+	data := fsconfig.LoadedData()
+	for _, key := range data.GetKeyList(remote) {
+		if _, ok := config[key]; !ok {
+			data.DeleteKey(remote, key)
+		}
+	}
+}
+
+// renewRemoteConnections replaces the connections made with the old settings
+// of a remote. The current one is connected again, so that the app stays
+// connected; its repository opens again with the next request.
+func renewRemoteConnections(remote string) {
+	repoStateMu.Lock()
+	dropParkedRemoteLocked(remote)
+	old, path := currentRcloneBackend, currentBackendPath
+	current := old != nil && currentBackendRemote == remote
+	repoStateMu.Unlock()
+	if !current {
+		return
+	}
+	renewed, err := backend.NewRcloneBackend(context.Background(), remote, path)
+	if err != nil {
+		debuglog.Printf("[RcloneRegisterRemote] reconnect: %v", err)
+		return
+	}
+	repoStateMu.Lock()
+	if currentRcloneBackend == old {
+		setCurrentLocked(remote, path, parkedRepo{backend: renewed})
+	}
+	repoStateMu.Unlock()
 }
 
 // setCurrentLocked makes state the connected repository. The generation
