@@ -75,6 +75,7 @@ void main() {
           'id': 'c',
           'kind': 'account',
           'owner': false,
+          'ready': true,
           'expires_at': past.toUtc().toIso8601String(),
         },
       ],
@@ -105,6 +106,7 @@ void main() {
           'kind': 'public',
           'revoked_at': null,
           'owner': true,
+          'ready': true,
         },
       ],
     );
@@ -144,6 +146,7 @@ void main() {
           'kind': 'public',
           'revoked_at': null,
           'owner': true,
+          'ready': true,
         },
       ],
     );
@@ -175,6 +178,7 @@ void main() {
           'kind': 'public',
           'revoked_at': null,
           'owner': true,
+          'ready': true,
         },
       ],
     );
@@ -236,6 +240,7 @@ void main() {
           'kind': 'public',
           'revoked_at': null,
           'owner': true,
+          'ready': true,
         },
         {
           'id': 'share-2',
@@ -243,6 +248,7 @@ void main() {
           'kind': 'public',
           'revoked_at': null,
           'owner': true,
+          'ready': true,
         },
       ],
     );
@@ -278,6 +284,7 @@ void main() {
           'kind': 'public',
           'revoked_at': null,
           'owner': true,
+          'ready': true,
         },
         {
           'id': 'share-2',
@@ -285,6 +292,7 @@ void main() {
           'kind': 'public',
           'revoked_at': null,
           'owner': true,
+          'ready': true,
         },
       ],
     );

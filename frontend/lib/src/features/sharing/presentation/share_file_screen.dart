@@ -23,20 +23,12 @@ import '../../snapshot_browser/presentation/tone_controls.dart';
 import '../data/sharing_service.dart';
 
 class ShareFileScreen extends ConsumerStatefulWidget {
-  const ShareFileScreen({
-    super.key,
-    this.initialName,
-    this.initialPath,
-    this.snapshotId = '',
-    this.filePath = '',
-  });
+  const ShareFileScreen({super.key, this.initialName, this.initialPath});
 
   final String? initialName;
 
   /// Where the file is on this device.
   final String? initialPath;
-  final String snapshotId;
-  final String filePath;
 
   @override
   ConsumerState<ShareFileScreen> createState() => _ShareFileScreenState();

@@ -1491,6 +1491,7 @@ const _captureShares = <Map<String, dynamic>>[
     'kind': 'public',
     'revoked_at': null,
     'owner': true,
+    'ready': true,
   },
   {
     'id': 'share-2',
@@ -1498,6 +1499,7 @@ const _captureShares = <Map<String, dynamic>>[
     'kind': 'public',
     'revoked_at': null,
     'owner': true,
+    'ready': true,
   },
   {
     'id': 'share-3',
@@ -1505,6 +1507,7 @@ const _captureShares = <Map<String, dynamic>>[
     'kind': 'account',
     'revoked_at': null,
     'owner': false,
+    'ready': true,
     'wrapped_key': '{"sender":"sender-key"}',
   },
   {
@@ -1513,6 +1516,7 @@ const _captureShares = <Map<String, dynamic>>[
     'kind': 'account',
     'revoked_at': null,
     'owner': false,
+    'ready': true,
     'wrapped_key': '{"sender":"sender-key"}',
   },
   {
@@ -1521,6 +1525,7 @@ const _captureShares = <Map<String, dynamic>>[
     'kind': 'public',
     'revoked_at': null,
     'owner': true,
+    'ready': true,
   },
   {
     'id': 'share-6',
@@ -1528,6 +1533,7 @@ const _captureShares = <Map<String, dynamic>>[
     'kind': 'account',
     'revoked_at': null,
     'owner': false,
+    'ready': true,
     'wrapped_key': '{"sender":"sender-key"}',
   },
 ];

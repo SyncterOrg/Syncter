@@ -90,9 +90,13 @@ Future<void> main(List<String> args) async {
   final keyBox = await aead.encrypt(contentKey, secretKey: derived);
   final wrapped = jsonEncode({
     'sender': base64Encode(aPub.bytes),
-    'nonce': base64Encode(keyBox.nonce),
-    'cipher': base64Encode(keyBox.cipherText),
-    'mac': base64Encode(keyBox.mac.bytes),
+    'wraps': [
+      {
+        'nonce': base64Encode(keyBox.nonce),
+        'cipher': base64Encode(keyBox.cipherText),
+        'mac': base64Encode(keyBox.mac.bytes),
+      },
+    ],
   });
 
   final share = await _json(
@@ -143,10 +147,11 @@ Future<void> main(List<String> args) async {
     hmac: Hmac.sha256(),
     outputLength: 32,
   ).deriveKey(secretKey: sharedB, info: utf8.encode('syncter-share-v1'));
+  final wrap = (receivedWrapped['wraps'] as List).single as Map;
   final unwrappedBox = SecretBox(
-    base64Decode(receivedWrapped['cipher'] as String),
-    nonce: base64Decode(receivedWrapped['nonce'] as String),
-    mac: Mac(base64Decode(receivedWrapped['mac'] as String)),
+    base64Decode(wrap['cipher'] as String),
+    nonce: base64Decode(wrap['nonce'] as String),
+    mac: Mac(base64Decode(wrap['mac'] as String)),
   );
   final unwrapped = await aead.decrypt(unwrappedBox, secretKey: derivedB);
   final download = await http.get(

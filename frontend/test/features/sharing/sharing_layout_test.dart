@@ -56,7 +56,6 @@ class _FakeSharing extends SharingService {
   @override
   Future<String> createShare({
     required String kind,
-    required String snapshotId,
     required String filePath,
     String recipientEmail = '',
     String wrappedKey = '',
@@ -146,6 +145,7 @@ void main() {
                   'kind': 'public',
                   'revoked_at': null,
                   'owner': true,
+                  'ready': true,
                 },
                 {
                   'id': 's2',
@@ -153,6 +153,7 @@ void main() {
                   'kind': 'account',
                   'revoked_at': null,
                   'owner': false,
+                  'ready': true,
                 },
               ],
             ),

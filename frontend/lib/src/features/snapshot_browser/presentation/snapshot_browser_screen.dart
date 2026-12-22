@@ -1606,12 +1606,8 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     if (!await _copyOutApproved([fullPath]) || !mounted) return;
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
-        builder: (_) => ShareFileScreen(
-          initialName: name,
-          initialPath: localPath,
-          snapshotId: widget.snapshotID,
-          filePath: fullPath,
-        ),
+        builder: (_) =>
+            ShareFileScreen(initialName: name, initialPath: localPath),
       ),
     );
   }

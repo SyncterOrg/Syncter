@@ -49,7 +49,6 @@ class _SlowSharing extends SharingService {
   @override
   Future<String> createShare({
     required String kind,
-    required String snapshotId,
     required String filePath,
     String recipientEmail = '',
     String wrappedKey = '',
