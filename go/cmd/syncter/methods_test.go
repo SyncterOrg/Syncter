@@ -245,7 +245,7 @@ func TestPasswordSurfaceIsGone(t *testing.T) {
 	}
 	for _, name := range passwordFunctions {
 		if _, ok := methods[name]; ok {
-			t.Errorf("removed export %s is still in the call table", name)
+			t.Errorf("%s takes a password and is in the call table", name)
 		}
 	}
 	entries := map[string]string{}
@@ -261,13 +261,13 @@ func TestPasswordSurfaceIsGone(t *testing.T) {
 		t.Fatalf("read exports: %v", err)
 	}
 	exportRe := regexp.MustCompile(`^//export\s+(\w+)`)
-	removed := map[string]bool{}
+	takesPassword := map[string]bool{}
 	for _, name := range passwordFunctions {
-		removed[name] = true
+		takesPassword[name] = true
 	}
 	for _, line := range strings.Split(string(raw), "\n") {
-		if m := exportRe.FindStringSubmatch(line); m != nil && removed[m[1]] {
-			t.Errorf("FFI still exports %s", m[1])
+		if m := exportRe.FindStringSubmatch(line); m != nil && takesPassword[m[1]] {
+			t.Errorf("FFI exports %s, which takes a password", m[1])
 		}
 	}
 	if !strings.Contains(string(raw), "func ResticCheckByBackup(backupID *C.char)") {

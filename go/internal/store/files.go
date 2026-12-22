@@ -7,8 +7,8 @@ import (
 	"strings"
 )
 
-// The app's database migration to version 14 creates the Files tables; the
-// store also creates them on the first write, for databases made before it.
+// filesSchema holds the Files tables. The store creates the ones that the
+// database does not have at the first write.
 const filesSchema = `
 CREATE TABLE IF NOT EXISTS files_local_folders (
 	id        TEXT PRIMARY KEY,
@@ -88,8 +88,8 @@ type LocalFolder struct {
 	AddedAt string `json:"added_at"`
 }
 
-// missingTable reports the error of reading a Files table that a database
-// from before this step does not have yet. Reads then see no rows.
+// missingTable reports the error of reading a Files table that nothing was
+// written to yet. Reads then see no rows.
 func missingTable(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "no such table")
 }

@@ -23,17 +23,16 @@ type registerRemoteInput struct {
 }
 
 type invokeRequest struct {
-	RemoteName             string            `json:"remoteName"`
-	Remote                 string            `json:"remote"`
-	Path                   string            `json:"path"`
-	Password               string            `json:"password"`
-	SnapshotID             string            `json:"snapshotID"`
-	SnapshotIDs            []string          `json:"snapshotIDs"`
-	BrowseDir              string            `json:"browseDir"`
-	FilePath               string            `json:"filePath"`
-	ParentTreeID           string            `json:"parentTreeId"`
-	ConfigMap              map[string]string `json:"config"`
-	BrowseCacheMemoryCapMB int               `json:"browseCacheMemoryCapMB"`
+	RemoteName             string   `json:"remoteName"`
+	Remote                 string   `json:"remote"`
+	Path                   string   `json:"path"`
+	Password               string   `json:"password"`
+	SnapshotID             string   `json:"snapshotID"`
+	SnapshotIDs            []string `json:"snapshotIDs"`
+	BrowseDir              string   `json:"browseDir"`
+	FilePath               string   `json:"filePath"`
+	ParentTreeID           string   `json:"parentTreeId"`
+	BrowseCacheMemoryCapMB int      `json:"browseCacheMemoryCapMB"`
 }
 
 var jsFunctions []js.Func
@@ -241,8 +240,6 @@ func invoke(method, payload string) (result string) {
 		return updateOptimizationSettingsFromJSON(payload)
 	case "unlockRepository":
 		return unlockFromJSON(payload)
-	case "locationsReadFile":
-		return locationsReadFileFromJSON(payload)
 	default:
 		if filesB7Methods[method] {
 			return filesB7Unsupported()
@@ -262,11 +259,8 @@ func decodeRequest(payload string) (invokeRequest, error) {
 	return req, nil
 }
 
-func normalizeRemoteName(remoteName, fallback string) string {
+func normalizeRemoteName(remoteName string) string {
 	value := strings.TrimSpace(remoteName)
-	if value == "" {
-		value = strings.TrimSpace(fallback)
-	}
 	if value == "" {
 		value = "local"
 	}
@@ -291,7 +285,7 @@ func connectFromJSON(payload string) string {
 		return encodeResponseJSON(false, nil, "path is required", "INVALID_INPUT")
 	}
 
-	effectiveRemote := normalizeRemoteName(req.RemoteName, req.Remote)
+	effectiveRemote := normalizeRemoteName(req.RemoteName)
 	if effectiveRemote == "local" {
 		return localWebUnsupportedResponse()
 	}
@@ -431,7 +425,7 @@ func initRepositoryFromJSON(payload string) string {
 	}
 
 	ctx := context.Background()
-	effectiveRemote := normalizeRemoteName(req.Remote, req.RemoteName)
+	effectiveRemote := normalizeRemoteName(req.Remote)
 	if effectiveRemote == "local" {
 		return localWebUnsupportedResponse()
 	}

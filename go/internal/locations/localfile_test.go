@@ -129,9 +129,6 @@ func TestLocalFileRefusesTooLarge(t *testing.T) {
 	if entries, _ := os.ReadDir(cache.Dir); len(entries) != 0 {
 		t.Fatalf("refused file was copied: %d entries", len(entries))
 	}
-	if _, err := ReadFile(ctx, r, 10); codeOf(err) != "TOO_LARGE" {
-		t.Fatalf("ReadFile code = %q, want TOO_LARGE", codeOf(err))
-	}
 }
 
 // A cancelled copy stops with CANCELLED and leaves no partial file.
@@ -143,9 +140,6 @@ func TestLocalFileCancelled(t *testing.T) {
 	cache := Cache{Dir: t.TempDir(), Limit: CacheLimit}
 	if _, err := LocalFile(ctx, cache, memRes(t, src, "stop/wait.bin"), 0); codeOf(err) != "CANCELLED" {
 		t.Fatalf("code = %q, want CANCELLED", codeOf(err))
-	}
-	if _, err := ReadFile(ctx, memRes(t, src, "stop/wait.bin"), 0); codeOf(err) != "CANCELLED" {
-		t.Fatalf("ReadFile code = %q, want CANCELLED", codeOf(err))
 	}
 	if entries, _ := os.ReadDir(cache.Dir); len(entries) != 0 {
 		t.Fatalf("cancelled copy left %d entries", len(entries))
@@ -173,19 +167,6 @@ func TestLocalFileRefusesNonFiles(t *testing.T) {
 		if _, err := LocalFile(ctx, cache, c.r, 0); codeOf(err) != c.code {
 			t.Errorf("%s: code %q, want %q", c.r.ID.Format(), codeOf(err), c.code)
 		}
-	}
-}
-
-// ReadFile returns the bytes of a file on a connection, for the web.
-func TestReadFileReturnsBytes(t *testing.T) {
-	src, _ := opsSources(t)
-	putObject(t, context.Background(), "syncter-ops-mem:bytes", "hi.txt", "hello")
-	got, err := ReadFile(context.Background(), memRes(t, src, "bytes/hi.txt"), 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(got) != "hello" {
-		t.Fatalf("bytes = %q", got)
 	}
 }
 

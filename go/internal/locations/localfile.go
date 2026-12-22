@@ -106,47 +106,6 @@ func (cache Cache) take(ctx context.Context, r Resolved, info Info, open func() 
 	return LocalCopy{Path: p, Size: info.Size}, nil
 }
 
-// ReadFile returns the bytes of a file Location, for a device with no file
-// system to hold a copy (the web). A file above max, or above CacheLimit when
-// max is not set, is refused with TOO_LARGE.
-func ReadFile(ctx context.Context, r Resolved, max int64) ([]byte, error) {
-	if max <= 0 {
-		max = CacheLimit
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, cancelled()
-	}
-	if err := checkFileRead(r); err != nil {
-		return nil, err
-	}
-	info, ok, err := Stat(ctx, r)
-	if err != nil {
-		return nil, ioError(err)
-	}
-	if !ok {
-		return nil, failf("NOT_FOUND", "the file is not there any more")
-	}
-	if info.IsDir {
-		return nil, failf("INVALID_INPUT", "only a file can be opened")
-	}
-	if info.Size > max {
-		return nil, failf("TOO_LARGE", "this file is too large to open here")
-	}
-	rc, err := openFile(ctx, r)
-	if err != nil {
-		return nil, ctxOr(ctx, err)
-	}
-	defer rc.Close()
-	body, err := io.ReadAll(io.LimitReader(rc, max+1))
-	if err != nil {
-		return nil, ctxOr(ctx, err)
-	}
-	if int64(len(body)) > max {
-		return nil, failf("TOO_LARGE", "this file is too large to open here")
-	}
-	return body, nil
-}
-
 // checkFileRead refuses what cannot be opened as a file: a backup item (it
 // has its own path), a Location root, and anything the capability row denies.
 func checkFileRead(r Resolved) error {

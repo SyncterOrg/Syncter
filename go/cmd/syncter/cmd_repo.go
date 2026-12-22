@@ -37,7 +37,7 @@ var repoListCmd = &cobra.Command{
 		rows := make([][]string, 0, len(repos))
 		for _, r := range repos {
 			location := r.Path
-			if remote := effectiveRemote(r); remote != "" && remote != "local" {
+			if remote := r.RemoteName; remote != "" && remote != "local" {
 				location = remote + ":" + r.Path
 			}
 			rows = append(rows, []string{r.Name, shortID(r.ID), r.Type, location})
@@ -79,7 +79,7 @@ var repoShowCmd = &cobra.Command{
 			{"Name", repo.Name},
 			{"ID", repo.ID},
 			{"Type", repo.Type},
-			{"Remote", effectiveRemote(repo)},
+			{"Remote", repo.RemoteName},
 			{"Path", repo.Path},
 			{"Compression", compression},
 			{"Connection", connection},

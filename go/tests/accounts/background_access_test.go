@@ -75,7 +75,7 @@ func TestBackgroundWorkUsesAccountKeysAgainstRealServer(t *testing.T) {
 		ID: "p1", Name: "p1", Mode: "mirror", Enabled: true, ScheduleType: "manual", Status: "idle", EncryptionMode: "required",
 		TrashEnabled: true, TrashPath: "_syncter-trash", TrashRetentionDays: 30, MaxDeleteCount: 100,
 		Sources:      ends([]map[string]string{{"kind": "local", "localPath": source}}),
-		Destinations: ends([]map[string]string{{"kind": "remote", "connectionId": remote, "path": "pair"}}),
+		Destinations: ends([]map[string]string{{"kind": "remote", "remoteName": remote, "path": "pair"}}),
 		UpdatedAt:    time.Now().UnixMilli(),
 	}))
 

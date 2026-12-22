@@ -43,7 +43,7 @@ func retireLocalRecoveryKeys(s *keystore.Store) error {
 				continue
 			}
 			pending = append(pending, keystore.PendingRemoval{
-				BackupID: r.ID, KeyID: keyID, Remote: effectiveRemote(r), Path: r.Path,
+				BackupID: r.ID, KeyID: keyID, Remote: r.RemoteName, Path: r.Path,
 			})
 		}
 		if len(pending) > 0 {

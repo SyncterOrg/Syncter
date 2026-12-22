@@ -23,7 +23,6 @@ var (
 	parseEnvelope   = session.ParseEnvelope
 	mustJSON        = session.MustJSON
 	configureEngine = session.Configure
-	effectiveRemote = session.EffectiveRemote
 	remoteConfigMap = session.ConfigMap
 	remoteOrLocal   = session.RemoteOrLocal
 )

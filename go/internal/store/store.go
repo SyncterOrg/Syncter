@@ -44,7 +44,7 @@ type scanner interface {
 }
 
 // Open opens the database at path without creating it. It fails when the file
-// is missing or its schema version is older than SupportedSchemaVersion.
+// is missing or not complete yet, as while the app creates it.
 func Open(path string) (*Store, error) {
 	if _, err := os.Stat(path); err != nil {
 		if os.IsNotExist(err) {
@@ -73,7 +73,7 @@ func Open(path string) (*Store, error) {
 	case version < SupportedSchemaVersion:
 		db.Close()
 		return nil, fmt.Errorf(
-			"Syncter database schema %d is older than %d; open the Syncter app once to upgrade it",
+			"the Syncter database is not complete (schema %d, needed %d); start the Syncter app, then try again",
 			version, SupportedSchemaVersion)
 	}
 	return s, nil

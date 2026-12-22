@@ -129,8 +129,8 @@ func insertDueMirrorPair(t *testing.T, raw *sql.DB, id, sourcePath string) {
 		"mode":              "mirror",
 		"schedule_type":     "interval",
 		"interval_minutes":  30,
-		"sources_json":      `[{"kind":"local","path":"` + sourcePath + `"}]`,
-		"destinations_json": `[{"kind":"local","path":"/data/dst-` + id + `"}]`,
+		"sources_json":      `[{"kind":"local","localPath":"` + sourcePath + `"}]`,
+		"destinations_json": `[{"kind":"local","localPath":"/data/dst-` + id + `"}]`,
 	})
 	insertRun(t, raw, "old-"+id, id, "success", time.Now().Add(-2*time.Hour).UnixMilli())
 }

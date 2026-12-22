@@ -99,17 +99,16 @@ func TestRunUsesTheStoredLogin(t *testing.T) {
 	}
 }
 
-// A folder kept from Files names its connection by the login token, without a
-// connection row.
+// A folder kept from Files names its storage, without a connection row.
 func TestRunUsesALoginWithoutAConnectionRow(t *testing.T) {
 	v := openTestVault(t)
 	st, raw := newTestStore(t)
 	from, to := t.TempDir(), t.TempDir()
 	writeFile(t, filepath.Join(from, "a.txt"), "alpha")
-	token := storeLogin(t, "kept_remote", map[string]string{"type": "local"})
+	storeLogin(t, "kept_remote", map[string]string{"type": "local"})
 	insertPair(t, raw, "pair-kept", map[string]any{
 		"include_source_folder": 0,
-		"sources_json":          session.MustJSON([]map[string]string{{"kind": "remote", "connectionId": token, "remoteName": "kept_remote", "path": from}}),
+		"sources_json":          session.MustJSON([]map[string]string{{"kind": "remote", "remoteName": "kept_remote", "path": from}}),
 		"destinations_json":     session.MustJSON([]map[string]string{{"kind": "local", "localPath": to}}),
 	})
 	forgetRemote("kept_remote")

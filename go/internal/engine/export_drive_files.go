@@ -507,7 +507,7 @@ func pairSideLocation(p store.SyncPair, key string) (string, bool) {
 		return "", false
 	}
 	if ep.Kind == "remote" {
-		remote := drive.PairRemote(ep)
+		remote := ep.RemoteName
 		if remote == "" {
 			return "", false
 		}
@@ -554,7 +554,7 @@ func resolvePairSide(id locations.ID, level bool) (locations.Resolved, error) {
 		root := filepath.FromSlash(combineSyncDestinationPath(folder, source, source != ""))
 		return locations.Resolved{ID: id, Backend: "local", Remote: "local", Root: root}, nil
 	}
-	remote := drive.PairRemote(ep)
+	remote := ep.RemoteName
 	if remote == "" {
 		return locations.Resolved{}, &drive.Error{Code: "UNKNOWN_LOCATION", Message: "the side's connection is missing"}
 	}
@@ -583,10 +583,10 @@ func resolvePairSide(id locations.ID, level bool) (locations.Resolved, error) {
 
 // pairEndpointPath is the folder of one side as a run reads it.
 func pairEndpointPath(ep drive.PairEndpoint) string {
-	if folder := strings.TrimSpace(ep.LocalPath); folder != "" && ep.Kind != "remote" {
-		return folder
+	if ep.Kind == "remote" {
+		return strings.TrimSpace(ep.Path)
 	}
-	return strings.TrimSpace(ep.Path)
+	return strings.TrimSpace(ep.LocalPath)
 }
 
 // pairLocalKey is the Location key of a pair's local side. It is opaque, so

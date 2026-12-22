@@ -365,13 +365,13 @@ func TestSchemaVersionNewer(t *testing.T) {
 	}
 }
 
-func TestSchemaVersionOlder(t *testing.T) {
+func TestIncompleteDatabaseIsRefused(t *testing.T) {
 	path := newTestDB(t)
 	raw, err := sql.Open("sqlite3", path)
 	if err != nil {
 		t.Fatalf("raw open: %v", err)
 	}
-	if _, err := raw.Exec(`PRAGMA user_version = 11`); err != nil {
+	if _, err := raw.Exec(`PRAGMA user_version = 0`); err != nil {
 		raw.Close()
 		t.Fatalf("set user_version: %v", err)
 	}
@@ -381,9 +381,9 @@ func TestSchemaVersionOlder(t *testing.T) {
 
 	_, err = Open(path)
 	if err == nil {
-		t.Fatal("Open succeeded on schema 10, want error")
+		t.Fatal("Open succeeded on a database without a schema, want error")
 	}
-	want := fmt.Sprintf("Syncter database schema 11 is older than %d; open the Syncter app once to upgrade it", SupportedSchemaVersion)
+	want := fmt.Sprintf("the Syncter database is not complete (schema 0, needed %d); start the Syncter app, then try again", SupportedSchemaVersion)
 	if !strings.Contains(err.Error(), want) {
 		t.Errorf("err = %q, want it to contain %q", err, want)
 	}

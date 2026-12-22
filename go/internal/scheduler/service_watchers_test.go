@@ -82,8 +82,7 @@ func TestServiceReconcilesWatchersOnPolicyAndPairChanges(t *testing.T) {
 	saveTriggerPair(t, st, store.SyncPair{
 		ID: "pair-1", RepositoryID: "repo-1", Name: "p1", Mode: "copy",
 		Enabled: true, ScheduleType: "onChange", Status: "idle",
-		Sources: json.RawMessage(`[{"kind":"local","path":"` + filepath.ToSlash(rootA) +
-			`","localPath":"` + filepath.ToSlash(rootA) + `"}]`),
+		Sources:         json.RawMessage(`[{"kind":"local","localPath":"` + filepath.ToSlash(rootA) + `"}]`),
 		DebounceSeconds: 7,
 		UpdatedAt:       time.Now().UnixMilli(),
 	})
@@ -192,8 +191,7 @@ func TestServiceStopStopsEveryWatcher(t *testing.T) {
 	saveTriggerPair(t, st, store.SyncPair{
 		ID: "pair-1", RepositoryID: "repo-1", Name: "p1", Mode: "copy",
 		Enabled: true, ScheduleType: "onChange", Status: "idle",
-		Sources: json.RawMessage(`[{"kind":"local","path":"` + filepath.ToSlash(root) +
-			`","localPath":"` + filepath.ToSlash(root) + `"}]`),
+		Sources:         json.RawMessage(`[{"kind":"local","localPath":"` + filepath.ToSlash(root) + `"}]`),
 		DebounceSeconds: 5,
 		UpdatedAt:       time.Now().UnixMilli(),
 	})

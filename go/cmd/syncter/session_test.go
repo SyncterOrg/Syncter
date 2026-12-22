@@ -7,8 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/SyncterOrg/Syncter/go/internal/store"
 )
 
 func TestParseEnvelopeSuccessWithData(t *testing.T) {
@@ -64,24 +62,6 @@ func TestParseEnvelopeInvalidJSON(t *testing.T) {
 	}
 	if ee.Code != "BAD_RESPONSE" {
 		t.Errorf("code = %q, want BAD_RESPONSE", ee.Code)
-	}
-}
-
-func TestEffectiveRemote(t *testing.T) {
-	cases := []struct {
-		name string
-		repo store.Repository
-		want string
-	}{
-		{"remoteName wins", store.Repository{RemoteName: "gdrive", Type: "s3"}, "gdrive"},
-		{"type local", store.Repository{Type: "local"}, ""},
-		{"empty type", store.Repository{}, ""},
-		{"type as remote", store.Repository{Type: "s3"}, "s3"},
-	}
-	for _, c := range cases {
-		if got := effectiveRemote(c.repo); got != c.want {
-			t.Errorf("%s: effectiveRemote = %q, want %q", c.name, got, c.want)
-		}
 	}
 }
 

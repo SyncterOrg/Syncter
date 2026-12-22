@@ -1,30 +1,10 @@
 package store
 
 import (
-	"database/sql"
 	"encoding/json"
-	"fmt"
 	"strings"
 	"testing"
 )
-
-func TestSchema12IsOlderThanStore(t *testing.T) {
-	path := newTestDB(t)
-	raw, err := sql.Open("sqlite3", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := raw.Exec(`PRAGMA user_version = 12`); err != nil {
-		raw.Close()
-		t.Fatal(err)
-	}
-	raw.Close()
-	if _, err := Open(path); err == nil {
-		t.Fatal("Open succeeded on schema 12, want older-schema error")
-	} else if want := fmt.Sprintf("schema 12 is older than %d", SupportedSchemaVersion); !strings.Contains(err.Error(), want) {
-		t.Fatalf("error = %v, want %q", err, want)
-	}
-}
 
 func TestExcludeJSONDefaultsAndJSONOutput(t *testing.T) {
 	s := mustOpen(t, newTestDB(t))

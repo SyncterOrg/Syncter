@@ -592,7 +592,7 @@ func localDestinationRoots(pair store.SyncPair, sourceRoot string) []string {
 		if ep.Kind == "remote" {
 			continue
 		}
-		dest := ep.folder()
+		dest := ep.LocalPath
 		if dest == "" {
 			continue
 		}
@@ -706,16 +706,7 @@ type triggerPolicy struct {
 
 type triggerEndpoint struct {
 	Kind      string `json:"kind"`
-	Path      string `json:"path"`
 	LocalPath string `json:"localPath"`
-}
-
-// folder is the folder of a local endpoint, or "" when it has none.
-func (ep triggerEndpoint) folder() string {
-	for _, path := range withoutBlanks([]string{ep.LocalPath, ep.Path}) {
-		return path
-	}
-	return ""
 }
 
 func parseTriggerEndpoints(raw json.RawMessage) []triggerEndpoint {
@@ -731,14 +722,14 @@ func parseTriggerEndpoints(raw json.RawMessage) []triggerEndpoint {
 }
 
 // firstLocalSource mirrors FolderSyncScheduler._firstLocalSource: the path
-// of the first non-remote source endpoint, localPath else path.
+// of the first non-remote source endpoint.
 func firstLocalSource(raw json.RawMessage) (string, bool) {
 	for _, ep := range parseTriggerEndpoints(raw) {
 		if ep.Kind == "remote" {
 			continue
 		}
-		if root := ep.folder(); root != "" {
-			return root, true
+		if strings.TrimSpace(ep.LocalPath) != "" {
+			return ep.LocalPath, true
 		}
 	}
 	return "", false

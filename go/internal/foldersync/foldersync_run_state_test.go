@@ -185,7 +185,7 @@ func TestFolderNamesKeepTheirSpaces(t *testing.T) {
 	insertConnection(t, raw, "conn-1", `{"type":"s3"}`)
 	insertPair(t, raw, "p", map[string]any{
 		"sources_json":      `[{"kind":"local","localPath":"/data/ src "}]`,
-		"destinations_json": `[{"kind":"remote","connectionId":"conn-1","path":"backups "}]`,
+		"destinations_json": `[{"kind":"remote","remoteName":"conn-1","path":"backups "}]`,
 	})
 	eng := &fakeEngine{}
 	if _, err := newRunner(t, st, eng, &remoteRecorder{}).Run(context.Background(), "p", Options{}); err != nil {
@@ -214,7 +214,7 @@ func TestRunDueIntervalsLeavesOutChangePairs(t *testing.T) {
 		"five":   {"schedule_type": "interval", "interval_minutes": 5},
 		"change": {"schedule_type": "onChange"},
 	} {
-		cols["sources_json"] = `[{"kind":"local","path":"/data/` + id + `"}]`
+		cols["sources_json"] = `[{"kind":"local","localPath":"/data/` + id + `"}]`
 		insertLocalPair(t, raw, id, cols)
 	}
 	eng := &fakeEngine{}
@@ -240,8 +240,8 @@ func TestRunDueWaitsBeforeItTriesABrokenPairAgain(t *testing.T) {
 	insertPair(t, raw, "p", map[string]any{
 		"schedule_type":     "interval",
 		"interval_minutes":  60,
-		"sources_json":      `[{"kind":"local","path":"/data/src"}]`,
-		"destinations_json": `[{"kind":"remote","connectionId":"gone","path":"backups"}]`,
+		"sources_json":      `[{"kind":"local","localPath":"/data/src"}]`,
+		"destinations_json": `[{"kind":"remote","remoteName":"gone","path":"backups"}]`,
 	})
 	sandboxDirs(t)
 	r := newRunner(t, st, &fakeEngine{}, &remoteRecorder{})
@@ -266,7 +266,7 @@ func TestRunDueRunsKeptFolders(t *testing.T) {
 		pairID := store.HiddenPairPrefix + id
 		insertLocalPair(t, raw, pairID, map[string]any{
 			"schedule_type": "interval", "interval_minutes": 60,
-			"sources_json": `[{"kind":"local","path":"/data/` + id + `"}]`,
+			"sources_json": `[{"kind":"local","localPath":"/data/` + id + `"}]`,
 		})
 		pin := store.Pin{ID: id, Location: "loc:" + id, Kind: "folder", CachePath: "/cache/" + id, PairID: pairID, State: "pinned"}
 		if id == "filled" {
@@ -295,8 +295,8 @@ func TestStoppedSyncIsAnErrorForTheJobThatAsked(t *testing.T) {
 	sandboxDirs(t)
 	from, to := t.TempDir(), t.TempDir()
 	insertPair(t, raw, "p", map[string]any{
-		"sources_json":      `[{"kind":"local","path":"` + from + `"}]`,
-		"destinations_json": `[{"kind":"local","path":"` + to + `"}]`,
+		"sources_json":      `[{"kind":"local","localPath":"` + from + `"}]`,
+		"destinations_json": `[{"kind":"local","localPath":"` + to + `"}]`,
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

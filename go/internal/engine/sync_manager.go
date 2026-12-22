@@ -166,7 +166,6 @@ type syncStartRequest struct {
 	ConflictLoser   string          `json:"conflictLoser"`
 	Workdir         string          `json:"workdir"`
 	StateDir        string          `json:"stateDir"`
-	CheckAccess     bool            `json:"checkAccess"`
 	Resilient       bool            `json:"resilient"`
 	Recover         bool            `json:"recover"`
 	MaxLockSeconds  int             `json:"maxLockSeconds"`
@@ -925,7 +924,7 @@ type syncPairPlan struct {
 	srcAbs  string
 	srcRels []string
 	// matchers is the union of both sides' ignore rules and baseFilter the
-	// pair's legacy rclone filters, exactly as preflight applied them.
+	// pair's rclone filter rules, exactly as preflight applied them.
 	matchers   *syncMatchers
 	baseFilter *filter.Filter
 	// excluded carries this pair's hidden paths: the ignore rules plus the
@@ -2027,7 +2026,6 @@ func (r *rcloneSyncRunner) runBisyncPlan(ctx context.Context, req *syncStartRequ
 	opts := &bisync.Options{
 		Resync:             plan.firstRun != "",
 		ResyncMode:         resyncMode,
-		CheckAccess:        req.CheckAccess,
 		CreateEmptySrcDirs: true,
 		MaxDelete:          int(req.MaxDelete),
 		Workdir:            req.Workdir,

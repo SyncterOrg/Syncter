@@ -133,18 +133,6 @@ func Configure() error {
 	return err
 }
 
-// EffectiveRemote mirrors the Dart app: an explicit remote name wins, local
-// repositories have none, otherwise the repository type names the remote.
-func EffectiveRemote(r store.Repository) string {
-	if r.RemoteName != "" {
-		return r.RemoteName
-	}
-	if r.Type == "local" || r.Type == "" {
-		return ""
-	}
-	return r.Type
-}
-
 // RemoteOrLocal maps an empty remote to the engine's local name.
 func RemoteOrLocal(remote string) string {
 	if remote == "" {
@@ -266,7 +254,7 @@ func (r *Repo) Target() map[string]any {
 // registerStorage registers the storage of repo from its stored login. A local
 // repository has none.
 func registerStorage(v *vault.Vault, repo store.Repository, renew bool) error {
-	remote := EffectiveRemote(repo)
+	remote := repo.RemoteName
 	if remote == "" || remote == "local" {
 		return nil
 	}
@@ -291,7 +279,7 @@ func Target(v *vault.Vault, repo store.Repository) (*Repo, error) {
 	if err := registerStorage(v, repo, false); err != nil {
 		return nil, err
 	}
-	return &Repo{Repo: repo, Remote: RemoteOrLocal(EffectiveRemote(repo)), Password: key}, nil
+	return &Repo{Repo: repo, Remote: RemoteOrLocal(repo.RemoteName), Password: key}, nil
 }
 
 // backupKey returns the access key of repo, with the engine configured.
@@ -318,7 +306,7 @@ func Connect(v *vault.Vault, repo store.Repository) (*Connection, error) {
 	if _, err := backupKey(v, repo); err != nil {
 		return nil, err
 	}
-	remote := EffectiveRemote(repo)
+	remote := repo.RemoteName
 	connect := func(renew bool) error {
 		if err := registerStorage(v, repo, renew); err != nil {
 			return err

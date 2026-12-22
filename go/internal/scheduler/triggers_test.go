@@ -143,7 +143,7 @@ func TestReconcileSetsPairAndBackupKeys(t *testing.T) {
 	saveTriggerPair(t, st, store.SyncPair{
 		ID: "pair-1", RepositoryID: "repo-1", Name: "p1", Mode: "copy",
 		Enabled: true, ScheduleType: "onChange", Status: "idle",
-		Sources:         json.RawMessage(`[{"kind":"local","path":"/src","localPath":"/src"}]`),
+		Sources:         json.RawMessage(`[{"kind":"local","localPath":"/src"}]`),
 		DebounceSeconds: 10,
 		UpdatedAt:       time.Now().UnixMilli(),
 	})
@@ -200,7 +200,7 @@ func TestReconcileResetsChangedDebounce(t *testing.T) {
 	saveTriggerPair(t, st, store.SyncPair{
 		ID: "pair-1", RepositoryID: "repo-1", Name: "p1", Mode: "copy",
 		Enabled: true, ScheduleType: "onChange", Status: "idle",
-		Sources:         json.RawMessage(`[{"kind":"local","path":"/src","localPath":"/src"}]`),
+		Sources:         json.RawMessage(`[{"kind":"local","localPath":"/src"}]`),
 		DebounceSeconds: 10,
 		UpdatedAt:       time.Now().UnixMilli(),
 	})
@@ -238,7 +238,7 @@ func TestDrainRunsPair(t *testing.T) {
 	saveTriggerPair(t, st, store.SyncPair{
 		ID: "pair-1", RepositoryID: "repo-1", Name: "p1", Mode: "copy",
 		Enabled: true, ScheduleType: "onChange", Status: "idle",
-		Sources:   json.RawMessage(`[{"kind":"local","path":"/src","localPath":"/src"}]`),
+		Sources:   json.RawMessage(`[{"kind":"local","localPath":"/src"}]`),
 		UpdatedAt: time.Now().UnixMilli(),
 	})
 	stubPower(t, constraints.Power{}) // no battery: never blocks
@@ -400,7 +400,7 @@ func TestReconcileClampsDebounceForPairsAndBackups(t *testing.T) {
 		saveTriggerPair(t, st, store.SyncPair{
 			ID: tc.id, RepositoryID: "repo-1", Name: tc.id, Mode: "copy",
 			Enabled: true, ScheduleType: "onChange", Status: "idle",
-			Sources:         json.RawMessage(`[{"kind":"local","path":"/src/` + tc.id + `","localPath":"/src/` + tc.id + `"}]`),
+			Sources:         json.RawMessage(`[{"kind":"local","localPath":"/src/` + tc.id + `","localPath":"/src/` + tc.id + `"}]`),
 			DebounceSeconds: tc.debounce,
 			UpdatedAt:       time.Now().UnixMilli(),
 		})
@@ -543,7 +543,7 @@ func TestDrainIgnoresPairNoLongerOnChange(t *testing.T) {
 	saveTriggerPair(t, st, store.SyncPair{
 		ID: "pair-1", RepositoryID: "repo-1", Name: "p1", Mode: "copy",
 		Enabled: true, ScheduleType: "interval", Status: "idle",
-		Sources:   json.RawMessage(`[{"kind":"local","path":"/src","localPath":"/src"}]`),
+		Sources:   json.RawMessage(`[{"kind":"local","localPath":"/src"}]`),
 		UpdatedAt: time.Now().UnixMilli(),
 	})
 	stubPower(t, constraints.Power{})
@@ -565,7 +565,7 @@ func TestDrainNeverAutoResyncsTwoWayPair(t *testing.T) {
 	saveTriggerPair(t, st, store.SyncPair{
 		ID: "pair-1", RepositoryID: "repo-1", Name: "p1", Mode: "twoWay",
 		Enabled: true, ScheduleType: "onChange", Status: "idle",
-		Sources:   json.RawMessage(`[{"kind":"local","path":"/src","localPath":"/src"}]`),
+		Sources:   json.RawMessage(`[{"kind":"local","localPath":"/src"}]`),
 		UpdatedAt: time.Now().UnixMilli(),
 	})
 	stubPower(t, constraints.Power{})
@@ -598,7 +598,7 @@ func TestDrainWaitsForBackupSlotBeforePairRun(t *testing.T) {
 	saveTriggerPair(t, st, store.SyncPair{
 		ID: "pair-1", RepositoryID: "repo-1", Name: "p1", Mode: "copy",
 		Enabled: true, ScheduleType: "onChange", Status: "idle",
-		Sources:   json.RawMessage(`[{"kind":"local","path":"/src","localPath":"/src"}]`),
+		Sources:   json.RawMessage(`[{"kind":"local","localPath":"/src"}]`),
 		UpdatedAt: time.Now().UnixMilli(),
 	})
 	stubPower(t, constraints.Power{})
@@ -632,7 +632,7 @@ func TestReconcileRenamedFolderDropsAndRewatchRunsOnce(t *testing.T) {
 	saveTriggerPair(t, st, store.SyncPair{
 		ID: "pair-1", RepositoryID: "repo-1", Name: "p1", Mode: "copy",
 		Enabled: true, ScheduleType: "onChange", Status: "idle",
-		Sources:         json.RawMessage(`[{"kind":"local","path":"` + filepath.ToSlash(root) + `","localPath":"` + filepath.ToSlash(root) + `"}]`),
+		Sources:         json.RawMessage(`[{"kind":"local","localPath":"` + filepath.ToSlash(root) + `"}]`),
 		DebounceSeconds: 2,
 		UpdatedAt:       time.Now().UnixMilli(),
 	})

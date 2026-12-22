@@ -14,8 +14,8 @@ func TestRunStoresRefusedFiles(t *testing.T) {
 	st, raw := newTestStore(t)
 	insertConnection(t, raw, "conn-1", `{"type":"s3"}`)
 	insertPair(t, raw, "pair-refused", map[string]any{
-		"sources_json":      `[{"kind":"local","path":"/data/src"}]`,
-		"destinations_json": `[{"kind":"remote","connectionId":"conn-1","path":"backups"}]`,
+		"sources_json":      `[{"kind":"local","localPath":"/data/src"}]`,
+		"destinations_json": `[{"kind":"remote","remoteName":"conn-1","path":"backups"}]`,
 	})
 	eng := &fakeEngine{pollFn: func(string) (map[string]any, error) {
 		return map[string]any{
@@ -87,8 +87,8 @@ func TestRunKeepsExactRefusedCountPastCap(t *testing.T) {
 	st, raw := newTestStore(t)
 	insertConnection(t, raw, "conn-1", `{"type":"s3"}`)
 	insertPair(t, raw, "pair-cap", map[string]any{
-		"sources_json":      `[{"kind":"local","path":"/data/src"}]`,
-		"destinations_json": `[{"kind":"remote","connectionId":"conn-1","path":"backups"}]`,
+		"sources_json":      `[{"kind":"local","localPath":"/data/src"}]`,
+		"destinations_json": `[{"kind":"remote","remoteName":"conn-1","path":"backups"}]`,
 	})
 	refused := make([]map[string]any, 0, 200)
 	for i := 0; i < 200; i++ {

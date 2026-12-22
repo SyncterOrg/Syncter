@@ -40,8 +40,7 @@ func scanPin(row scanner) (Pin, error) {
 	return p, err
 }
 
-// Pins lists the pins, oldest first. A database from before the Files tables
-// has none.
+// Pins lists the pins, oldest first.
 func (s *Store) Pins() ([]Pin, error) {
 	rows, err := s.db.Query(`SELECT ` + pinColumns + ` FROM files_pins ORDER BY created_at, id`)
 	if missingTable(err) {

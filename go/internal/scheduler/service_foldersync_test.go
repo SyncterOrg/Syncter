@@ -88,8 +88,8 @@ func addDuePair(t *testing.T, st *store.Store, id string) {
 	if err := st.SaveSyncPair(store.SyncPair{
 		ID: id, Name: id, Mode: "copy", Enabled: true, Status: "idle", EncryptionMode: "none",
 		ScheduleType: "interval", IntervalMinutes: 60, NetworkConstraint: "any",
-		Sources:      json.RawMessage(`[{"kind":"local","path":"/data/` + id + `"}]`),
-		Destinations: json.RawMessage(`[{"kind":"local","path":"/backup/` + id + `"}]`),
+		Sources:      json.RawMessage(`[{"kind":"local","localPath":"/data/` + id + `"}]`),
+		Destinations: json.RawMessage(`[{"kind":"local","localPath":"/backup/` + id + `"}]`),
 	}); err != nil {
 		t.Fatal(err)
 	}
