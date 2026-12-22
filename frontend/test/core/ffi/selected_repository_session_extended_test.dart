@@ -46,6 +46,7 @@ class _SpyFfiRepository implements FFIRepository {
     String name,
     Map<String, String> config, {
     String workspaceId = '',
+    bool reconnect = false,
   }) async {
     registers++;
     return '{"loginToken":"test-token"}';

@@ -483,6 +483,7 @@ class ConnectController extends _$ConnectController {
       backup.remoteName.trim(),
       rcloneConfig,
       workspaceId: await _workspaceOf(repository, backup.id),
+      reconnect: true,
     );
     if (attempt != _attempt) return;
 

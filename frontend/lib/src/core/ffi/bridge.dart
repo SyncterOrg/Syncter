@@ -1682,11 +1682,14 @@ class FFIBridge {
 
   /// Stores a storage login in the key store once, under the connection
   /// token, and registers the remote. Later connects use
-  /// [registerRemoteByLogin], so the app never sends the login again.
+  /// [registerRemoteByLogin], so the app never sends the login again. Another
+  /// server's or person's login under this name is replaced only with
+  /// [reconnect]; without it the engine answers `LOGIN_EXISTS`.
   static Future<Map<String, dynamic>> registerRemote(
     String remoteName,
     Map<String, String> config, {
     String workspaceId = '',
+    bool reconnect = false,
   }) async {
     _ffiLogCall('KeyStoreRegisterLogin', {
       'remote': remoteName,
@@ -1699,6 +1702,7 @@ class FFIBridge {
       'config': config,
       // Empty for Personal; a workspace login is kept in that workspace only.
       if (workspaceId.isNotEmpty) 'workspaceId': workspaceId,
+      if (reconnect) 'reconnect': true,
     });
     final result = await _callInBackground('KeyStoreRegisterLogin', configJson);
     _ffiLogResult('KeyStoreRegisterLogin', result);

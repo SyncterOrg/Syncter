@@ -16,6 +16,7 @@ class _ExistingBackupRepository extends Fake implements FFIRepository {
     String remoteName,
     Map<String, String> config, {
     String workspaceId = '',
+    bool reconnect = false,
   }) async => '{"loginToken":"test-token"}';
 
   @override

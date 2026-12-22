@@ -58,9 +58,18 @@ void main() {
       'token': _secret,
       'user': 'someone',
     });
+    expect(engine.calls.first.$2, isNot(contains('reconnect')));
     expect(storageLoginTokenOf(stored), _token);
     expect(stored, isNot(contains(_secret)));
     expect(storageLoginDisplayOf(stored), {'type': 'drive', 'user': 'someone'});
+  });
+
+  test('signing in again says that the login may be replaced', () async {
+    await repository.registerRemote('conn-1', {
+      'type': 'drive',
+    }, reconnect: true);
+
+    expect(engine.calls.first.$2['reconnect'], isTrue);
   });
 
   test(

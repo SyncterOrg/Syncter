@@ -199,6 +199,7 @@ void main() {
 
       expect(step(), ConnectStep.done);
       expect(await savedConnections(), hasLength(1));
+      expect(engine.reconnected, isEmpty);
 
       // A reload finds no sign-in to finish.
       await controller().resumeFromWebCallback(answer);
@@ -249,6 +250,7 @@ void main() {
       expect(await savedConnections(), isEmpty);
       // The login stays in the backup's workspace, not in the space shown.
       expect(engine.logins['login-drive-1']?.workspaceId, 'ws-1');
+      expect(engine.reconnected, ['drive-1']);
       final row = await backups.getRepository('b1');
       expect(row?.name, 'Photos');
       expect(storageLoginTokenOf(row?.rcloneConfig), 'login-drive-1');
@@ -276,6 +278,7 @@ void main() {
 
     expect(step(), ConnectStep.done);
     expect(engine.logins.keys, ['login-nas-1']);
+    expect(engine.reconnected, ['nas-1']);
     final row = await backups.getRepository('b1');
     expect(storageLoginTokenOf(row?.rcloneConfig), 'login-nas-1');
     expect(row?.rcloneConfig, isNot(contains('"pass"')));

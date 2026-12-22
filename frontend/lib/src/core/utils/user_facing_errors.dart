@@ -716,6 +716,16 @@ UiErrorCopy? _copyForCode(
         tone: UiErrorTone.warning,
         details: details,
       );
+    case 'LOGIN_EXISTS':
+      return UiErrorCopy(
+        code: code,
+        title: 'This name is already in use',
+        message:
+            'Another connection with this name signs in somewhere else. '
+            'Use another name, or reconnect that connection.',
+        tone: UiErrorTone.error,
+        details: details,
+      );
     case 'LOGIN_OTHER_SPACE':
       return UiErrorCopy(
         code: code,

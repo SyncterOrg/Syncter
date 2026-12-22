@@ -10,6 +10,9 @@ class FakeBackupEngine extends Fake implements FFIRepository {
   /// Login token to the config and workspace it was registered with.
   final logins = <String, ({Map<String, String> config, String workspaceId})>{};
 
+  /// Remotes whose login was replaced on purpose.
+  final reconnected = <String>[];
+
   /// Backup id to the key that was typed for it.
   final keys = <String, ({String secret, String workspaceId})>{};
 
@@ -33,7 +36,9 @@ class FakeBackupEngine extends Fake implements FFIRepository {
     String remoteName,
     Map<String, String> config, {
     String workspaceId = '',
+    bool reconnect = false,
   }) async {
+    if (reconnect) reconnected.add(remoteName);
     final token = 'login-$remoteName';
     logins[token] = (config: config, workspaceId: workspaceId);
     return storedLoginConfigJson(token: token, display: config);

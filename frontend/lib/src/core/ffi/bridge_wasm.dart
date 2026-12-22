@@ -463,11 +463,13 @@ class FFIBridge {
     String remoteName,
     Map<String, String> config, {
     String workspaceId = '',
+    bool reconnect = false,
   }) {
     return _invoke('keyStoreRegisterLogin', {
       'remoteName': remoteName,
       'config': config,
       if (workspaceId.isNotEmpty) 'workspaceId': workspaceId,
+      if (reconnect) 'reconnect': true,
     });
   }
 
